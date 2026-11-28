@@ -3,6 +3,7 @@ package monitorregistry
 import (
 	"encoding/json"
 	"errors"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -902,6 +903,46 @@ func TestLoad(t *testing.T) {
 		if other.Known() || other.General == nil || other.General.About != "general record" {
 			t.Fatalf("Resolve(gamma) = %+v, want the general record", other)
 		}
+	})
+}
+
+func TestStrictRegistryJSON_ReportsSyntaxErrors(t *testing.T) {
+	schema := reflect.TypeFor[Registry]()
+	for _, tc := range []struct{ name, doc, path string }{
+		{"invalid object key", `{1:"value"}`, "$"},
+		{"missing value", `{"schemaVersion":`, "$.schemaVersion"},
+		{"invalid value in the second array element", `{"agents":[{},{"id":}]}`, "$.agents[1].id"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkStrictJSON([]byte(tc.doc), schema)
+			if err == nil {
+				t.Fatal("invalid JSON was accepted")
+			}
+			path, _, _ := strings.Cut(err.Error(), ": ")
+			if path != tc.path {
+				t.Fatalf("syntax failure reported at %q, want %q", path, tc.path)
+			}
+		})
+	}
+	for _, tc := range []struct{ name, doc string }{
+		{"missing object closer", `{"schemaVersion":1`},
+		{"missing array closer", `{"agents":[{}`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if err := checkStrictJSON([]byte(tc.doc), schema); err == nil {
+				t.Fatal("unfinished JSON was accepted")
+			}
+		})
+	}
+	// A JSON number can be syntactically valid even when it is too large
+	// to decode into the field. The schema decoder handles its range.
+	t.Run("valid number outside the schema range", func(t *testing.T) {
+		doc := []byte(`{"schemaVersion":1e400}`)
+		if err := checkStrictJSON(doc, schema); err != nil {
+			t.Fatalf("strict parser rejected a valid JSON number: %v", err)
+		}
+		_, err := Load(doc)
+		requireViolation(t, err, RuleMalformed, "$")
 	})
 }
 
