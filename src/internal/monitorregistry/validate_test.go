@@ -90,6 +90,15 @@ func rulesOf(t *testing.T, err error) []Rule {
 	return rules
 }
 
+func requireViolation(t *testing.T, err error, rule Rule, path string) *ValidationError {
+	t.Helper()
+	var violations ValidationErrors
+	if !errors.As(err, &violations) || len(violations) != 1 || violations[0].Rule != rule || violations[0].Path != path {
+		t.Fatalf("got %v, want one %s at %s", err, rule, path)
+	}
+	return violations[0]
+}
+
 // TestValidate_FixtureIsValid makes the rule cases below meaningful: the
 // document they start from passes.
 func TestValidate_FixtureIsValid(t *testing.T) {
@@ -598,38 +607,56 @@ func TestValidate_AcceptsEveryProbeType(t *testing.T) {
 // of the right form to the general record.
 func TestLoad(t *testing.T) {
 	t.Run("malformed", func(t *testing.T) {
-		for _, doc := range []string{`{"schemaVersion": 1`, `{"schemaVersion": 1, "surprise": true}`, `{} {}`} {
-			_, err := Load([]byte(doc))
-			if err == nil {
-				t.Fatalf("Load accepted %q", doc)
-			}
-			if rules := rulesOf(t, err); len(rules) != 1 || rules[0] != RuleMalformed {
-				t.Fatalf("Load(%q) = %v, want %s", doc, err, RuleMalformed)
-			}
+		for _, tc := range []struct{ name, doc string }{
+			{"empty document", ""},
+			{"unclosed object", `{"schemaVersion":1`},
+			{"unclosed array", `{"agents":[{}`},
+			{"invalid object field", `{"agents":[{}, {"id":}]}`},
+			{"invalid scalar", `{"schemaVersion":truth}`},
+			{"wrong scalar type", `{"schemaVersion":"1"}`},
+			{"trailing document", `{} {}`},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				loaded, err := Load([]byte(tc.doc))
+				if loaded != nil {
+					t.Fatal("Load returned a registry for a malformed document")
+				}
+				requireViolation(t, err, RuleMalformed, "$")
+			})
 		}
 	})
 	t.Run("case and repeated keys", func(t *testing.T) {
-		doc, err := json.Marshal(validRegistry())
+		r := validRegistry()
+		httpHost(r)
+		doc, err := json.Marshal(r)
 		if err != nil {
 			t.Fatal(err)
 		}
 		valid := string(doc)
-		for name, bad := range map[string]string{
-			"top-level key in another case": strings.Replace(valid, `"schemaVersion":1`, `"SchemaVersion":1`, 1),
-			"nested key in another case":    strings.Replace(valid, `"about":"fixture agent"`, `"About":"fixture agent"`, 1),
-			"repeated top-level key":        strings.Replace(valid, `"schemaVersion":1`, `"schemaVersion":1,"schemaVersion":1`, 1),
-			"repeated key of a map":         strings.Replace(valid, `"alpha-engine":"alpha"`, `"alpha-engine":"alpha","alpha-engine":"alpha"`, 1),
+		for _, tc := range []struct{ name, before, after, path string }{
+			{"unknown top-level key", `"schemaVersion":1`, `"schemaVersion":1,"surprise":true`, "$.surprise"},
+			{"top-level key in another case", `"schemaVersion":1`, `"SchemaVersion":1`, "$.SchemaVersion"},
+			{"nested key in another case", `"about":"fixture agent"`, `"About":"fixture agent"`, "$.agents[0].About"},
+			{"key under an optional request", `"method":"POST"`, `"method":"POST","Method":"POST"`, "$.channels[1].executor.http.Method"},
+			{"repeated top-level key", `"schemaVersion":1`, `"schemaVersion":1,"schemaVersion":1`, "$.schemaVersion"},
+			{"repeated key in a schema object", `"method":"POST"`, `"method":"POST","method":"POST"`, "$.channels[1].executor.http.method"},
+			{"repeated key of a map", `"alpha-engine":"alpha"`, `"alpha-engine":"alpha","alpha-engine":"alpha"`, "$.zavodEngines.alpha-engine"},
 		} {
-			if bad == valid {
-				t.Fatalf("%s: the replacement did not apply", name)
-			}
-			_, err := Load([]byte(bad))
-			if err == nil {
-				t.Fatalf("%s: Load accepted the document", name)
-			}
-			if rules := rulesOf(t, err); len(rules) != 1 || rules[0] != RuleMalformed {
-				t.Fatalf("%s: Load = %v, want %s", name, err, RuleMalformed)
-			}
+			t.Run(tc.name, func(t *testing.T) {
+				if count := strings.Count(valid, tc.before); count != 1 {
+					t.Fatalf("key for the test fixture occurs %d times, want 1", count)
+				}
+				bad := strings.Replace(valid, tc.before, tc.after, 1)
+				loaded, err := Load([]byte(bad))
+				if loaded != nil {
+					t.Fatal("Load returned a registry with an invalid key")
+				}
+				violation := requireViolation(t, err, RuleMalformed, "$")
+				path, _, _ := strings.Cut(violation.Detail, ": ")
+				if path != tc.path {
+					t.Fatalf("invalid key reported at %q, want %q", path, tc.path)
+				}
+			})
 		}
 		if _, err := Load(doc); err != nil {
 			t.Fatalf("the unaltered document does not load: %v", err)
@@ -643,12 +670,7 @@ func TestLoad(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = Load(doc)
-		if err == nil {
-			t.Fatal("Load accepted an agent without about")
-		}
-		if rules := rulesOf(t, err); len(rules) != 1 || rules[0] != RuleMissingAbout {
-			t.Fatalf("Load = %v, want %s", err, RuleMissingAbout)
-		}
+		requireViolation(t, err, RuleMissingAbout, "agents[0].about")
 	})
 	t.Run("embedded registry", func(t *testing.T) {
 		if _, err := Load(Embedded()); err != nil {
