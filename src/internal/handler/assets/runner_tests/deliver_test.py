@@ -719,6 +719,14 @@ class TwoStepCancelTest(unittest.TestCase):
         first = world.monitor(cancel=cancel)
         first.sink.drivers["A"] = r.TwoStepDriver(world.reg.channel("A"), first.spy, step, commit)
 
+        real_delivery = first.journal.delivery
+
+        def write_delivery(*args, **kwargs):
+            self.assertEqual(r.load_page_redacted(first.token, CURSOR), {"1"})
+            return real_delivery(*args, **kwargs)
+
+        first.journal.delivery = write_delivery
+
         def after(program):
             if program == "insert":
                 cancel.stop = "token_expired"
@@ -925,6 +933,8 @@ class StopDuringCallTest(unittest.TestCase):
         with self.assertRaises(world.runner.StopSignal):
             mon.page([note(1)])
         self.assertEqual(mon.deliveries(), [(1, "unknown", "A", True)])
+        (delivery,) = [line for line in mon.lines() if line["event"] == "delivery"]
+        self.assertEqual(delivery["channelAnswer"], {"interrupted": True})
         outcomes, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
         self.assertEqual(outcomes, {"1": "unknown"})
         self.assertEqual(journaled, {"1"})
