@@ -89,10 +89,12 @@ def pane_pid(channel, env, secrets=(), drop=(), agent=None):
     if result.exit_code != 0:
         raise ProbeError("the pane PID command exited with %s" % result.exit_code)
     field = spec.get("jsonField")
-    if field:
+    if result.truncated:
+        value = None
+    elif field:
         # The answer may be a list (kitty's ls): any JSON document.
         try:
-            doc = None if result.truncated else json.loads(result.stdout.decode("utf-8"))
+            doc = json.loads(result.stdout.decode("utf-8"))
         except (UnicodeDecodeError, ValueError):
             doc = None
         value = json_path_value(doc, field) if isinstance(doc, (dict, list)) else None

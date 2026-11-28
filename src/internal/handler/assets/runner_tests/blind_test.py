@@ -558,6 +558,7 @@ class PanePIDProbeTest(unittest.TestCase):
                 ("pid one", None, b"1", 0, False, False),
                 ("non-numeric", None, b"42 panes", 0, False, False),
                 ("malformed UTF-8", None, b"42\xff", 0, False, False),
+                ("truncated plain PID", None, b"42", 0, False, True),
                 ("malformed JSON", "pid", b'{"pid":42', 0, False, False),
                 ("scalar JSON", "pid", b"42", 0, False, False),
                 ("absent JSON field", "pid", b'{"other":42}', 0, False, False),
