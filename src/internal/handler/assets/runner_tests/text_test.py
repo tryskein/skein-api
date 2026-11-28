@@ -153,9 +153,13 @@ class NotificationLineTest(unittest.TestCase):
         self.assertIsNotNone(line)
         self.assertLessEqual(_size(line, unit), limit)
         obj = json.loads(line)
+        self.assertEqual(obj["event"], "notification")
         got = obj["notification"]
         for key in self.MANDATORY:
-            self.assertEqual(got[key], event[key], key)
+            if key in event:
+                self.assertEqual(got[key], event[key], key)
+            else:
+                self.assertNotIn(key, got)
         self.assertEqual(got["entity"]["id"], event["entity"]["id"])
         return obj
 
@@ -168,6 +172,22 @@ class NotificationLineTest(unittest.TestCase):
                 self.assertEqual(obj["deliveryCut"][0], "bodyPreview")
                 self.assertEqual(obj["readWith"], "skein_comment_get")
                 self.assertNotIn("truncated", obj["notification"])
+
+    def test_full_event_fits_at_the_byte_limit(self):
+        event = comment(preview="Привет 😀 " * 30)
+        wire = json.dumps({"event": "notification", "notification": event}, ensure_ascii=False,
+                          separators=(",", ":"))
+        limit = _size(wire, "bytes")
+        with_full_body = dict(event, body="This field is outside the poll preview.")
+        obj = self.assert_valid(RUNNER.notification_line(with_full_body, limit, "bytes"), event, limit, "bytes")
+        self.assertEqual(obj["notification"]["bodyPreview"], event["bodyPreview"])
+        self.assertEqual(obj["notification"]["entity"]["title"], event["entity"]["title"])
+        self.assertNotIn("body", obj["notification"])
+        self.assertNotIn("deliveryCut", obj)
+
+        shorter = self.assert_valid(RUNNER.notification_line(event, limit - 1, "bytes"), event, limit - 1, "bytes")
+        self.assertIn("bodyPreview", shorter["deliveryCut"])
+        self.assertNotEqual(shorter["notification"]["bodyPreview"], event["bodyPreview"])
 
     def test_preview_is_cut_before_summary_and_summary_before_the_rest(self):
         event = self.unicode_event(preview_len=600)
@@ -195,6 +215,22 @@ class NotificationLineTest(unittest.TestCase):
         self.assertNotIn("bodyPreview", obj["notification"])
         self.assertEqual(obj["notification"]["summary"], "")
 
+    def test_only_the_long_entity_title_is_dropped_when_it_makes_the_event_fit(self):
+        entity = {"type": "issue", "id": "zz-77"}
+        event = {"id": 42, "type": "issue.status_changed", "entity": dict(entity, title="Long title " * 60),
+                 "oldValue": "Было", "actorSessionId": "sess-1"}
+        without_title = dict(event, entity=entity)
+        wire = json.dumps({"event": "notification", "notification": without_title, "deliveryCut": ["entity.title"]},
+                          ensure_ascii=False, separators=(",", ":"))
+        limit = _size(wire, "bytes")
+        obj = self.assert_valid(RUNNER.notification_line(event, limit, "bytes"), event, limit, "bytes")
+        self.assertNotIn("title", obj["notification"]["entity"])
+        self.assertEqual(obj["notification"]["oldValue"], "Было")
+        self.assertEqual(obj["deliveryCut"], ["entity.title"])
+        self.assertNotIn("readWith", obj)
+        tighter = self.assert_valid(RUNNER.notification_line(event, limit - 1, "bytes"), event, limit - 1, "bytes")
+        self.assertNotIn("title", tighter["notification"]["entity"])
+
     def test_line_breaking_and_terminal_characters_are_escaped(self):
         unsafe = ["\u2028", "\u2029", "\u0085", "\u009b", "\u007f", "\u061c", "\u200e", "\u200f",
                   "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068",
@@ -210,19 +246,21 @@ class NotificationLineTest(unittest.TestCase):
     def test_minimal_form_just_under_the_limit_is_delivered(self):
         event = self.unicode_event(preview_len=800)
         event["entity"] = {"type": "issue", "id": "i" * 200, "title": "A task"}
+        event["actorSessionId"] = "session-" + "д😀" * 120
         mandatory = {"id": event["id"], "type": event["type"],
                      "entity": {"type": "issue", "id": event["entity"]["id"]},
                      "commentId": event["commentId"], "actorSessionId": event["actorSessionId"]}
         # The minimal form of US-10: the mandatory fields and a compact cut mark.
         smallest = json.dumps({"event": "notification", "notification": mandatory, "deliveryCut": True},
                               ensure_ascii=False, separators=(",", ":"))
-        limit = len(smallest) + 5
-        line = RUNNER.notification_line(event, limit)
-        self.assertIsNotNone(line)
-        self.assertLessEqual(len(line), limit)
-        obj = json.loads(line)
-        self.assertEqual(obj["notification"], mandatory)
-        self.assertTrue(obj["deliveryCut"])
+        for unit in ("chars", "bytes", "utf16"):
+            with self.subTest(unit=unit):
+                limit = _size(smallest, unit)
+                obj = self.assert_valid(RUNNER.notification_line(event, limit, unit), event, limit, unit)
+                for key, expected in mandatory.items():
+                    self.assertEqual(obj["notification"][key], expected)
+                self.assertIs(obj["deliveryCut"], True)
+                self.assertIsNone(RUNNER.notification_line(event, limit - 1, unit))
 
     def test_plain_minimal_form_just_under_the_limit_is_delivered(self):
         event = comment(preview="p" * 800)
