@@ -315,8 +315,7 @@ class LoaderServer(ThreadingHTTPServer):
 
 
 class PushServer(ThreadingHTTPServer):
-    """A poll server that answers empty pages until the test pushes
-    notifications; each pushed notification is answered once per poll queue."""
+    """A poll server that serves pushed notifications by each runner's cursor."""
 
     daemon_threads = True
 
@@ -324,21 +323,24 @@ class PushServer(ThreadingHTTPServer):
         super().__init__(("127.0.0.1", 0), _ScriptedHandler)
         self.requests = []
         self.lock = threading.Lock()
-        self.pending = []
+        self.notifications = []
         self.next_id = 100
         self.respond = self._respond
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     def _respond(self, h, qs):
+        # A first poll may race with the test's first push after monitor_started.
+        # Give that poll the fixture's history so either ordering sees the push.
+        since_id = int(qs.get("since_id", ["0"])[0])
         with self.lock:
-            notes, self.pending = self.pending, []
-        h.send_json(200, {"notifications": notes,
-                          "cursor": {"ts": "2026-01-01T00:00:00Z", "id": self.next_id}})
+            notes = [note for note in self.notifications if note["id"] > since_id]
+            cursor_id = self.next_id
+        h.send_json(200, {"notifications": notes, "cursor": {"ts": "2026-01-01T00:00:00Z", "id": cursor_id}})
 
     def push(self):
         with self.lock:
             self.next_id += 1
-            self.pending.append({"id": self.next_id, "type": "comment.created", "issueId": ROOT})
+            self.notifications.append({"id": self.next_id, "type": "comment.created", "issueId": ROOT})
             return self.next_id
 
     def url(self):
