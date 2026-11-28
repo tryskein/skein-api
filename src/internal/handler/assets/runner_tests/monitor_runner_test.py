@@ -396,6 +396,26 @@ class FakeTime:
             raise StopRun()
 
 
+class RequestLimitTime(FakeTime):
+    """Let each real executor reach the fixture before advancing its deadline."""
+
+    def __init__(self, entered, **kwargs):
+        super().__init__(**kwargs)
+        self.entered = entered
+        self.next_entry = entered() + 1
+
+    def sleep(self, seconds):
+        if seconds < 0.1 and self.entered() < self.next_entry:
+            deadline = time.monotonic() + 10
+            while self.entered() < self.next_entry:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("executor %d did not reach the request fixture" % self.next_entry)
+                _real_sleep(0.01)
+        elif seconds >= 0.1:
+            self.next_entry = self.entered() + 1
+        super().sleep(seconds)
+
+
 class FakeRandom:
     def __init__(self, value):
         self.value = value
@@ -644,7 +664,8 @@ class RequestLimitTest(unittest.TestCase):
                 "SKEIN_TEST_DNS_LOG": dns_log}
         with runner_env("http://127.0.0.1:9", site):
             budget = 6 * (self.LIMIT + self.CEILING)
-            rc, lines = run_in_process(mod, FakeTime(budget=budget, on_sleep=on_sleep, on_budget=on_budget))
+            clock = RequestLimitTime(lambda: len(pids()), budget=budget, on_sleep=on_sleep, on_budget=on_budget)
+            rc, _ = run_in_process(mod, clock)
         self.assertIsNone(rc)
         self.assertGreaterEqual(len(snapshot["pids"]), 5, "resolver entered %d times" % len(snapshot["pids"]))
         self.assertEqual(len(set(snapshot["pids"])), len(snapshot["pids"]), "an executor was reused after its limit")
@@ -739,7 +760,8 @@ class RequestLimitTest(unittest.TestCase):
         try:
             mod = load_runner(poll_sec=1, ceiling_sec=self.CEILING, limit_sec=self.LIMIT, stall_sec=600)
             with runner_env("http://127.0.0.1:%d" % lsock.getsockname()[1]):
-                rc, _ = run_in_process(mod, FakeTime(budget=6 * (self.LIMIT + self.CEILING)))
+                clock = RequestLimitTime(lambda: stats["accepted"], budget=6 * (self.LIMIT + self.CEILING))
+                rc, _ = run_in_process(mod, clock)
             self.assertIsNone(rc)
             self.assertGreaterEqual(stats["accepted"], 5)
             self.assertLessEqual(stats["max_open"], 2)
