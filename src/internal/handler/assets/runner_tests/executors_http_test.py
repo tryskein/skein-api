@@ -127,7 +127,7 @@ class World(object):
         self.runner = harness.load_runner(registry=base64.b64encode(json.dumps(registry).encode()).decode())
         self.reg = self.runner.load_registry()
 
-    def monitor(self, channel="H", fallbacks=(), idle=None):
+    def monitor(self, channel="H", fallbacks=(), idle=None, captures=None):
         token_dir = os.path.join(self.root, "tok")
         if not os.path.isdir(token_dir):
             os.mkdir(token_dir, 0o700)
@@ -137,6 +137,8 @@ class World(object):
         os.chmod(token, 0o600)
         identity = {"process": None, "addresses": [{"channel": channel, "value": SESSION, "qualifiers": []}],
                     "inherited": [], "terminal": None}
+        if captures is not None:
+            identity["captures"] = captures
         doc = {"method": "detached", "channel": channel, "fallbacks": list(fallbacks), "identity": identity,
                "preflightId": 1}
         r = self.runner
@@ -420,6 +422,29 @@ def checked_channel():
                           "command": {"argv": ["chan-q", "check", "{env:Q_ID}"], "capture": ["id"],
                                       "results": [{"match": {"exitCode": 0}, "result": "same"}]}},
             "address": {"env": "Q_ID"}, "binaries": {"linux": ["chan-q"], "macos": ["chan-q"]}}
+
+
+class SavedCaptureTest(unittest.TestCase):
+    def test_a_saved_object_still_addresses_the_same_session(self):
+        channel = checked_channel()
+        channel["addressee"]["command"]["capture"] = ["metadata"]
+        world = World(self, [channel])
+        world.env["Q_ID"] = SESSION
+        program = fake_channel.FakeProgram(world.bin, "chan-q")
+        program.respond([{"exit": 0, "stdout": '{"metadata": {"revision": 7, "active": true}}'}])
+        # This is the compact value saved by preflight in the working result.
+        captures = {"Q": [["metadata", {"json": '{"active":true,"revision":7}'}]]}
+        mon = world.monitor(channel="Q", captures=captures)
+
+        mon.page([note(1)])
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "queued")])
+
+        program.respond([{"exit": 0, "stdout": '{"metadata": {"revision": 8, "active": true}}'}])
+        mon.page([note(2)], cursor={"ts": "2026-01-01T00:00:01Z", "id": 2})
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "queued"), (2, "unknown")])
+        self.assertEqual(len(mon.degraded("addressee_changed")), 1)
+        self.assertEqual([call["argv"] for call in program.calls() if call["argv"][:1] == ["send"]],
+                         [["send", SESSION]])
 
 
 class KeyOutOfEveryCheckTest(unittest.TestCase):
