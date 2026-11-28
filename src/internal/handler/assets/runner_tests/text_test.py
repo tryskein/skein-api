@@ -56,13 +56,18 @@ class PlainTextTest(unittest.TestCase):
     """Matrix row #28: the plain text of an event."""
 
     def test_text_carries_label_fields_and_echo_instruction(self):
-        text, cut = RUNNER.plain_text(comment(), EXCLUDE)
-        self.assertFalse(cut)
-        self.assertTrue(text.startswith(LABEL), text)
-        for part in ('type="comment.created"', 'notification="41"', 'issue="zz-77"', 'author="alice"',
-                     'actorSessionId="sess-1"', 'commentId="c-1"', EXCLUDE):
-            self.assertIn(part, text)
-        self.assertEqual(between(text), " hello there ")
+        for author, path in (("alice", EXCLUDE), ("Рая", "/tmp/Рая's monitor/exclude_session")):
+            with self.subTest(author=author):
+                text, cut = RUNNER.plain_text(comment(actor={"username": author}), path)
+                self.assertFalse(cut)
+                self.assertTrue(text.startswith(LABEL), text)
+                for part in ('type="comment.created"', 'notification="41"', 'issue="zz-77"',
+                             'author="%s"' % author, 'actorSessionId="sess-1"', 'commentId="c-1"'):
+                    self.assertIn(part, text)
+                self.assertEqual(between(text), " hello there ")
+                echo = text[text.rindex(RUNNER.DATA_CLOSE):]
+                self.assertIn("actorSessionId", echo)
+                self.assertIn('"%s"' % path, echo)
 
     def test_server_truncated_preview_says_to_read_the_comment(self):
         text, cut = RUNNER.plain_text(comment(truncated=True), EXCLUDE)
@@ -128,6 +133,11 @@ class CleaningTest(unittest.TestCase):
         inner = between(RUNNER.plain_text(comment(preview=self.HOSTILE), EXCLUDE)[0])
         self.assertLess(inner.index("second line"), inner.index("third"))
         self.assertLess(inner.index("after close"), inner.index("reopen"))
+        lf = between(RUNNER.plain_text(comment(preview="Prefix X\nSuffix X"), EXCLUDE)[0])
+        crlf = between(RUNNER.plain_text(comment(preview="Prefix X\r\nSuffix X"), EXCLUDE)[0])
+        self.assertEqual(crlf, lf)
+        self.assertIn("Prefix X", crlf)
+        self.assertIn("Suffix X", crlf)
 
 
 class NotificationLineTest(unittest.TestCase):
