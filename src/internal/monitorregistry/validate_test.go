@@ -986,12 +986,14 @@ func TestValidate_EnvPatternSubset(t *testing.T) {
 		`[a-z]{1000}`,
 		`r{3,}?`,
 		`\-{1,2}`,
+		`x [ ~]~\]\}`,
 	}
 	refused := []string{
 		`\d+`, "^abc$", `a\z`, "[[:alpha:]]+", "a{,3}", "(?i)abc", "[a&&b]", "a{2", "(ab", "x{1001}", "é",
 		"a\x00z", `ab\`, `ab)`, `[]ab]`, `[^]ab]`, `[a-z`, "[a\x00z]", `[\d]`, `[a~~z]`,
 		`a{00001}`, `a{zero}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`,
 		`a|+b`, `a({2})`, `a+{2}`, `a{2}+`, `[z-a]`,
+		"x\x1fy", "x\x7fy", "[x\x1f]", "[x\x7f]", `a]`, `a}`,
 	}
 	for _, p := range accepted {
 		r := validRegistry()
@@ -1651,7 +1653,7 @@ func TestValidate_AVariableIsComparedOnlyByAChecks(t *testing.T) {
 // request is a literal of printable ASCII: no placeholder (no variable, no
 // secret), no line break, no padding.
 func TestValidate_AUserAgentIsALiteralHeaderValue(t *testing.T) {
-	for _, ua := range []string{"skein-monitor/1 (agent)", strings.Repeat("a", 200)} {
+	for _, ua := range []string{"skein-monitor/1 (agent)", strings.Repeat("a", 200), "a b~"} {
 		r := validRegistry()
 		httpHost(r)
 		r.Channels[1].Executor.HTTP.UserAgent = ua
@@ -1659,12 +1661,45 @@ func TestValidate_AUserAgentIsALiteralHeaderValue(t *testing.T) {
 			t.Fatalf("a literal User-Agent was refused: %v", err)
 		}
 	}
-	for _, ua := range []string{"{env:HOST_KEY}", "a\r\nX-Injected: 1", " padded", "café", strings.Repeat("a", 201)} {
+	for _, ua := range []string{"{env:HOST_KEY}", "a\r\nX-Injected: 1", " padded", "café", strings.Repeat("a", 201),
+		"\x1fa", "a\x1fb", "a\x7fb",
+	} {
 		r := validRegistry()
 		httpHost(r)
 		r.Channels[1].Executor.HTTP.UserAgent = ua
 		requireViolation(t, r.Validate(), RuleInvalid, "channels[1].executor.http.userAgent")
 	}
+}
+
+func TestValidate_EachConditionCanMakeAnAlternativeNonempty(t *testing.T) {
+	setting := SettingCondition{Path: "~/.alpha/settings.json", Format: SettingJSON, Key: "enabled", Equals: json.RawMessage("true")}
+	alternatives := []struct {
+		name string
+		alt  Conditions
+	}{
+		{"environment variable", Conditions{Env: []EnvCondition{{Name: "ALPHA_THREAD"}}}},
+		{"negated environment variable", Conditions{EnvNot: []EnvCondition{{Name: "ALPHA_THREAD", Equals: strp("off")}}}},
+		{"absent environment variable", Conditions{EnvAbsent: []string{"ALPHA_THREAD"}}},
+		{"setting", Conditions{Settings: []SettingCondition{setting}}},
+		{"negated setting", Conditions{SettingsNot: []SettingCondition{setting}}},
+		{"program", Conditions{Programs: []string{"alpha"}}},
+		{"platform", Conditions{Platform: PlatformPosix}},
+	}
+	for _, tc := range alternatives {
+		t.Run(tc.name, func(t *testing.T) {
+			r := validRegistry()
+			r.Agents[0].Methods[0].Conditions.AnyOf = []Conditions{{Platform: PlatformWindows}, tc.alt}
+			if err := r.Validate(); err != nil {
+				t.Fatalf("the alternative was refused: %v", err)
+			}
+		})
+	}
+}
+
+func TestValidate_ConditionProgramsMustBeLiteralNames(t *testing.T) {
+	r := validRegistry()
+	r.Agents[0].Methods[0].Conditions.Programs = []string{"alpha", "dir/helper"}
+	requireViolation(t, r.Validate(), RuleInvalid, "agents[0].methods[0].conditions.programs[1]")
 }
 
 // TestValidate_RejectsAURLOutOfItsRules — the authority is read by the
