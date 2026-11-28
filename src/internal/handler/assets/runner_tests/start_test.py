@@ -42,6 +42,9 @@ REGISTRY = {
         {"id": "three-lines", "process": {"executables": ["three-lines"]}, "methods": [
             {"kind": "exit-on-event", "conditions": {}, "instruction": "INSTR-exit",
              "limits": {"batch": {"max": 3, "unit": "lines"}}}]},
+        {"id": "one-line", "process": {"executables": ["one-line"]}, "methods": [
+            {"kind": "exit-on-event", "conditions": {}, "instruction": "INSTR-exit",
+             "limits": {"batch": {"max": 1, "unit": "lines"}}}]},
     ],
     "channels": [],
     "shells": {"source": "test", "names": ["sh", "bash"]},
@@ -453,8 +456,11 @@ class StaleResultTest(unittest.TestCase):
             return box.start(pre["preflightId"], SKEIN_MONITOR_CHANNEL="journal")
 
         def journal_dir_unavailable(box, pre):
-            os.chmod(os.path.join(box.state_home, "skein-monitor", "journal"), 0o755)
-            return box.start(pre["preflightId"])
+            path = os.path.join(box.state_home, "skein-monitor", "journal")
+            os.chmod(path, 0o755)
+            code, lines = box.start(pre["preflightId"])
+            self.assertIn(path, lines[0]["action"])
+            return code, lines
 
         def journal_dir_has_no_home(box, pre):
             return box.start(pre["preflightId"], HOME=None, XDG_STATE_HOME=None)
@@ -707,6 +713,18 @@ class ForegroundStartTest(unittest.TestCase):
         self.assertTrue(err.getvalue().strip())
         self.assertFalse(box.lock_busy())
         self.assertTrue(os.path.exists(box.token))
+
+    def test_exit_on_event_keeps_room_for_the_stop_before_announcing(self):
+        box = Box(self, lambda h, qs: h.send_json(401, {}))
+        pre = box.preflight(SKEIN_CLIENT="one-line")
+        self.assertEqual(pre["method"], "exit-on-event")
+        code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="one-line")
+
+        self.assertEqual((code, [line["event"] for line in lines]), (0, ["closed"]))
+        self.assertEqual(lines[0]["reason"], "token_expired")
+        self.assertEqual(lines[0]["status"], 401)
+        (started,) = [line for line in box.journal_lines() if line["event"] == "monitor_started"]
+        self.assertEqual(started["preflightId"], pre["preflightId"])
 
     def test_a_refusal_during_the_early_start_produces_one_stop(self):
         for failure, reason, exit_code in ((RUNNER.StopSignal(), "stopped", 0),

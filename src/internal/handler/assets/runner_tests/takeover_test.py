@@ -327,6 +327,33 @@ class TakeoverTest(unittest.TestCase):
         self.assertFalse(world.request_file())
         self.assertTrue(os.path.exists(world.token))
 
+    def test_a_failing_successor_preserves_a_newer_takeover_request(self):
+        world = World(self)
+        old = world.old_runner()
+        self.assertEqual(world.preflight(), 2)
+        r = world.runner
+        real_wait = r.wait_runner_lock
+
+        def wait_after_new_preflight(*args):
+            # The first successor asked for the lock. A new preflight
+            # supersedes its result before it acquires the lock.
+            self.assertEqual(world.preflight(), 3)
+            old.release()
+            return real_wait(*args)
+
+        start = Start(world, 2)
+        self.addCleanup(start.held.release)
+        with mock.patch.object(r, "wait_runner_lock", side_effect=wait_after_new_preflight):
+            start.run()
+        self.assertEqual(start.reason(), "config_invalid")
+        latest = r.request_takeover(world.token, 3)
+        start.held.failed(r.Stop("config_invalid"))
+
+        self.assertTrue(r.takeover_requested(world.token, 1))
+        current = r.load_takeover(world.token)
+        self.assertEqual(current["id"], latest)
+        self.assertEqual(current["preflightId"], 3)
+
     def test_the_owner_ending_on_its_own_leaves_its_result(self):
         world = World(self)
         old = world.old_runner()
