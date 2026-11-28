@@ -717,6 +717,23 @@ class ForegroundStartTest(unittest.TestCase):
         self.assertEqual(lines[1]["notification"]["id"], 3)
         self.assertEqual(lines[-1]["reason"], "delivered")
 
+    def test_exit_on_event_uses_the_exclusion_file_before_sending(self):
+        page = event_page(2)
+        own = dict(event_page(1)["notifications"][0], actorSessionId="current-session")
+        page["notifications"].insert(0, own)
+        box = Box(self, lambda handler, _: handler.send_json(200, page))
+        extra = {"SKEIN_CLIENT": "three-lines", "SKEIN_EXCLUDE_SESSION": "mint-session"}
+        pre = box.preflight(**extra)
+        with open(RUNNER.exclude_file_path(box.token), "w") as fh:
+            fh.write("current-session")
+
+        code, lines = box.start(pre["preflightId"], **extra)
+        self.assertEqual((code, [line["event"] for line in lines]), (0, ["monitor_started", "notification", "paused"]))
+        self.assertEqual(lines[1]["notification"]["id"], 2)
+        deliveries = [line for line in box.journal_lines() if line["event"] == "delivery"]
+        self.assertEqual({line["notificationId"]: line["status"] for line in deliveries},
+                         {1: "own-echo", 2: "printed"})
+
     def test_an_unexpected_poll_failure_pauses_the_working_result(self):
         box = Box(self)
         pre = box.preflight(SKEIN_CLIENT="streamer")
@@ -734,9 +751,11 @@ class ForegroundStartTest(unittest.TestCase):
         box = Box(self, lambda h, qs: h.send_json(401, {}))
         pre = box.preflight(SKEIN_CLIENT="one-line")
         self.assertEqual(pre["method"], "exit-on-event")
-        code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="one-line")
+        with mock.patch.object(RUNNER, "mark_announced", wraps=RUNNER.mark_announced) as mark:
+            code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="one-line")
 
         self.assertEqual((code, [line["event"] for line in lines]), (0, ["closed"]))
+        mark.assert_not_called()
         self.assertEqual(lines[0]["reason"], "token_expired")
         self.assertEqual(lines[0]["status"], 401)
         (started,) = [line for line in box.journal_lines() if line["event"] == "monitor_started"]
