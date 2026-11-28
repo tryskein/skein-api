@@ -279,9 +279,13 @@ class StarterInPrepareModeTest(unittest.TestCase):
             script = fh.read().replace("__SKEIN_STARTER__", json.dumps(STARTER), 1)
         out = io.StringIO()
         code = 0
-        # No server address: the starter refuses before any download.
+        # No server address: the starter refuses before any download. The
+        # interpreter is the lowest one prepare on Windows accepts (R-9:
+        # 3.12.4), so its own version check passes on any interpreter that
+        # runs this file and the refusal is the starter's.
         with mock.patch.dict(os.environ, {"SKEIN_TOKEN_DIR": token_dir, "SKEIN_PUBLIC_URL": "",
                                           "SKEIN_LOADER_SHA256": "ab" * 32}), \
+                mock.patch.object(sys, "version_info", (3, 12, 4, "final", 0)), \
                 mock.patch.object(sys, "stdout", out):
             try:
                 exec(compile(script, "prepare", "exec"), {"__name__": "__main__"})
