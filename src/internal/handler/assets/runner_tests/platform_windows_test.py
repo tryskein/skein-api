@@ -310,13 +310,16 @@ class RunnerRereadsByTheCriterionTest(unittest.TestCase):
                     return native_open(path, data)
 
                 with world.active(RUNNER.__dict__), mock.patch.object(world.fake, "open", open_handle), \
-                        mock.patch.object(RUNNER, "_stopping", False):
+                        mock.patch.object(RUNNER, "_stopping", False), \
+                        mock.patch.object(os, "read", wraps=os.read) as read_bytes:
                     with self.assertRaises(RUNNER.Stop) as ctx:
                         RUNNER.read_token_once(world.token)
                 self.assertEqual(ctx.exception.reason, reason)
                 self.assertIs(ctx.exception.delete_token, delete)
-                if case not in ("invalid UTF-8", "whitespace only"):
-                    self.assertEqual(world.crt.handles, {})
+                if case in ("invalid UTF-8", "whitespace only"):
+                    self.assertGreater(read_bytes.call_count, 0)
+                else:
+                    read_bytes.assert_not_called()
 
     def test_the_takeover_request_is_read_by_the_criterion(self):
         world = WindowsWorld(self)

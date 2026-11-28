@@ -547,10 +547,11 @@ class JournalMethodTest(unittest.TestCase):
         self.assertEqual(lines[-1]["reason"], "token_expired")
         self.assertEqual(box.server.requests[-1].get("since_id"), ["2"])
         own, other = [line for line in box.journal_lines() if line["event"] == "delivery"]
-        self.assertEqual((own["event"], own["notificationId"], own["status"], own["method"], own["channel"]),
-                         ("delivery", 1, "own-echo", "journal", None))
-        self.assertEqual((other["event"], other["notificationId"], other["status"], other["method"],
-                          other["channel"]), ("delivery", 2, "journal", "journal", None))
+        self.assertEqual((own["notificationId"], own["status"], own["method"]), (1, "own-echo", "journal"))
+        self.assertEqual((other["notificationId"], other["status"], other["method"]), (2, "journal", "journal"))
+        # Preflight chose journal-only delivery, so there is no channel.
+        self.assertIsNone(own["channel"])
+        self.assertIsNone(other["channel"])
         self.assertEqual(other["bodyPreview"], "hi")
 
     def test_misconfigured_is_the_broken_bootstrap_only(self):
