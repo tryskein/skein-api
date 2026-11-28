@@ -600,6 +600,43 @@ class AddresseeCheckTest(unittest.TestCase):
         mon.page([note(1)])
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A")])
 
+    def test_a_root_process_requires_a_complete_saved_life(self):
+        channel = chan("A", "chan-a")
+        channel["addressee"]["rootLife"] = {"pidEnv": "ROOT_PID", "startEnv": "ROOT_START", "bootIdEnv": "ROOT_BOOT"}
+        complete = {"ROOT_PID": "42", "ROOT_START": "100", "ROOT_BOOT": "boot-1"}
+        for field, replacement in (("ROOT_PID", None), ("ROOT_PID", "invalid"),
+                                   ("ROOT_START", None), ("ROOT_BOOT", None)):
+            with self.subTest(field=field, replacement=replacement):
+                saved = dict(complete)
+                if replacement is None:
+                    del saved[field]
+                else:
+                    saved[field] = replacement
+                world = World(self, [channel])
+                world.env.update(saved)
+                identity = dict(ADDRESS, addresses=[{"channel": "A", "value": "addr-1",
+                                                     "qualifiers": list(saved.items())}])
+                mon = world.monitor(identity=identity, fallbacks=())
+                with mock.patch.object(world.runner.PosixPlatform, "process_info") as inspect_process:
+                    mon.page([note(1)])
+                inspect_process.assert_not_called()
+                self.assertEqual(world.prog("chan-a").calls(), [])
+                self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "unknown")])
+                self.assertEqual(len(mon.degraded("addressee_changed")), 1)
+
+        world = World(self, [channel])
+        world.env.update(complete)
+        identity = dict(ADDRESS, addresses=[{"channel": "A", "value": "addr-1",
+                                             "qualifiers": list(complete.items())}])
+        mon = world.monitor(identity=identity, fallbacks=())
+        refused = world.runner.PlatformRefusal("unreadable", "/proc/42/stat")
+        with mock.patch.object(world.runner.PosixPlatform, "process_info", side_effect=refused) as inspect_process:
+            mon.page([note(1)])
+        inspect_process.assert_called_once_with(42)
+        self.assertEqual(world.prog("chan-a").calls(), [])
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "unknown")])
+        self.assertEqual(len(mon.degraded("addressee_changed")), 1)
+
     def test_session_not_found_before_acceptance_is_a_refusal(self):
         world = World(self, two_channels())
         world.prog("chan-a").respond([{"exit": 5, "stdout": {"error": "session_not_found"}}])
