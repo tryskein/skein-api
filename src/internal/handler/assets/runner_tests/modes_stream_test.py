@@ -155,7 +155,7 @@ class LimitsTest(unittest.TestCase):
     def test_service_lines_keep_to_the_line_limit(self):
         box = Box(self)
         bare = {"event": "degraded", "cause": "poll_failing"}
-        line = dict(bare, preflightId=17, issue="sk-12345678", action="Привет 😀")
+        line = dict(bare, preflightId=17, issue=ISSUE, action="Привет 😀")
         shortened = dict(line, action=SEE_JOURNAL)
         shapes = ((line, line["action"]), (shortened, SEE_JOURNAL), (bare, None))
         for shape, action in shapes:
