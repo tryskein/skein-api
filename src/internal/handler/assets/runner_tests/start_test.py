@@ -383,6 +383,7 @@ class AnnouncedTest(unittest.TestCase):
         # Printed in full: the next start is short.
         with mock.patch.object(RUNNER, "save_preflight", wraps=RUNNER.save_preflight) as save:
             code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
+            RUNNER.mark_announced(box.token, pre["preflightId"])
         self.assertEqual(lines[0], {"event": "monitor_started", "preflightId": pre["preflightId"],
                                     "method": "exit-on-event", "channel": "stdout"})
         save.assert_not_called()
