@@ -151,6 +151,10 @@ class PrivateCriterionTest(unittest.TestCase):
     def test_refusals_and_passes(self):
         refuse = RUNNER.private_refusal
         io_flags = fs.OBJECT_INHERIT | fs.CONTAINER_INHERIT | fs.INHERIT_ONLY
+        deny = (fs.DENY, 0, fs.FILE_ALL_ACCESS, fs.USERS)
+        creator_owner = (fs.ALLOW, io_flags, fs.FILE_ALL_ACCESS, fs.CREATOR_OWNER)
+        # SYSTEM_AUDIT_ACE_TYPE is neither an allow nor a deny ACE.
+        audit = (2, 0, fs.FILE_GENERIC_READ, ME)
         cases = [
             ("a read-only allow ACE of another account on the directory",
              private_dir_view([FOREIGN_READ]), True, "open_to_others"),
@@ -163,12 +167,18 @@ class PrivateCriterionTest(unittest.TestCase):
              "symlink"),
             ("Creator Owner applying to the directory itself",
              private_dir_view([(fs.ALLOW, 0, fs.FILE_ALL_ACCESS, fs.CREATOR_OWNER)]), True, "open_to_others"),
-            ("Creator Owner inherit-only", private_dir_view([(fs.ALLOW, io_flags, fs.FILE_ALL_ACCESS,
-                                                               fs.CREATOR_OWNER)]), True, None),
+            ("Creator Owner inherit-only", private_dir_view([creator_owner]), True, None),
             ("the user, SYSTEM and the administrators", private_dir_view(), True, None),
             ("a file of the user, SYSTEM and the administrators", private_file_view(), False, None),
-            ("a deny ACE of another account", private_dir_view([(fs.DENY, 0, fs.FILE_ALL_ACCESS, fs.USERS)]),
-             True, None),
+            ("a deny ACE of another account", private_dir_view([deny]), True, None),
+            ("a foreign allow ACE after a deny ACE", private_dir_view([deny, FOREIGN_READ]), True,
+             "open_to_others"),
+            ("a foreign allow ACE after trusted ACEs",
+             fs.View(owner=ME, dacl=fs.private_dacl() + [FOREIGN_READ], protected=True), True,
+             "open_to_others"),
+            ("a foreign allow ACE after inherit-only Creator Owner", private_dir_view([creator_owner, FOREIGN_READ]),
+             True, "open_to_others"),
+            ("an ACE other than allow or deny", private_dir_view([audit]), True, "open_to_others"),
             # The owner may open it to others whatever the DACL says.
             ("a private DACL with another account as owner",
              fs.View(owner=fs.USERS, dacl=fs.private_dacl(), protected=True), True, "foreign_owner"),
@@ -261,10 +271,13 @@ class RunnerRereadsByTheCriterionTest(unittest.TestCase):
         self.assertEqual(ctx.exception.reason, "token_file_insecure")
 
     def test_the_runner_reads_a_private_token(self):
-        world = WindowsWorld(self)
-        with world.active(RUNNER.__dict__):
-            self.assertEqual(RUNNER.read_token_once(world.token), "skm_" + "A" * 43)
-        self.assertEqual(len(world.reads()), 1)
+        for prefix in ("", "\\\\?\\"):
+            with self.subTest(final_path_prefix=prefix):
+                world = WindowsWorld(self)
+                world.fake.views[world.token].final = prefix + world.token
+                with world.active(RUNNER.__dict__):
+                    self.assertEqual(RUNNER.read_token_once(world.token), "skm_" + "A" * 43)
+                self.assertEqual(len(world.reads()), 1)
 
     def test_the_takeover_request_is_read_by_the_criterion(self):
         world = WindowsWorld(self)
