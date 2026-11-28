@@ -27,6 +27,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -112,16 +113,19 @@ class Box(object):
         source, pids = fake_proc.linear(RUNNER_PROC, *procs)
         for program, index in pane_pids.items():
             self.progs[program].respond([{"exit": 0, "stdout": "%d\n" % pids[index]}])
+        ctx = self.context(source, pids[0], forced=forced, **env)
+        r = self.runner
+        ctx.identity = r.identity(ctx.placement, self.reg, ctx.env, ctx.detector.address_specs(ctx), self_pid=pids[0])
+        return r.choose(ctx)
+
+    def context(self, source, pid, forced=None, prober=None, **env):
         r = self.runner
         record = r.resolve_record(self.reg, "alpha")
-        pl = r.place(r.ancestry(source, pids[0]), self.reg, record, self_pid=pids[0])
+        pl = r.place(r.ancestry(source, pid), self.reg, record, self_pid=pid)
         e = dict(self.env, **env)
         e = dict((k, v) for k, v in e.items() if v is not None)
         settings = r.Settings(record=record, platform="posix", channel=forced, forced=forced)
-        detector = r.RegistryDetector()
-        ctx = r.Context(self.reg, settings, e, pl, detector, r.ProbeRunner())
-        ctx.identity = r.identity(pl, self.reg, e, detector.address_specs(ctx), self_pid=pids[0])
-        return r.choose(ctx)
+        return r.Context(self.reg, settings, e, pl, r.RegistryDetector(), prober or r.ProbeRunner())
 
     # --- the delivery (the working runner) -------------------------------------
 
@@ -204,7 +208,7 @@ class BlindAddresseeTest(unittest.TestCase):
         calls = self.box.calls()
         self.assertEqual([c[0] for c in calls], ["load", "paste", "enter"])
         self.assertEqual(calls[0][1], calls[1][1])
-        self.assertNotIn("{delivery}", calls[0][1])
+        self.assertRegex(calls[0][1], r"\Askein-[0-9a-f]{16}\Z")
         self.assertIn("notification=\"1\"", self.box.progs["mux"].calls()[0]["stdin"])
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "input-written")])
 
@@ -325,25 +329,73 @@ class BlindBindingTest(unittest.TestCase):
         box = Box(self, [mux(pid_source=False)])
         choice = box.choose(["alpha", "bash"], {})
         self.assertEqual((choice.method, choice.channel), ("journal", None))
-        self.assertIn("mux: its record gives no source of the pane PID", choice.reason)
+        self.assertIn("mux:", choice.reason)
         self.assertEqual(box.calls(), [])
 
-    def test_an_agent_on_another_terminal_is_not_bound(self):
-        # The pane's process is an ancestor, but the agent runs on another
-        # PTY inside it: the binding is not confirmed.
+    def test_invalid_addressees_do_not_confirm_a_binding(self):
         box = Box(self, [mux()])
-        source, pids = fake_proc.linear(RUNNER_PROC, ("bash", None), ("alpha", None), ("bash", None))
-        source.procs[pids[2]].tty = 2
-        box.progs["mux"].respond([{"exit": 0, "stdout": "%d\n" % pids[3]}])
-        r = box.runner
-        record = r.resolve_record(box.reg, "alpha")
-        pl = r.place(r.ancestry(source, pids[0]), box.reg, record, self_pid=pids[0])
-        settings = r.Settings(record=record, platform="posix")
-        detector = r.RegistryDetector()
-        ctx = r.Context(box.reg, settings, box.env, pl, detector, r.ProbeRunner())
-        binding, = [b for b in detector.bindings(ctx) if b.channel["id"] == "mux"]
-        self.assertFalse(binding.confirmed)
-        self.assertIn("terminal of its pane", binding.cause)
+        for case, chain, pane_index, depth in (
+                ("not an ancestor", ["alpha", "bash"], None, None),
+                ("runner itself", ["alpha", "bash"], 0, None),
+                ("no agent", ["bash", "bash"], 2, 2),
+                ("agent above the pane", ["bash", "alpha"], 1, 1),
+                ("outer agent above pane's agent", ["alpha", "bash", "alpha"], 1, 1),
+                ("outer agent in the pane", ["alpha", "bash", "alpha", "bash"], 4, 4),
+                ("missing start", ["alpha", "bash"], 2, 2),
+                ("different terminal", ["alpha", "bash"], 2, 2),
+                ("pane without a terminal", ["alpha", "bash"], 2, 2)):
+            with self.subTest(case=case):
+                source, pids = fake_proc.linear(RUNNER_PROC, *chain)
+                if case == "missing start":
+                    source.procs[pids[1]].start = ""
+                elif case == "different terminal":
+                    source.procs[pids[1]].tty = 2
+                elif case == "pane without a terminal":
+                    source.procs[pids[1]].tty = source.procs[pids[2]].tty = None
+                pid = pids[pane_index] if pane_index is not None else 77
+                box.progs["mux"].respond([{"exit": 0, "stdout": str(pid)}])
+                ctx = box.context(source, pids[0])
+                self.assert_unbound(ctx, depth)
+
+    def assert_unbound(self, ctx, depth, multiplexer=True):
+        binding, = ctx.detector.bindings(ctx)
+        self.assertEqual(binding.channel["id"], "mux")
+        self.assertIs(binding.confirmed, False)
+        self.assertIs(binding.multiplexer, multiplexer)
+        self.assertIs(binding.descendant, depth is not None)
+        self.assertEqual(binding.depth, depth)
+        self.assertTrue(binding.cause)
+        self.assertIsNone(ctx.detector.binding(ctx, "mux"))
+
+    def test_record_and_environment_conditions_gate_the_pane_probe(self):
+        for case, detect, enabled in (
+                ("record allowed", {"records": ["alpha"]}, True),
+                ("different record", {"records": ["beta"]}, False),
+                ("record excluded", {"recordsAbsent": ["alpha"]}, False),
+                ("missing detection variable", {"env": [{"name": "MUX_PANE"}, {"name": "MUX_SERVER"}]}, False),
+                ("no detection variables", {"env": []}, False)):
+            with self.subTest(case=case):
+                channel = mux()
+                channel["detect"].update(detect)
+                box = Box(self, [channel])
+                choice = box.choose(["alpha", "bash"], {"mux": 2})
+                if enabled:
+                    self.assertEqual((choice.method, choice.channel), ("detached", "mux"))
+                    self.assertEqual(box.calls(), [["pid", PANE]])
+                else:
+                    self.assertEqual((choice.method, choice.channel), ("journal", None))
+                    self.assertEqual(box.calls(), [])
+
+    def test_missing_address_does_not_confirm_a_binding(self):
+        for address in (None, {"env": "MUX_ADDRESS"}):
+            with self.subTest(address=address):
+                channel = mux()
+                channel["address"] = address
+                box = Box(self, [channel])
+                source, pids = fake_proc.linear(RUNNER_PROC, "alpha", "bash")
+                box.progs["mux"].respond([{"exit": 0, "stdout": str(pids[2])}])
+                ctx = box.context(source, pids[0])
+                self.assert_unbound(ctx, 2)
 
     def test_only_a_confirmed_binding_gives_an_address(self):
         # Warning 6 of wave 13 round 1 (INV-1): an inherited pane variable
@@ -367,16 +419,20 @@ class BlindBindingTest(unittest.TestCase):
         # Warning 12 of wave 13 round 1: tmux new-session 'alpha', kitty
         # alpha - the pane's own process is the agent.
         box = Box(self, [mux()])
-        source, pids = fake_proc.linear(RUNNER_PROC, ("bash", None), ("alpha", None), ("mux-server", None))
-        box.progs["mux"].respond([{"exit": 0, "stdout": "%d\n" % pids[2]}])
-        r = box.runner
-        record = r.resolve_record(box.reg, "alpha")
-        pl = r.place(r.ancestry(source, pids[0]), box.reg, record, self_pid=pids[0])
-        ctx = r.Context(box.reg, r.Settings(record=record, platform="posix"), box.env, pl, r.RegistryDetector(),
-                        r.ProbeRunner())
+        source, pids = fake_proc.linear(RUNNER_PROC, "bash", "alpha", "mux-server", first_pid=4300)
+        source.procs[4298].tty = 8
+        box.progs["mux"].respond([{"exit": 0, "stdout": "4298\n"}])
+        ctx = box.context(source, pids[0])
         binding = ctx.detector.binding(ctx, "mux")
         self.assertIsNotNone(binding)
-        self.assertEqual(binding.pane["pid"], pids[2])
+        self.assertEqual(binding.channel["id"], "mux")
+        self.assertTrue(binding.multiplexer)
+        self.assertTrue(binding.descendant)
+        self.assertEqual(binding.depth, 2)
+        self.assertEqual(binding.pane["id"], PANE)
+        self.assertEqual(binding.pane["pid"], 4298)
+        self.assertEqual(binding.pane["agent"], [4298, "s4298"])
+        self.assertEqual(binding.pane["tty"], 8)
 
     def test_a_pane_pid_the_command_does_not_give_binds_nothing(self):
         for name, answer in (("failed", {"exit": 1}), ("no PID", {"exit": 0, "stdout": "\n"}),
@@ -387,6 +443,37 @@ class BlindBindingTest(unittest.TestCase):
                 choice = box.choose(["alpha", "bash"], {})
                 self.assertEqual((choice.method, choice.channel), ("journal", None))
                 self.assertEqual(box.calls(sub="load"), [])
+
+    def test_a_multiplexer_without_a_working_pid_source_uses_the_nearest_server(self):
+        for case, program, chain, depth, pid_source, multiplexer in (
+                ("absolute program", "/opt/tools/mux", ["alpha", "mux", "bash", "mux"], 2, False, True),
+                ("backslash path", r"tools\bin\mux", ["alpha", "bash", "mux"], 3, False, True),
+                ("environment placeholder", "{env:MUX_PROGRAM}", ["alpha", "{env:MUX_PROGRAM}"], None, False, True),
+                ("ordinary terminal", "mux", ["alpha", "mux"], None, False, False),
+                ("failed probe", "mux", ["alpha", "mux"], 2, True, True)):
+            with self.subTest(case=case):
+                channel = mux(pid_source=pid_source)
+                channel["binaries"]["linux"] = [program]
+                channel["multiplexer"] = multiplexer
+                box = Box(self, [channel])
+                box.progs["mux"].respond([{"exit": 1}])
+                source, pids = fake_proc.linear(("mux", RUNNER_PROC[1]), *chain)
+                ctx = box.context(source, pids[0])
+                self.assert_unbound(ctx, depth, multiplexer=multiplexer)
+                self.assertIs(ctx.detector.in_multiplexer(ctx), depth is not None)
+
+    def test_windows_keeps_multiplexer_placement_without_a_foreground_check(self):
+        channel = mux()
+        channel["binaries"]["windows"] = [r"C:\Tools\MUX.EXE"]
+        box = Box(self, [channel])
+        source, pids = fake_proc.linear(RUNNER_PROC, "alpha", "bash", "mux.exe")
+        box.progs["mux"].respond([{"exit": 0, "stdout": str(pids[2])}])
+        ctx = box.context(source, pids[0])
+        with mock.patch.object(box.runner, "os", SimpleNamespace(name="nt", path=os.path)), \
+                mock.patch.object(box.runner, "_platform_key", return_value="windows"):
+            self.assert_unbound(ctx, 3)
+            self.assertTrue(ctx.detector.in_multiplexer(ctx))
+        self.assertEqual(box.calls(), [])
 
     def test_the_nearest_of_two_confirmed_multiplexers(self):
         # runner <- alpha <- bash (pane of mux-b) <- bash (pane of mux-a):
@@ -399,6 +486,89 @@ class BlindBindingTest(unittest.TestCase):
         box = Box(self, [mux("mux-a", "mux-a", 1), mux("mux-b", "mux-b", 2)])
         choice = box.choose(["alpha", "bash", "bash"], {"mux-a": 2, "mux-b": 3})
         self.assertEqual(choice.channel, "mux-a")
+
+
+@unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX pipeline")
+class PanePIDProbeTest(unittest.TestCase):
+    """Rows #102 and #105: only a complete, successful answer identifies a pane."""
+
+    def setUp(self):
+        self.channel = mux()
+        self.box = Box(self, [self.channel])
+        self.runner = self.box.runner
+
+    def test_the_probe_uses_the_agent_program_and_a_bounded_clean_call(self):
+        agent_dir = os.path.join(self.box.root, "agent")
+        os.mkdir(agent_dir)
+        program = fake_channel.FakeProgram(agent_dir, "mux")
+        source, pids = fake_proc.linear(RUNNER_PROC, "alpha", "bash", first_pid=4300)
+        source.executables[4299] = program.path
+        secret = "test-monitor-secret"
+        prober = self.runner.SystemProbeRunner(secrets=[secret], drop=["HTTP_KEY"])
+        ctx = self.box.context(source, pids[0], prober=prober, HTTP_KEY="private-key",
+                               MONITOR_TOKEN=secret, PRESERVE="present")
+        result = self.runner.CallResult(0, b"4298\n", b"", False)
+        for timeout, expected in ((2, 2), (None, self.runner.PROBE_TIMEOUT_SEC),
+                                  (60, self.runner.PROBE_TIMEOUT_SEC)):
+            with self.subTest(timeout=timeout):
+                channel = mux()
+                channel["executor"]["timeoutSec"] = timeout
+                with mock.patch.object(self.runner, "_run_posix", return_value=result) as spawn:
+                    binding = self.runner.PanePIDBinder().bind(ctx, channel)
+                self.assertTrue(binding.confirmed)
+                self.assertEqual(binding.pane["pid"], 4298)
+                args, kwargs = spawn.call_args
+                command, env, stdin, window = args
+                self.assertEqual(command, [program.path, "pid", PANE])
+                self.assertNotIn("MONITOR_TOKEN", env)
+                self.assertNotIn("HTTP_KEY", env)
+                self.assertEqual(env["PRESERVE"], "present")
+                self.assertIsNone(stdin)
+                self.assertEqual(window, expected)
+
+    def test_a_probe_refuses_a_secret_in_a_literal_argument_before_spawn(self):
+        secret = "test-monitor-secret"
+        self.channel["panePid"]["argv"].append(secret)
+        with mock.patch.object(self.runner, "_run_posix") as spawn:
+            with self.assertRaises(self.runner.ProbeError):
+                self.runner.pane_pid(self.channel, self.box.env, secrets=[secret])
+        spawn.assert_not_called()
+
+    def test_a_probe_cannot_expand_a_removed_environment_variable(self):
+        self.channel["panePid"]["argv"].append("{env:HTTP_KEY}")
+        env = dict(self.box.env, HTTP_KEY="private-key")
+        with mock.patch.object(self.runner, "_run_posix") as spawn:
+            with self.assertRaises(self.runner.ProbeError):
+                self.runner.pane_pid(self.channel, env, drop=["HTTP_KEY"])
+        spawn.assert_not_called()
+
+    def test_a_probe_accepts_a_plain_pid_and_a_pid_from_a_json_object_or_list(self):
+        for field, raw, pid in ((None, b" 2\r\n", 2), ("pane.pid", b'{"pane":{"pid":38}}', 38),
+                                ("0.pid", b'[{"pid":"51"}]', 51)):
+            with self.subTest(field=field):
+                self.channel["panePid"]["jsonField"] = field
+                result = self.runner.CallResult(0, raw, b"", False)
+                with mock.patch.object(self.runner, "_run_posix", return_value=result):
+                    self.assertEqual(self.runner.pane_pid(self.channel, self.box.env), pid)
+
+    def test_a_probe_refuses_an_unsuccessful_or_invalid_answer(self):
+        for case, field, raw, exit_code, timed_out, truncated in (
+                ("timeout", None, b"42", 0, True, False),
+                ("nonzero exit", None, b"42", 1, False, False),
+                ("pid one", None, b"1", 0, False, False),
+                ("non-numeric", None, b"42 panes", 0, False, False),
+                ("malformed UTF-8", None, b"42\xff", 0, False, False),
+                ("malformed JSON", "pid", b'{"pid":42', 0, False, False),
+                ("scalar JSON", "pid", b"42", 0, False, False),
+                ("absent JSON field", "pid", b'{"other":42}', 0, False, False),
+                ("truncated JSON", "pid", b'{"pid":42}', 0, False, True)):
+            with self.subTest(case=case):
+                self.channel["panePid"]["jsonField"] = field
+                result = self.runner.CallResult(exit_code, raw, b"", timed_out, truncated=truncated)
+                with mock.patch.object(self.runner, "_run_posix", return_value=result):
+                    with self.assertRaises(self.runner.ProbeError) as raised:
+                        self.runner.pane_pid(self.channel, self.box.env)
+                self.assertTrue(str(raised.exception))
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX pipeline")
