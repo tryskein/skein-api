@@ -193,7 +193,7 @@ name if needed.
 For example, from the repository root:
 
 ```bash
-progon api pymutation --keep 'internal.monitorassets.runner.text.x_plain_text__mutmut_*'
+progon api pymutation --keep 'internal.monitorassets.runner.text.x_plain_text*'
 progon show <run> --json
 ```
 
@@ -201,13 +201,23 @@ Check the named mutant statuses in the report. A timeout can end the runner
 before `mutmut results` writes them, even with `--keep`. If that happens,
 rerun smaller selections. Pending and unmeasured mutants still need a run.
 
-To confirm individual kills with the tests that just changed, copy
-`.progon/api.toml` to a temporary directory as `api.toml`, set its `root` to
-the absolute repository path, then set `PYTEST_ADDOPTS` in
-`[kind.pymutation.env]` to a pytest `-k` filter for those test files. Pass
-`--profile <copied-api.toml> --keep` and the mutant-name patterns. A kill by
-the selected tests confirms the kill. Use the full collection to classify a
-survivor or a mutant without coverage.
+To instrument a single part, copy `.progon/api.toml` to a temporary directory
+as `api.toml` and set its `root` to the absolute repository path. Add a
+`prepare` entry under `[kind.pymutation]` in the copy, then use
+`--profile <copied-api.toml> --keep` with patterns from that part:
+
+```toml
+prepare = ['''printf '\nonly_mutate = internal/monitorassets/runner/text.py\n' >> setup.cfg''']
+```
+
+This modifies the VM snapshot's mutmut configuration. Mutmut copies the
+other parts and collects the full test suite.
+
+To confirm individual kills with the tests that just changed, set
+`PYTEST_ADDOPTS` in the copied profile's `[kind.pymutation.env]` to a
+pytest `-k` filter for those test files. A kill by the selected tests
+confirms the kill. Use the full collection to classify a survivor or a
+mutant without coverage.
 
 ### Project specifics
 
