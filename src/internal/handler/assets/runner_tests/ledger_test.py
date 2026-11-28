@@ -391,6 +391,43 @@ class WindowFromTransferTest(_Series):
         self.assertIsNone(waiting.attempt)
         self.assertEqual(waiting.wait_until, transfer + 10)
 
+    def test_a_delivery_ends_the_merged_series_with_equal_windows_in_either_order(self):
+        for confirmed_first in (True, False):
+            with self.subTest(confirmed_first=confirmed_first):
+                orca = addr("orca", "task-%s" % confirmed_first)
+                codex = addr("codex", "thread-%s" % confirmed_first)
+                a = self.ledger("mon-a", ident([orca]))
+                b = self.ledger("mon-b", ident([codex]))
+                merged = self.ledger("mon-merged", ident([orca, codex]))
+                self.series(a)
+                self.series(b)
+                self.clock.t += 50
+                transfer = self.clock.t
+
+                if confirmed_first:
+                    self.assertEqual(self.deliver(a, [ev("same-session", "same")]).published, ["same-session"])
+                other = b.begin([ev("other-session", "another")], "c2").attempt
+                self.assertIsNotNone(other)
+                self.addCleanup(other.release)
+                other.note_call()
+                if not confirmed_first:
+                    self.assertEqual(self.deliver(a, [ev("same-session", "same")]).published, ["same-session"])
+
+                blocked = merged.begin([ev("next")], "c1")
+                self.assertIsNone(blocked.attempt)
+                self.assertEqual(blocked.wait_until, transfer + 60)
+                other.finish(QUEUED)
+                other.release()
+
+                blocked = merged.begin([ev("next")], "c1")
+                self.assertIsNone(blocked.attempt)
+                self.assertEqual(blocked.wait_until, transfer + 10)
+                self.clock.t = transfer + 10
+                available = merged.begin([ev("next")], "c1")
+                self.assertIsNotNone(available.attempt)
+                self.addCleanup(available.attempt.release)
+                self.assertEqual(available.published, ["next"])
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class BatchHistoryTest(Base):

@@ -814,7 +814,12 @@ def _merge(entries):
             out["events"][eid] = _merge_record(out["events"].get(eid), rec)
         window = e.get("window") or {}
         until = window.get("until") or 0
-        if until > out["window"].get("until", 0):
+        current = out["window"]
+        current_until = current.get("until", 0)
+        # At equal deadlines the active attempt can still reset the window
+        # on delivery. A refusal restores the confirmed deadline below.
+        if until > current_until or (
+                until == current_until and window.get("attempt") and not current.get("attempt")):
             out["window"] = dict(window)
         previous = (window.get("prev") or 0) if window.get("attempt") else until
         confirmed_until = max(confirmed_until, previous)
