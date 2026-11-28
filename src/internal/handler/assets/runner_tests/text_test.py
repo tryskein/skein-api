@@ -136,8 +136,7 @@ class CleaningTest(unittest.TestCase):
         lf = between(RUNNER.plain_text(comment(preview="Prefix X\nSuffix X"), EXCLUDE)[0])
         crlf = between(RUNNER.plain_text(comment(preview="Prefix X\r\nSuffix X"), EXCLUDE)[0])
         self.assertEqual(crlf, lf)
-        self.assertIn("Prefix X", crlf)
-        self.assertIn("Suffix X", crlf)
+        self.assertEqual(crlf, " Prefix X ↵ Suffix X ")
 
 
 class NotificationLineTest(unittest.TestCase):
@@ -185,9 +184,17 @@ class NotificationLineTest(unittest.TestCase):
         self.assertNotIn("body", obj["notification"])
         self.assertNotIn("deliveryCut", obj)
 
-        shorter = self.assert_valid(RUNNER.notification_line(event, limit - 1, "bytes"), event, limit - 1, "bytes")
-        self.assertIn("bodyPreview", shorter["deliveryCut"])
-        self.assertNotEqual(shorter["notification"]["bodyPreview"], event["bodyPreview"])
+        tight_limit = limit - 1
+        shorter = self.assert_valid(RUNNER.notification_line(event, tight_limit, "bytes"), event, tight_limit, "bytes")
+        self.assertEqual(shorter["deliveryCut"], ["bodyPreview"])
+        preview = shorter["notification"]["bodyPreview"]
+        self.assertTrue(preview)
+        self.assertLess(len(preview), len(event["bodyPreview"]))
+        self.assertTrue(event["bodyPreview"].startswith(preview))
+        longer_preview = event["bodyPreview"][:len(preview) + 1]
+        longer = dict(shorter, notification=dict(shorter["notification"], bodyPreview=longer_preview))
+        wire = json.dumps(longer, ensure_ascii=False, separators=(",", ":"))
+        self.assertGreater(_size(wire, "bytes"), tight_limit)
 
     def test_preview_is_cut_before_summary_and_summary_before_the_rest(self):
         event = self.unicode_event(preview_len=600)
@@ -268,6 +275,7 @@ class NotificationLineTest(unittest.TestCase):
         tighter = self.assert_valid(RUNNER.notification_line(event, limit - 1, "bytes"), event, limit - 1, "bytes")
         self.assertIs(tighter["deliveryCut"], True)
         self.assertEqual(tighter["notification"], minimal)
+        self.assertNotIn("readWith", tighter)
 
     def test_line_breaking_and_terminal_characters_are_escaped(self):
         unsafe = ["\u2028", "\u2029", "\u0085", "\u009b", "\u007f", "\u061c", "\u200e", "\u200f",

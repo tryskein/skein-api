@@ -172,12 +172,14 @@ class LimitsTest(unittest.TestCase):
                 self.assertEqual(emitted.get("action"), action)
                 self.assertEqual(emitted.get("preflightId"), shape.get("preflightId"))
                 self.assertEqual(emitted.get("issue"), shape.get("issue"))
+        journal_size = len(box.journal_lines())
         too_small = size(json.dumps(bare, separators=(",", ":")), "bytes") - 1
         out = Out()
         box.output({"line": {"max": too_small, "unit": "bytes"}}, "stream", out=out).lifecycle(line)
         self.assertEqual(out.writes, [])
-        # The full line is in the journal.
-        self.assertTrue(any(l.get("action") == line["action"] for l in box.journal_lines()))
+        # The suppressed output still adds its original line to the journal.
+        (record,) = box.journal_lines()[journal_size:]
+        self.assertEqual({key: record[key] for key in line}, line)
 
     def test_shortened_service_line_still_counts_retained_unicode_in_bytes(self):
         box = Box(self)
