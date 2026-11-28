@@ -381,9 +381,11 @@ class AnnouncedTest(unittest.TestCase):
         self.assertEqual(set(lines[0]), FULL_KEYS)
         self.assertEqual([l["event"] for l in lines[1:]], ["notification", "paused"])
         # Printed in full: the next start is short.
-        code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
+        with mock.patch.object(RUNNER, "save_preflight", wraps=RUNNER.save_preflight) as save:
+            code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
         self.assertEqual(lines[0], {"event": "monitor_started", "preflightId": pre["preflightId"],
                                     "method": "exit-on-event", "channel": "stdout"})
+        save.assert_not_called()
 
     def test_an_old_receipt_does_not_mark_the_current_result_announced(self):
         box = Box(self, event_per_poll())
@@ -466,8 +468,10 @@ class StaleResultTest(unittest.TestCase):
             return box.start(pre["preflightId"], HOME=None, XDG_STATE_HOME=None)
 
         def old_python(box, pre):
-            with mock.patch.object(RUNNER, "MIN_PYTHON", (99, 0)):
-                return box.start(pre["preflightId"])
+            with mock.patch.object(sys, "version_info", (3, 5)):
+                code, lines = box.start(pre["preflightId"])
+            self.assertIn("3.6", lines[0]["action"])
+            return code, lines
 
         def other_platform(box, pre):
             return box.start(pre["preflightId"], SKEIN_PLATFORM="windows")
@@ -553,6 +557,16 @@ class JournalMethodTest(unittest.TestCase):
         self.assertIsNone(own["channel"])
         self.assertIsNone(other["channel"])
         self.assertEqual(other["bodyPreview"], "hi")
+
+    def test_the_working_command_passes_its_token_and_issue_to_detached_start(self):
+        box = Box(self)
+        pre = box.preflight()
+        self.assertIn(pre["method"], ("detached", "journal"))
+        with mock.patch.object(RUNNER, "start_detached", return_value=0) as start:
+            code, _ = box.start(pre["preflightId"])
+        self.assertEqual(code, 0)
+        start.assert_called_once_with(box.token, ISSUE)
+        self.assertEqual(box.server.requests, [])
 
     def test_misconfigured_is_the_broken_bootstrap_only(self):
         box = Box(self)
