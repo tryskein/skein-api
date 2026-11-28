@@ -347,6 +347,9 @@ class Attempt(object):
                     # This attempt's window is set anew (a series that ended
                     # with it shortens it); another's is only lengthened.
                     entry["window"] = {"until": until}
+                elif window.get("attempt"):
+                    # A refusal of that reservation must restore this delivery's window.
+                    window["prev"] = max(window.get("prev") or 0, until)
         try:
             self.ledger._change(change)
         except LedgerUnavailable:
@@ -799,6 +802,7 @@ class Ledger(object):
 def _merge(entries):
     """One entry of several that turned out to be one addressee."""
     out = {"processes": [], "addresses": [], "events": {}, "window": {}, "series": {}}
+    confirmed_until = 0
     for e in entries:
         for p in e.get("processes", []):
             if p not in out["processes"]:
@@ -808,11 +812,17 @@ def _merge(entries):
                 out["addresses"].append(a)
         for eid, rec in (e.get("events") or {}).items():
             out["events"][eid] = _merge_record(out["events"].get(eid), rec)
-        if (e.get("window") or {}).get("until", 0) > out["window"].get("until", 0):
-            out["window"] = dict(e["window"])
+        window = e.get("window") or {}
+        until = window.get("until") or 0
+        if until > out["window"].get("until", 0):
+            out["window"] = dict(window)
+        previous = (window.get("prev") or 0) if window.get("attempt") else until
+        confirmed_until = max(confirmed_until, previous)
         series = e.get("series") or {}
         if series and _series_rank(series) > _series_rank(out["series"]):
             out["series"] = dict(series)
+    if out["window"].get("attempt"):
+        out["window"]["prev"] = confirmed_until
     return out
 
 

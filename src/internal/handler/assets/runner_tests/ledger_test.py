@@ -318,6 +318,51 @@ class WindowFromTransferTest(_Series):
         self.clock.t += 50
         self.assertEqual(self.window_after_one(led, "other", "another"), 10)
 
+    def test_a_refused_merged_attempt_preserves_the_window_of_a_successful_delivery(self):
+        for case, series_active, merge_first in (
+                ("equal windows", False, True),
+                ("longer reservation", True, True),
+                ("delivery before merge", False, False)):
+            with self.subTest(case=case):
+                orca = addr("orca", "task-" + case)
+                codex = addr("codex", "thread-" + case)
+                a = self.ledger("mon-a", ident([orca]))
+                b = self.ledger("mon-b", ident([codex]))
+                merged = self.ledger("mon-merged", ident([orca, codex]))
+                if series_active:
+                    self.series(a)
+                    self.clock.t += 50
+                transfer = self.clock.t
+
+                reserved = a.begin([ev("refused", session="same")], "c1").attempt
+                delivered = b.begin([ev("queued", session="another")], "c2").attempt
+                for attempt in (reserved, delivered):
+                    self.assertIsNotNone(attempt)
+                    self.addCleanup(attempt.release)
+                    attempt.note_call()
+                if merge_first:
+                    self.assertIsNone(merged.begin([ev("next")], "c1").attempt)
+
+                delivered.finish(QUEUED)
+                delivered.release()
+                if not merge_first:
+                    self.assertIsNone(merged.begin([ev("next")], "c1").attempt)
+                reserved.finish(REFUSED)
+                reserved.release()
+
+                blocked = merged.begin([ev("next")], "c1")
+                if blocked.attempt is not None:
+                    self.addCleanup(blocked.attempt.release)
+                self.assertIsNone(blocked.attempt)
+                # Successful delivery on the other session uses a 10 s
+                # window, including when the reservation was long.
+                self.assertEqual(blocked.wait_until, transfer + 10)
+                self.clock.t = transfer + 10
+                available = merged.begin([ev("next")], "c1")
+                self.assertIsNotNone(available.attempt)
+                self.addCleanup(available.attempt.release)
+                self.assertEqual(available.published, ["next"])
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class BatchHistoryTest(Base):
