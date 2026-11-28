@@ -403,19 +403,22 @@ class FakeTime:
 class RequestLimitTime(FakeTime):
     """Let each real executor reach the fixture before advancing its deadline."""
 
-    def __init__(self, entered, **kwargs):
+    def __init__(self, entered, real_time_from=None, **kwargs):
         super().__init__(**kwargs)
         self.entered = entered
         self.next_entry = entered() + 1
+        self.real_time_from = real_time_from
 
     def sleep(self, seconds):
-        if seconds < 0.1 and self.entered() < self.next_entry:
+        if seconds < 0.1:
             deadline = time.monotonic() + 10
             while self.entered() < self.next_entry:
                 if time.monotonic() >= deadline:
                     raise RequestFixtureNotReady("executor %d did not reach the request fixture" % self.next_entry)
                 _real_sleep(0.01)
-        elif seconds >= 0.1:
+            if self.real_time_from is not None and self.next_entry >= self.real_time_from:
+                _real_sleep(seconds)
+        else:
             self.next_entry = self.entered() + 1
         super().sleep(seconds)
 
@@ -706,6 +709,7 @@ class RequestLimitTest(unittest.TestCase):
             # The fresh executor needs real start-up time; give the second
             # request an ordinary limit so only freshness and success count.
             mod.os = os
+            mod.time = time
             mod.REQUEST_LIMIT_SEC = 15
             answer = ex.request(url, "skm_x")
             self.assertEqual(answer.get("status"), 200, answer)
@@ -773,13 +777,18 @@ class RequestLimitTest(unittest.TestCase):
             lsock.close()
 
     def test_401_after_hung_requests_stops_the_runner(self):
-        lsock, stats = self._silent_server(answer_401_after=3)
+        hung = 3
+        lsock, stats = self._silent_server(answer_401_after=hung)
         try:
             mod = load_runner(poll_sec=1, ceiling_sec=self.CEILING, limit_sec=self.LIMIT, stall_sec=600)
             with runner_env("http://127.0.0.1:%d" % lsock.getsockname()[1]):
-                rc, lines = run_in_process(mod, FakeTime(budget=3600))
+                # Advance the hung calls quickly and let the responding call
+                # reach the runner within its real request budget.
+                clock = RequestLimitTime(lambda: stats["accepted"], real_time_from=hung + 1, budget=3600)
+                rc, lines = run_in_process(mod, clock)
             self.assertEqual(rc, 0, "a 401 after hung requests did not stop the runner: %r" % lines)
             self.assertEqual(lines[-1].get("status"), 401)
+            self.assertEqual(stats["accepted"], hung + 1)
         finally:
             lsock.close()
 
