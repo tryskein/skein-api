@@ -67,14 +67,18 @@ class Box(object):
 
 def _gone(pid):
     """Ended: no such process, or a zombie no one has reaped yet (an orphan
-    in a container whose first process reaps nothing)."""
+    in a container whose first process reaps nothing). A zombie its adopter
+    reaps between the signal check and the read of its /proc entry has no
+    entry left, or its read answers ESRCH: that is ended too, not running."""
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return True
     try:
         with open("/proc/%d/stat" % pid) as fh:
-            return fh.read().rsplit(")", 1)[1].split()[0] == "Z"
+            return fh.read().rsplit(")", 1)[1].split()[0] in ("Z", "X")
+    except (FileNotFoundError, ProcessLookupError):
+        return True
     except (OSError, IndexError):
         return False
 
