@@ -732,6 +732,7 @@ class TwoStepCancelTest(unittest.TestCase):
         self.assertEqual(enter.calls(), [])
         self.assertEqual(world.prog("chan-b").calls(), [])
         self.assertEqual(first.deliveries(), [(1, "unknown", "A", False)])
+        self.assertEqual(r.load_page_redacted(first.token, CURSOR), {"1"})
         second = world.monitor("tok-b")
         world.clock.t += 60
         second.page([note(1)])
@@ -923,9 +924,10 @@ class StopDuringCallTest(unittest.TestCase):
         mon.spy.after = stop
         with self.assertRaises(world.runner.StopSignal):
             mon.page([note(1)])
-        self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "unknown", "A")])
-        outcomes, _ = world.runner.load_page_outcomes(mon.token, CURSOR)
+        self.assertEqual(mon.deliveries(), [(1, "unknown", "A", True)])
+        outcomes, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
         self.assertEqual(outcomes, {"1": "unknown"})
+        self.assertEqual(journaled, {"1"})
         # The next start of the token sends nothing again.
         again = world.monitor()
         again.page([note(1)])
@@ -1118,6 +1120,9 @@ class RealExecutorFailureTest(unittest.TestCase):
         identity = dict(ADDRESS, process=[agent.pid, harness_info(agent.pid).start])
         world.prog("chan-a").respond([dict(QUEUED, kill=agent.pid)])
         mon = world.monitor(identity=identity)
+        # The fake channel sends SIGKILL before replying. Wait for the
+        # process to exit before the runner checks the result of delivery.
+        mon.spy.after = lambda _program: agent.wait(timeout=10)
         mon.page([note(1)])
         mon.page([note(2)], cursor={"ts": "2026-01-01T00:00:01Z", "id": 8})
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
@@ -1400,12 +1405,12 @@ class LastBoundaryTest(unittest.TestCase):
             self.calls.append(text)
             return self.runner.CallResult(0, b"", b"", False)
 
-    def driver_with_last_check(self, at_last_check):
+    def driver_with_last_check(self, at_last_check, batch=()):
         """An ArgvDriver of the channel whose second check (the last one,
         right before the hand-over) runs at_last_check."""
         r = self.world.runner
         attempt = self.attempt()
-        guard = r.Guard(self.mon.sink, self.channel, attempt, 30)
+        guard = r.Guard(self.mon.sink, self.channel, attempt, 30, batch)
         checks = []
 
         def check(channel, timeout=None):
@@ -1416,6 +1421,22 @@ class LastBoundaryTest(unittest.TestCase):
         self.mon.sink.wait_idle = lambda channel, timeout: None
         recorder = self.Recorder(r)
         return r.ArgvDriver(self.channel, recorder), guard, recorder
+
+    def test_the_last_exclusion_read_does_not_write_before_handing_over(self):
+        r = self.world.runner
+        self.mon.sink.exclusion = r.Exclusion(self.mon.token, "")
+
+        def change_exclusion():
+            with open(r.exclude_file_path(self.mon.token), "w") as fh:
+                fh.write("another-session")
+
+        driver, guard, recorder = self.driver_with_last_check(change_exclusion, [note(5)])
+        driver.send("event", guard)
+        self.assertEqual(recorder.calls, ["event"])
+        self.assertTrue(guard.handed)
+        self.assertTrue(guard.attempt.handed)
+        self.assertEqual(self.mon.sink.exclusion.value, "another-session")
+        self.assertIsNone(r.load_exclusion(self.mon.token))
 
     def test_a_reservation_merged_away_at_the_last_check_inserts_nothing(self):
         # K2 of wave 13 round 1 on the path of a delivery (warning 5 of
@@ -1520,6 +1541,16 @@ class LastBoundaryTest(unittest.TestCase):
         self.assertFalse(guard.before_commit())
         self.assertTrue(guard.changed)
 
+    def test_an_expired_call_budget_withholds_enter(self):
+        r = self.world.runner
+        guard = r.Guard(self.mon.sink, self.channel, self.attempt(), 30)
+        self.world.clock.t += 31
+        with mock.patch.object(self.mon.sink, "check_addressee") as check:
+            self.assertFalse(guard.before_commit())
+        check.assert_not_called()
+        self.assertFalse(guard.changed)
+        self.assertIsNone(guard.cancel_reason)
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
 class BatchOutcomeAndReceiptTest(unittest.TestCase):
@@ -1541,6 +1572,12 @@ class BatchOutcomeAndReceiptTest(unittest.TestCase):
             mon.page([note(1), note(2)])
         self.assertEqual(len(world.prog("chan-a").calls()), 1, "the two events were not one batch")
         self.assertEqual(world.runner.load_page_outcomes(mon.token, CURSOR)[0], {"1": "queued", "2": "queued"})
+        self.assertEqual(world.runner.load_page_redacted(mon.token, CURSOR), set())
+
+        mon.page([note(1), note(2)])
+        self.assertEqual(len(world.prog("chan-a").calls()), 1)
+        self.assertCountEqual(mon.deliveries(), [(1, "queued", None, True), (2, "queued", None, True)])
+        self.assertEqual(world.runner.load_page_outcomes(mon.token, CURSOR)[1], {"1", "2"})
 
     def test_no_receipt_goes_outside_when_the_ledger_is_off(self):
         world = World(self, two_channels())
