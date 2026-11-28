@@ -363,6 +363,34 @@ class WindowFromTransferTest(_Series):
                 self.addCleanup(available.attempt.release)
                 self.assertEqual(available.published, ["next"])
 
+    def test_a_delivery_that_ends_the_merged_series_shortens_its_window(self):
+        orca = addr("orca", "t-1")
+        codex = addr("codex", "th-9")
+        a = self.ledger("mon-a", ident([orca]))
+        b = self.ledger("mon-b", ident([codex]))
+        merged = self.ledger("mon-merged", ident([orca, codex]))
+        self.series(a)
+        self.clock.t += 50
+        transfer = self.clock.t
+        other_session = a.begin([ev("other-session", session="another")], "c1").attempt
+        same_session = b.begin([ev("same-session", session="same")], "c2").attempt
+        for attempt in (other_session, same_session):
+            self.assertIsNotNone(attempt)
+            self.addCleanup(attempt.release)
+            attempt.note_call()
+        self.assertIsNone(merged.begin([ev("next")], "c1").attempt)
+
+        same_session.finish(QUEUED)
+        same_session.release()
+        other_session.finish(QUEUED)
+        other_session.release()
+
+        waiting = merged.begin([ev("next")], "c1")
+        if waiting.attempt is not None:
+            self.addCleanup(waiting.attempt.release)
+        self.assertIsNone(waiting.attempt)
+        self.assertEqual(waiting.wait_until, transfer + 10)
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class BatchHistoryTest(Base):
