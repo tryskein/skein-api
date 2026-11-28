@@ -216,8 +216,9 @@ other parts and collects the full test suite.
 To confirm individual kills with the tests that just changed, set
 `PYTEST_ADDOPTS` in the copied profile's `[kind.pymutation.env]` to a
 pytest `-k` filter for those test files. A kill by the selected tests
-confirms the kill. Use the full collection to classify a survivor or a
-mutant without coverage.
+confirms the kill. To classify a survivor or a mutant without coverage,
+remove that `PYTEST_ADDOPTS` filter from the temporary profile and rerun
+with the full collection. Keep `only_mutate` set to the same part.
 
 ### Project specifics
 

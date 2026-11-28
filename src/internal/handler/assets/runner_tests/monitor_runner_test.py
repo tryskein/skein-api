@@ -362,6 +362,10 @@ class StopRun(BaseException):
     pass
 
 
+class RequestFixtureNotReady(BaseException):
+    """A fixture failure that the runner's request error handling cannot catch."""
+
+
 class FakeTime:
     def __init__(self, budget=None, on_sleep=None, on_budget=None):
         self.now = 1000.0
@@ -409,7 +413,7 @@ class RequestLimitTime(FakeTime):
             deadline = time.monotonic() + 10
             while self.entered() < self.next_entry:
                 if time.monotonic() >= deadline:
-                    raise AssertionError("executor %d did not reach the request fixture" % self.next_entry)
+                    raise RequestFixtureNotReady("executor %d did not reach the request fixture" % self.next_entry)
                 _real_sleep(0.01)
         elif seconds >= 0.1:
             self.next_entry = self.entered() + 1
