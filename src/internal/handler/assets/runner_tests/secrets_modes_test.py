@@ -42,7 +42,15 @@ KEYED = {"id": "keyed", "about": "keyed", "source": "test", "step": 3, "order": 
          "idle": {"type": "none"}, "outcomes": [{"match": {"httpStatus": 201}, "outcome": "queued"}],
          "probeUndefined": True, "addressee": {"process": "none"}}
 REGISTRY = copy.deepcopy(st.REGISTRY)
-REGISTRY["channels"] = [KEYED]
+LOCAL_ENDPOINT = copy.deepcopy(KEYED)
+LOCAL_ENDPOINT["id"] = "local-endpoint"
+LOCAL_ENDPOINT["executor"]["http"] = {
+    "method": "POST", "url": "{endpoint}/hook", "bodyField": "text",
+    "endpointFile": {"paths": ["{env:LOCAL_ENDPOINT_FILE}"], "urlField": "url",
+                     "passwordField": "password", "user": "monitor"},
+}
+REGISTRY["channels"] = [KEYED, LOCAL_ENDPOINT]
+REGISTRY["agents"][0]["methods"].append({"kind": "delivery", "channel": "local-endpoint", "conditions": {}})
 REGISTRY_B64 = base64.b64encode(json.dumps(REGISTRY).encode("utf-8")).decode("ascii")
 RUNNER = harness.load_runner(registry=REGISTRY_B64)
 BODY = harness.render_runner(registry=REGISTRY_B64)
@@ -149,6 +157,27 @@ class KeyInEveryModeTest(unittest.TestCase):
         self.assertIn('"notification"', box.stdout)
         self.assert_kept(box, lambda: True)
         self.assertIn(RUNNER.REDACTED, box.stdout)
+
+    def test_stream_redacts_the_short_password_of_its_records_endpoint(self):
+        password = "p8$Q7"
+        box = Box(self, serve("preview with %s in the middle" % password))
+        endpoint_file = os.path.join(box.root, "endpoint.json")
+        with open(endpoint_file, "w") as fh:
+            json.dump({"url": box.server.url(), "password": password}, fh)
+        os.chmod(endpoint_file, 0o600)
+        env = {"SKEIN_CLIENT": "streamer", "LOCAL_ENDPOINT_FILE": endpoint_file}
+        pre = box.preflight(**env)
+        self.assertEqual(pre["method"], "stream")
+        with stop_on_poll(2):
+            self.assertEqual(box.start(pre["preflightId"], **env), 0)
+
+        (notification,) = [line["notification"] for line in map(json.loads, box.stdout.splitlines())
+                           if line["event"] == "notification"]
+        self.assertEqual(notification["bodyPreview"], "preview with [redacted] in the middle")
+        (delivery,) = [line for line in box.journal_lines() if line["event"] == "delivery"]
+        self.assertEqual(delivery["bodyPreview"], "preview with [redacted] in the middle")
+        self.assertNotIn(password, box.stdout)
+        self.assertNotIn(password, box.journal_text())
 
     def test_exit_on_event(self):
         box = Box(self, serve("leak %s here" % KEY))

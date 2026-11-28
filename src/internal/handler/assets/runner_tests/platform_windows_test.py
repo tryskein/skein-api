@@ -279,6 +279,45 @@ class RunnerRereadsByTheCriterionTest(unittest.TestCase):
                     self.assertEqual(RUNNER.read_token_once(world.token), "skm_" + "A" * 43)
                 self.assertEqual(len(world.reads()), 1)
 
+    def test_a_failed_reread_preserves_the_token_unless_it_is_missing_or_empty(self):
+        for case, reason, delete in (
+                ("missing", "token_file_missing", True),
+                ("reparse point", "token_file_insecure", False),
+                ("foreign owner", "token_file_insecure", False),
+                ("unreadable descriptor", "token_file_missing", False),
+                ("invalid UTF-8", "token_file_missing", False),
+                ("whitespace only", "token_file_missing", True)):
+            with self.subTest(case=case):
+                world = WindowsWorld(self)
+                view = world.fake.views[world.token]
+                if case == "reparse point":
+                    view.reparse = True
+                elif case == "foreign owner":
+                    view.owner = fs.USERS
+                elif case == "unreadable descriptor":
+                    world.fake.fail_view.add(world.token)
+                elif case in ("invalid UTF-8", "whitespace only"):
+                    with open(world.token, "wb") as fh:
+                        fh.write(b"\xff" if case == "invalid UTF-8" else b" \n\t")
+                elif case == "missing":
+                    os.remove(world.token)
+
+                native_open = world.fake.open
+
+                def open_handle(path, data=False):
+                    if path == world.token and not os.path.exists(path):
+                        raise FileNotFoundError(2, path)
+                    return native_open(path, data)
+
+                with world.active(RUNNER.__dict__), mock.patch.object(world.fake, "open", open_handle), \
+                        mock.patch.object(RUNNER, "_stopping", False):
+                    with self.assertRaises(RUNNER.Stop) as ctx:
+                        RUNNER.read_token_once(world.token)
+                self.assertEqual(ctx.exception.reason, reason)
+                self.assertIs(ctx.exception.delete_token, delete)
+                if case not in ("invalid UTF-8", "whitespace only"):
+                    self.assertEqual(world.crt.handles, {})
+
     def test_the_takeover_request_is_read_by_the_criterion(self):
         world = WindowsWorld(self)
         path = RUNNER.takeover_file_path(world.token)

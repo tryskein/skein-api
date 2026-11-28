@@ -181,13 +181,16 @@ class World(object):
     def journal(self):
         return self.runner.Journal(self.token, ISSUE, secrets=[TOKEN], env=self.env)
 
-    def journal_events(self):
+    def journal_lines(self):
         path = self.journal().path
         try:
             with open(path) as fh:
-                return [json.loads(l).get("event") for l in fh if l.strip()]
+                return [json.loads(l) for l in fh if l.strip()]
         except OSError:
             return []
+
+    def journal_events(self):
+        return [line["event"] for line in self.journal_lines()]
 
     def request_file(self):
         return os.path.exists(self.runner.takeover_file_path(self.token))
@@ -227,7 +230,8 @@ class TakeoverTest(unittest.TestCase):
         # The old runner has released the lock and waits for the mark.
         self.assertTrue(loop.is_alive())
         start.held.started(world.journal())
-        self.assertEqual(world.journal_events().count("taken_over"), 1)
+        (taken,) = [line for line in world.journal_lines() if line["event"] == "taken_over"]
+        self.assertEqual(taken["preflightId"], 2)
         loop.join(30)
         self.assertEqual(loop.results, [True])
         self.assertFalse(world.request_file())
@@ -318,7 +322,9 @@ class TakeoverTest(unittest.TestCase):
         self.addCleanup(start.held.release)
         self.assertEqual(start.reason(), "config_invalid")
         start.held.failed(world.runner.Stop("config_invalid"))
-        self.assertIn("takeover_incomplete", world.journal_events())
+        (incomplete,) = [line for line in world.journal_lines() if line["event"] == "takeover_incomplete"]
+        self.assertEqual(incomplete["reason"], "config_invalid")
+        self.assertFalse(world.request_file())
         self.assertTrue(os.path.exists(world.token))
 
     def test_the_owner_ending_on_its_own_leaves_its_result(self):
@@ -363,7 +369,8 @@ class TakeoverTest(unittest.TestCase):
         while not loop.results and time.time() < deadline:
             time.sleep(0.02)
         self.assertEqual(loop.results, [False])
-        self.assertIn("takeover_incomplete", world.journal_events())
+        (incomplete,) = [line for line in world.journal_lines() if line["event"] == "takeover_incomplete"]
+        self.assertEqual(incomplete["reason"], "internal_error")
         self.assertTrue(os.path.exists(world.token))
         self.assertEqual(world.runner.load_cursor(world.token), CURSOR)
         # The same working command again goes on from the saved cursor.
@@ -422,6 +429,41 @@ class TakeoverTest(unittest.TestCase):
         self.assertIsNotNone(old.lock)
         self.assertFalse(world.request_file())
         self.assertGreaterEqual(clock.t - 1000.0, r.TAKEOVER_WAIT_SEC)
+        with self.assertRaises(r.LockBusy):
+            r.take_runner_lock(world.token, world.env)
+        self.assertEqual(world.preflight(), 3, "the old runner must allow another takeover")
+
+    def test_the_old_runner_cannot_retake_a_lock_the_successor_holds(self):
+        world = World(self)
+        old = world.old_runner()
+        self.assertEqual(world.preflight(), 2)
+        old.release()
+        successor = Start(world, 2)
+        successor.run()
+        self.addCleanup(successor.held.release)
+        self.assertIsNone(successor.error)
+        self.assertFalse(old.retake(world.env))
+        self.assertEqual(getattr(world.preflight(), "reason", None), "already_running")
+
+    def test_a_refused_mark_does_not_discard_the_reacquired_lock(self):
+        world = World(self)
+        old = world.old_runner()
+        r = world.runner
+        old.release()
+        r.mark_addressee_changed(world.token, None, changed=False)
+        real_write = r.PosixPlatform.atomic_write
+        state_path = os.path.join(os.path.dirname(world.token), "state.json")
+
+        def write(path, data, **kwargs):
+            if path == state_path:
+                raise PermissionError(path)
+            return real_write(path, data, **kwargs)
+
+        with mock.patch.object(r.PosixPlatform, "atomic_write", staticmethod(write)), \
+                mock.patch("sys.stderr", io.StringIO()) as err:
+            self.assertTrue(old.retake(world.env))
+        self.assertTrue(err.getvalue().strip())
+        self.assertEqual(getattr(world.preflight(), "reason", None), "already_running")
 
     def test_a_misconfigured_start_leaves_a_live_runner_its_files(self):
         # Review of wave 8, row 16: a working start without SKEIN_PUBLIC_URL

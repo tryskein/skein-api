@@ -39,6 +39,9 @@ REGISTRY = {
              "limits": {"line": {"max": 300, "unit": "chars"}}}]},
         {"id": "exiter", "process": {"executables": ["exiter"]}, "methods": [
             {"kind": "exit-on-event", "conditions": {}, "instruction": "INSTR-exit"}]},
+        {"id": "three-lines", "process": {"executables": ["three-lines"]}, "methods": [
+            {"kind": "exit-on-event", "conditions": {}, "instruction": "INSTR-exit",
+             "limits": {"batch": {"max": 3, "unit": "lines"}}}]},
     ],
     "channels": [],
     "shells": {"source": "test", "names": ["sh", "bash"]},
@@ -175,7 +178,7 @@ def alive(pid):
 # The event of each stop line these tests meet, as the stop protocol states
 # it (the spec's table of new reasons; the existing ones as they were).
 STOP_EVENTS = {"token_file_missing": "closed", "already_running": "duplicate", "config_invalid": "closed",
-               "misconfigured": "closed"}
+               "misconfigured": "closed", "stopped": "paused", "internal_error": "paused"}
 
 
 def one_stop(test, code, lines, reason, want_code):
@@ -379,6 +382,38 @@ class AnnouncedTest(unittest.TestCase):
         self.assertEqual(lines[0], {"event": "monitor_started", "preflightId": pre["preflightId"],
                                     "method": "exit-on-event", "channel": "stdout"})
 
+    def test_an_old_receipt_does_not_mark_the_current_result_announced(self):
+        box = Box(self, event_per_poll())
+        old = box.preflight(SKEIN_CLIENT="exiter")
+        current = box.preflight(SKEIN_CLIENT="exiter")
+        self.assertNotEqual(old["preflightId"], current["preflightId"])
+        RUNNER.mark_announced(box.token, old["preflightId"])
+        code, lines = box.start(current["preflightId"], SKEIN_CLIENT="exiter")
+        self.assertEqual(code, 0)
+        self.assertEqual(set(lines[0]), FULL_KEYS)
+        self.assertEqual(lines[0]["preflightId"], current["preflightId"])
+
+    def test_an_unwritable_announcement_leaves_the_next_start_full(self):
+        box = Box(self, event_per_poll())
+        pre = box.preflight(SKEIN_CLIENT="exiter")
+        real_write = RUNNER.PosixPlatform.atomic_write
+        result_path = os.path.join(box.token_dir, "preflight.json")
+
+        def write(path, data, **kwargs):
+            if path == result_path:
+                raise PermissionError(path)
+            return real_write(path, data, **kwargs)
+
+        with mock.patch.object(RUNNER.PosixPlatform, "atomic_write", staticmethod(write)), \
+                mock.patch("sys.stderr", io.StringIO()) as err:
+            code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
+        self.assertEqual((code, lines[-1]["reason"]), (0, "delivered"))
+        self.assertEqual(set(lines[0]), FULL_KEYS)
+        self.assertTrue(err.getvalue().strip())
+        code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
+        self.assertEqual(code, 0)
+        self.assertEqual(set(lines[0]), FULL_KEYS)
+
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX detached start")
 class StaleResultTest(unittest.TestCase):
@@ -421,6 +456,9 @@ class StaleResultTest(unittest.TestCase):
             os.chmod(os.path.join(box.state_home, "skein-monitor", "journal"), 0o755)
             return box.start(pre["preflightId"])
 
+        def journal_dir_has_no_home(box, pre):
+            return box.start(pre["preflightId"], HOME=None, XDG_STATE_HOME=None)
+
         def old_python(box, pre):
             with mock.patch.object(RUNNER, "MIN_PYTHON", (99, 0)):
                 return box.start(pre["preflightId"])
@@ -434,6 +472,7 @@ class StaleResultTest(unittest.TestCase):
                 ("another number", other_number, "SKEIN_MONITOR_PREFLIGHT"),
                 ("another override", other_override, "SKEIN_MONITOR_CHANNEL"),
                 ("journal directory unavailable", journal_dir_unavailable, "journal"),
+                ("journal directory cannot be named", journal_dir_has_no_home, "journal"),
                 ("Python version", old_python, "python3"),
                 ("platform", other_platform, "SKEIN_PLATFORM")):
             with self.subTest(case=name):
@@ -474,6 +513,40 @@ class JournalMethodTest(unittest.TestCase):
         self.assertEqual(delivered()[0]["bodyPreview"], "hello")
         self.assertTrue([l for l in box.journal_lines() if l.get("event") == "monitor_started"])
 
+    def test_journal_delivery_distinguishes_own_echo_from_other_events(self):
+        page = event_page(2)
+        own = event_page(1)["notifications"][0]
+        page["notifications"].insert(0, dict(own, actorSessionId="own-session"))
+        extra = {"SKEIN_EXCLUDE_SESSION": "own-session"}
+        pages = iter((page,))
+
+        def respond(handler, qs):
+            next_page = next(pages, None)
+            if next_page is None:
+                handler.send_json(401, {})
+            else:
+                handler.send_json(200, next_page)
+
+        box = Box(self, respond)
+        pre = box.preflight(**extra)
+        # The child runs here. Its receipt would normally go through the
+        # parent's pipe, which also redirects the child's file descriptors.
+        with mock.patch.object(RUNNER, "DETACHED_CHILD", True), \
+                mock.patch.object(RUNNER, "DETACHED_CALLS", RUNNER.DetachedCalls()), \
+                mock.patch.object(RUNNER, "_stopping", False), \
+                mock.patch.object(RUNNER, "_send_receipt", lambda line: RUNNER.emit(line)):
+            code, lines = box.start(pre["preflightId"], **extra)
+
+        self.assertEqual((code, [line["event"] for line in lines]), (0, ["monitor_started", "closed"]))
+        self.assertEqual(lines[-1]["reason"], "token_expired")
+        self.assertEqual(box.server.requests[-1].get("since_id"), ["2"])
+        own, other = [line for line in box.journal_lines() if line["event"] == "delivery"]
+        self.assertEqual((own["event"], own["notificationId"], own["status"], own["method"], own["channel"]),
+                         ("delivery", 1, "own-echo", "journal", None))
+        self.assertEqual((other["event"], other["notificationId"], other["status"], other["method"],
+                          other["channel"]), ("delivery", 2, "journal", "journal", None))
+        self.assertEqual(other["bodyPreview"], "hi")
+
     def test_misconfigured_is_the_broken_bootstrap_only(self):
         box = Box(self)
         pre = box.preflight()
@@ -488,6 +561,17 @@ class JournalMethodTest(unittest.TestCase):
                          'skein_get_monitor_script(id="%s", client="alpha", platform="posix").' % (ISSUE, ISSUE))
         self.assertFalse(os.path.exists(box.token), "the token of a broken bootstrap was kept")
         self.assertEqual(box.pids, [])
+
+    def test_an_unset_bootstrap_variable_refuses_before_start(self):
+        for name in ("SKEIN_PUBLIC_URL", "SKEIN_TOKEN_FILE"):
+            with self.subTest(variable=name):
+                box = Box(self)
+                pre = box.preflight()
+                code, lines = box.start(pre["preflightId"], **{name: None})
+                one_stop(self, code, lines, "misconfigured", 1)
+                self.assertEqual(box.server.requests, [])
+                self.assertEqual(box.pids, [])
+                self.assertEqual(os.path.exists(box.token), name == "SKEIN_TOKEN_FILE")
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX flock")
@@ -537,14 +621,22 @@ class ForegroundStartTest(unittest.TestCase):
         return mock.patch.object(RUNNER, "poll_once", poll)
 
     def test_a_stream_result_runs_in_the_foreground_within_its_limits(self):
-        box = Box(self, event_per_poll())
+        def long_preview(handler, qs):
+            page = event_page(len(box.server.requests))
+            page["notifications"][0]["bodyPreview"] = "a long preview " * 80
+            handler.send_json(200, page)
+
+        box = Box(self, long_preview)
         pre = box.preflight(SKEIN_CLIENT="streamer")
         self.assertEqual(pre["method"], "stream")
         with self.stop_on_poll(2):
             code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
         self.assertEqual((code, [l["event"] for l in lines]), (0, ["monitor_started", "notification", "paused"]))
         self.assertEqual(set(lines[0]), FULL_KEYS)
+        self.assertEqual((lines[0]["issue"], lines[0]["method"], lines[0]["channel"]),
+                         (ISSUE, "stream", "stdout"))
         self.assertEqual(lines[1]["notification"]["id"], 1)
+        self.assertIn("bodyPreview", lines[1]["deliveryCut"])
         self.assertEqual(lines[2]["reason"], "stopped")
         # The line limit of the record, carried by preflight.json.
         self.assertTrue(all(len(t) <= 300 for t in box.text_lines), box.text_lines)
@@ -556,6 +648,81 @@ class ForegroundStartTest(unittest.TestCase):
         self.assertEqual(lines[0], {"event": "monitor_started", "preflightId": pre["preflightId"],
                                     "method": "stream", "channel": "stdout"})
         self.assertEqual(box.server.requests[-1].get("since_id"), ["1"])
+
+    def test_the_minimum_python_version_can_start_a_working_monitor(self):
+        box = Box(self, event_per_poll())
+        pre = box.preflight(SKEIN_CLIENT="exiter")
+        with mock.patch.object(sys, "version_info", (3, 6)):
+            code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
+        self.assertEqual((code, [line["event"] for line in lines]),
+                         (0, ["monitor_started", "notification", "paused"]))
+        self.assertEqual(lines[-1]["reason"], "delivered")
+
+    def test_exit_on_event_delivers_only_other_sessions_and_names_its_result(self):
+        page = event_page(3)
+        own = event_page(1)["notifications"][0]
+        other = event_page(2)["notifications"][0]
+        page["notifications"][0:0] = [dict(own, actorSessionId="own-session"), other]
+        served = iter((page, harness.EMPTY))
+
+        def respond(handler, qs):
+            next_page = next(served, None)
+            if next_page is None:
+                handler.send_json(401, {})
+            else:
+                handler.send_json(200, next_page)
+
+        box = Box(self, respond)
+        extra = {"SKEIN_CLIENT": "three-lines", "SKEIN_EXCLUDE_SESSION": "own-session", "SKEIN_ISSUE": "sk-738"}
+        box.preflight(**extra)
+        pre = box.preflight(**extra)
+        code, lines = box.start(pre["preflightId"], **extra)
+        self.assertEqual((code, [line["event"] for line in lines]),
+                         (0, ["monitor_started", "notification", "paused"]))
+        self.assertEqual(lines[0]["issue"], "sk-738")
+        self.assertEqual(lines[1]["notification"]["id"], 2)
+        self.assertEqual(lines[-1]["reason"], "delivered")
+        self.assertRegex(lines[-1]["action"], r"\b%d\b" % pre["preflightId"])
+        self.assertNotIn("SKEIN_MONITOR_PREFLIGHT=", lines[-1]["action"])
+        deliveries = [line for line in box.journal_lines() if line["event"] == "delivery"]
+        self.assertEqual({line["notificationId"]: line["status"] for line in deliveries},
+                         {1: "own-echo", 2: "printed"})
+        self.assertTrue(all(line["method"] == "exit-on-event" and line["issue"] == "sk-738"
+                            for line in deliveries))
+        code, lines = box.start(pre["preflightId"], **extra)
+        self.assertEqual((code, [line["event"] for line in lines]),
+                         (0, ["monitor_started", "notification", "paused"]))
+        self.assertEqual(lines[1]["notification"]["id"], 3)
+        self.assertEqual(lines[-1]["reason"], "delivered")
+
+    def test_an_unexpected_poll_failure_pauses_the_working_result(self):
+        box = Box(self)
+        pre = box.preflight(SKEIN_CLIENT="streamer")
+        with mock.patch.object(RUNNER, "poll_once", side_effect=RuntimeError("poll fault")), \
+                mock.patch("sys.stderr", io.StringIO()) as err:
+            code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
+        self.assertEqual(lines[0]["event"], "monitor_started")
+        one_stop(self, code, lines[1:], "internal_error", 1)
+        self.assertRegex(lines[-1]["action"], r"\b%d\b" % pre["preflightId"])
+        self.assertTrue(err.getvalue().strip())
+        self.assertFalse(box.lock_busy())
+        self.assertTrue(os.path.exists(box.token))
+
+    def test_a_refusal_during_the_early_start_produces_one_stop(self):
+        for failure, reason, exit_code in ((RUNNER.StopSignal(), "stopped", 0),
+                                           (RuntimeError("start fault"), "internal_error", 1)):
+            with self.subTest(reason=reason):
+                box = Box(self)
+                pre = box.preflight(SKEIN_CLIENT="exiter")
+                with mock.patch.object(RUNNER, "probe_journal_dir", side_effect=failure), \
+                        mock.patch("sys.stderr", io.StringIO()) as err:
+                    code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
+                one_stop(self, code, lines, reason, exit_code)
+                self.assertEqual(bool(err.getvalue().strip()), reason == "internal_error")
+                self.assertEqual(box.server.requests, [])
+                self.assertEqual(box.pids, [])
+                self.assertTrue(os.path.exists(box.token))
+                self.assertFalse(box.lock_busy())
 
     def test_the_holder_checks_the_result_again(self):
         box = Box(self)
