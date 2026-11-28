@@ -234,16 +234,40 @@ class NotificationLineTest(unittest.TestCase):
     def test_an_empty_preview_is_kept_when_an_optional_value_is_dropped(self):
         retained = {"id": 42, "type": "comment.edited", "entity": {"type": "issue", "id": "zz-77"},
                     "actorSessionId": "sess-1", "commentId": "c-1", "bodyPreview": "", "summary": ""}
-        event = dict(retained, oldValue="A long previous value " * 20)
+        new_value = "Привет 😀" * 4
+        event = dict(retained, oldValue="A long previous value " * 20, newValue=new_value)
+        retained["newValue"] = new_value
         wire = json.dumps({"event": "notification", "notification": retained, "deliveryCut": ["oldValue"],
-                           "readWith": "skein_comment_get"}, separators=(",", ":"))
+                           "readWith": "skein_comment_get"}, ensure_ascii=False, separators=(",", ":"))
         limit = _size(wire, "bytes")
         obj = self.assert_valid(RUNNER.notification_line(event, limit, "bytes"), event, limit, "bytes")
         self.assertEqual(obj["notification"]["bodyPreview"], "")
         self.assertEqual(obj["notification"]["summary"], "")
         self.assertNotIn("oldValue", obj["notification"])
+        self.assertEqual(obj["notification"]["newValue"], new_value)
         self.assertEqual(obj["deliveryCut"], ["oldValue"])
         self.assertEqual(obj["readWith"], "skein_comment_get")
+        tighter = self.assert_valid(RUNNER.notification_line(event, limit - 1, "bytes"), event, limit - 1, "bytes")
+        self.assertNotIn("newValue", tighter["notification"])
+
+    def test_null_poll_item_yields_an_empty_notification_envelope(self):
+        self.assertEqual(json.loads(RUNNER.notification_line(None)), {"event": "notification", "notification": {}})
+
+    def test_minimal_line_keeps_its_cut_list_at_the_byte_limit(self):
+        issue = {"type": "issue", "id": "zz-77"}
+        minimal = {"id": 42, "type": "comment.edited", "entity": issue,
+                   "commentId": "c-1", "actorSessionId": "session-😀"}
+        event = dict(minimal, entity=dict(issue, title="Long issue title " * 20,
+                                          projectId="772f7ae7-1dd1-4f05-a0fa-86775281ddde", projectIdPrefix="zz"))
+        expected = {"event": "notification", "notification": minimal,
+                    "deliveryCut": ["entity.title"], "readWith": "skein_comment_get"}
+        wire = json.dumps(expected, ensure_ascii=False, separators=(",", ":"))
+        limit = _size(wire, "bytes")
+        self.assertEqual(self.assert_valid(RUNNER.notification_line(event, limit, "bytes"), event, limit, "bytes"),
+                         expected)
+        tighter = self.assert_valid(RUNNER.notification_line(event, limit - 1, "bytes"), event, limit - 1, "bytes")
+        self.assertIs(tighter["deliveryCut"], True)
+        self.assertEqual(tighter["notification"], minimal)
 
     def test_line_breaking_and_terminal_characters_are_escaped(self):
         unsafe = ["\u2028", "\u2029", "\u0085", "\u009b", "\u007f", "\u061c", "\u200e", "\u200f",

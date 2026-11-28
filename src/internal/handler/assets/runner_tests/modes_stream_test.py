@@ -179,6 +179,20 @@ class LimitsTest(unittest.TestCase):
         # The full line is in the journal.
         self.assertTrue(any(l.get("action") == line["action"] for l in box.journal_lines()))
 
+    def test_shortened_service_line_still_counts_retained_unicode_in_bytes(self):
+        box = Box(self)
+        bare = {"event": "degraded", "cause": "poll_failing"}
+        line = dict(bare, details="details " * 40, action="Réessai")
+        shortened = dict(line, details=SEE_JOURNAL)
+        wire = json.dumps(shortened, ensure_ascii=False, separators=(",", ":"))
+        limit = size(wire, "bytes")
+        out = Out()
+        box.output({"line": {"max": limit, "unit": "bytes"}}, "stream", out=out).lifecycle(line)
+        self.assertEqual(out.lines(), [shortened])
+        out = Out()
+        box.output({"line": {"max": limit - 1, "unit": "bytes"}}, "stream", out=out).lifecycle(line)
+        self.assertEqual(out.lines(), [bare])
+
     def test_an_event_that_does_not_fit_gets_a_stand_in_or_only_the_journal(self):
         box = Box(self)
         long_id = "x" * 300
