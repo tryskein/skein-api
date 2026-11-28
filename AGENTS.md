@@ -181,11 +181,33 @@ other files such a test carries `harness.subprocess_runner`, and a test that
 measures the size of the parts' text carries `harness.source_size`: both skip
 it under mutmut only (`harness.py#UNDER_MUTMUT`), and the pyunit kinds run it.
 Its stats step runs the whole collection in one process (the profile gives the
-kind 16 GiB: 6 GiB is killed by OOM), and each part repeats the stats and the
-clean run before its first mutant, so a part runs for hours (the profile
-raises its timeout over the default 2 h). Name every part as a target and
-split the run: `progon api pymutation --split 4 'internal.monitorassets.runner.<part>.*' …`.
-Zero measured is not a green result.
+kind 16 GiB: 6 GiB is killed by OOM). Each run repeats generation, stats and
+clean tests before its first mutant and needs time to collect results after
+its last mutant. For a large measurement, use separate `--keep` runs with
+quoted function or mutant-name patterns sized to finish comfortably inside
+the timeout. Use completed runs to estimate setup, mutation and report time.
+`--split` balances the count of named targets, so a whole module and a small
+function pattern both count as one target. Split slow functions by mutant
+name if needed.
+
+For example, from the repository root:
+
+```bash
+progon api pymutation --keep 'internal.monitorassets.runner.text.x_plain_text__mutmut_*'
+progon show <run> --json
+```
+
+Check the named mutant statuses in the report. A timeout can end the runner
+before `mutmut results` writes them, even with `--keep`. If that happens,
+rerun smaller selections. Pending and unmeasured mutants still need a run.
+
+To confirm individual kills with the tests that just changed, copy
+`.progon/api.toml` to a temporary directory as `api.toml`, set its `root` to
+the absolute repository path, then set `PYTEST_ADDOPTS` in
+`[kind.pymutation.env]` to a pytest `-k` filter for those test files. Pass
+`--profile <copied-api.toml> --keep` and the mutant-name patterns. A kill by
+the selected tests confirms the kill. Use the full collection to classify a
+survivor or a mutant without coverage.
 
 ### Project specifics
 
