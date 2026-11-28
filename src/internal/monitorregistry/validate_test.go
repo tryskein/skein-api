@@ -618,6 +618,12 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"variable fold without a comparison", func(r *Registry) {
 			r.Channels[0].Detect.Env[0] = EnvCondition{Name: "ALPHA_THREAD", Fold: FoldStripLower}
 		}, RuleInvalid, "channels[0].detect.env[0].fold"},
+		{"a negative launch option inside an alternative", func(r *Registry) {
+			r.Agents[0].Methods[0].Conditions.AnyOf = []Conditions{
+				{Platform: "windows"},
+				{Platform: "posix", AgentOptionsAbsent: []string{"--no-stream"}},
+			}
+		}, RuleInvalid, "agents[0].methods[0].conditions.anyOf[1]"},
 		{"setting path without a root", func(r *Registry) {
 			r.Agents[0].Methods[0].Conditions.Settings = []SettingCondition{{Path: "settings.json", Format: SettingJSON, Key: "x", Equals: json.RawMessage(`true`)}}
 		}, RuleInvalid, "agents[0].methods[0].conditions.settings[0].path"},
@@ -670,6 +676,9 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"a variable as a pane probe program", func(r *Registry) {
 			r.Channels[2].PanePID.Argv[0] = "{env:PROGRAM}"
 		}, RuleInvalid, "channels[2].panePid.argv[0]"},
+		{"an empty pane probe program", func(r *Registry) {
+			r.Channels[2].PanePID.Argv[0] = " "
+		}, RuleInvalid, "channels[2].panePid.argv[0]"},
 		{"a pane probe without arguments", func(r *Registry) { r.Channels[2].PanePID.Argv = nil }, RuleInvalid, "channels[2].panePid.argv"},
 		{"an unknown idle mode", func(r *Registry) { r.Channels[0].Idle.Type = "until-ready" }, RuleInvalid, "channels[0].idle.type"},
 		{"an idle command without a positive timeout", func(r *Registry) {
@@ -692,6 +701,15 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 			r.Channels[0].Probes[0].Path = ""
 		}, RuleInvalid, "channels[0].probes[0].paths[0]"},
 		{"an argv probe without results", func(r *Registry) { r.Channels[2].Probes[0].Results = nil }, RuleInvalid, "channels[2].probes[0].results"},
+		{"a path in an argv probe", func(r *Registry) {
+			r.Channels[2].Probes[0].Path = "/opt/pane.sock"
+		}, RuleInvalid, "channels[2].probes[0]"},
+		{"a path list in an argv probe", func(r *Registry) {
+			r.Channels[2].Probes[0].Paths = []string{"/opt/pane.sock"}
+		}, RuleInvalid, "channels[2].probes[0]"},
+		{"an address in an argv probe", func(r *Registry) {
+			r.Channels[2].Probes[0].Address = "localhost:80"
+		}, RuleInvalid, "channels[2].probes[0]"},
 		{"an unknown result of an argv probe", func(r *Registry) {
 			r.Channels[2].Probes[0].Results[0].Result = "running"
 		}, RuleUnknownOutcome, "channels[2].probes[0].results[0].result"},
@@ -707,6 +725,11 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"an addressee command without results", func(r *Registry) {
 			r.Channels[1].Addressee.Command = &AddresseeCommand{Argv: []string{"host", "check"}}
 		}, RuleInvalid, "channels[1].addressee.command.results"},
+		{"root boot id outside the address qualifiers", func(r *Registry) {
+			c := &r.Channels[1]
+			c.Address = &AddressSpec{Env: "HOST_ID", Qualifiers: []string{"ROOT_PID", "ROOT_START"}}
+			c.Addressee.RootLife = &RootLife{PIDEnv: "ROOT_PID", StartEnv: "ROOT_START", BootIDEnv: "ROOT_BOOT"}
+		}, RuleInvalid, "channels[1].addressee.rootLife.bootIdEnv"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -761,6 +784,8 @@ func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
 			c.Executor.HTTP.URL = "{endpoint}/messages/%zz"
 		}, RuleInvalid, "executor.http.url"},
 		{"a path in a GET probe", func(c *Channel) { c.Probes[0].Path = "/ready" }, RuleInvalid, "probes[0]"},
+		{"a path list in a GET probe", func(c *Channel) { c.Probes[0].Paths = []string{"/ready"} }, RuleInvalid, "probes[0]"},
+		{"argv in a GET probe", func(c *Channel) { c.Probes[0].Argv = []string{"host"} }, RuleInvalid, "probes[0]"},
 		{"an address in a GET probe", func(c *Channel) { c.Probes[0].Address = "localhost:8080" }, RuleInvalid, "probes[0]"},
 		{"unknown result of a GET probe", func(c *Channel) {
 			c.Probes[0].Results[0].Result = "queued"
@@ -1552,6 +1577,12 @@ func TestValidate_RejectsAnEnvironmentOutOfShape(t *testing.T) {
 			e.Detect.Settings = []SettingCondition{{Path: "~/.x.json", Format: SettingJSON, Key: "k", Equals: json.RawMessage(`"v"`)}}
 		}, RuleInvalid},
 		{"a program among its signs", func(e *Environment, _ *Registry) { e.Detect.Programs = []string{"x"} }, RuleInvalid},
+		{"a required agent among its signs", func(e *Environment, _ *Registry) {
+			e.Detect.Records = []string{"alpha"}
+		}, RuleInvalid},
+		{"an excluded agent among its signs", func(e *Environment, _ *Registry) {
+			e.Detect.RecordsAbsent = []string{"alpha"}
+		}, RuleInvalid},
 		{"an unknown message", func(e *Environment, _ *Registry) { e.HostMessage = "wakes" }, RuleInvalid},
 		{"no name", func(e *Environment, _ *Registry) { e.Name = "" }, RuleInvalid},
 		{"no source", func(e *Environment, _ *Registry) { e.Source = "" }, RuleMissingSource},
@@ -1620,25 +1651,19 @@ func TestValidate_AVariableIsComparedOnlyByAChecks(t *testing.T) {
 // request is a literal of printable ASCII: no placeholder (no variable, no
 // secret), no line break, no padding.
 func TestValidate_AUserAgentIsALiteralHeaderValue(t *testing.T) {
-	r := validRegistry()
-	httpHost(r)
-	r.Channels[1].Executor.HTTP.UserAgent = "skein-monitor/1 (agent)"
-	if err := r.Validate(); err != nil {
-		t.Fatalf("a literal User-Agent was refused: %v", err)
-	}
-	for _, ua := range []string{"{env:HOST_KEY}", "a\r\nX-Injected: 1", " padded", "café"} {
+	for _, ua := range []string{"skein-monitor/1 (agent)", strings.Repeat("a", 200)} {
 		r := validRegistry()
 		httpHost(r)
 		r.Channels[1].Executor.HTTP.UserAgent = ua
-		err := r.Validate()
-		if err == nil {
-			t.Fatalf("User-Agent %q was accepted", ua)
+		if err := r.Validate(); err != nil {
+			t.Fatalf("a literal User-Agent was refused: %v", err)
 		}
-		for _, got := range rulesOf(t, err) {
-			if got != RuleInvalid {
-				t.Fatalf("User-Agent %q: %v, want only %s", ua, err, RuleInvalid)
-			}
-		}
+	}
+	for _, ua := range []string{"{env:HOST_KEY}", "a\r\nX-Injected: 1", " padded", "café", strings.Repeat("a", 201)} {
+		r := validRegistry()
+		httpHost(r)
+		r.Channels[1].Executor.HTTP.UserAgent = ua
+		requireViolation(t, r.Validate(), RuleInvalid, "channels[1].executor.http.userAgent")
 	}
 }
 
