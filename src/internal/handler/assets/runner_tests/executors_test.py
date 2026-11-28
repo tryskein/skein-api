@@ -572,6 +572,27 @@ class PreflightProbeTest(unittest.TestCase):
         self.assertEqual(call["files"], {})
         self.assertEqual(self.box.messages(), [])
 
+    def test_the_addressee_check_preserves_types_and_ignores_object_key_order(self):
+        self.probe.respond([
+            {"exit": 0, "stdout": '{"nil":null,"text":"null","metadata":{"revision":7,"active":true}}'},
+            {"exit": 0, "stdout": '{"nil":null,"text":"null","metadata":{"active":true,"revision":7}}'},
+        ])
+        command = {"argv": [self.probe.path, "check"],
+                   "results": [{"match": {"exitCode": 0}, "result": "same"}],
+                   "capture": ["missing", "nil", "text", "metadata"]}
+        channel = {"addressee": {"command": command}}
+        prober = RUNNER.SystemProbeRunner()
+        env = self.box.env()
+
+        first = dict(prober.capture(channel, env))
+        second = dict(prober.capture(channel, env))
+
+        self.assertIsNone(first["missing"])
+        self.assertEqual(first["nil"], {"json": "null"})
+        self.assertEqual(first["text"], "null")
+        self.assertEqual(json.loads(first["metadata"]["json"]), {"active": True, "revision": 7})
+        self.assertEqual(first["metadata"], second["metadata"])
+
     def test_a_hanging_argv_probe_times_out_and_moves_on(self):
         self.probe.respond([{"hang": True}])
         self.assert_moved_on(self.preflight(self.argv_probe()), "timed out")

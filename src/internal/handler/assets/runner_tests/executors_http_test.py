@@ -502,7 +502,14 @@ class OutcomeBranchesTest(unittest.TestCase):
             conn.close()
         threading.Thread(target=accept_and_drop, daemon=True).start()
         world.env["HOST_URL"] = "http://127.0.0.1:%d" % server.getsockname()[1]
-        self.assertEqual(self.outcome(world), ([(1, "unknown")], 1))
+        mon = world.monitor()
+        mon.page([note(1)])
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "unknown")])
+        self.assertEqual(len(mon.spy.calls), 1)
+        line, = [entry for entry in mon.lines() if entry["event"] == "delivery"]
+        error = line["channelAnswer"]["httpError"]
+        self.assertIsInstance(error, str)
+        self.assertTrue(error)
 
     def test_an_answer_past_the_output_cap(self):
         world = World(self)
