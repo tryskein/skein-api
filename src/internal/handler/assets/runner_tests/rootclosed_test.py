@@ -96,14 +96,21 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(len(printed_ids(box)), FULL * BUDGET_PAGES)
 
     def test_a_page_that_is_not_full_ends_the_reading(self):
-        box = ms.Box(self)
-        executor = ms.FakeExecutor([full_page(1, 1, root_closed=True), full_page(51, 2, size=3),
-                                    full_page(900, 3)])
-        stop = cycle(box, executor, box.output(None, "stream"), "stream")
-        self.assertEqual(stop.reason, "root_closed")
-        self.assertFalse(stop.detail["readLimited"])
-        self.assertEqual(len(executor.urls), 2)
-        self.assertNotIn(900, printed_ids(box))
+        for saved_close in (None, "malformed"):
+            with self.subTest(saved_close=saved_close):
+                box = ms.Box(self)
+                if saved_close is not None:
+                    path = os.path.join(box.token_dir, "state.json")
+                    with open(path, "w") as fh:
+                        json.dump({"version": 1, "rootClosed": saved_close}, fh)
+                    os.chmod(path, 0o600)
+                executor = ms.FakeExecutor([ms.page([1], 1), full_page(2, 2, root_closed=True),
+                                            full_page(52, 3, size=3), full_page(900, 4)])
+                stop = cycle(box, executor, box.output(None, "stream"), "stream")
+                self.assertEqual(stop.reason, "root_closed")
+                self.assertFalse(stop.detail["readLimited"])
+                self.assertEqual(len(executor.urls), 3)
+                self.assertEqual(printed_ids(box), list(range(1, 55)))
 
     def test_the_flag_is_sticky_a_reopen_does_not_move_the_stop(self):
         box = ms.Box(self)
@@ -147,19 +154,22 @@ class ExitOnEventTest(unittest.TestCase):
     def test_the_rest_goes_over_cycles_and_only_the_last_one_ends_root_closed(self):
         box = ms.Box(self)
         limits = {"batch": {"max": 3, "unit": "lines"}}
-        reasons = []
-        executor = ms.FakeExecutor([ms.page(list(range(1, 8)), 1, root_closed=True)])
-        reasons.append(cycle(box, executor, box.output(limits, "exit-on-event"), "exit-on-event").reason)
+        first = cycle(box, ms.FakeExecutor([ms.page([1], 1)]), box.output(None, "exit-on-event"), "exit-on-event")
+        self.assertEqual(first.reason, "delivered")
+        executor = ms.FakeExecutor([ms.page(list(range(2, 9)), 8, root_closed=True)])
+        reasons = [cycle(box, executor, box.output(limits, "exit-on-event"), "exit-on-event").reason]
+        self.assertIn("since_id=1&", executor.urls[0])
         while reasons[-1] == "delivered" and len(reasons) < 20:
             # The poll of a cycle with a kept rest only keeps the access
             # boundary: its page is not the one the rest comes from.
             other = ms.FakeExecutor([ms.page([900, 901], 9)])
             reasons.append(cycle(box, other, box.output(limits, "exit-on-event"), "exit-on-event").reason)
+            self.assertEqual(len(other.urls), 1)
+            self.assertIn("since_id=1&", other.urls[0])
         self.assertEqual(reasons[-1], "root_closed")
         self.assertGreater(len(reasons), 2)
         self.assertEqual(set(reasons[:-1]), {"delivered"})
-        self.assertEqual(sorted(printed_ids(box)), list(range(1, 8)))
-        self.assertEqual(len(printed_ids(box)), 7)
+        self.assertEqual(printed_ids(box), list(range(1, 9)))
 
     def test_the_counts_survive_a_rearm(self):
         # Review of wave 8, row 25: the summary of the close counts what the
