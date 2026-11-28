@@ -231,6 +231,20 @@ class NotificationLineTest(unittest.TestCase):
         tighter = self.assert_valid(RUNNER.notification_line(event, limit - 1, "bytes"), event, limit - 1, "bytes")
         self.assertNotIn("title", tighter["notification"]["entity"])
 
+    def test_an_empty_preview_is_kept_when_an_optional_value_is_dropped(self):
+        retained = {"id": 42, "type": "comment.edited", "entity": {"type": "issue", "id": "zz-77"},
+                    "actorSessionId": "sess-1", "commentId": "c-1", "bodyPreview": "", "summary": ""}
+        event = dict(retained, oldValue="A long previous value " * 20)
+        wire = json.dumps({"event": "notification", "notification": retained, "deliveryCut": ["oldValue"],
+                           "readWith": "skein_comment_get"}, separators=(",", ":"))
+        limit = _size(wire, "bytes")
+        obj = self.assert_valid(RUNNER.notification_line(event, limit, "bytes"), event, limit, "bytes")
+        self.assertEqual(obj["notification"]["bodyPreview"], "")
+        self.assertEqual(obj["notification"]["summary"], "")
+        self.assertNotIn("oldValue", obj["notification"])
+        self.assertEqual(obj["deliveryCut"], ["oldValue"])
+        self.assertEqual(obj["readWith"], "skein_comment_get")
+
     def test_line_breaking_and_terminal_characters_are_escaped(self):
         unsafe = ["\u2028", "\u2029", "\u0085", "\u009b", "\u007f", "\u061c", "\u200e", "\u200f",
                   "\u202a", "\u202b", "\u202c", "\u202d", "\u202e", "\u2066", "\u2067", "\u2068",

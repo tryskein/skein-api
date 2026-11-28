@@ -154,22 +154,30 @@ class LimitsTest(unittest.TestCase):
 
     def test_service_lines_keep_to_the_line_limit(self):
         box = Box(self)
-        line = {"event": "degraded", "cause": "poll_failing", "issue": ISSUE,
-                "action": "Polls have been failing for a while; " * 5}
-        # Too long: the long fields become "see journal".
+        bare = {"event": "degraded", "cause": "poll_failing"}
+        line = dict(bare, preflightId=17, issue="sk-12345678", action="Привет 😀")
+        shortened = dict(line, action=SEE_JOURNAL)
+        shapes = ((line, line["action"]), (shortened, SEE_JOURNAL), (bare, None))
+        for shape, action in shapes:
+            wire = json.dumps(shape, ensure_ascii=False, separators=(",", ":"))
+            limit = size(wire, "bytes")
+            with self.subTest(limit=limit):
+                out = Out()
+                box.output({"line": {"max": limit, "unit": "bytes"}}, "stream", out=out).lifecycle(line)
+                (_, text), = out.writes
+                self.assertLessEqual(size(text.rstrip("\n"), "bytes"), limit)
+                emitted = json.loads(text)
+                self.assertEqual(emitted["event"], "degraded")
+                self.assertEqual(emitted["cause"], "poll_failing")
+                self.assertEqual(emitted.get("action"), action)
+                self.assertEqual(emitted.get("preflightId"), shape.get("preflightId"))
+                self.assertEqual(emitted.get("issue"), shape.get("issue"))
+        too_small = size(json.dumps(bare, separators=(",", ":")), "bytes") - 1
         out = Out()
-        box.output({"line": {"max": 120, "unit": "chars"}}, "stream", out=out).lifecycle(line)
-        (_, text), = out.writes
-        self.assertLessEqual(size(text.rstrip("\n")), 120)
-        self.assertEqual(json.loads(text)["action"], SEE_JOURNAL)
-        self.assertEqual(json.loads(text)["cause"], "poll_failing")
-        # Still too long: event and cause only.
-        out = Out()
-        box.output({"line": {"max": 45, "unit": "chars"}}, "stream", out=out).lifecycle(line)
-        (_, text), = out.writes
-        self.assertEqual(json.loads(text), {"event": "degraded", "cause": "poll_failing"})
+        box.output({"line": {"max": too_small, "unit": "bytes"}}, "stream", out=out).lifecycle(line)
+        self.assertEqual(out.writes, [])
         # The full line is in the journal.
-        self.assertTrue([l for l in box.journal_lines() if l.get("action") == line["action"]])
+        self.assertTrue(any(l.get("action") == line["action"] for l in box.journal_lines()))
 
     def test_an_event_that_does_not_fit_gets_a_stand_in_or_only_the_journal(self):
         box = Box(self)
@@ -186,13 +194,25 @@ class LimitsTest(unittest.TestCase):
         self.assertNotIn(box.journal.path, json.dumps(stub))
         self.assertEqual(stub["action"], "This event does not fit the line limit; read it in the journal "
                                          "named in the preflight line.")
+        # The compact reference fits exactly when there is no room for
+        # the full action.
+        reference = {"event": "notification_unfit", "notificationId": 9, "action": SEE_JOURNAL}
+        limit = size(json.dumps(reference, separators=(",", ":")), "bytes")
+        out = Out()
+        output = box.output({"line": {"max": limit, "unit": "bytes"}}, "stream", out=out)
+        self.assertEqual(RUNNER.print_events(output, [huge], False, None), [huge])
+        (_, text), = out.writes
+        self.assertLessEqual(size(text.rstrip("\n"), "bytes"), limit)
+        (stub,) = out.lines()
+        self.assertEqual((stub["event"], stub["notificationId"], stub["action"]),
+                         ("notification_unfit", 9, SEE_JOURNAL))
         # A limit too small even for the stand-in: only the journal.
         out = Out()
         output = box.output({"line": {"max": 20, "unit": "chars"}}, "stream", out=out)
         self.assertEqual(RUNNER.print_events(output, [huge], False, None), [huge])
         self.assertEqual(out.writes, [])
         unfit = [l for l in box.journal_lines() if l.get("notificationId") == 9 and l.get("status") == "unfit"]
-        self.assertEqual(len(unfit), 2)
+        self.assertEqual(len(unfit), 3)
 
     def test_events_beyond_a_batch_go_into_the_next_one_and_into_the_journal(self):
         box = Box(self)
