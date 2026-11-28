@@ -74,8 +74,8 @@ HOST = {"id": "host", "about": "host", "source": "test", "step": 5, "order": 1, 
 
 class Box(object):
     """A user directory with a bin directory of fake programs and the runner
-    loaded with a registry of the agent alpha (its own stream when
-    ALPHA_STREAM is set), a host and the given blind channels."""
+    loaded with a registry of two agents, a host and the given blind
+    channels. Alpha has its own stream when ALPHA_STREAM is set."""
 
     def __init__(self, test, channels):
         self.root = tempfile.mkdtemp(prefix="skein-blind-")
@@ -91,7 +91,8 @@ class Box(object):
         registry = {"schemaVersion": 1, "general": {"about": "g", "source": "t", "warnings": ["w"]},
                     "agents": [{"id": "alpha", "process": {"executables": ["alpha"]}, "methods": [
                         {"kind": "stream", "conditions": {"env": [{"name": "ALPHA_STREAM"}]},
-                         "instruction": "use the stream"}]}],
+                         "instruction": "use the stream"}]},
+                        {"id": "beta", "process": {"executables": ["beta"]}, "methods": []}],
                     "channels": [HOST] + channels, "shells": {"source": "t", "names": ["sh", "bash"]},
                     "zavodEngines": {}}
         self.runner = harness.load_runner(registry=base64.b64encode(json.dumps(registry).encode()).decode())
@@ -325,6 +326,12 @@ class BlindBindingTest(unittest.TestCase):
         choice = box.choose(["alpha", "bash"], {"mux": 2})
         self.assertEqual((choice.method, choice.channel), ("detached", "mux"))
 
+    def test_an_outer_agent_above_the_pane_does_not_prevent_binding(self):
+        box = Box(self, [mux()])
+        # The second shell is the pane. Beta is outside it, above that shell.
+        choice = box.choose(["alpha", "bash", "bash", "beta"], {"mux": 3})
+        self.assertEqual((choice.method, choice.channel), ("detached", "mux"))
+
     def test_a_channel_without_a_pid_source_is_not_bound(self):
         box = Box(self, [mux(pid_source=False)])
         choice = box.choose(["alpha", "bash"], {})
@@ -341,6 +348,7 @@ class BlindBindingTest(unittest.TestCase):
                 ("agent above the pane", ["bash", "alpha"], 1, 1),
                 ("outer agent above pane's agent", ["alpha", "bash", "alpha"], 1, 1),
                 ("outer agent in the pane", ["alpha", "bash", "alpha", "bash"], 4, 4),
+                ("adjacent outer agent in the pane", ["alpha", "beta", "bash"], 3, 3),
                 ("missing start", ["alpha", "bash"], 2, 2),
                 ("different terminal", ["alpha", "bash"], 2, 2),
                 ("pane without a terminal", ["alpha", "bash"], 2, 2)):
@@ -448,6 +456,7 @@ class BlindBindingTest(unittest.TestCase):
         for case, program, chain, depth, pid_source, multiplexer in (
                 ("absolute program", "/opt/tools/mux", ["alpha", "mux", "bash", "mux"], 2, False, True),
                 ("backslash path", r"tools\bin\mux", ["alpha", "bash", "mux"], 3, False, True),
+                ("program name with spaces", "~/tools/terminal mux", ["alpha", "terminal mux"], 2, False, True),
                 ("environment placeholder", "{env:MUX_PROGRAM}", ["alpha", "{env:MUX_PROGRAM}"], None, False, True),
                 ("ordinary terminal", "mux", ["alpha", "mux"], None, False, False),
                 ("failed probe", "mux", ["alpha", "mux"], 2, True, True)):
