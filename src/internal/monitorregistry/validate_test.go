@@ -1441,6 +1441,43 @@ func TestValidate_AnEmptyStderrIsApartFromAStderrJSON(t *testing.T) {
 	}
 }
 
+func TestOutcomeSignsWithEmptyOrNonemptyStderr(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		sign Match
+	}{
+		{"JSON", Match{StderrJSON: map[string]string{"error.code": "BUSY"}}},
+		{"phrase", Match{StderrContains: strp("session busy")}},
+		{"line prefix", Match{StderrLinePrefix: strp("status: ")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			empty := Match{StderrEmpty: boolp(true)}
+			nonempty := Match{StderrEmpty: boolp(false)}
+			if empty.overlaps(tc.sign) || tc.sign.overlaps(empty) {
+				t.Fatal("an empty stderr matched an output criterion")
+			}
+			if !nonempty.overlaps(tc.sign) || !tc.sign.overlaps(nonempty) {
+				t.Fatal("a nonempty stderr can satisfy the output criterion")
+			}
+		})
+	}
+}
+
+func TestOutcomeSignThatExcludesALiteralRequiresAScalar(t *testing.T) {
+	exclusion := Match{JSONNot: map[string]string{"value": "retired"}}
+	for _, tc := range []struct {
+		kind    string
+		overlap bool
+	}{{"object", false}, {"list", false}, {"string", true}, {"number", true}} {
+		t.Run(tc.kind, func(t *testing.T) {
+			typed := Match{JSONType: map[string]string{"value": tc.kind}}
+			if exclusion.overlaps(typed) != tc.overlap || typed.overlaps(exclusion) != tc.overlap {
+				t.Fatalf("expected overlap %t for a %s compared with a literal", tc.overlap, tc.kind)
+			}
+		})
+	}
+}
+
 // blindTwoStep turns the fixture's blind channel into a multiplexer with
 // the calls of a two-step delivery: a stage that carries the text, the
 // insert, an unstage and a submit, each naming the transfer's {delivery},
