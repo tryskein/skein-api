@@ -117,6 +117,45 @@ class AttemptLockTest(Base):
                 led.begin([ev("e1")], "c1")
         self.assertEqual(self.attempt_files(), [])
 
+    def test_a_signal_at_owner_handover_preserves_only_the_claimed_attempt(self):
+        identity = ident([addr("orca", "t-1")])
+        led = self.ledger("mon-a", identity)
+        other = self.ledger("mon-b", identity)
+        for kept, eid in ((False, "before-handover"), (True, "after-handover")):
+            with self.subTest(owner_received_attempt=kept):
+                class InterruptedOwner(list):
+                    def append(self, attempt):
+                        if kept:
+                            list.append(self, attempt)
+                        raise RUNNER.StopSignal()
+
+                owner = InterruptedOwner()
+                with self.assertRaises(RUNNER.StopSignal):
+                    led.begin([ev(eid)], "c1", owner=owner)
+                if kept:
+                    (attempt,) = owner
+                    self.assertIsNotNone(attempt)
+                    self.addCleanup(attempt.release)
+                    held = other.begin([ev(eid)], "c2")
+                    self.assertIsNone(held.attempt)
+                    self.assertEqual(held.pending, [eid])
+                    attempt.abandon()
+                    attempt.release()
+                else:
+                    self.assertEqual(owner, [])
+                    self.assertEqual(self.attempt_files(), [])
+
+                owner = []
+                again = other.begin([ev(eid)], "c2", owner=owner)
+                self.assertIsNotNone(again.attempt)
+                self.addCleanup(again.attempt.release)
+                self.assertEqual(again.published, [eid])
+                self.assertEqual(again.closed, {})
+                (attempt,) = owner
+                self.assertIs(attempt, again.attempt)
+                attempt.abandon()
+                attempt.release()
+
 
 @unittest.skipUnless(os.name == "posix" and os.path.isdir("/proc/self/fd"), "the POSIX ledger with procfs")
 class AttemptFileRaceTest(Base):
@@ -332,6 +371,42 @@ class MergedAttemptsTest(Base):
             finally:
                 d.attempt.release()
         self.assertEqual(len(called), 1, called)
+
+    def test_an_outcome_from_a_displaced_attempt_does_not_close_the_event(self):
+        orca = addr("orca", "t-1")
+        codex = addr("codex", "th-9")
+        a = self.ledger("mon-a", ident([orca]))
+        b = self.ledger("mon-b", ident([codex]))
+        merged = self.ledger("mon-merged", ident([orca, codex]))
+        attempts = [led.begin([ev("e1")], "c1").attempt for led in (a, b)]
+        for attempt in attempts:
+            self.assertIsNotNone(attempt)
+            self.addCleanup(attempt.release)
+            attempt.note_call()
+
+        # Both calls started before the identities merged. One reservation
+        # is displaced while its channel still owes an answer.
+        pending = merged.begin([ev("e1")], "c1")
+        self.assertEqual(pending.pending, ["e1"])
+        kept, displaced = [], []
+        for attempt in attempts:
+            try:
+                attempt.confirm()
+            except RUNNER.AttemptLost:
+                displaced.append(attempt)
+            else:
+                kept.append(attempt)
+        (winner,) = kept
+        (loser,) = displaced
+        loser.finish(UNKNOWN)
+        loser.release()
+        pending = merged.begin([ev("e1")], "c1")
+        self.assertIsNone(pending.attempt)
+        self.assertEqual(pending.pending, ["e1"])
+        self.assertEqual(pending.closed, {})
+        winner.finish(QUEUED)
+        winner.release()
+        self.assertEqual(merged.begin([ev("e1")], "c1").closed, {"e1": QUEUED})
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
@@ -631,8 +706,47 @@ class OutcomeClassTest(Base):
         self.assertEqual(again.attempt.calls, 2)
         self.assertEqual(again.attempt.last_call, last)
         self.assertEqual(again.attempt.first_call, first)
-        again.attempt.abandon()
+        # The idle deadline may expire before the next call. Closing that
+        # reservation as refused keeps the budget already spent.
+        again.attempt.finish(REFUSED)
         again.attempt.release()
+        resumed = self.ledger("mon-a", self.identity).begin([ev("e1")], "c1")
+        self.assertIsNotNone(resumed.attempt)
+        self.addCleanup(resumed.attempt.release)
+        self.assertEqual(resumed.attempt.calls, 2)
+        self.assertEqual(resumed.attempt.last_call, last)
+        self.assertEqual(resumed.attempt.first_call, first)
+
+    def test_a_failed_outcome_write_recovers_according_to_the_send_outcome(self):
+        for outcome in (REFUSED, QUEUED):
+            with self.subTest(outcome=outcome):
+                eid = "e-" + outcome
+                attempt = self.a.begin([ev(eid)], "c1").attempt
+                self.assertIsNotNone(attempt)
+                self.addCleanup(attempt.release)
+                attempt.note_call()
+                with mock.patch.object(self.a, "_save", side_effect=RUNNER.LedgerUnavailable("write_failed")):
+                    with self.assertRaises(RUNNER.LedgerUnavailable):
+                        attempt.finish(outcome)
+                attempt.release()
+
+                recovered = self.b.begin([ev(eid)], "c2")
+                if outcome == REFUSED:
+                    # Proven refusal freed the reservation and its rate
+                    # window. The unchanged clock makes a stale wait visible.
+                    self.assertIsNotNone(recovered.attempt)
+                    self.addCleanup(recovered.attempt.release)
+                    self.assertEqual(recovered.published, [eid])
+                    self.assertEqual(recovered.closed, {})
+                    recovered.attempt.abandon()
+                    recovered.attempt.release()
+                else:
+                    self.assertIsNone(recovered.attempt)
+                    self.assertEqual(recovered.recovered, [eid])
+                    self.assertEqual(recovered.closed, {eid: UNKNOWN})
+                    again = self.b.begin([ev(eid)], "c2")
+                    self.assertEqual(again.recovered, [])
+                    self.assertEqual(again.closed, {eid: UNKNOWN})
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
