@@ -218,6 +218,20 @@ class EndpointFileTest(unittest.TestCase):
         self.send("the password is " + PASSWORD)
         self.assertNotIn(PASSWORD, self.server.requests()[0]["body"])
 
+    def test_the_endpoint_snapshot_keeps_the_refusal_and_the_next_success(self):
+        refused = dict(channel(), id="failed-endpoint")
+        refused["executor"]["http"]["endpointFile"]["paths"] = [os.path.join(self.root, "missing")]
+        registry = RUNNER.Registry({"channels": [refused, channel()]})
+        snapshot = {}
+
+        secrets = RUNNER.endpoint_secrets(registry, self.env, ("local-server",), snapshot)
+
+        self.assertEqual(secrets, [PASSWORD])
+        self.assertEqual(set(snapshot), {"failed-endpoint", "local-server"})
+        self.assertIsInstance(snapshot["failed-endpoint"], RUNNER.ExecutorRefusal)
+        self.assertEqual(snapshot["local-server"], (self.server.url, "agent", PASSWORD))
+        self.assertEqual(RUNNER.endpoint_secrets(None, self.env), [])
+
     def test_the_probe_is_a_get_of_the_session(self):
         prober = RUNNER.SystemProbeRunner()
         probe = channel()["probes"][0]

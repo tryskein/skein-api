@@ -307,6 +307,21 @@ class KeyIsASecretTest(unittest.TestCase):
         self.assertNotIn(TOKEN_KEY, marker)
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "P")])
 
+    def test_key_redaction_keeps_the_selected_short_key_and_all_distinct_long_keys(self):
+        runner = harness.load_runner()
+        first = http_channel(key_env=("PRIMARY", "LONG", "REPEATED", "MISSING", "SHORT"))
+        second = dict(http_channel(key_env=("REPEATED", "OTHER")), id="second-http")
+        unset = dict(http_channel(key_env=("MISSING",)), id="unset-http")
+        registry = runner.Registry({"channels": [argv_channel(), first, second, unset]})
+        long_key = "A" * runner.MIN_SECRET_CHARS
+        other_key = "B" * (runner.MIN_SECRET_CHARS + 1)
+        env = {"PRIMARY": "short", "LONG": long_key, "REPEATED": long_key,
+               "SHORT": "C" * (runner.MIN_SECRET_CHARS - 1), "OTHER": other_key}
+
+        self.assertCountEqual(runner.http_key_secrets(registry, env), ["short", long_key, other_key])
+        self.assertEqual(runner.http_key_secrets(registry, None), [])
+        self.assertEqual(runner.http_key_secrets(None, env), [])
+
 
 def workers_after(runner, wait):
     """The request threads still alive after joining each for at most wait
