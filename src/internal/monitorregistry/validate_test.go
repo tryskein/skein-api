@@ -108,6 +108,20 @@ func TestValidate_FixtureIsValid(t *testing.T) {
 	}
 }
 
+func TestValidate_AcceptsOneAtThePositiveLimitsAndTimeoutBoundaries(t *testing.T) {
+	r := validRegistry()
+	channel := &r.Channels[0]
+	channel.Limits = &Limits{
+		Rate:   &Rate{Burst: 1, IntervalSec: 1},
+		Window: &Window{LengthMs: 1, Lines: 1, Budget: 1, RefillSec: 1},
+	}
+	channel.Executor.TimeoutSec = 1
+	channel.Idle = Idle{Type: IdleArgv, Argv: []string{"alpha", "status"}, TimeoutSec: 1}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("positive limits and timeouts of one were refused: %v", err)
+	}
+}
+
 // TestValidate_RejectsEachRule — P-1, INV-13 (row #8): each violation is
 // refused, and the refusal names exactly that rule (one cause per case).
 func TestValidate_RejectsEachRule(t *testing.T) {
@@ -617,10 +631,26 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"invalid engine id pointing at a known record", func(r *Registry) {
 			r.ZavodEngines = map[string]string{"Upper": "alpha"}
 		}, RuleInvalid, "zavodEngines.Upper"},
+		{"an agent id outside the id form", func(r *Registry) {
+			r.Agents[0].ID = "Upper"
+			r.ZavodEngines = nil
+		}, RuleBadID, "agents[0].id"},
 		{"agent without a process sign", func(r *Registry) { r.Agents[0].Process = ProcessSign{} }, RuleInvalid, "agents[0].process"},
+		{"an agent executable given as a path", func(r *Registry) {
+			r.Agents[0].Process.Executables = []string{"bin/alpha"}
+		}, RuleInvalid, "agents[0].process.executables[0]"},
+		{"an agent argument basename given as a path", func(r *Registry) {
+			r.Agents[0].Process.ArgvBaseNames = []string{"app/alpha.js"}
+		}, RuleInvalid, "agents[0].process.argvBaseNames[0]"},
 		{"empty argument after a valid process sign", func(r *Registry) {
 			r.Agents[0].Process.Argv = []string{"--quiet", " "}
 		}, RuleInvalid, "agents[0].process.argv[1]"},
+		{"an agent with a blank warning", func(r *Registry) {
+			r.Agents[0].Warnings = []string{" "}
+		}, RuleInvalid, "agents[0].warnings[0]"},
+		{"an agent method with a blank instruction", func(r *Registry) {
+			r.Agents[0].Methods[0].Instruction = " "
+		}, RuleInvalid, "agents[0].methods[0].instruction"},
 		{"delivery to a missing channel", func(r *Registry) { r.Agents[0].Methods[1].Channel = "missing" }, RuleInvalid, "agents[0].methods[1].channel"},
 		{"delivery to a host channel", func(r *Registry) { r.Agents[0].Methods[1].Channel = "host" }, RuleInvalid, "agents[0].methods[1].channel"},
 		{"process path with an empty element", func(r *Registry) {
@@ -628,6 +658,9 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		}, RuleInvalid, "agents[0].process.scripts[0].pathTail"},
 		{"variable fold without a comparison", func(r *Registry) {
 			r.Channels[0].Detect.Env[0] = EnvCondition{Name: "ALPHA_THREAD", Fold: FoldStripLower}
+		}, RuleInvalid, "channels[0].detect.env[0].fold"},
+		{"variable fold with only an empty comparison", func(r *Registry) {
+			r.Channels[0].Detect.Env[0] = EnvCondition{Name: "ALPHA_THREAD", Equals: strp(""), Fold: FoldStripLower}
 		}, RuleInvalid, "channels[0].detect.env[0].fold"},
 		{"a negative launch option inside an alternative", func(r *Registry) {
 			r.Agents[0].Methods[0].Conditions.AnyOf = []Conditions{
@@ -641,6 +674,11 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"setting path with an invalid home variable", func(r *Registry) {
 			r.Agents[0].Methods[0].Conditions.Settings = []SettingCondition{{Path: "{env:9HOME}/settings.json", Format: SettingJSON, Key: "x", Equals: json.RawMessage(`true`)}}
 		}, RuleInvalid, "agents[0].methods[0].conditions.settings[0].path"},
+		{"a setting without a key", func(r *Registry) {
+			r.Agents[0].Methods[0].Conditions.Settings = []SettingCondition{
+				{Path: "~/.alpha/settings.json", Format: SettingJSON, Key: " ", Equals: json.RawMessage(`true`)},
+			}
+		}, RuleInvalid, "agents[0].methods[0].conditions.settings[0].key"},
 		{"a zero line limit", func(r *Registry) {
 			r.Channels[0].Limits = &Limits{Line: &Limit{Max: 0, Unit: "chars"}}
 		}, RuleInvalid, "channels[0].limits.line.max"},
@@ -712,6 +750,9 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"a variable as the argv program", func(r *Registry) {
 			r.Channels[0].Executor.Argv[0] = "{env:PROGRAM}"
 		}, RuleInvalid, "channels[0].executor.argv[0]"},
+		{"an invalid argv placeholder after a valid argument", func(r *Registry) {
+			r.Channels[0].Executor.Argv = []string{"alpha", "queue", "{env:ALPHA THREAD}"}
+		}, RuleInvalid, "channels[0].executor.argv[2]"},
 		{"a variable as a pane probe program", func(r *Registry) {
 			r.Channels[2].PanePID.Argv[0] = "{env:PROGRAM}"
 		}, RuleInvalid, "channels[2].panePid.argv[0]"},
@@ -719,6 +760,9 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 			r.Channels[2].PanePID.Argv[0] = " "
 		}, RuleInvalid, "channels[2].panePid.argv[0]"},
 		{"a pane probe without arguments", func(r *Registry) { r.Channels[2].PanePID.Argv = nil }, RuleInvalid, "channels[2].panePid.argv"},
+		{"an invalid pane probe placeholder after a valid argument", func(r *Registry) {
+			r.Channels[2].PanePID.Argv = []string{"mux", "pid", "{env:BAD PANE}"}
+		}, RuleInvalid, "channels[2].panePid.argv[2]"},
 		{"an unknown idle mode", func(r *Registry) { r.Channels[0].Idle.Type = "until-ready" }, RuleInvalid, "channels[0].idle.type"},
 		{"an idle command without a positive timeout", func(r *Registry) {
 			r.Channels[0].Idle = Idle{Type: IdleArgv, Argv: []string{"alpha", "status"}}
@@ -827,6 +871,12 @@ func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
 		{"empty name for a fixed field", func(c *Channel) {
 			c.Executor.HTTP.BodyFixed = map[string]string{"": "value"}
 		}, RuleInvalid, "executor.http.bodyFixed"},
+		{"missing request text field", func(c *Channel) {
+			c.Executor.HTTP.BodyField = ""
+		}, RuleInvalid, "executor.http.bodyField"},
+		{"missing endpoint URL field", func(c *Channel) {
+			c.Executor.HTTP.EndpointFile.URLField = ""
+		}, RuleInvalid, "executor.http.endpointFile.urlField"},
 		{"bad second endpoint path", func(c *Channel) {
 			c.Executor.HTTP.EndpointFile.Paths[1] = "~/{env:HOST_DIR}/service.json"
 		}, RuleInvalid, "executor.http.endpointFile.paths[1]"},
@@ -1072,7 +1122,7 @@ func TestValidate_EnvPatternSubset(t *testing.T) {
 	refused := []string{
 		`\d+`, "^abc$", `a\z`, "[[:alpha:]]+", "a{,3}", "(?i)abc", "[a&&b]", "a{2", "(ab", "x{1001}", "é",
 		"a\x00z", `ab\`, `ab)`, `[]ab]`, `[^]ab]`, `[`, `[a-z`, "[a\x00z]", `[\d]`, `[a~~z]`,
-		`a{00001}`, `a{zero}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`,
+		`a{00001}`, `a{zero}`, `a{.}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`,
 		`a|+b`, `a({2})`, `a+{2}`, `a{2}+`, `[z-a]`,
 		"x\x1fy", "x\x7fy", "[x\x1f]", "[x\x7f]", `a]`, `a}`,
 	}
@@ -1866,6 +1916,9 @@ func TestValidate_EachConditionCanMakeAnAlternativeNonempty(t *testing.T) {
 		{"negated environment variable", Conditions{EnvNot: []EnvCondition{{Name: "ALPHA_THREAD", Equals: strp("off")}}}},
 		{"absent environment variable", Conditions{EnvAbsent: []string{"ALPHA_THREAD"}}},
 		{"setting", Conditions{Settings: []SettingCondition{setting}}},
+		{"setting at an absolute path", Conditions{Settings: []SettingCondition{
+			{Path: "/etc/alpha/settings.json", Format: SettingJSON, Key: "enabled", Equals: json.RawMessage("true")},
+		}}},
 		{"negated setting", Conditions{SettingsNot: []SettingCondition{setting}}},
 		{"program", Conditions{Programs: []string{"alpha"}}},
 		{"platform", Conditions{Platform: PlatformPosix}},
