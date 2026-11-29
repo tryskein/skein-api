@@ -619,6 +619,29 @@ class JournalOutageThenStopTest(unittest.TestCase):
         self.assertIsNone(ledger.outcome_of("1")[0])
         self.assertEqual(ledger.outcome_of("2")[0], "access-lost")
 
+    def test_closing_the_page_preserves_written_outcomes_and_does_not_repeat_them(self):
+        world = World(self, [chan("A", "chan-a")])
+        mon = world.monitor()
+        runner = world.runner
+        runner.save_page_outcomes(mon.token, CURSOR, {"1": "queued", "2": "queued"}, {"1"}, {"4"})
+        outage = runner.JournalUnavailable("write_failed", mon.journal.path)
+
+        with mock.patch.object(mon.journal, "delivery", side_effect=outage):
+            with self.assertRaises(runner.JournalUnavailable):
+                mon.page([note(1), note(2), None, {}, note(3)])
+
+        mon.sink.end_open_page("token_expired")
+        mon.sink.end_open_page("token_expired")
+
+        deliveries = [row for row in mon.lines() if row.get("event") == "delivery"]
+        self.assertEqual([(row["notificationId"], row["status"], row["reason"]) for row in deliveries],
+                         [(3, "access-lost", "token_expired"), (2, "queued", "token_expired")])
+        self.assertFalse(any("bodyPreview" in row for row in deliveries))
+        self.assertEqual(runner.load_page_outcomes(mon.token, CURSOR)[0],
+                         {"1": "queued", "2": "queued", "3": "access-lost"})
+        self.assertEqual(runner.load_page_redacted(mon.token, CURSOR), {"2", "3", "4"})
+        self.assertEqual(world.prog("chan-a").calls(), [])
+
     def test_a_line_written_after_the_journal_is_back_keeps_the_dropped_preview(self):
         world = World(self, [chan("A", "chan-a")])
         insert, enter = fake_channel.two_step(world.bin)
