@@ -333,6 +333,38 @@ class JournalUnavailableTest(unittest.TestCase):
         events = [l["event"] for l in out.lines()]
         self.assertEqual(events, ["notification", "degraded"])
 
+    def test_a_failed_lifecycle_write_reports_the_outage_and_then_its_duration(self):
+        box = Box(self)
+        clock = FakeClock()
+        out = Out(clock)
+        output = box.output(None, "stream", clock=clock, out=out)
+        line = {"event": "degraded", "cause": "poll_failing", "issue": ISSUE, "lastStatus": 503}
+        failure = RUNNER.JournalUnavailable("write_failed", box.journal.path)
+        self.assertFalse(output.journal_down())
+        with mock.patch.object(box.journal, "lifecycle", side_effect=failure), \
+                mock.patch("sys.stderr", io.StringIO()) as errors:
+            output.lifecycle(line)
+            output.lifecycle(line)
+        self.assertTrue(output.journal_down())
+        self.assertEqual(errors.getvalue().count("write_failed"), 1)
+        (outage,) = [row for row in out.lines() if row.get("cause") == "journal_unavailable"]
+        self.assertEqual((outage["event"], outage["issue"]), ("degraded", ISSUE))
+        self.assertIn(ISSUE, outage["action"])
+        self.assertIn("preflight", outage["action"].lower())
+
+        clock.sleep(13.5)
+        output.lifecycle(line)
+
+        self.assertFalse(output.journal_down())
+        (recovered,) = [row for row in out.lines() if row["event"] == "recovered"]
+        self.assertEqual(recovered, {"event": "recovered", "cause": "journal_unavailable",
+                                     "issue": ISSUE, "failedForSec": 13})
+        original, recovery = box.journal_lines()
+        for key, value in line.items():
+            self.assertEqual(original[key], value)
+        for key, value in recovered.items():
+            self.assertEqual(recovery[key], value)
+
 
 class StateUnavailableTest(unittest.TestCase):
     """Review finding C2 of wave 6: a state that cannot be written holds the
@@ -723,6 +755,37 @@ class CycleOutputTest(unittest.TestCase):
         closed = output.pacer.closed_at
         output.stop_line({"event": "paused", "reason": "delivered"})
         self.assertEqual(output.pacer.closed_at, closed)
+
+    def test_the_stop_uses_the_room_kept_for_it_in_a_cycle(self):
+        box = Box(self)
+        out = Out()
+        output = box.output({"batch": {"max": 260, "unit": "chars"}}, "exit-on-event", out=out)
+        stop = {"event": "paused", "reason": "delivered", "action": "s" * 100}
+        service = {"event": "degraded", "cause": "poll_failing", "action": "d" * 100}
+        output.keep_room([stop])
+
+        self.assertFalse(output.lifecycle(service))
+        output.stop_line(stop)
+
+        self.assertEqual(out.lines(), [stop])
+        self.assertEqual([line["event"] for line in box.journal_lines()], ["degraded", "paused"])
+
+    def test_service_lines_apply_the_stdout_redaction_and_byte_limit(self):
+        box = Box(self)
+        secret = "private-diagnostic-value"
+        full = box.output(None, "stream")
+        full.secrets = [secret]
+        line = {"event": "degraded", "cause": "poll_failing", "action": "read " + secret}
+        rendered = full.line(line)
+        self.assertNotIn(secret, rendered)
+        self.assertEqual(json.loads(rendered)["cause"], "poll_failing")
+
+        line["action"] = "ж" * 40
+        limit = len(json.dumps(line, ensure_ascii=False, separators=(",", ":")))
+        limited = box.output({"line": {"max": limit, "unit": "bytes"}}, "stream")
+        rendered = limited.line(line)
+        self.assertLessEqual(len(rendered.encode("utf-8")), limit)
+        self.assertEqual(json.loads(rendered)["cause"], "poll_failing")
 
 
 class RateAndUnitsTest(unittest.TestCase):
