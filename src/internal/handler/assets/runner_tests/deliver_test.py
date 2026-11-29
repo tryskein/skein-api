@@ -272,6 +272,17 @@ class ClassificationAndBudgetTest(unittest.TestCase):
                 self.assertEqual(world.prog("chan-b").calls(), [])
                 self.assertEqual([d[:3] for d in mon.deliveries()], [(1, outcome, "A")])
 
+    def test_a_successful_delivery_keeps_its_sign_preview_and_page_cursor(self):
+        world = World(self, two_channels())
+        mon = world.monitor()
+
+        mon.page([note(1, preview="the queued comment")])
+
+        (delivery,) = [line for line in mon.lines() if line["event"] == "delivery"]
+        self.assertEqual(delivery["channelAnswer"], {"exitCode": 0, "json": {"state": "queued"}})
+        self.assertEqual(delivery["bodyPreview"], "the queued comment")
+        self.assertEqual(world.runner.load_page_outcomes(mon.token, CURSOR), ({"1": "queued"}, {"1"}))
+
     def test_invalid_notifications_do_not_stop_or_join_the_delivery(self):
         world = World(self, two_channels())
         mon = world.monitor(fallbacks=())
@@ -926,6 +937,8 @@ class TwoStepCancelTest(unittest.TestCase):
         self.assertEqual(enter.calls(), [])
         self.assertEqual(world.prog("chan-b").calls(), [])
         self.assertEqual(first.deliveries(), [(1, "unknown", "A", False)])
+        (delivery,) = [line for line in first.lines() if line["event"] == "delivery"]
+        self.assertEqual(delivery["channelAnswer"], {"commit": "withheld"})
         self.assertEqual(r.load_page_redacted(first.token, CURSOR), {"1"})
         second = world.monitor("tok-b")
         world.clock.t += 60
@@ -1324,6 +1337,12 @@ class RealExecutorFailureTest(unittest.TestCase):
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
         self.assertEqual(world.prog("chan-b").calls(), [])
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "unknown"), (2, "journal")])
+        with open(world.runner.state_file_path(mon.token)) as fh:
+            self.assertEqual(json.load(fh)["addresseeChanged"], {"preflightId": 1})
+        (degraded,) = mon.degraded("addressee_changed")
+        self.assertIn(ISSUE, degraded["action"])
+        self.assertIn("preflight", degraded["action"])
+        self.assertIn("working command", degraded["action"])
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
