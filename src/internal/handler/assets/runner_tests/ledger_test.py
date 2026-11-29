@@ -1368,7 +1368,7 @@ class TailTest(Base):
             pass
         root = RUNNER.ledger_dir(self.env)
         path = os.path.join(root, RUNNER._server_key(SERVER) + ".json")
-        for content in ("{", '{"addressees": [null]}'):
+        for content in ("{", "[]", '{"addressees": [null]}'):
             with self.subTest(content=content):
                 with open(path, "w") as saved:
                     saved.write(content)
@@ -1581,6 +1581,41 @@ class UnusableLedgerTest(Base):
                     json.dump(dict(doc, version=version), fh)
                 with self.assertRaises(RUNNER.LedgerUnavailable):
                     led.begin([ev("2")], "c1")
+
+    def test_a_document_with_an_unknown_version_is_left_untouched(self):
+        led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.deliver(led, ["first"])
+        path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+        with open(path) as saved:
+            doc = json.load(saved)
+        doc["version"] += 1
+        with open(path, "w") as saved:
+            json.dump(doc, saved)
+
+        with self.assertRaises(RUNNER.LedgerUnavailable):
+            led.begin([ev("next")], "c1")
+        with open(path) as saved:
+            self.assertEqual(json.load(saved), doc)
+        self.assertEqual(self.attempt_files(), [])
+
+    def test_a_save_rechecks_ledger_permissions_before_replacing_the_document(self):
+        led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.deliver(led, ["first"])
+        write = RUNNER.PosixPlatform.atomic_write
+
+        def atomic_write(path, data, **kwargs):
+            directory = os.path.dirname(path)
+            os.chmod(directory, 0o755)
+            try:
+                return write(path, data, **kwargs)
+            finally:
+                os.chmod(directory, 0o700)
+
+        with mock.patch.object(RUNNER.PosixPlatform, "atomic_write", staticmethod(atomic_write)):
+            with self.assertRaises(RUNNER.LedgerUnavailable):
+                led.record(["next"], "does-not-fit")
+        self.assertEqual(led.outcome_of("first")[0], QUEUED)
+        self.assertEqual(led.outcome_of("next"), (None, None))
 
     def test_a_lock_whose_directory_vanished(self):
         with self.assertRaises(RUNNER.LedgerUnavailable):
