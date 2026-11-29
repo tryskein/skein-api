@@ -155,7 +155,7 @@ class LimitsTest(unittest.TestCase):
     def test_service_lines_keep_to_the_line_limit(self):
         box = Box(self)
         bare = {"event": "degraded", "cause": "poll_failing"}
-        line = dict(bare, preflightId=17, issue=ISSUE, action="Привет 😀")
+        line = dict(bare, preflightId=17, issue=ISSUE, action="Привет 😀", details="retry later")
         shortened = dict(line, action=SEE_JOURNAL)
         shapes = ((line, line["action"]), (shortened, SEE_JOURNAL), (bare, None))
         for shape, action in shapes:
@@ -172,6 +172,7 @@ class LimitsTest(unittest.TestCase):
                 self.assertEqual(emitted.get("action"), action)
                 self.assertEqual(emitted.get("preflightId"), shape.get("preflightId"))
                 self.assertEqual(emitted.get("issue"), shape.get("issue"))
+                self.assertEqual(emitted.get("details"), shape.get("details"))
         journal_size = len(box.journal_lines())
         too_small = size(json.dumps(bare, separators=(",", ":")), "bytes") - 1
         out = Out()

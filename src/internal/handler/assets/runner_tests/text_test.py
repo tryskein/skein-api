@@ -138,9 +138,38 @@ class CleaningTest(unittest.TestCase):
         self.assertEqual(crlf, lf)
         self.assertEqual(crlf, " Prefix X ↵ Suffix X ")
 
+    def test_preview_cleaning_finishes_after_a_crlf_inside_the_text(self):
+        class BoundedPreview(str):
+            reads = 0
+
+            def __getitem__(self, index):
+                self.reads += 1
+                if self.reads > len(self) * 2:
+                    raise AssertionError("preview cleaning did not finish")
+                return super(BoundedPreview, self).__getitem__(index)
+
+        preview = BoundedPreview("left before\r\nright after")
+        text, cut = RUNNER.plain_text(comment(preview=preview))
+        self.assertFalse(cut)
+        self.assertEqual(between(text).strip(), "left before ↵ right after")
+
 
 class NotificationLineTest(unittest.TestCase):
     """Matrix row #30: the JSON line of an event within a limit."""
+
+    def test_preview_search_finishes_at_the_largest_prefix_that_fits_the_batch(self):
+        preview = "😀" * 128
+        checks = iter(range(len(preview) * 2))
+
+        def fits(text):
+            if next(checks, None) is None:
+                self.fail("preview search did not finish")
+            return len(json.loads(text)["notification"]["bodyPreview"]) <= 7
+
+        payload = json.loads(RUNNER.notification_line(comment(preview=preview), fits=fits))
+        self.assertEqual(payload["notification"]["bodyPreview"], "😀" * 7)
+        self.assertEqual(payload["deliveryCut"], ["bodyPreview"])
+        self.assertIn("skein_comment_get", payload["readWith"])
 
     def test_channel_limits_keep_compact_valid_json_and_the_comment_reference(self):
         preview = "Кириллица 😀 " * 500
