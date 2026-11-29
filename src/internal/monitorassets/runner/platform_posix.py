@@ -174,8 +174,8 @@ class PosixPlatform(object):
             os.mkdir(path, 0o700)
         except FileExistsError:
             raise PlatformRefusal("exists", path)
-        except OSError:
-            raise PlatformRefusal("unreadable", path)
+        except OSError as exc:
+            raise _posix_directory_create_refusal(path, exc)
         fd = _open_dir(path)
         try:
             # The umask may have dropped owner bits; the directory is new and
@@ -187,16 +187,15 @@ class PosixPlatform(object):
 
     @staticmethod
     def ensure_private_dir(path):
-        """A directory of ours without group/other bits at path, created (with
-        its missing parents, 0700) when absent. An existing one that is not a
-        directory, a link, another user's or open to others is refused, not
-        repaired."""
+        """A directory of ours without group/other bits at path, created
+        with mode 0700 and any missing parents when absent. An existing
+        non-directory, link or directory that is not private is refused."""
         try:
             os.makedirs(path, 0o700)
         except FileExistsError:
             pass
-        except OSError:
-            raise PlatformRefusal("unreadable", path)
+        except OSError as exc:
+            raise _posix_directory_create_refusal(exc.filename or path, exc)
         fd = _open_dir(path)
         try:
             _check_private_dir_fd(fd, path)
@@ -390,6 +389,15 @@ def _kill_unreaped(proc):
 
 
 _O_NONBLOCK = getattr(os, "O_NONBLOCK", 0)
+
+
+def _posix_directory_create_refusal(path, error):
+    parent = os.path.dirname(os.path.abspath(path))
+    try:
+        info = os.lstat(parent)
+    except OSError:
+        return DirectoryCreateRefusal(path, error, parent)
+    return DirectoryCreateRefusal(path, error, parent, info.st_uid, stat.S_IMODE(info.st_mode))
 
 
 def _open_refusal(exc):

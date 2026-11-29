@@ -1019,11 +1019,7 @@ def _append_to_journal(path, lines, env):
     journal takes no write."""
     journal = Journal(None, None, env=env, path=path)
     directory = os.path.dirname(path)
-    try:
-        current_platform().ensure_private_dir(os.path.dirname(directory))
-        current_platform().ensure_private_dir(directory)
-    except PlatformRefusal as exc:
-        raise JournalUnavailable(exc.reason, exc.path)
+    ensure_journal_dir(directory)
     fd = journal._open()
     try:
         try:

@@ -153,8 +153,7 @@ def take_over(token_file, env, settings, held=None):
         except LockBusy:
             raise Stop("already_running")
         except PlatformRefusal as exc:
-            raise ConfigInvalid(runner_lock_path(token_file, env),
-                                "the runner lock cannot be taken (%s)" % exc.reason)
+            raise runner_lock_config_error(exc)
     try:
         request_id = request_takeover(token_file, doc["preflightId"])
     except PlatformRefusal as exc:
@@ -173,7 +172,7 @@ def take_over(token_file, env, settings, held=None):
         raise Stop("already_running")
     except PlatformRefusal as exc:
         _drop_request(token_file, request_id, held)
-        raise ConfigInvalid(runner_lock_path(token_file, env), "the runner lock cannot be taken (%s)" % exc.reason)
+        raise runner_lock_config_error(exc)
     except BaseException:
         # A stop signal (or any error) during the wait: the old runner must
         # not hand over to a successor that is gone.

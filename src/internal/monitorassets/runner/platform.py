@@ -23,6 +23,7 @@ class PlatformRefusal(Exception):
       foreign_owner   owned by another user
       open_to_others  group/other permission bits where none are allowed
       exists          a directory that must be created new already exists
+      create_failed   the system refused to create a directory
       unreadable      the system refused to open or read it
       lock_timeout    a lock another process held was not released in time
       no_user_dir     the user directory cannot be named (no HOME)
@@ -33,6 +34,25 @@ class PlatformRefusal(Exception):
         Exception.__init__(self, "%s: %s" % (reason, path))
         self.reason = reason
         self.path = path
+
+
+class DirectoryCreateRefusal(PlatformRefusal):
+    """A failed mkdir, with any parent metadata the system exposes."""
+
+    def __init__(self, path, error, parent, owner=None, mode=None):
+        PlatformRefusal.__init__(self, "create_failed", path)
+        self.error = error
+        self.parent = parent
+        self.owner = owner
+        self.mode = mode
+
+    def detail(self):
+        parent = self.parent
+        if self.mode is not None:
+            parent += ", uid %d, mode %04o" % (self.owner, self.mode)
+        elif self.owner is not None:
+            parent += ", owner %s" % self.owner
+        return "cannot create directory: %s (parent %s)" % (self.error.strerror or str(self.error), parent)
 
 
 class LockBusy(Exception):
