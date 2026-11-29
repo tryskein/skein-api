@@ -442,6 +442,10 @@ func writePoll(w http.ResponseWriter, notifications []map[string]any) {
 }
 
 func TestAgentScript_ServedBodyAppliesTimings(t *testing.T) {
+	// For responsive servers, only the runner's backoff sleeps advance the
+	// virtual clock. Executor scheduling must not consume the polling budget.
+	const holdRequestClock = "SKEIN_TEST_VCLOCK_HOLD_STEPS=1"
+
 	t.Run("cadence after a delivery and growth to the ceiling", func(t *testing.T) {
 		var n atomic.Int32
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -455,9 +459,9 @@ func TestAgentScript_ServedBodyAppliesTimings(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		run := runServedRunner(t, srv.URL, 70*time.Second)
+		run := runServedRunner(t, srv.URL, 70*time.Second, holdRequestClock)
 		if len(run.events("notification")) != 1 {
-			t.Fatalf("want one delivered notification, got lines %v", run.lines)
+			t.Fatalf("want one delivered notification, got lines %v (polls %d, sleeps %v)", run.lines, n.Load(), run.sleeps)
 		}
 		if len(run.sleeps) < 5 {
 			t.Fatalf("want at least 5 runner sleeps, got %v", run.sleeps)
@@ -476,7 +480,7 @@ func TestAgentScript_ServedBodyAppliesTimings(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		run := runServedRunner(t, srv.URL, 150*time.Second)
+		run := runServedRunner(t, srv.URL, 150*time.Second, holdRequestClock)
 		if len(run.sleeps) < 4 {
 			t.Fatalf("want several sleeps, got %v", run.sleeps)
 		}
@@ -496,14 +500,14 @@ func TestAgentScript_ServedBodyAppliesTimings(t *testing.T) {
 		}))
 		defer srv.Close()
 
-		// Failing polls land at ≈0, 8 and then every 13s (8+13k): …177, 190,
+		// Failing polls land at 0, 8 and then every 13s (8+13k): …177, 190,
 		// 203, …229, 242. A body keeping the 3m default would print degraded
 		// at 190 — inside a 3m30s budget — while the substituted 4m prints it
 		// only at 242, inside 4m30s.
-		if got := runServedRunner(t, srv.URL, 3*time.Minute+30*time.Second).events("degraded"); len(got) != 0 {
+		if got := runServedRunner(t, srv.URL, 3*time.Minute+30*time.Second, holdRequestClock).events("degraded"); len(got) != 0 {
 			t.Errorf("degraded after 3m30s of failures (threshold 4m): %v", got)
 		}
-		if got := runServedRunner(t, srv.URL, 4*time.Minute+30*time.Second).events("degraded"); len(got) != 1 {
+		if got := runServedRunner(t, srv.URL, 4*time.Minute+30*time.Second, holdRequestClock).events("degraded"); len(got) != 1 {
 			t.Errorf("want exactly one degraded after 4m30s of failures, got %v", got)
 		}
 	})
