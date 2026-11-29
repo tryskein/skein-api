@@ -275,6 +275,52 @@ class ChannelBudgetTest(Base):
         d.attempt.abandon()
         d.attempt.release()
 
+    def test_a_restart_preserves_a_legacy_channel_budget(self):
+        identity = ident([addr("orca", "t-1")])
+        original = self.ledger("mon-a", identity)
+        refused_early = original.begin([ev("e0")], "c1").attempt
+        self.assertIsNotNone(refused_early)
+        self.addCleanup(refused_early.release)
+        refused_early.finish(REFUSED)
+        refused_early.release()
+        first = self.clock.t
+        self.deliver(original, ["e1"], outcome=REFUSED)
+        self.clock.t += 121
+        last = self.clock.t
+        self.deliver(original, ["e1"], outcome=REFUSED)
+        path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+        with open(path) as saved:
+            doc = json.load(saved)
+        (entry,) = doc["addressees"]
+        for record in entry["events"].values():
+            del record["monitors"]["mon-a"]["budgets"]
+        with open(path, "w") as saved:
+            json.dump(doc, saved)
+
+        restarted = self.ledger("mon-a", identity)
+        self.clock.t += 121
+        other = restarted.begin([ev("e1")], "c2").attempt
+        self.assertIsNotNone(other)
+        self.addCleanup(other.release)
+        self.assertEqual((other.calls, other.last_call, other.first_call), (0, None, None))
+        other.note_call()
+        other.finish(REFUSED)
+        other.release()
+
+        retry = restarted.begin([ev("e1")], "c1").attempt
+        self.assertIsNotNone(retry)
+        self.addCleanup(retry.release)
+        self.assertEqual((retry.calls, retry.last_call, retry.first_call), (2, last, first))
+        retry.abandon()
+        retry.release()
+
+        unused = restarted.begin([ev("e0")], "c1").attempt
+        self.assertIsNotNone(unused)
+        self.addCleanup(unused.release)
+        self.assertEqual((unused.calls, unused.last_call, unused.first_call), (0, None, None))
+        unused.abandon()
+        unused.release()
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class _Series(Base):
@@ -1147,13 +1193,56 @@ class TailTest(Base):
         # Review finding 37 of wave 7: the sweep of attempt files no
         # process holds does not depend on a tail existing.
         led = RUNNER.Ledger(SERVER, "mon-a", ident([addr("orca", "t-1")]), env=self.env, clock=self.clock)
-        led.begin([ev("warm")], "c1").attempt.release()
-        stale = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.ATTEMPTS_DIR_NAME, "0" * 32)
+        pending = led.begin([ev("warm")], "c1").attempt
+        self.assertIsNotNone(pending)
+        pending.release()
+        named = os.path.join(self.attempts_dir(), pending.key)
+        with open(named, "w"):
+            pass  # An owner that died leaves its attempt file unlocked.
+        root = RUNNER.ledger_dir(self.env)
+        stale = os.path.join(self.attempts_dir(), "0" * 32)
         with open(stale, "w"):
             pass
         self.assertEqual(self.tails(), [])
-        RUNNER.append_tails(self.env)
+        real_listdir = os.listdir
+
+        def listdir(path):
+            if path == root:
+                return [RUNNER.ATTEMPTS_DIR_NAME, RUNNER._server_key(SERVER) + ".json"]
+            return real_listdir(path)
+
+        with mock.patch.object(RUNNER.os, "listdir", side_effect=listdir):
+            RUNNER.append_tails(self.env)
         self.assertFalse(os.path.exists(stale), "an unheld attempt file was kept")
+        self.assertTrue(os.path.exists(named), "the ledger still names this attempt")
+
+    def test_sweeping_keeps_attempt_files_if_a_ledger_cannot_be_read(self):
+        led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        pending = led.begin([ev("warm")], "c1").attempt
+        self.assertIsNotNone(pending)
+        pending.release()
+        named = os.path.join(self.attempts_dir(), pending.key)
+        with open(named, "w"):
+            pass
+        root = RUNNER.ledger_dir(self.env)
+        path = os.path.join(root, RUNNER._server_key(SERVER) + ".json")
+        for content in ("{", '{"addressees": [null]}'):
+            with self.subTest(content=content):
+                with open(path, "w") as saved:
+                    saved.write(content)
+                RUNNER.append_tails(self.env)
+                self.assertTrue(os.path.exists(named), "an unreadable ledger may name the attempt")
+
+        real_listdir = os.listdir
+
+        def listdir(path):
+            if path == root:
+                raise PermissionError("ledger files cannot be listed")
+            return real_listdir(path)
+
+        with mock.patch.object(RUNNER.os, "listdir", side_effect=listdir):
+            RUNNER.append_tails(self.env)
+        self.assertTrue(os.path.exists(named), "a ledger we cannot list may name the attempt")
 
     def test_a_ledger_directory_that_takes_nothing_keeps_neither_lines_nor_summary(self):
         state = self.env["XDG_STATE_HOME"]
