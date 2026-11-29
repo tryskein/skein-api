@@ -749,13 +749,22 @@ class RateAndUnitsTest(unittest.TestCase):
             waits.append(seconds)
             clock.sleep(seconds)
 
-        pacer = RUNNER.Pacer(RUNNER.StreamLimits({"rate": {"burst": 1, "intervalSec": 5}}),
-                             clock=clock, sleep=sleep)
-        pacer.wait_turn()
-        self.assertEqual(waits, [])
-        clock.sleep(2)
-        pacer.wait_turn()
+        with mock.patch.object(RUNNER.time, "sleep", side_effect=AssertionError("used the real clock")):
+            pacer = RUNNER.Pacer(RUNNER.StreamLimits({"rate": {"burst": 1, "intervalSec": 5}}),
+                                 clock=clock, sleep=sleep)
+            pacer.wait_turn()
+            self.assertEqual(waits, [])
+            clock.sleep(2)
+            pacer.wait_turn()
         self.assertEqual(waits, [3])
+
+    def test_a_pacer_without_limits_allows_batches_immediately(self):
+        clock = FakeClock()
+        sleep = mock.Mock(side_effect=AssertionError("a batch without limits waited"))
+        pacer = RUNNER.Pacer(RUNNER.StreamLimits(), clock=clock, sleep=sleep)
+        pacer.wait_turn()
+        pacer.wait_turn()
+        sleep.assert_not_called()
 
     def test_a_batch_can_use_the_whole_limit_in_its_configured_unit(self):
         texts = ["é", "𐐀"]
@@ -799,6 +808,23 @@ class WindowModelTest(unittest.TestCase):
         self.assertTrue(pacer.window_open())
         clock.sleep(0.0002)
         self.assertFalse(pacer.window_open())
+
+    def test_the_next_window_waits_only_until_the_previous_window_and_margin_end(self):
+        clock = FakeClock()
+        waits = []
+
+        def sleep(seconds):
+            self.assertEqual(len(waits), 0, "the next window waited twice")
+            self.assertAlmostEqual(seconds, 0.2 + RUNNER.WINDOW_MARGIN_SEC, places=8)
+            waits.append(seconds)
+            clock.sleep(seconds)
+
+        with mock.patch.object(RUNNER.time, "sleep", side_effect=AssertionError("used the real clock")):
+            pacer = RUNNER.Pacer(RUNNER.StreamLimits(self.LIMITS), clock=clock, sleep=sleep)
+            pacer.wait_turn()
+            self.assertEqual(waits, [])
+            pacer.wait_turn()
+        self.assertEqual(len(waits), 1)
 
     def test_batches_keep_to_the_windows_and_their_budget(self):
         box = Box(self)
