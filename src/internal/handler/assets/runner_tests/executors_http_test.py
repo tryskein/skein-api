@@ -315,7 +315,7 @@ class KeyIsASecretTest(unittest.TestCase):
         registry = runner.Registry({"channels": [argv_channel(), first, second, unset]})
         long_key = "A" * runner.MIN_SECRET_CHARS
         other_key = "B" * (runner.MIN_SECRET_CHARS + 1)
-        env = {"PRIMARY": "short", "LONG": long_key, "REPEATED": long_key,
+        env = {"PRIMARY": "short", "LONG": long_key, "REPEATED": other_key,
                "SHORT": "C" * (runner.MIN_SECRET_CHARS - 1), "OTHER": other_key}
 
         self.assertCountEqual(runner.http_key_secrets(registry, env), ["short", long_key, other_key])
@@ -819,6 +819,12 @@ class ProxyTest(unittest.TestCase):
                     self.assertIsNone(proxy)
                 else:
                     self.assertEqual((proxy.scheme, proxy.hostname, proxy.port), ("http", "proxy.example", 3128))
+
+    def test_an_empty_alias_keeps_the_proxy_and_an_unlisted_host_uses_it(self):
+        runner = harness.load_runner()
+        target = runner.urllib.parse.urlsplit("https://xxxx")
+        proxy = runner._proxy_for(target, {"HTTPS_PROXY": "proxy.example:3128", "https_proxy": ""})
+        self.assertEqual((proxy.hostname, proxy.port), ("proxy.example", 3128))
 
     def test_an_unsupported_proxy_is_refused_with_its_scheme_in_the_reason(self):
         runner = harness.load_runner()

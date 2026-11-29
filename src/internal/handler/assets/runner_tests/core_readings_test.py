@@ -30,6 +30,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -340,6 +341,21 @@ class ProgramFromVariableTest(unittest.TestCase):
         with self.assertRaises(RUNNER.ProbeError) as caught:
             RUNNER._probe_program(channel, ["absent-cli", "status"], env, programs={})
         self.assertIn("absent-cli", str(caught.exception))
+
+    @unittest.skipUnless(os.name == "posix", "POSIX paths")
+    def test_a_probe_can_use_the_agent_program_outside_the_search_path(self):
+        channel = {"executor": {"argv": ["host-cli"]},
+                   "binaries": {"linux": ["host-cli"], "macos": ["host-cli"]}}
+        agent = SimpleNamespace(executable=self.program)
+        self.assertEqual(RUNNER._probe_program(channel, ["host-cli", "status"], {"PATH": ""}, agent),
+                         [self.program, "status"])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX paths")
+    def test_a_probe_can_use_a_helper_when_the_channel_has_no_argv_executor(self):
+        helper = os.path.join(self.root, "XXXX")
+        shutil.copy(self.program, helper)
+        channel = {"executor": {"type": "http"}}
+        self.assertEqual(RUNNER._probe_program(channel, ["XXXX"], {"PATH": self.root}), [helper])
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX probe executor")
