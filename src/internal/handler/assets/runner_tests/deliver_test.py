@@ -1045,6 +1045,28 @@ class AccessBoundaryAtHandOverTest(unittest.TestCase):
         self.assertEqual(len(waits), 2)
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "queued")])
 
+    def test_a_lost_reservation_is_withdrawn_before_delivery_is_retried(self):
+        world = World(self, two_channels())
+        mon = world.monitor()
+        runner = world.runner
+        confirm = runner.Attempt.confirm
+        reservations = []
+
+        def reject_first(attempt):
+            reservations.append(attempt.key)
+            self.assertLessEqual(len(reservations), 2)
+            if len(reservations) == 1:
+                raise runner.AttemptLost()
+            return confirm(attempt)
+
+        with mock.patch.object(runner.Attempt, "confirm", reject_first):
+            mon.page([note(1)])
+
+        self.assertEqual(len(set(reservations)), 2)
+        self.assertEqual(len(world.prog("chan-a").calls()), 1)
+        self.assertEqual(world.prog("chan-b").calls(), [])
+        self.assertEqual([entry[:2] for entry in mon.deliveries()], [(1, "queued")])
+
     def test_the_steps_of_an_attempt_share_one_deadline(self):
         # Review finding 20 of wave 7 (INV-8: every call within the idle
         # window): the attempt is bounded by the window, and the call gets
@@ -1167,6 +1189,8 @@ class StopDuringCallTest(unittest.TestCase):
         outcomes, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
         self.assertEqual(outcomes, {"1": "unknown"})
         self.assertEqual(journaled, {"1"})
+        other = world.monitor("tok-b")
+        self.assertEqual(other.sink.ledger.outcome_of("1")[0], "unknown")
         # The next start of the token sends nothing again.
         again = world.monitor()
         again.page([note(1)])
