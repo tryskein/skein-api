@@ -206,6 +206,23 @@ class JournalTest(unittest.TestCase):
         self.assertEqual((failure.exception.reason, failure.exception.path), ("foreign_owner", directory))
         self.assertIs(failure.exception.refusal, refusal)
 
+    def test_the_start_probe_works_without_a_nofollow_open_flag(self):
+        directory = RUNNER.probe_journal_dir(self.env)
+
+        class OSWithoutNoFollow(object):
+            def __getattr__(self, name):
+                if name == "O_NOFOLLOW":
+                    raise AttributeError(name)
+                return getattr(os, name)
+
+        # The platform already prepared the private directory. Exercise the
+        # write probe with the flags available on Windows.
+        with mock.patch.object(RUNNER, "ensure_journal_dir") as ensure, \
+                mock.patch.object(RUNNER, "os", OSWithoutNoFollow()):
+            self.assertEqual(RUNNER.probe_journal_dir(self.env), directory)
+        ensure.assert_called_once_with(directory)
+        self.assertEqual(os.listdir(directory), [])
+
     def test_the_probe_reports_a_write_failure_and_closes_its_file(self):
         directory = RUNNER.journal_dir(self.env)
         real_open = os.open
