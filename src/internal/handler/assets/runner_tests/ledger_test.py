@@ -262,7 +262,7 @@ class WholeLedgerBoundTest(Base):
         old = self.ledger("mon-old", ident([addr("orca", "t-old")]))
         now = self.ledger("mon-new", ident([addr("orca", "t-new")]))
         self.deliver(old, ["x1", "x2"])
-        self.clock.t += 121
+        self.clock.t += 601
         self.deliver(now, ["y0"])
         self.assertEqual(old.outcome_of("x1")[0], QUEUED)
         self.clock.t += 24 * 3600 + 1
