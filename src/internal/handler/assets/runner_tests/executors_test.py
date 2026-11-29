@@ -790,11 +790,13 @@ class PolledWaitTest(unittest.TestCase):
         self.assertIsNone(result.sign_stderr)
 
     def test_a_polled_call_reports_why_its_program_cannot_start(self):
-        refused = FileNotFoundError(errno.ENOENT, "executable fixture not found")
-        with mock.patch.object(RUNNER.subprocess, "Popen", side_effect=refused):
-            with self.assertRaises(RUNNER.ExecutorRefusal) as failure:
-                RUNNER._run_polled(["unavailable-program"], {}, None, 4)
-        self.assertIn(refused.strerror, failure.exception.reason)
+        cause = "executable fixture not found"
+        for refused in (FileNotFoundError(errno.ENOENT, cause), OSError(cause)):
+            with self.subTest(refused=refused), \
+                    mock.patch.object(RUNNER.subprocess, "Popen", side_effect=refused):
+                with self.assertRaises(RUNNER.ExecutorRefusal) as failure:
+                    RUNNER._run_polled(["unavailable-program"], {}, None, 4)
+                self.assertIn(cause, failure.exception.reason)
 
     def test_a_polled_call_waits_for_progress_and_stops_at_its_deadline(self):
         clock = FakeMonotonic(step=0.25)
@@ -875,6 +877,37 @@ class PolledWaitTest(unittest.TestCase):
         self.assertEqual(result.tree_failure, "fixture tree could not be closed")
         proc.stdout.close.assert_called_once_with()
         proc.stderr.close.assert_called_once_with()
+
+    def test_a_polled_call_drains_both_pipes_until_the_reader_grace_expires(self):
+        proc = mock.Mock(stdin=None, returncode=0)
+        proc.stdout.fileno.return_value = 10
+        proc.stderr.fileno.return_value = 11
+        proc.poll.return_value = 0
+        clock = FakeMonotonic(step=0.5)
+        ended_at = clock.t + 1
+        closed = set()
+
+        def read(fd, _size):
+            if clock.t >= ended_at + 2:
+                return b"late"
+            if not closed:
+                closed.add(fd)
+                return b""
+            if clock.t < ended_at + 1:
+                return b"last output"
+            raise BlockingIOError()
+
+        with mock.patch.object(RUNNER, "_READER_GRACE_SEC", 2), \
+                mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(RUNNER, "_ProcessTree", return_value=mock.Mock(failure=None)), \
+                mock.patch.object(RUNNER.os, "set_blocking", create=True), \
+                mock.patch.object(RUNNER.os, "read", read), \
+                mock.patch.object(RUNNER, "time", mock.Mock(monotonic=clock)):
+            result = RUNNER._run_polled(["program"], {}, None, 4)
+        self.assertEqual(result.exit_code, 0)
+        self.assertIs(result.timed_out, False)
+        self.assertEqual(result.stdout, b"" if 10 in closed else b"last output")
+        self.assertEqual(result.stderr, b"" if 11 in closed else b"last output")
 
     def test_a_polled_call_reaps_the_program_when_the_tree_cannot_be_created(self):
         proc = mock.Mock(returncode=None, stdin=None)
