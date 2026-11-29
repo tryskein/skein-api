@@ -656,6 +656,35 @@ class AddresseeCheckTest(unittest.TestCase):
         mon.page([note(1)])
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A")])
 
+    def test_a_blind_channel_requires_its_own_terminal_and_the_foreground(self):
+        channel = chan("A", "chan-a", kind="terminal", process="foreground", blind=True)
+        world = World(self, [channel])
+        identity = dict(ADDRESS, process=[42, "start-1"])
+        mon = world.monitor(identity=identity, fallbacks=())
+        mon.sink.doc["binding"] = {"pane": {"tty": 100}}
+        r = world.runner
+        info = r.ProcessInfo(42, 1, "start-1", 42, 42, "agent", tty=100)
+
+        with mock.patch.object(r.PosixPlatform, "process_info", return_value=info):
+            mon.sink.check_addressee(channel)
+            for tty, foreground in ((101, 42), (None, 42), (100, 43)):
+                with self.subTest(tty=tty, foreground=foreground):
+                    info.tty, info.tpgid = tty, foreground
+                    with self.assertRaises(r.RefusedBeforeSend) as refused:
+                        mon.sink.check_addressee(channel)
+                    self.assertIsInstance(refused.exception.reason, str)
+                    self.assertTrue(refused.exception.reason.strip())
+
+            info.tty, info.tpgid = 100, 42
+            mon.sink.doc["binding"]["pane"] = {}
+            with self.assertRaises(r.RefusedBeforeSend):
+                mon.sink.check_addressee(channel)
+
+        read_failed = r.PlatformRefusal("unreadable", "/proc/42/stat")
+        with mock.patch.object(r.PosixPlatform, "process_info", side_effect=read_failed):
+            with self.assertRaises(r.AddresseeChanged):
+                mon.sink.check_addressee(channel)
+
     def test_a_root_process_requires_a_complete_saved_life(self):
         channel = chan("A", "chan-a")
         channel["addressee"]["rootLife"] = {"pidEnv": "ROOT_PID", "startEnv": "ROOT_START", "bootIdEnv": "ROOT_BOOT"}

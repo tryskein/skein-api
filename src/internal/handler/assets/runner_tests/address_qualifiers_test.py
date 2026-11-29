@@ -227,6 +227,32 @@ class AddressQualifierTest(unittest.TestCase):
             self.assertIsInstance(refused.exception.reason, str)
             self.assertTrue(refused.exception.reason.strip())
 
+    def test_the_command_check_compares_saved_captures_after_a_matching_result(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "inst-1", None, None, None)
+        channel = dict(REG.channel(record))
+        check = dict(channel["addressee"])
+        command = dict(check["command"], capture=["title"],
+                       results=[{"match": {"exitCode": 0}, "result": "same"}])
+        channel["addressee"] = dict(check, command=command)
+
+        for captures, output in (([["title", "first"]], b'{"title":"first"}'),
+                                 ([["title", None]], b"{}")):
+            sink.identity["captures"] = {record: captures}
+            result = RUNNER.CallResult(0, output, b"", False)
+            with mock.patch.object(RUNNER, "run_program", return_value=result):
+                sink.check_addressee(channel)
+
+        for captures, output in (([], b'{"title":"first"}'),
+                                 ([["title", "first"]], b'{"title":"changed"}'),
+                                 ([["title", None]], b"")):
+            with self.subTest(captures=captures, output=output):
+                sink.identity["captures"] = {record: captures}
+                result = RUNNER.CallResult(0, output, b"", False)
+                with mock.patch.object(RUNNER, "run_program", return_value=result):
+                    with self.assertRaises(RUNNER.AddresseeChanged):
+                        sink.check_addressee(channel)
+
     def test_another_id_in_the_check_s_answer_is_another_addressee(self):
         for record, var, value in CHECKED:
             with self.subTest(record=record):
