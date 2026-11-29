@@ -100,6 +100,16 @@ func requireViolation(t *testing.T, err error, rule Rule, path string) *Validati
 	return violations[0]
 }
 
+func requireReportedRule(t *testing.T, err error, rule Rule, path string) {
+	t.Helper()
+	var violations ValidationErrors
+	if !errors.As(err, &violations) || !slices.ContainsFunc(violations, func(v *ValidationError) bool {
+		return v.Rule == rule && v.Path == path
+	}) {
+		t.Fatalf("got %v, want %s at %s", err, rule, path)
+	}
+}
+
 // TestValidate_FixtureIsValid makes the rule cases below meaningful: the
 // document they start from passes.
 func TestValidate_FixtureIsValid(t *testing.T) {
@@ -116,7 +126,7 @@ func TestValidate_AcceptsOneAtThePositiveLimitsAndTimeoutBoundaries(t *testing.T
 		Window: &Window{LengthMs: 1, Lines: 1, Budget: 1, RefillSec: 1},
 	}
 	channel.Executor.TimeoutSec = 1
-	channel.Idle = Idle{Type: IdleArgv, Argv: []string{"alpha", "status"}, TimeoutSec: 1}
+	channel.Idle = Idle{Type: IdleArgv, Argv: []string{"alpha"}, TimeoutSec: 1}
 	if err := r.Validate(); err != nil {
 		t.Fatalf("positive limits and timeouts of one were refused: %v", err)
 	}
@@ -852,6 +862,18 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"an addressee command without results", func(r *Registry) {
 			r.Channels[1].Addressee.Command = &AddresseeCommand{Argv: []string{"host", "check"}}
 		}, RuleInvalid, "channels[1].addressee.command.results"},
+		{"an invalid argument in an addressee command", func(r *Registry) {
+			r.Channels[1].Addressee.Command = &AddresseeCommand{
+				Argv:    []string{"host", "check", "{env:INVALID NAME}"},
+				Results: []AddresseeResultRow{{Match: Match{ExitCode: intp(0)}, Result: AddresseeSame}},
+			}
+		}, RuleInvalid, "channels[1].addressee.command.argv[2]"},
+		{"an addressee result without a criterion", func(r *Registry) {
+			r.Channels[1].Addressee.Command = &AddresseeCommand{
+				Argv:    []string{"host", "check"},
+				Results: []AddresseeResultRow{{Result: AddresseeSame}},
+			}
+		}, RuleAmbiguousSign, "channels[1].addressee.command.results[0].match"},
 		{"root boot id outside the address qualifiers", func(r *Registry) {
 			c := &r.Channels[1]
 			c.Address = &AddressSpec{Env: "HOST_ID", Qualifiers: []string{"ROOT_PID", "ROOT_START"}}
@@ -886,6 +908,34 @@ func TestValidate_ReportsConflictingBlindChannelFields(t *testing.T) {
 	if !slices.Equal(paths, []string{"channels[2].addressee.process", "channels[2].kind"}) {
 		t.Fatalf("want the addresses of the process check and kind fields, got %v", paths)
 	}
+}
+
+func TestValidate_ReportsTextInEveryArgumentOfAConnectOnlyProbe(t *testing.T) {
+	r := validRegistry()
+	r.Channels[0].Probes[0] = Probe{
+		Type:    ProbeTCPReach,
+		Source:  "fixture",
+		Address: "localhost:8080",
+		Argv:    []string{"helper", "{text}", "{textFile}"},
+	}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleProbeSends, "channels[0].probes[0].argv")
+	requireReportedRule(t, err, RuleProbeFeedsText, "channels[0].probes[0].argv[1]")
+	requireReportedRule(t, err, RuleProbeFeedsText, "channels[0].probes[0].argv[2]")
+}
+
+func TestValidate_ReportsInvalidRootVariableNames(t *testing.T) {
+	r := validRegistry()
+	c := &r.Channels[1]
+	c.Address = &AddressSpec{
+		Env:        "HOST_ID",
+		Qualifiers: []string{"BAD PID", "ROOT_START", "ROOT_BOOT"},
+		RootPIDEnv: "BAD PID",
+	}
+	c.Addressee.RootLife = &RootLife{PIDEnv: "BAD PID", StartEnv: "ROOT_START", BootIDEnv: "ROOT_BOOT"}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleInvalid, "channels[1].address.rootPidEnv")
+	requireReportedRule(t, err, RuleInvalid, "channels[1].addressee.rootLife.pidEnv")
 }
 
 func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
@@ -938,6 +988,9 @@ func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
 		{"GET check ignores the endpoint file", func(c *Channel) {
 			c.Addressee.Command.HTTPGet = "https://api.example.com/ready"
 		}, RuleInvalid, "addressee.command.httpGet"},
+		{"one argument in a GET check", func(c *Channel) {
+			c.Addressee.Command.Argv = []string{"host"}
+		}, RuleInvalid, "addressee.command"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -1160,6 +1213,7 @@ func TestValidate_EnvPatternSubset(t *testing.T) {
 		"a\x00z", `ab\`, `ab)`, `[]ab]`, `[^]ab]`, `[`, `[a-z`, "[a\x00z]", `[\d]`, `[a~~z]`,
 		`a{00001}`, `a{zero}`, `a{.}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`, `a{2}(?i:b)`,
 		`a|+b`, `a({2})`, `a+{2}`, `a{2}+`, `[z-a]`,
+		`[[]`, `[a||z]`, `[a--z]`,
 		"x\x1fy", "x\x7fy", "[x\x1f]", "[x\x7f]", `a]`, `a}`,
 	}
 	for _, p := range accepted {
@@ -1749,6 +1803,13 @@ func TestValidate_AcceptsABlindTwoStepChannel(t *testing.T) {
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a submit with a literal text on stdin was refused: %v", err)
 	}
+	c.Submit.Executor.Argv = append(c.Submit.Executor.Argv, "{text}")
+	c.Submit.Executor.Feed = FeedArg
+	if err := r.Validate(); err != nil {
+		t.Fatalf("a submit with a literal text argument was refused: %v", err)
+	}
+	c.Submit.Outcomes[0].Match = Match{}
+	requireViolation(t, r.Validate(), RuleAmbiguousSign, "channels[2].submit.outcomes[0].match")
 }
 
 // TestValidate_RejectsABlindCallOutOfItsPlace — the calls of a blind
@@ -1880,6 +1941,9 @@ func TestValidate_RejectsAnEnvironmentOutOfShape(t *testing.T) {
 		{"an unknown message", func(e *Environment, _ *Registry) { e.HostMessage = "wakes" }, RuleInvalid},
 		{"no name", func(e *Environment, _ *Registry) { e.Name = "" }, RuleInvalid},
 		{"no source", func(e *Environment, _ *Registry) { e.Source = "" }, RuleMissingSource},
+		{"no description", func(e *Environment, _ *Registry) { e.About = "" }, RuleMissingAbout},
+		{"an invalid id", func(e *Environment, _ *Registry) { e.ID = "env x" }, RuleBadID},
+		{"an invalid variable name", func(e *Environment, _ *Registry) { e.Detect.Env[0].Name = "ENV X" }, RuleInvalid},
 		{"the id of a channel", func(e *Environment, _ *Registry) { e.ID = "host" }, RuleDuplicateID},
 		{"the id of another environment", func(_ *Environment, r *Registry) { withEnvironment(r) }, RuleDuplicateID},
 	}
@@ -1997,6 +2061,26 @@ func TestValidate_ConditionProgramsMustBeLiteralNames(t *testing.T) {
 	requireViolation(t, r.Validate(), RuleInvalid, "agents[0].methods[0].conditions.programs[1]")
 }
 
+func TestValidate_RejectsConditionsOutsideAnAlternative(t *testing.T) {
+	base := Conditions{Env: []EnvCondition{{Name: "ALPHA_THREAD"}}}
+	for _, tc := range []struct {
+		name string
+		alt  Conditions
+	}{
+		{"nested alternatives", Conditions{AnyOf: []Conditions{base, {Programs: []string{"alpha"}}}}},
+		{"required record", Conditions{Records: []string{"alpha"}}},
+		{"excluded record", Conditions{RecordsAbsent: []string{"alpha"}}},
+		{"agent option", Conditions{AgentOptionsAbsent: []string{"--local"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := validRegistry()
+			tc.alt.Env = base.Env
+			r.Agents[0].Methods[0].Conditions.AnyOf = []Conditions{base, tc.alt}
+			requireReportedRule(t, r.Validate(), RuleInvalid, "agents[0].methods[0].conditions.anyOf[1]")
+		})
+	}
+}
+
 // TestValidate_RejectsAURLOutOfItsRules — the authority is read by the
 // standard parse: user information, a missing host or a port that is no
 // number in 1..65535 are refused, and so is a broken percent escape in a
@@ -2034,6 +2118,15 @@ func TestValidate_RejectsAURLOutOfItsRules(t *testing.T) {
 			r.Channels[1].Executor.HTTP.URL = u
 			requireViolation(t, r.Validate(), RuleInvalid, "channels[1].executor.http.url")
 		})
+	}
+}
+
+func TestValidate_AcceptsEscapesBetweenURLVariables(t *testing.T) {
+	r := validRegistry()
+	httpHost(r)
+	r.Channels[1].Executor.HTTP.URL = "https://api.example.com/{env:ACCOUNT}/%2F{env:HOST_ID}"
+	if err := r.Validate(); err != nil {
+		t.Fatalf("a URL with an escape between placeholders was refused: %v", err)
 	}
 }
 
