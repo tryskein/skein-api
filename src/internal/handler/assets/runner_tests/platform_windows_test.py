@@ -529,7 +529,10 @@ class WindowsProcessInfoTest(unittest.TestCase):
                                  (self.pid, 23, "win:%d" % 0x100000089, name))
                 self.assertEqual((info.pgid, info.tpgid, info.tty), (self.pid, -1, None))
                 self.kernel.CreateToolhelp32Snapshot.assert_called_once_with(0x2, 0)
+                self.assertEqual(self.kernel.Process32FirstW.call_args[0][0], self.snapshot)
+                self.assertEqual(self.kernel.Process32NextW.call_args[0][0], self.snapshot)
                 self.kernel.OpenProcess.assert_called_once_with(0x1000, 0, self.pid)
+                self.assertEqual(self.kernel.GetProcessTimes.call_args[0][0], self.process)
                 self.assertEqual(self.kernel.CloseHandle.call_args_list,
                                  [mock.call(self.snapshot), mock.call(self.process)])
 
@@ -609,18 +612,55 @@ class LockTest(unittest.TestCase):
         world = WindowsWorld(self)
         env = {"LOCALAPPDATA": world.root}
         with world.active(RUNNER.__dict__):
-            world.fake.views[RUNNER.runner_lock_path(world.token, env)] = private_file_view()
+            path = RUNNER.runner_lock_path(world.token, env)
+            world.fake.views[path] = private_file_view()
             world.crt.lock_error = error
             lock = RUNNER.WindowsPlatform.acquire_runner_lock(world.token, 0, env)
-            lock.release()
+            try:
+                (fd,) = (fd for fd, handle in world.crt.handles.items() if handle.path == path)
+                self.assertEqual(lock.path, path)
+                self.assertTrue(stat.S_ISREG(os.fstat(fd).st_mode))
+            finally:
+                lock.release()
+            with self.assertRaises(OSError):
+                os.fstat(fd)
             return lock
 
     def test_the_runner_lock_takes_only_a_held_lock_for_busy(self):
         self.assertIsInstance(self.runner_lock(None), RUNNER.WindowsRunnerLock)
         with self.assertRaises(RUNNER.LockBusy):
             self.runner_lock(OSError(errno.EACCES, "locked"))
-        with self.assertRaises(RUNNER.PlatformRefusal):
+        with self.assertRaises(RUNNER.PlatformRefusal) as refusal:
             self.runner_lock(OSError(errno.EIO, "I/O error"))
+        self.assertEqual(refusal.exception.reason, "unreadable")
+        self.assertTrue(refusal.exception.path.endswith(".lock"))
+
+    def test_the_runner_lock_preserves_the_cause_and_path_of_an_open_refusal(self):
+        world = WindowsWorld(self)
+        env = {"LOCALAPPDATA": world.root}
+        with world.active(RUNNER.__dict__):
+            path = RUNNER.runner_lock_path(world.token, env)
+            with mock.patch.object(RUNNER, "msvcrt", None):
+                with self.assertRaises(RUNNER.PlatformRefusal) as unavailable:
+                    RUNNER.WindowsPlatform.acquire_runner_lock(world.token, 0, env)
+            self.assertEqual((unavailable.exception.reason, unavailable.exception.path), ("unsupported", path))
+
+            open_file = os.open
+
+            def refuse_lock(candidate, *args, **kwargs):
+                if candidate == path:
+                    raise PermissionError(errno.EACCES, "open refused", candidate)
+                return open_file(candidate, *args, **kwargs)
+
+            with mock.patch.object(os, "open", side_effect=refuse_lock):
+                with self.assertRaises(RUNNER.PlatformRefusal) as refused:
+                    RUNNER.WindowsPlatform.acquire_runner_lock(world.token, 0, env)
+            self.assertEqual((refused.exception.reason, refused.exception.path), ("unreadable", path))
+
+            world.fake.fail_view.add(path)
+            with self.assertRaises(RUNNER.PlatformRefusal) as inspection:
+                RUNNER.WindowsPlatform.acquire_runner_lock(world.token, 0, env)
+            self.assertEqual((inspection.exception.reason, inspection.exception.path), ("unreadable", path))
 
     def test_the_runner_lock_releases_each_busy_descriptor_before_retrying(self):
         world = WindowsWorld(self)
