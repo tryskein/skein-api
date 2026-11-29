@@ -1204,6 +1204,13 @@ class RecordMergeTest(unittest.TestCase):
             with self.subTest(left=left):
                 self.assertEqual(RUNNER._merge_record(left, right), {"addressee": legacy["addressee"], "at": 30})
 
+    def test_missing_and_zero_timestamps_are_tied(self):
+        unknown_time = {"addressee": {"outcome": UNKNOWN}}
+        zero_time = {"addressee": {"outcome": QUEUED, "at": 0}, "at": 0}
+        for left, right in ((unknown_time, zero_time), (zero_time, unknown_time)):
+            with self.subTest(left=left):
+                self.assertEqual(RUNNER._merge_record(left, right), {"addressee": left["addressee"], "at": 0})
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class OutcomeClassTest(Base):
