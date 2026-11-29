@@ -14,12 +14,14 @@ Run on its own: python3 internal/handler/assets/runner_tests/platform_posix_test
 Standard library of Python 3.6 only.
 """
 
+import errno
 import hashlib
 import io
 import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -175,6 +177,19 @@ class CheckedReadTest(unittest.TestCase):
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
+class OwnFileTest(unittest.TestCase):
+    def test_own_state_read_preserves_contents_and_refuses_group_access(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            path = os.path.join(directory, "state.json")
+            _write(path, "state\n", 0o600)
+            self.assertEqual(PLATFORM.read_own_file(path), b"state\n")
+            os.chmod(path, 0o640)
+            with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                PLATFORM.read_own_file(path)
+            self.assertEqual(failure.exception.reason, "open_to_others")
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
 class AtomicWriteTest(unittest.TestCase):
     """Matrix row #23: a write cut before os.replace leaves no partial file."""
 
@@ -200,6 +215,60 @@ class AtomicWriteTest(unittest.TestCase):
             self.assertEqual(fh.read(), b"new")
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         self.assertEqual(os.listdir(directory), ["state.json"])
+
+    def test_checked_write_refuses_a_directory_whose_mode_changed(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            path = os.path.join(directory, "state.json")
+
+            def private(info):
+                return stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o077
+
+            PLATFORM.atomic_write(path, b"old", dir_check=private)
+            os.chmod(directory, 0o750)
+            with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                PLATFORM.atomic_write(path, b"new", dir_check=private)
+            self.assertEqual((failure.exception.reason, failure.exception.path), ("open_to_others", directory))
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), b"old")
+            self.assertEqual(os.listdir(directory), ["state.json"])
+
+    def test_write_refuses_a_parent_that_is_not_a_directory_or_is_a_symlink(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            real = os.path.join(directory, "real")
+            os.mkdir(real)
+            link = os.path.join(directory, "link")
+            os.symlink(real, link)
+            regular = os.path.join(directory, "regular")
+            _write(regular, "plain file", 0o600)
+
+            for parent, reasons in ((regular, ("not_directory",)), (link, ("not_directory", "symlink"))):
+                with self.subTest(parent=parent):
+                    with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                        PLATFORM.atomic_write(os.path.join(parent, "state.json"), b"unexpected")
+                    self.assertIn(failure.exception.reason, reasons)
+                    self.assertEqual(failure.exception.path, parent)
+            self.assertEqual(os.listdir(real), [])
+
+    def test_write_propagates_directory_sync_errors_except_unsupported_sync(self):
+        fsync = os.fsync
+        for error in (errno.EINVAL, errno.EIO):
+            with self.subTest(error=error), tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+                path = os.path.join(directory, "state.json")
+
+                def sync(fd):
+                    if stat.S_ISDIR(os.fstat(fd).st_mode):
+                        raise OSError(error, os.strerror(error))
+                    fsync(fd)
+
+                with mock.patch.object(RUNNER.os, "fsync", sync):
+                    if error == errno.EINVAL:
+                        PLATFORM.atomic_write(path, b"state")
+                    else:
+                        with self.assertRaises(OSError) as failure:
+                            PLATFORM.atomic_write(path, b"state")
+                        self.assertEqual(failure.exception.errno, error)
+                with open(path, "rb") as fh:
+                    self.assertEqual(fh.read(), b"state")
 
 
 class _FakeClock(object):
