@@ -413,6 +413,22 @@ class RecordLimitTest(Base):
         self.assertEqual(other.outcome_of("fresh")[0], "own-echo")
         self.assertEqual(other.begin([ev("held")], "c2").pending, ["held"])
 
+    def test_a_saved_live_attempt_without_a_timestamp_leaves_room_for_a_new_record(self):
+        identity = ident([addr("orca", "t-1")])
+        owner = self.ledger("mon-owner", identity)
+        attempt = owner.begin([ev("held")], "c1").attempt
+        self.addCleanup(attempt.release)
+
+        def forget_timestamp(entry):
+            del entry["events"]["held"]["at"]
+
+        owner._change(forget_timestamp)
+        other = self.ledger("mon-other", identity)
+        with mock.patch.object(RUNNER, "LEDGER_MAX", 1):
+            other.record(["fresh"], "own-echo")
+        self.assertEqual(other.outcome_of("fresh")[0], "own-echo")
+        self.assertEqual(other.begin([ev("held")], "c2").pending, ["held"])
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class WholeLedgerBoundTest(Base):
