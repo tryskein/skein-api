@@ -315,6 +315,26 @@ class ClassificationAndBudgetTest(unittest.TestCase):
         (failing,) = mon.degraded("channel_failing")
         self.assertEqual(failing["lastAnswer"], {"exitCode": 3})
 
+    def test_a_partial_text_never_closes_the_unrendered_event(self):
+        world = World(self, two_channels())
+        mon = world.monitor()
+        render = mon.sink._text
+        renders = 0
+
+        def briefly_short(channel, batch, limit, unit, minimal):
+            nonlocal renders
+            renders += 1
+            if renders == 2:
+                batch = batch[:1]
+            return render(channel, batch, limit, unit, minimal)
+
+        with mock.patch.object(mon.sink, "_text", briefly_short), self.bound_attempts(mon):
+            mon.page([note(1), note(2)])
+        (call,) = world.prog("chan-a").calls()
+        self.assertIn('"c1"', call["stdin"])
+        self.assertIn('"c2"', call["stdin"])
+        self.assertCountEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A"), (2, "queued", "A")])
+
     def test_a_forced_channel_has_only_the_journal_after_its_budget(self):
         world = World(self, two_channels())
         world.prog("chan-a").respond([REFUSE])
