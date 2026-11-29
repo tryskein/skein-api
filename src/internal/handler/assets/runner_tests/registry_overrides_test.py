@@ -91,6 +91,8 @@ class OverridesTest(unittest.TestCase):
                 self.assertEqual(ctx.exception.stop_reason, "config_invalid")
                 self.assertEqual(ctx.exception.variable, variable)
                 self.assertIs(ctx.exception.delete_token, False)
+                self.assertIsInstance(ctx.exception.detail, str)
+                self.assertTrue(ctx.exception.detail.strip())
 
     def test_valid_overrides(self):
         for value, forced in (("host-x", "host-x"), ("blind-y", "blind-y"), ("journal", "journal")):
@@ -121,12 +123,26 @@ class OverridesTest(unittest.TestCase):
             with self.subTest(client=agent["id"]):
                 settings = self.runner.read_settings(self.env(SKEIN_CLIENT=agent["id"]), self.registry)
                 self.assertEqual(settings.record.id, agent["id"])
+                self.assertEqual(settings.record.client, agent["id"])
                 self.assertIsNone(settings.record.general)
                 self.assertEqual(settings.record.warnings, agent.get("warnings", []))
         settings = self.runner.read_settings(self.env(SKEIN_CLIENT="no-such-agent"), self.registry)
         self.assertEqual(settings.record.id, "general")
         self.assertEqual(settings.record.client, "no-such-agent")
+        self.assertEqual(settings.record.general, SYNTHETIC["general"])
         self.assertEqual(settings.warnings, SYNTHETIC["general"]["warnings"])
+
+    def test_given_registry_bytes_override_the_embedded_registry(self):
+        runner = load_body("client")
+        supplied = runner.load_registry(SYNTHETIC_B64)
+        self.assertEqual(supplied.doc, SYNTHETIC)
+
+    def test_record_channels_skip_methods_without_a_channel(self):
+        self.registry.agents["agent-a"]["methods"] = [
+            {"kind": "stream"},
+            {"kind": "delivery", "channel": "host-x"},
+        ]
+        self.assertEqual(self.registry.record_channels("agent-a"), ["host-x"])
 
     def test_every_id_of_the_built_in_registry_is_its_own_record(self):
         runner = load_body("client")
@@ -143,11 +159,18 @@ class OverridesTest(unittest.TestCase):
         self.assertEqual(settings.warnings, doc["general"]["warnings"])
 
     def test_malformed_client_name_is_config_invalid(self):
-        for client in ("", "Agent", "a b", "x" * 65):
+        for client in (None, "", "Agent", "a b", "x" * 65):
             with self.subTest(client=client):
+                env = self.env()
+                if client is None:
+                    del env["SKEIN_CLIENT"]
+                else:
+                    env["SKEIN_CLIENT"] = client
                 with self.assertRaises(self.runner.ConfigInvalid) as ctx:
-                    self.runner.read_settings(self.env(SKEIN_CLIENT=client), self.registry)
+                    self.runner.read_settings(env, self.registry)
                 self.assertEqual(ctx.exception.variable, "SKEIN_CLIENT")
+                self.assertIsInstance(ctx.exception.detail, str)
+                self.assertTrue(ctx.exception.detail.strip())
 
     def test_legacy_mode_reads_no_variable(self):
         env = {"SKEIN_CLIENT": "Bad Name", "SKEIN_PLATFORM": other_platform(),
