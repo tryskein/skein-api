@@ -77,11 +77,12 @@ class StartModeDispatchTest(unittest.TestCase):
 
     def test_client_start_with_an_invalid_mode_finishes_with_issue_token_and_hint(self):
         for requested in (None, "PREFLIGHT", "unknown"):
-            env = {"SKEIN_ISSUE": "sk-37", "SKEIN_TOKEN_FILE": "/fixture/token"}
+            env = {}
             if requested is not None:
-                env["SKEIN_MONITOR_MODE"] = requested
+                env.update(SKEIN_MONITOR_MODE=requested, SKEIN_ISSUE="sk-37", SKEIN_TOKEN_FILE="/fixture/token")
             with self.subTest(requested=requested), \
                     mock.patch.object(RUNNER, "LOADER_MODE", "client"), \
+                    mock.patch.object(RUNNER, "_stopping", False), \
                     mock.patch.object(RUNNER, "os", mock.Mock(environ=env)), \
                     mock.patch.object(RUNNER, "finish", return_value=23) as finish, \
                     mock.patch.object(RUNNER, "run_preflight") as preflight, \
@@ -91,9 +92,18 @@ class StartModeDispatchTest(unittest.TestCase):
                 work.assert_not_called()
             (outcome, issue, token), kwargs = finish.call_args
             self.assertEqual(kwargs, {})
-            self.assertEqual((outcome.reason, issue, token), ("config_invalid", "sk-37", "/fixture/token"))
+            self.assertEqual(outcome.reason, "config_invalid")
+            self.assertEqual(issue, env.get("SKEIN_ISSUE", ""))
+            if requested is not None:
+                self.assertEqual(token, "/fixture/token")
             for hint in ("SKEIN_MONITOR_MODE", "preflight", "run"):
                 self.assertIn(hint, outcome.detail)
+
+    def test_invalid_mode_identifies_the_environment_variable(self):
+        with mock.patch.object(RUNNER, "LOADER_MODE", "client"):
+            with self.assertRaises(RUNNER.ConfigInvalid) as failure:
+                RUNNER.monitor_mode({"SKEIN_MONITOR_MODE": "unknown"})
+        self.assertEqual(failure.exception.variable, "SKEIN_MONITOR_MODE")
 
 
 def wait_until(pred, sec=30):
