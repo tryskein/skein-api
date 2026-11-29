@@ -1028,6 +1028,7 @@ class AccessBoundaryAtHandOverTest(unittest.TestCase):
         cancel = FlagCancel()
         mon = world.monitor(cancel=cancel)
         waits = []
+        started = world.clock.now()
 
         def idle(sink, channel, timeout):
             waits.append(1)
@@ -1039,6 +1040,7 @@ class AccessBoundaryAtHandOverTest(unittest.TestCase):
             mon.page([note(1)])
         # The first attempt sent nothing; the send came after the fresh poll.
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
+        self.assertEqual(mon.spy.times("chan-a"), [started + world.runner.WAIT_STEP_SEC])
         self.assertEqual(len(waits), 2)
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "queued")])
 
@@ -1083,6 +1085,28 @@ class AccessBoundaryAtHandOverTest(unittest.TestCase):
         self.assertEqual(enter.calls(), [], "Enter after the last successful poll went stale")
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "unknown")])
 
+    def test_an_addressee_change_after_the_insert_routes_later_events_to_the_journal(self):
+        world = World(self, two_channels())
+        world.env.update({"A_ADDR": "addr-1", "A_HOME": "/h"})
+        mon = world.monitor(identity=AddressAgainTest.IDENTITY)
+        insert, enter = fake_channel.two_step(world.bin)
+        step, commit = self.step_and_commit()
+        mon.sink.drivers["A"] = world.runner.TwoStepDriver(world.reg.channel("A"), mon.spy, step, commit)
+
+        def after(program):
+            if program == "insert":
+                world.env["A_ADDR"] = "addr-2"
+
+        mon.spy.after = after
+        mon.page([note(1)])
+        mon.page([note(2)], cursor={"ts": "2026-01-01T00:00:01Z", "id": 8})
+
+        self.assertEqual(len(insert.calls()), 1)
+        self.assertEqual(enter.calls(), [])
+        self.assertEqual(world.prog("chan-b").calls(), [])
+        self.assertEqual([delivery[:2] for delivery in mon.deliveries()], [(1, "unknown"), (2, "journal")])
+        self.assertEqual(len(mon.degraded("addressee_changed")), 1)
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
 class AddressAgainTest(unittest.TestCase):
@@ -1108,6 +1132,8 @@ class AddressAgainTest(unittest.TestCase):
                 self.assertEqual(world.prog("chan-b").calls(), [])
                 self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "unknown"), (2, "journal")])
                 self.assertEqual(len(mon.degraded("addressee_changed")), 1)
+                (unknown,) = [line for line in mon.lines() if line.get("status") == "unknown"]
+                self.assertTrue(unknown["channelAnswer"]["notSent"])
 
     def test_the_same_address_is_delivered(self):
         world = World(self, two_channels())
