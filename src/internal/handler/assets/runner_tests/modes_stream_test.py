@@ -739,6 +739,38 @@ class RateAndUnitsTest(unittest.TestCase):
             output.batch(["{\"n\":%d}" % i])
         self.assertEqual([round(t - start, 6) for t, _ in out.writes], [0, 0, 5, 10])
 
+    def test_the_next_batch_waits_only_for_the_unfilled_part_of_its_rate_token(self):
+        clock = FakeClock()
+        waits = []
+
+        def sleep(seconds):
+            self.assertEqual(len(waits), 0, "a batch with a token waited instead of being written")
+            self.assertEqual(seconds, 3)
+            waits.append(seconds)
+            clock.sleep(seconds)
+
+        pacer = RUNNER.Pacer(RUNNER.StreamLimits({"rate": {"burst": 1, "intervalSec": 5}}),
+                             clock=clock, sleep=sleep)
+        pacer.wait_turn()
+        self.assertEqual(waits, [])
+        clock.sleep(2)
+        pacer.wait_turn()
+        self.assertEqual(waits, [3])
+
+    def test_a_batch_can_use_the_whole_limit_in_its_configured_unit(self):
+        texts = ["é", "𐐀"]
+        for unit, full in (("chars", 4), ("utf16", 5), ("bytes", 8), ("lines", 2), ("events", 2)):
+            with self.subTest(unit=unit):
+                limits = RUNNER.StreamLimits({"batch": {"max": full, "unit": unit}})
+                shorter = RUNNER.StreamLimits({"batch": {"max": full - 1, "unit": unit}})
+                self.assertEqual(limits.batch_size(texts), full)
+                self.assertEqual(limits.lines_cap(), full if unit in ("lines", "events") else None)
+                self.assertTrue(limits.fits(texts))
+                self.assertFalse(shorter.fits(texts))
+        unlimited = RUNNER.StreamLimits(None)
+        self.assertTrue(unlimited.fits(texts))
+        self.assertEqual(unlimited.batch_size(texts), 2)
+
     def test_a_batch_limit_in_characters_counts_characters_not_bytes(self):
         box = Box(self)
         out = Out()
@@ -758,6 +790,15 @@ class WindowModelTest(unittest.TestCase):
 
     LIMITS = {"line": {"max": 400, "unit": "chars"},
               "window": {"lengthMs": 200, "lines": 3, "budget": 4, "refillSec": 20}}
+
+    def test_the_window_remains_open_until_its_configured_duration(self):
+        clock = FakeClock()
+        pacer = RUNNER.Pacer(RUNNER.StreamLimits(self.LIMITS), clock=clock, sleep=clock.sleep)
+        pacer.wait_turn()
+        clock.sleep(0.1999)
+        self.assertTrue(pacer.window_open())
+        clock.sleep(0.0002)
+        self.assertFalse(pacer.window_open())
 
     def test_batches_keep_to_the_windows_and_their_budget(self):
         box = Box(self)

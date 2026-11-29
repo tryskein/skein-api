@@ -591,17 +591,28 @@ class PollRequestTest(unittest.TestCase):
                     return {"status": 200, "body": "{}"}
 
                 executor = types.SimpleNamespace(request=request)
-                result = self.runner.poll_once(executor, "https://example.test///", "test-token", saved,
+                result = self.runner.poll_once(executor, "https://example.test/inboxX///", "test-token", saved,
                                                exclusion, page_size)
                 self.assertEqual(result, (200, {}, None))
                 ((url, token),) = requests
                 self.assertEqual(token, "test-token")
                 parts = urlparse(url)
                 self.assertEqual((parts.scheme, parts.netloc, parts.path),
-                                 ("https", "example.test", "/agent/v1/notifications/poll"))
+                                 ("https", "example.test", "/inboxX/agent/v1/notifications/poll"))
                 self.assertEqual(parse_qs(parts.query, keep_blank_values=True), query)
                 if not query:
                     self.assertNotIn("?", url)
+
+    def test_a_poll_without_an_exclusion_does_not_send_an_exclude_session_query(self):
+        urls = []
+
+        def request(url, token):
+            urls.append(url)
+            return {"status": 200, "body": "{}"}
+
+        executor = types.SimpleNamespace(request=request)
+        self.runner.poll_once(executor, "https://example.test", "test-token", None)
+        self.assertEqual(urls, ["https://example.test/agent/v1/notifications/poll"])
 
     def test_poll_returns_decoded_success_only_and_preserves_error_retry_after(self):
         cases = [
