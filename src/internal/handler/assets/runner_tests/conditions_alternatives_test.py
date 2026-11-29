@@ -48,11 +48,26 @@ class ConditionsTest(unittest.TestCase):
         self.assertTrue(self.holds(conds, dict(self.env, AGENT_MODE="")))
         self.assertFalse(self.holds(conds, dict(self.env, AGENT_MODE="queue")))
 
+    def test_a_variable_must_equal_the_required_value_after_folding(self):
+        plain = {"name": "AGENT_MODE", "equals": "queue"}
+        folded = dict(plain, fold="strip-lower")
+        cases = [
+            (plain, {}, False),
+            (plain, {"AGENT_MODE": "queue"}, True),
+            (plain, {"AGENT_MODE": "Queue"}, False),
+            (folded, {"AGENT_MODE": " QuEuE\t"}, True),
+            (folded, {"AGENT_MODE": " direct "}, False),
+        ]
+        for cond, extra, expected in cases:
+            with self.subTest(cond=cond, env=extra):
+                self.assertEqual(self.holds({"env": [cond]}, dict(self.env, **extra)), expected)
+
     def test_a_variable_must_differ_from_the_excluded_value_after_folding(self):
         plain = {"name": "AGENT_MODE", "equals": "queue"}
         folded = dict(plain, fold="strip-lower")
         cases = [
             (plain, {}, True),
+            (dict(plain, equals="XXXX"), {}, True),
             (plain, {"AGENT_MODE": ""}, True),
             (plain, {"AGENT_MODE": "queue"}, False),
             (plain, {"AGENT_MODE": "Queue"}, True),

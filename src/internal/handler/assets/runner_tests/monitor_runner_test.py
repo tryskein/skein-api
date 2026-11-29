@@ -569,6 +569,68 @@ class TransientFailureTest(unittest.TestCase):
             srv.stop()
 
 
+class PollRequestTest(unittest.TestCase):
+    def setUp(self):
+        self.runner = load_runner(poll_sec=2, ceiling_sec=11)
+
+    def test_live_resume_and_client_polls_send_the_expected_query(self):
+        cursor = {"ts": "2026-01-01T00:00:00+00:00", "id": 0}
+        cases = [
+            (None, "", None, {}),
+            ({"ts": cursor["ts"]}, "", None, {}),
+            ({"id": 7}, "", None, {}),
+            (None, "first + / session", 100, {"exclude_session": ["first + / session"], "limit": ["100"]}),
+            (cursor, "", None, {"since_ts": [cursor["ts"]], "since_id": ["0"]}),
+        ]
+        for saved, exclusion, page_size, query in cases:
+            with self.subTest(cursor=saved, exclusion=exclusion, page_size=page_size):
+                requests = []
+
+                def request(url, token):
+                    requests.append((url, token))
+                    return {"status": 200, "body": "{}"}
+
+                executor = types.SimpleNamespace(request=request)
+                result = self.runner.poll_once(executor, "https://example.test///", "test-token", saved,
+                                               exclusion, page_size)
+                self.assertEqual(result, (200, {}, None))
+                ((url, token),) = requests
+                self.assertEqual(token, "test-token")
+                parts = urlparse(url)
+                self.assertEqual((parts.scheme, parts.netloc, parts.path),
+                                 ("https", "example.test", "/agent/v1/notifications/poll"))
+                self.assertEqual(parse_qs(parts.query, keep_blank_values=True), query)
+                if not query:
+                    self.assertNotIn("?", url)
+
+    def test_poll_returns_decoded_success_only_and_preserves_error_retry_after(self):
+        cases = [
+            ({}, (0, None, None)),
+            ({"status": "200", "body": "{}"}, (0, None, None)),
+            ({"status": 200, "body": '[{"id": 7}]', "retryAfter": "9"}, (200, [{"id": 7}], None)),
+            ({"status": 204, "body": ""}, (204, None, None)),
+            ({"status": 299, "body": "not JSON"}, (299, None, None)),
+            ({"status": 199, "body": "{}"}, (199, None, None)),
+            ({"status": 300, "body": "{}"}, (300, None, None)),
+            ({"status": 429, "body": "{}", "retryAfter": " 8 "}, (429, None, " 8 ")),
+        ]
+        for answer, expected in cases:
+            with self.subTest(answer=answer):
+                executor = types.SimpleNamespace(request=lambda url, token: answer)
+                self.assertEqual(self.runner.poll_once(executor, "https://example.test", "test-token", None), expected)
+
+    def test_retry_after_accepts_nonnegative_delta_seconds_only(self):
+        for header, expected in ((None, 5), ("", 5), ("-1", 5), ("Wed, 21 Oct 2015 07:28:00 GMT", 5),
+                                 ("0", 0), (" 8 ", 8)):
+            with self.subTest(header=header):
+                self.assertEqual(self.runner.retry_after_seconds(header, 5), expected)
+
+    def test_failure_backoff_doubles_from_the_poll_interval_to_the_ceiling(self):
+        for delay, expected in ((0, 4), (2, 4), (4, 8), (8, 11), (11, 11)):
+            with self.subTest(delay=delay):
+                self.assertEqual(self.runner.failure_backoff(delay), expected)
+
+
 class RetryAfterAndCeilingTest(unittest.TestCase):
     """Row 38: Retry-After is honoured but capped by the substituted ceiling;
     every transient class saturates at the ceiling; jitter is kept."""
