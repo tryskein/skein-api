@@ -2,6 +2,39 @@
 
 All notable changes to **skein-api** (Go REST + MCP backend).
 
+## [2.3.0] - 2026-11-29
+
+- The task monitor wakes agents other than Claude Code: `skein_get_monitor_script`
+  takes `client` and `platform`, a preflight picks the way to reach that agent
+  (its own stream or queue, exit on event, a host such as Zavod, Paseo or Orca,
+  a terminal channel such as tmux) and the response describes only that way.
+  The supported agents and environments are listed in the umbrella
+  `docs/agent-monitor.md` (sk-1103, sk-1112).
+- The monitor runs on Windows (`platform="windows"` with `tokenDir`): the token
+  and the monitor state live in private directories of the user (sk-1103).
+- The start command is a short starter: the loader is downloaded from the
+  server and checked against the digest in the command, so an agent no longer
+  copies the whole loader through its context (sk-1103).
+- Notifications that reach the agent are shorter: no issue title, no
+  notification id and no per-event echo instruction; the runner drops the
+  agent's own echo itself (sk-1121).
+- Two detached monitors of one agent on a machine do not wake it twice for one
+  event, and every delivery outcome is kept in a local journal (sk-1103).
+- A monitor that cannot create its state directory says so and how to fix it,
+  instead of "unreadable" (sk-1120).
+
+### Upgrade notes
+
+- Monitors started before the upgrade stop with `runner_mismatch` at their
+  next start; start them again with a new call of `skein_get_monitor_script`
+  (sk-1103).
+- The lines a monitor prints no longer carry the issue title, `summary` or
+  the notification id (sk-1121).
+- New read-only route `GET /agent/v1/monitor-loader` without a token; a proxy
+  that filters `/agent/v1` must pass it (sk-1103).
+- The monitor needs Python 3.6 or later on Linux and macOS, and 3.12.4 or
+  later on Windows with `client` (sk-1103).
+
 ## [2.2.0] - 2026-11-25
 
 - `skein_list` filters by `type` inside a project too (sk-1086).
