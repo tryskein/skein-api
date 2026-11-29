@@ -655,6 +655,15 @@ class OutcomeBranchesTest(unittest.TestCase):
                 self.assertIs(result.truncated, truncated)
                 self.assertIsNone(result.json)
 
+        def refuse(transfer, *_):
+            transfer.answer["refused"] = "ConnectionRefusedError"
+
+        with mock.patch.object(executor, "_send", side_effect=refuse):
+            with self.assertRaises(world.runner.ExecutorRefusal) as caught:
+                executor.request({}, url, "POST", "", 2)
+        self.assertIn("ConnectionRefusedError", caught.exception.reason)
+        self.assertEqual(world.server.requests(), [])
+
 
 class OneDeadlineTest(unittest.TestCase):
     """Warnings 4-6 of the wave 12 review, round 2: one deadline bounds the
