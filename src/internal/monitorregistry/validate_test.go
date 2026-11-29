@@ -752,6 +752,20 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"an unknown result of an argv probe", func(r *Registry) {
 			r.Channels[2].Probes[0].Results[0].Result = "running"
 		}, RuleUnknownOutcome, "channels[2].probes[0].results[0].result"},
+		{"an HTTP status on an argv probe", func(r *Registry) {
+			r.Channels[2].Probes[0].Results[0].Match = Match{HTTPStatus: intp(200)}
+		}, RuleInvalid, "channels[2].probes[0].results[0].match.httpStatus"},
+		{"a command on a TCP reachability probe", func(r *Registry) {
+			r.Channels[0].Probes[0] = Probe{Type: ProbeTCPReach, Source: "fixture",
+				Address: "localhost:8080", Argv: []string{"helper"}}
+		}, RuleProbeSends, "channels[0].probes[0].argv"},
+		{"a single path on a TCP reachability probe", func(r *Registry) {
+			r.Channels[0].Probes[0] = Probe{Type: ProbeTCPReach, Source: "fixture",
+				Address: "localhost:8080", Path: "/run/service.sock"}
+		}, RuleInvalid, "channels[0].probes[0].path"},
+		{"an invalid variable for a TCP reachability probe", func(r *Registry) {
+			r.Channels[0].Probes[0] = Probe{Type: ProbeTCPReach, Source: "fixture", Address: "{env:INVALID NAME}"}
+		}, RuleInvalid, "channels[0].probes[0].address"},
 		{"an unknown addressee process check", func(r *Registry) {
 			r.Channels[0].Addressee.Process = "busy"
 		}, RuleInvalid, "channels[0].addressee.process"},
@@ -829,8 +843,17 @@ func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
 		{"unknown result of a GET probe", func(c *Channel) {
 			c.Probes[0].Results[0].Result = "queued"
 		}, RuleUnknownOutcome, "probes[0].results[0].result"},
+		{"GET probe result without a criterion", func(c *Channel) {
+			c.Probes[0].Results[0].Match = Match{}
+		}, RuleAmbiguousSign, "probes[0].results[0].match"},
+		{"GET probe result with an exit code", func(c *Channel) {
+			c.Probes[0].Results[0].Match = Match{ExitCode: intp(0)}
+		}, RuleInvalid, "probes[0].results[0].match.exitCode"},
 		{"GET probe ignores the endpoint file", func(c *Channel) {
 			c.Probes[0].URL = "https://api.example.com/ready"
+		}, RuleInvalid, "probes[0].url"},
+		{"GET probe gives the endpoint path without its base", func(c *Channel) {
+			c.Probes[0].URL = "/ready"
 		}, RuleInvalid, "probes[0].url"},
 		{"GET check ignores the endpoint file", func(c *Channel) {
 			c.Addressee.Command.HTTPGet = "https://api.example.com/ready"
@@ -849,6 +872,22 @@ func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
 		httpHost(r)
 		r.Channels[1].Executor.HTTP = nil
 		requireViolation(t, r.Validate(), RuleInvalid, "channels[1].executor.http")
+	})
+	t.Run("GET probe when the request is missing", func(t *testing.T) {
+		r := validRegistry()
+		endpointChannel(r)
+		channel := &r.Channels[1]
+		channel.Executor.HTTP = nil
+		channel.Addressee.Command = nil
+		var violations ValidationErrors
+		if err := r.Validate(); !errors.As(err, &violations) || len(violations) != 2 {
+			t.Fatalf("expected invalid request and GET probe, got %v", err)
+		}
+		for _, path := range []string{"channels[1].executor.http", "channels[1].probes[0].url"} {
+			if !slices.ContainsFunc(violations, func(v *ValidationError) bool { return v.Rule == RuleInvalid && v.Path == path }) {
+				t.Fatalf("expected invalid field %s, got %v", path, violations)
+			}
+		}
 	})
 }
 
@@ -1347,6 +1386,12 @@ func TestValidate_AcceptsTheOpenCodeReadings(t *testing.T) {
 	endpointChannel(r)
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a correct record with the OpenCode readings was refused: %v", err)
+	}
+	channel := &r.Channels[1]
+	channel.Executor.HTTP.URL = "{endpoint}"
+	channel.Probes[0].URL = "{endpoint}"
+	if err := r.Validate(); err != nil {
+		t.Fatalf("the endpoint's base alone was refused: %v", err)
 	}
 }
 
@@ -1865,8 +1910,10 @@ func TestValidate_RejectsAURLOutOfItsRules(t *testing.T) {
 		"https://api.example.com/v0/{env:HOST_ID}%2",
 		"{env:HOST_URL}/v0/%zz",
 		"https://{env:HOST_ID}.example.com/v0",
+		"https://node-{env:HOST_ID}.example.com/v0",
 		"https://api.example.com/v0?session={env:HOST_ID}",
 		"https://api.example.com/v0#{env:HOST_ID}",
+		"{env:HOST_URL}/accounts/{env:ACCOUNT}/sessions/{env:HOST_ID}?format={env:FORMAT}",
 		"{env:HOST_URL}?{env:HOST_ID}",
 		"{env:HOST_URL}api",
 		"{env:HOST_URL}{env:HOST_ID}",
@@ -2113,6 +2160,26 @@ func TestValidate_ReportsAnEmptyOutcomeRowAtItsOwnPath(t *testing.T) {
 	r := validRegistry()
 	r.Channels[1].Outcomes[0].Match = Match{}
 	requireViolation(t, r.Validate(), RuleAmbiguousSign, "channels[1].outcomes[0].match")
+}
+
+func TestValidate_ChecksAllOutcomePaths(t *testing.T) {
+	tests := []struct {
+		field string
+		match Match
+	}{
+		{"jsonNot", Match{JSONNot: map[string]string{"state..phase": "idle"}}},
+		{"jsonPrefix", Match{JSONPrefix: map[string]string{"state..phase": "idle:"}}},
+		{"jsonType", Match{JSONType: map[string]string{"state..phase": "string"}}},
+		{"stderrJson", Match{StderrJSON: map[string]string{"state..phase": "idle"}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.field, func(t *testing.T) {
+			r := validRegistry()
+			tc.match.ExitCode = intp(1)
+			r.Channels[1].Outcomes[1].Match = tc.match
+			requireViolation(t, r.Validate(), RuleInvalid, "channels[1].outcomes[1].match."+tc.field)
+		})
+	}
 }
 
 // TestValidate_AnotherValueIsApartFromTheValue — a row of the id a check
