@@ -335,6 +335,51 @@ class ClassificationAndBudgetTest(unittest.TestCase):
         self.assertIn('"c2"', call["stdin"])
         self.assertCountEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A"), (2, "queued", "A")])
 
+    def test_the_call_keeps_to_the_remaining_idle_window_with_or_without_a_timeout(self):
+        for configured, outcome in ((False, "queued"), (True, "refused-before-send")):
+            with self.subTest(configured=configured):
+                channel = chan("A", "chan-a")
+                if configured:
+                    channel["executor"]["timeoutSec"] = 30
+                else:
+                    del channel["executor"]["timeoutSec"]
+                world = World(self, [channel])
+                mon = world.monitor(idle=12, fallbacks=())
+                call = mon.spy.call
+                timeouts = []
+
+                def send(spec, text, timeout):
+                    timeouts.append(timeout)
+                    return call(spec, text, timeout)
+
+                with mock.patch.object(mon.spy, "call", side_effect=send), self.bound_attempts(mon):
+                    mon.page([note(1)])
+                self.assertEqual([d[:2] for d in mon.deliveries()], [(1, outcome)])
+                if configured:
+                    self.assertEqual(timeouts, [])
+                else:
+                    (timeout,) = timeouts
+                    self.assertGreater(timeout, 0)
+                    self.assertLessEqual(timeout, 12)
+
+    def test_a_length_refusal_uses_the_minimum_form_inside_the_byte_limit(self):
+        table = [{"match": {"exitCode": 6}, "outcome": "refused-before-send", "shorten": True}] + TABLE
+        channel = chan("A", "chan-a", table=table)
+        channel["limits"] = {"line": {"max": 180, "unit": "bytes"}}
+        world = World(self, [channel])
+        world.prog("chan-a").respond([{"exit": 6}, QUEUED])
+        mon = world.monitor(fallbacks=())
+
+        with self.bound_attempts(mon):
+            mon.page([note(1, preview="фрагмент " + "ж" * 150)])
+        first, retry = [entry[2] for entry in mon.spy.calls]
+        self.assertIn("фрагмент", first)
+        self.assertNotIn("фрагмент", retry)
+        for text in (first, retry):
+            self.assertIn('"c1"', text)
+            self.assertLessEqual(len(text.encode("utf-8")), 180)
+        self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A")])
+
     def test_a_forced_channel_has_only_the_journal_after_its_budget(self):
         world = World(self, two_channels())
         world.prog("chan-a").respond([REFUSE])
