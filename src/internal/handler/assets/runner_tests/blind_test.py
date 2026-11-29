@@ -456,6 +456,7 @@ class BlindBindingTest(unittest.TestCase):
         for case, program, chain, depth, pid_source, multiplexer in (
                 ("absolute program", "/opt/tools/mux", ["alpha", "mux", "bash", "mux"], 2, False, True),
                 ("backslash path", r"tools\bin\mux", ["alpha", "bash", "mux"], 3, False, True),
+                ("similar directory and terminal names", "/opt/ToolsXX/XXMux", ["alpha", "XXMux"], 2, False, True),
                 ("program name with spaces", "~/tools/terminal mux", ["alpha", "terminal mux"], 2, False, True),
                 ("environment placeholder", "{env:MUX_PROGRAM}", ["alpha", "{env:MUX_PROGRAM}"], None, False, True),
                 ("ordinary terminal", "mux", ["alpha", "mux"], None, False, False),
@@ -506,6 +507,11 @@ class PanePIDProbeTest(unittest.TestCase):
         self.box = Box(self, [self.channel])
         self.runner = self.box.runner
 
+    def assert_refusal_reason(self, refusal):
+        reason, = refusal.args
+        self.assertIsInstance(reason, str)
+        self.assertTrue(reason.strip())
+
     def test_the_probe_uses_the_agent_program_and_a_bounded_clean_call(self):
         agent_dir = os.path.join(self.box.root, "agent")
         os.mkdir(agent_dir)
@@ -539,16 +545,18 @@ class PanePIDProbeTest(unittest.TestCase):
         secret = "test-monitor-secret"
         self.channel["panePid"]["argv"].append(secret)
         with mock.patch.object(self.runner, "_run_posix") as spawn:
-            with self.assertRaises(self.runner.ProbeError):
+            with self.assertRaises(self.runner.ProbeError) as raised:
                 self.runner.pane_pid(self.channel, self.box.env, secrets=[secret])
+        self.assert_refusal_reason(raised.exception)
         spawn.assert_not_called()
 
     def test_a_probe_cannot_expand_a_removed_environment_variable(self):
         self.channel["panePid"]["argv"].append("{env:HTTP_KEY}")
         env = dict(self.box.env, HTTP_KEY="private-key")
         with mock.patch.object(self.runner, "_run_posix") as spawn:
-            with self.assertRaises(self.runner.ProbeError):
+            with self.assertRaises(self.runner.ProbeError) as raised:
                 self.runner.pane_pid(self.channel, env, drop=["HTTP_KEY"])
+        self.assert_refusal_reason(raised.exception)
         spawn.assert_not_called()
 
     def test_a_probe_accepts_a_plain_pid_and_a_pid_from_a_json_object_or_list(self):
@@ -578,7 +586,7 @@ class PanePIDProbeTest(unittest.TestCase):
                 with mock.patch.object(self.runner, "_run_posix", return_value=result):
                     with self.assertRaises(self.runner.ProbeError) as raised:
                         self.runner.pane_pid(self.channel, self.box.env)
-                self.assertTrue(str(raised.exception))
+                self.assert_refusal_reason(raised.exception)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX pipeline")
