@@ -87,6 +87,35 @@ class PlainTextTest(unittest.TestCase):
         self.assertTrue(text.endswith(" skein_comment_get"))
         self.assertEqual(set(between(text).strip()), {"z"})
 
+    def test_plain_preview_respects_the_exact_encoded_boundary(self):
+        preview = "Й😀" * 40
+        event = comment(preview=preview, actor=None)
+        full = '%s "zz-77" "comment.created" "c-1" <<<SKEIN-DATA %s SKEIN-DATA>>>' % (LABEL, preview)
+        for unit in ("bytes", "utf16"):
+            with self.subTest(unit=unit):
+                limit = _size(full, unit)
+                self.assertEqual(RUNNER.plain_text(event, limit, unit), (full, False))
+                text, cut = RUNNER.plain_text(event, limit - 1, unit)
+                self.assertTrue(cut)
+                self.assertLessEqual(_size(text, unit), limit - 1)
+                short = between(text).strip()
+                self.assertTrue(short)
+                self.assertTrue(preview.startswith(short))
+                self.assertIn("deliveryCut=true", text.split())
+                self.assertTrue(text.endswith(" skein_comment_get"))
+
+    def test_plain_author_includes_the_registered_actor_type(self):
+        for kind in ("human", "agent", "system"):
+            with self.subTest(kind=kind):
+                text, _ = RUNNER.plain_text(comment(actor={"username": "Béa", "type": kind}))
+                self.assertIn('by "Béa" (%s)' % kind, text)
+
+    def test_an_invalid_event_creates_no_event_fields(self):
+        text, cut = RUNNER.plain_text(None)
+        self.assertEqual(text, LABEL + ' "" ""')
+        self.assertFalse(cut)
+        self.assertEqual(json.loads(RUNNER.notification_line(None)), {"event": "notification", "notification": {}})
+
     def test_deleted_comment_has_no_preview(self):
         text, _ = RUNNER.plain_text(comment(preview=None), minimal=True)
         self.assertNotIn("<<<SKEIN-DATA", text)
@@ -256,6 +285,21 @@ class NotificationLineTest(unittest.TestCase):
         self.assertNotIn("deliveryCut", obj)
         self.assertNotIn("readWith", obj)
 
+    def test_compact_json_preserves_the_comment_and_marks_only_a_cut_preview(self):
+        for preview, cut in ((7, False), ("p" * 400, True)):
+            with self.subTest(preview=type(preview).__name__):
+                event = comment(preview=preview, actor={"username": "x" * 400})
+                obj = json.loads(RUNNER.notification_line(event, limit=200))
+                self.assertEqual(obj["notification"]["commentId"], "c-1")
+                self.assertNotIn("author", obj["notification"])
+                if cut:
+                    self.assertEqual(obj["notification"]["bodyPreview"], "")
+                    self.assertEqual(obj["deliveryCut"], ["bodyPreview"])
+                    self.assertEqual(obj["readWith"], "skein_comment_get")
+                else:
+                    self.assertNotIn("deliveryCut", obj)
+                    self.assertNotIn("readWith", obj)
+
     def test_issue_closed_keeps_outcome_without_task_title(self):
         event = {"id": 14, "type": "issue.closed", "entity": {"id": "zz-88", "title": "Full task title"},
                  "closeOutcome": "done", "summary": "Full task title closed"}
@@ -265,6 +309,9 @@ class NotificationLineTest(unittest.TestCase):
         plain, cut = RUNNER.plain_text(event)
         self.assertFalse(cut)
         self.assertEqual(plain, '[Skein monitor data] "zz-88" "issue.closed" outcome="done"')
+        shortest = {"event": "notification", "notification": {"type": "issue.closed", "issue": "zz-88"}}
+        limit = len(json.dumps(shortest, separators=(",", ":")))
+        self.assertEqual(json.loads(RUNNER.notification_line(event, limit)), shortest)
 
     def test_line_breaking_and_terminal_characters_are_escaped(self):
         unsafe = ["\u2028", "\u2029", "\u0085", "\u009b", "\u007f", "\u061c", "\u200e", "\u200f",
@@ -292,11 +339,15 @@ class NotificationLineTest(unittest.TestCase):
                 self.assertIsNone(RUNNER.notification_line(event, limit - 1, unit))
 
     def test_plain_minimum_retains_the_required_references_and_cut_mark(self):
-        issue = "i" * 200
+        issue = "й😀" * 100
         event = comment(preview="p" * 800, entity={"id": issue})
         expected = '%s "%s" "comment.created" "c-1" deliveryCut=true' % (LABEL, issue)
-        self.assertEqual(RUNNER.plain_text(event, limit=len(expected)), (expected, True))
-        self.assertEqual(RUNNER.plain_text(event, limit=len(expected) - 1), (None, False))
+        self.assertEqual(RUNNER.plain_text(event, minimal=True), (expected + " skein_comment_get", True))
+        for unit in ("chars", "bytes", "utf16"):
+            with self.subTest(unit=unit):
+                limit = _size(expected, unit)
+                self.assertEqual(RUNNER.plain_text(event, limit, unit), (expected, True))
+                self.assertEqual(RUNNER.plain_text(event, limit - 1, unit), (None, False))
 
 
 if __name__ == "__main__":
