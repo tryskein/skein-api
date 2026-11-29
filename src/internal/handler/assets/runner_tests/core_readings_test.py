@@ -187,6 +187,48 @@ class ListAndAbsenceSignTest(unittest.TestCase):
         self.assertEqual(RUNNER.classify(rows, exit_code=0, doc=None)[0], "unknown")
 
 
+class ClassificationEvidenceTest(unittest.TestCase):
+    def test_an_unmatched_answer_keeps_its_transport_sign(self):
+        for name, result, sign in (
+                ("process exit", RUNNER.CallResult(7, b"{}", b"", False), {"exitCode": 7}),
+                ("http response", RUNNER.HTTPResult(429, b"{}", False), {"httpStatus": 429}),
+                ("http failure", RUNNER.HTTPResult(None, None, False, error="connection"),
+                 {"httpError": "connection"}),
+                ("http timeout", RUNNER.HTTPResult(None, None, True, error="connection"), {"timeout": True}),
+                ("detached program", RUNNER.CallResult(None, b"", b"", False, still_running=True),
+                 {"stillRunning": True})):
+            with self.subTest(answer=name):
+                self.assertEqual(RUNNER.classify_result([], result), ("unknown", sign))
+
+    def test_refusal_keeps_its_sign_and_needs_no_current_or_prior_write(self):
+        sign = {"exitCode": 3, "json": {"status": "busy"}}
+        rows = [{"match": sign, "outcome": "refused-before-send"}]
+        result = RUNNER.CallResult(3, b'{"status":"busy"}', b"", False)
+        for written, earlier_refused, outcome in (
+                (False, True, "refused-before-send"),
+                (True, True, "unknown"),
+                (False, False, "unknown")):
+            with self.subTest(written=written, earlier_refused=earlier_refused):
+                self.assertEqual(
+                    RUNNER.classify_result(rows, result, written=written, earlier_refused=earlier_refused),
+                    (outcome, sign))
+
+    def test_conflicting_rows_keep_only_the_transport_sign(self):
+        rows = [
+            {"match": {"httpStatus": 200}, "outcome": "queued"},
+            {"match": {"httpStatus": 200, "json": {"status": "busy"}}, "outcome": "unknown"},
+        ]
+        result = RUNNER.HTTPResult(200, b'{"status":"busy"}', False)
+        self.assertEqual(RUNNER.classify_result(rows, result), ("unknown", {"httpStatus": 200}))
+
+    def test_a_matching_row_can_only_name_a_registered_outcome(self):
+        sign = {"httpStatus": 200, "json": {"status": "busy"}}
+        result = RUNNER.HTTPResult(200, b'{"status":"busy"}', False)
+        for row in ({"match": sign, "outcome": "new-outcome"}, {"match": sign}):
+            with self.subTest(row=row):
+                self.assertEqual(RUNNER.classify_result([row], result), ("unknown", sign))
+
+
 class StderrJsonSignTest(unittest.TestCase):
     """The JSON document a program wrote to its stderr as a sign (a CLI that
     reports its errors there): only that document carries it, not stdout."""
