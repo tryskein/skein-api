@@ -336,6 +336,26 @@ class ThreadWaitTest(ProgramWaitTest):
 
 
 
+class AbsoluteProgramTest(unittest.TestCase):
+    def test_an_absolute_program_must_be_a_file(self):
+        box = Box(self)
+        program = fake_channel.FakeProgram(box.bin, "probe")
+        for candidate, expected in ((program.path, program.path), (box.bin, None),
+                                    (os.path.join(box.bin, "missing"), None), ("", None)):
+            with self.subTest(candidate=candidate):
+                self.assertEqual(RUNNER.absolute_program(candidate, {}), expected)
+
+    def test_a_relative_search_result_uses_the_requested_path_and_becomes_absolute(self):
+        found = os.path.join("local-bin", "probe")
+        for env, expected_path in (({"PATH": "local-bin"}, "local-bin"), ({}, os.defpath)):
+            with self.subTest(env=env):
+                with mock.patch.object(RUNNER.shutil, "which", return_value=found) as which:
+                    self.assertEqual(RUNNER.absolute_program("probe", env), os.path.abspath(found))
+                which.assert_called_once_with("probe", path=expected_path)
+        with mock.patch.object(RUNNER.shutil, "which", return_value=None):
+            self.assertIsNone(RUNNER.absolute_program("probe", {"PATH": "local-bin"}))
+
+
 class OutcomeMatchTest(unittest.TestCase):
     def test_json_types_distinguish_numbers_booleans_and_null(self):
         answers = (({}, "object"), ([], "list"), ("1", "string"), (False, "boolean"),
