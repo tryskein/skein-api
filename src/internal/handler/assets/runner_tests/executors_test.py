@@ -12,6 +12,7 @@ Standard library of Python 3.6 only.
 """
 
 import base64
+import errno
 import json
 import os
 import shutil
@@ -727,6 +728,52 @@ class PolledWaitTest(unittest.TestCase):
     """The polled wait (Windows, Python 3.12+): after its timeout the call
     ends within one more grace even when the kill does not end the program
     (its outcome is unknown, a timeout)."""
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "non-blocking pipes of POSIX")
+    def test_the_polled_call_writes_all_input_and_caps_each_output_separately(self):
+        cap = 8192
+        payload = b"abcdefgh" * 1600
+        code = (
+            "import os, sys\n"
+            "data = sys.stdin.buffer.read()\n"
+            "sys.stdout.buffer.write(os.environ['SKEIN_TEST_MARKER'].encode('ascii') + data[::-1])\n"
+            "sys.stderr.buffer.write(b'e' * 8192)\n"
+            "sys.exit(7 if len(data) == 12800 and os.getsid(0) == os.getpid() else 8)\n"
+        )
+        with mock.patch.object(RUNNER, "OUTPUT_CAP_BYTES", cap):
+            result = RUNNER._run_polled([sys.executable, "-c", code], {"SKEIN_TEST_MARKER": "child:"},
+                                        payload, 4)
+        self.assertFalse(result.timed_out)
+        self.assertEqual(result.exit_code, 7)
+        self.assertEqual(result.stdout, (b"child:" + payload[::-1])[:cap])
+        self.assertTrue(result.truncated)
+        self.assertEqual(result.stderr, b"e" * cap)
+        self.assertFalse(result.stderr_truncated)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "non-blocking pipes of POSIX")
+    def test_the_polled_call_closes_inherited_descriptors_and_unused_input(self):
+        read_fd, write_fd = os.pipe()
+        self.addCleanup(os.close, read_fd)
+        self.addCleanup(os.close, write_fd)
+        os.set_inheritable(read_fd, True)
+        code = (
+            "import os, sys\n"
+            "try:\n"
+            "    os.fstat(int(sys.argv[1]))\n"
+            "except OSError:\n"
+            "    sys.exit(0 if sys.stdin.buffer.read() == b'' else 1)\n"
+            "sys.exit(2)\n"
+        )
+        result = RUNNER._run_polled([sys.executable, "-c", code, str(read_fd)], {}, None, 4)
+        self.assertFalse(result.timed_out)
+        self.assertEqual(result.exit_code, 0)
+
+    def test_a_polled_call_reports_why_its_program_cannot_start(self):
+        refused = FileNotFoundError(errno.ENOENT, "executable fixture not found")
+        with mock.patch.object(RUNNER.subprocess, "Popen", side_effect=refused):
+            with self.assertRaises(RUNNER.ExecutorRefusal) as failure:
+                RUNNER._run_polled(["unavailable-program"], {}, None, 4)
+        self.assertIn(refused.strerror, failure.exception.reason)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "non-blocking pipes of POSIX")
     def test_a_program_the_kill_does_not_end_does_not_hold_the_call(self):
