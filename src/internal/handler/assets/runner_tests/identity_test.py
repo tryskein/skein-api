@@ -326,16 +326,18 @@ class SystemProcessesTest(unittest.TestCase):
     def _darwin_sysctl(raw, lookup_status=0, read_status=0):
         def sysctl(mib, mib_count, dest, size, source, source_size):
             if (list(mib) != [1, 49, 71] or mib_count != 3 or source is not None
-                    or getattr(source_size, "value", source_size) != 0):
+                    or size is None or getattr(source_size, "value", source_size) != 0):
                 return -1
+            length = ctypes.cast(size, ctypes.POINTER(ctypes.c_size_t))
             if dest is None:
-                ctypes.cast(size, ctypes.POINTER(ctypes.c_size_t))[0] = len(raw)
+                length[0] = len(raw)
                 return lookup_status
             if read_status != 0:
                 return read_status
-            if not isinstance(dest, ctypes.Array) or ctypes.sizeof(dest) < len(raw):
+            if not isinstance(dest, ctypes.Array) or min(length[0], ctypes.sizeof(dest)) < len(raw):
                 return -1
             ctypes.memmove(dest, raw, len(raw))
+            length[0] = len(raw)
             return 0
 
         return types.SimpleNamespace(sysctl=sysctl)
@@ -349,6 +351,25 @@ class SystemProcessesTest(unittest.TestCase):
                 mock.patch("ctypes.CDLL", return_value=libc):
             self.assertEqual(RUNNER.SystemProcesses.argv(71), ["/opt/alpha", "two words", "\ufffd"])
             self.assertEqual(RUNNER.SystemProcesses.executable(71), "/opt/alpha")
+
+    def test_darwin_keeps_one_argument_and_requires_an_absolute_executable_path(self):
+        for path, expected in ((b"/opt/\xffalpha", "/opt/\ufffdalpha"), (b"relative/alpha", None)):
+            with self.subTest(path=path):
+                libc = self._darwin_sysctl(struct.pack("i", 1) + path + b"\0\0Xagent\0")
+
+                def find_library(name):
+                    return "libc" if name == "c" else None
+
+                def open_library(name, **_options):
+                    if name != "libc":
+                        raise OSError("the C library is unavailable")
+                    return libc
+
+                with mock.patch.object(RUNNER, "sys", types.SimpleNamespace(platform="darwin")), \
+                        mock.patch("ctypes.util.find_library", side_effect=find_library), \
+                        mock.patch("ctypes.CDLL", side_effect=open_library):
+                    self.assertEqual(RUNNER.SystemProcesses.argv(71), ["Xagent"])
+                    self.assertEqual(RUNNER.SystemProcesses.executable(71), expected)
 
     def test_darwin_refuses_unreadable_or_incomplete_process_data(self):
         valid = struct.pack("i", 1) + b"/opt/alpha\0\0/opt/alpha\0"
@@ -402,9 +423,11 @@ class SystemProcessesTest(unittest.TestCase):
         argv = (ctypes.c_wchar_p * 3)(path, "--prompt", "two words")
 
         def command_line(handle, information, dest, capacity, size):
-            if handle != 91 or information != 60:
+            if handle != 91 or information != 60 or size is None:
                 return -1
             if dest is None:
+                if capacity != 0:
+                    return -1
                 ctypes.cast(size, ctypes.POINTER(ctypes.c_uint32))[0] = ctypes.sizeof(response)
                 return -1
             if not isinstance(dest, ctypes.Array) or min(ctypes.sizeof(dest), capacity) < ctypes.sizeof(response):
@@ -435,9 +458,19 @@ class SystemProcessesTest(unittest.TestCase):
                 mock.patch("ctypes.WinDLL", side_effect=lambda name, **kwargs: libraries[name], create=True), \
                 mock.patch("ctypes.wstring_at", side_effect=read_line):
             self.assertEqual(RUNNER.SystemProcesses.argv(71), [path, "--prompt", "two words"])
+        kernel.OpenProcess.assert_called_once_with(0x1000, 0, 71)
         kernel.CloseHandle.assert_called_once_with(91)
         kernel.LocalFree.assert_called_once()
         self.assertEqual(kernel.LocalFree.call_args[0][0].value, ctypes.addressof(argv))
+
+        response.text = None
+        with mock.patch.object(RUNNER, "sys", types.SimpleNamespace(platform="win32")), \
+                mock.patch.object(RUNNER, "os", types.SimpleNamespace(name="nt")), \
+                mock.patch("ctypes.WinDLL", side_effect=lambda name, **kwargs: libraries[name], create=True), \
+                mock.patch("ctypes.wstring_at", side_effect=AssertionError("read a null command line")):
+            self.assertIsNone(RUNNER.SystemProcesses.argv(71))
+        self.assertEqual(kernel.CloseHandle.call_count, 2)
+        self.assertEqual(kernel.LocalFree.call_count, 1)
 
 
 if __name__ == "__main__":
