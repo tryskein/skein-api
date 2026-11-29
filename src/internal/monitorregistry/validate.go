@@ -1264,15 +1264,13 @@ func (v *validator) signs(path string, rows []Match) {
 		}
 		for _, k := range slices.Sorted(maps.Keys(m.JSONType)) {
 			v.jsonPath(rpath+".jsonType", k)
-			if !jsonTypes[m.JSONType[k]] {
-				v.add(RuleInvalid, rpath+".jsonType."+k, "type %q is not one of object, list, string, number, boolean", m.JSONType[k])
+			kind := m.JSONType[k]
+			if !jsonTypes[kind] {
+				v.add(RuleInvalid, rpath+".jsonType."+k, "type %q is not one of object, list, string, number, boolean", kind)
 			}
-			if want, both := m.JSON[k]; both && m.JSONType[k] != "string" && !isEnvRef(want) {
-				// A value compared as text is a string, a number, a
-				// boolean or null: never an object or a list.
-				if m.JSONType[k] == "object" || m.JSONType[k] == "list" {
-					v.add(RuleInvalid, rpath+".jsonType."+k, "path %q is both a %s and a value", k, m.JSONType[k])
-				}
+			// Equality to either a literal or a variable compares scalar values as text.
+			if _, both := m.JSON[k]; both && (kind == "object" || kind == "list") {
+				v.add(RuleInvalid, rpath+".jsonType."+k, "path %q is both a %s and a value", k, kind)
 			}
 			if absentAt(m.JSONAbsent, k) {
 				v.add(RuleInvalid, rpath+".jsonType."+k, "path %q is both typed and absent", k)

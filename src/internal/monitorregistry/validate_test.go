@@ -2399,6 +2399,24 @@ func TestValidate_ChecksAllOutcomePaths(t *testing.T) {
 	}
 }
 
+func TestValidate_RejectsComparingAJSONContainerAsText(t *testing.T) {
+	for _, kind := range []string{"object", "list"} {
+		for _, tc := range []struct{ name, value string }{
+			{"literal", "ready"},
+			{"variable", "{env:PANE}"},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				r := validRegistry()
+				r.Channels[2].Probes[0].Results[0].Match = Match{
+					JSON:     map[string]string{"pane": tc.value},
+					JSONType: map[string]string{"pane": kind},
+				}
+				requireViolation(t, r.Validate(), RuleInvalid, "channels[2].probes[0].results[0].match.jsonType.pane")
+			})
+		}
+	}
+}
+
 func TestValidate_ChecksJSONExclusionsInProbeResults(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
