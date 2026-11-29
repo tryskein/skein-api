@@ -98,6 +98,16 @@ class AttemptLockTest(Base):
     def open_fds(self):
         return set(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else None
 
+    def test_releasing_a_lock_closes_its_descriptor_once(self):
+        lock = RUNNER._FileLock(os.path.join(self.root, "fixture.lock"))
+        fd = lock.fd
+        self.addCleanup(os.close, fd)
+        close = mock.Mock()
+        with mock.patch.object(RUNNER, "os", mock.Mock(wraps=os, close=close)):
+            lock.release()
+            lock.release()
+        close.assert_called_once_with(fd)
+
     def test_a_save_that_fails_releases_the_attempt_lock(self):
         led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
         led.begin([ev("warm")], "c1").attempt.release()
@@ -1052,9 +1062,22 @@ class TailTest(Base):
         os.makedirs(os.path.join(state, RUNNER.USER_DIR_NAME), 0o700)
         with open(RUNNER.ledger_dir(self.env), "w") as fh:
             fh.write("not a directory")
-        with self.assertRaises(RUNNER.LedgerUnavailable):
+        with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
             RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
+        self.assertIsInstance(refused.exception.reason, str)
+        self.assertTrue(refused.exception.reason)
         self.assertFalse(os.path.exists(self.journal.path))
+
+    def test_the_tail_timer_uses_its_given_interval(self):
+        timer = RUNNER.TailTimer(self.env, every=3, clock=self.clock)
+        with mock.patch.object(RUNNER, "append_tails") as append:
+            timer.maybe()
+            self.clock.t += 2
+            timer.maybe()
+            append.assert_called_once_with(self.env)
+            self.clock.t += 1
+            timer.maybe()
+        self.assertEqual(append.call_args_list, [mock.call(self.env), mock.call(self.env)])
 
     def test_a_tail_whose_journal_refuses_does_not_stop_another_start(self):
         RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
