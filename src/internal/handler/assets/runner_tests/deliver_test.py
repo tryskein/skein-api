@@ -853,18 +853,21 @@ class AddresseeCheckTest(unittest.TestCase):
         self.assertEqual(world.prog("chan-a").calls(), [])
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B")])
 
+    def deliver_with_bounded_passes(self, mon, events, passes):
+        own_echo = mon.sink._own_echo
+        remaining_passes = iter(range(passes))
+
+        def check_for_echoes(*args):
+            self.assertIsNotNone(next(remaining_passes, None), "the page did not finish within its pass limit")
+            return own_echo(*args)
+
+        with mock.patch.object(mon.sink, "_own_echo", check_for_echoes):
+            mon.page(events)
+
     def test_over_every_limit_the_event_does_not_fit(self):
         world = World(self, two_channels({"limit": 30}, {"limit": 30}))
         mon = world.monitor()
-        own_echo = mon.sink._own_echo
-        remaining_passes = iter(range(2))
-
-        def check_for_echoes(*args):
-            self.assertIsNotNone(next(remaining_passes, None), "the event repeated a channel")
-            return own_echo(*args)
-
-        mon.sink._own_echo = check_for_echoes
-        mon.page([note(1)])
+        self.deliver_with_bounded_passes(mon, [note(1)], 2)
         self.assertEqual(world.prog("chan-a").calls(), [])
         self.assertEqual(world.prog("chan-b").calls(), [])
         self.assertEqual(mon.deliveries(), [(1, "does-not-fit", "B", True)])
@@ -880,11 +883,29 @@ class AddresseeCheckTest(unittest.TestCase):
         world = World(self, channels)
         mon = world.monitor()
         preview = "the first successful delivery retains this preview"
-        mon.page([note(1, preview=preview)])
+        self.deliver_with_bounded_passes(mon, [note(1, preview=preview)], 2)
         self.assertEqual(world.prog("chan-a").calls(), [])
         (text,) = [text for program, _, text in mon.spy.calls if program == "chan-b"]
         self.assertIn(preview, text)
         self.assertEqual(mon.deliveries(), [(1, "queued", "B", True)])
+
+    def test_a_batch_is_reserved_for_the_full_form_the_channel_will_receive(self):
+        runner = harness.load_runner()
+        events = [note(1, preview="alpha " * 30), note(2, preview="bravo " * 30)]
+        full_first = runner.plain_text(events[0])[0]
+        short_pair = runner.plain_batch(events, minimal=True)[0]
+        limit = max(len(full_first), len(short_pair))
+        world = World(self, [chan("A", "chan-a", limit=limit)])
+        mon = world.monitor(fallbacks=())
+
+        self.deliver_with_bounded_passes(mon, events, 8)
+
+        first, second = [call["stdin"] for call in world.prog("chan-a").calls()]
+        self.assertIn('"c1"', first)
+        self.assertIn('"c2"', second)
+        self.assertIn("alpha " * 29, first)
+        self.assertIn("bravo " * 29, second)
+        self.assertCountEqual(mon.deliveries(), [(1, "queued", "A", True), (2, "queued", "A", True)])
 
 
 def harness_info(pid):
