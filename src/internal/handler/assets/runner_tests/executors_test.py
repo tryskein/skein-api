@@ -350,6 +350,23 @@ class ArgvExecutorTest(unittest.TestCase):
         self.assertEqual(calls[0]["argv"], ["--queue"])
         self.assertEqual(calls[0]["stdin"], HOSTILE)
 
+    def test_a_detached_channel_uses_its_registry_key_and_cleaned_call_arguments(self):
+        env = self.box.env(SKEIN_TEST_RECIPIENT="session-22", SKEIN_TEST_HTTP_KEY="separate-key")
+        program = os.path.join(self.box.bin, "chan")
+        executor = RUNNER.ArgvExecutor(self.box.token, env, [TOKEN], {"chan": program},
+                                       drop=("SKEIN_TEST_HTTP_KEY",))
+        argv = ["chan", "--session", "{env:SKEIN_TEST_RECIPIENT}"]
+        spec = {"argv": argv, "feed": "stdin", "detach": True}
+        reply = RUNNER.CallResult(7, b"queued", b"", False)
+        expected_env = {key: value for key, value in env.items() if key not in (SECRET_VAR, "SKEIN_TEST_HTTP_KEY")}
+
+        with mock.patch.object(RUNNER, "run_detached", return_value=reply) as detached, \
+                mock.patch.object(RUNNER, "run_program") as foreground:
+            self.assertIs(executor.call(spec, "see " + TOKEN, 9), reply)
+        foreground.assert_not_called()
+        detached.assert_called_once_with([program, "--session", "session-22"], expected_env,
+                                         b"see [redacted]", 9, [TOKEN], key=tuple(argv))
+
     def test_the_text_goes_only_to_a_private_message_file_removed_after_the_call(self):
         self.call(["chan", "--prompt-file", "{textFile}"], "file")
         call = self.prog.calls()[0]

@@ -565,6 +565,30 @@ class BatchProgramTest(unittest.TestCase):
                           programs={"paseo": self.paseo_cmd})
         self.assertEqual(self.calls, [])
 
+    def test_a_cmd_refuses_its_first_unsafe_argument(self):
+        with self.assertRaises(RUNNER.ExecutorRefusal) as failure:
+            self.run_call(os.path.join(self.root, "tok"), "stdin", ["paseo", "сеанс", "safe"], "body",
+                          programs={"paseo": self.paseo_cmd})
+        self.assertIsInstance(failure.exception.reason, str)
+        self.assertIn("cmd.exe", failure.exception.reason.lower())
+        self.assertEqual(self.calls, [])
+
+    def test_a_cmd_refuses_and_removes_a_message_created_at_an_unsafe_path(self):
+        path = os.path.join(self.root, "Иван-msg")
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write("body")
+        rule = RUNNER.re.compile(r"\A[A-Za-z0-9\\/:._-]+\Z")
+        with mock.patch.object(RUNNER, "BATCH_SAFE_PATH", rule), \
+                mock.patch.object(RUNNER, "batch_message_dir", return_value=self.root), \
+                mock.patch.object(RUNNER, "write_message_file", return_value=path):
+            with self.assertRaises(RUNNER.ExecutorRefusal) as failure:
+                self.run_call(os.path.join(self.root, "tok"), "file", ["paseo", "{textFile}"], "body",
+                              programs={"paseo": self.paseo_cmd})
+        self.assertIsInstance(failure.exception.reason, str)
+        self.assertIn("ascii", failure.exception.reason.lower())
+        self.assertFalse(os.path.exists(path))
+        self.assertEqual(self.calls, [])
+
     def test_the_message_path_rule(self):
         ok = ["C:\\Users\\me\\AppData\\Local\\skein-monitor\\messages\\msg-0a1b2c",
               "D:\\a_b.c-d\\msg-1"]
