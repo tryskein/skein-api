@@ -541,6 +541,21 @@ class StateDirectoryTest(unittest.TestCase):
                                "remainder": {"events": events, "next": "invalid", "rootClosed": 1}}, stored)
                 self.assertEqual(self.runner.load_remainder(token.token, cursor), want)
 
+    def test_malformed_saved_outcomes_and_journal_ids_are_ignored(self):
+        token = TokenDir(self, cursor_id=7)
+        cursor = self.runner.load_cursor(token.token)
+        with open(token.state, "w", encoding="utf-8") as stored:
+            json.dump({"version": self.runner.STATE_VERSION, "cursor": cursor,
+                       "outcomes": [["8", "queued"]], "journaled": {"8": True}}, stored)
+        self.assertEqual(self.runner.load_page_outcomes(token.token, cursor), ({}, set()))
+
+    def test_redactions_only_apply_to_the_saved_page_cursor(self):
+        token = TokenDir(self, cursor_id=7)
+        cursor = self.runner.load_cursor(token.token)
+        self.runner.save_page_outcomes(token.token, cursor, {"8": "unknown"}, set(), {"8"})
+        self.assertEqual(self.runner.load_page_redacted(token.token, cursor), {"8"})
+        self.assertEqual(self.runner.load_page_redacted(token.token, dict(cursor, id=8)), set())
+
     def test_state_is_not_written_through_a_linked_directory(self):
         tok = TokenDir(self)
         link = os.path.join(os.path.dirname(tok.dir), "linked-dir")
