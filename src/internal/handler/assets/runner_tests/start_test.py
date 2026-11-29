@@ -462,7 +462,7 @@ class StaleResultTest(unittest.TestCase):
                 mock.patch.object(os, "makedirs", side_effect=deny_journal):
             code, lines = box.start(pre["preflightId"])
         self.assert_refused_without_poll(box, code, lines, directory)
-        self.assertIn("XDG_STATE_HOME", lines[0]["action"])
+        self.assertRegex(lines[0]["action"], r"\bXDG_STATE_HOME\b")
         self.assertFalse(box.lock_busy())
 
     def test_every_case_of_the_table_is_refused_before_a_poll(self):
@@ -856,6 +856,19 @@ class ForegroundStartTest(unittest.TestCase):
                 self.assertEqual(box.pids, [])
                 self.assertTrue(os.path.exists(box.token))
                 self.assertFalse(box.lock_busy())
+
+    def test_a_start_reports_the_refused_runner_lock_and_its_cause(self):
+        box = Box(self)
+        preflight = box.preflight(SKEIN_CLIENT="streamer")
+        path = os.path.join(box.root, "runner.lock")
+        refusal = RUNNER.PlatformRefusal("foreign_owner", path)
+        with mock.patch.object(RUNNER, "take_runner_lock", side_effect=refusal):
+            code, lines = box.start(preflight["preflightId"], SKEIN_CLIENT="streamer")
+        one_stop(self, code, lines, "config_invalid", 1)
+        self.assertIn(path, lines[0]["action"])
+        self.assertIn("foreign_owner", lines[0]["action"])
+        self.assertEqual(box.server.requests, [])
+        self.assertTrue(os.path.exists(box.token))
 
     def test_the_holder_checks_the_result_again(self):
         box = Box(self)

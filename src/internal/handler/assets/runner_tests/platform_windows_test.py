@@ -506,7 +506,7 @@ class SuccessfulPathsTest(unittest.TestCase):
             with self.assertRaises(RUNNER.ConfigInvalid) as ctx:
                 RUNNER.check_sandbox(world.token, env)
             self.assertIn(state, ctx.exception.variable)
-            self.assertIn("LOCALAPPDATA", ctx.exception.detail)
+            self.assertRegex(ctx.exception.detail, r"(?i)\bLOCALAPPDATA\b")
             self.assertIn(fs.ADMINS, ctx.exception.detail)
         self.assertFalse(os.path.exists(state))
         self.assertEqual(world.fake.open_handles(), [])
