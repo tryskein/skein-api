@@ -2200,7 +2200,7 @@ func TestValidate_ATypedPath(t *testing.T) {
 func TestValidate_AKeyMayBeAnyPrintableText(t *testing.T) {
 	r := validRegistry()
 	r.Channels[1].Outcomes[0].Match.JSON = map[string]string{"result.agent name": "a", "result.сессия": "b",
-		"stages.\u00b2": "c"}
+		"stages.\u00b2": "c", "stages.0name": "d", "stages.10": "e", "stages.1": "f"}
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a path with printable Unicode keys was refused: %v", err)
 	}
@@ -2246,7 +2246,9 @@ func TestValidate_ATypeAndALiteralOnOnePath(t *testing.T) {
 		{"list", "{env:ALPHA_ID}", false},
 		{"boolean", "yes", false},
 		{"boolean", "false", true},
+		{"boolean", "{env:ALPHA_ID}", true},
 		{"number", "abc", false},
+		{"number", "{env:ALPHA_ID}", true},
 		{"number", " 3 ", false},
 		{"number", "-3.5e2", true},
 		{"string", "x", true},
@@ -2366,6 +2368,15 @@ func TestValidate_ReportsAnEmptyOutcomeRowAtItsOwnPath(t *testing.T) {
 	r := validRegistry()
 	r.Channels[1].Outcomes[0].Match = Match{}
 	requireViolation(t, r.Validate(), RuleAmbiguousSign, "channels[1].outcomes[0].match")
+}
+
+func TestValidate_ReportsAnInvalidOutcomeAfterAnEmptyRow(t *testing.T) {
+	r := validRegistry()
+	r.Channels[1].Outcomes[0].Match = Match{}
+	r.Channels[1].Outcomes[1].Match.JSON = map[string]string{"state..name": "ready"}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleAmbiguousSign, "channels[1].outcomes[0].match")
+	requireReportedRule(t, err, RuleInvalid, "channels[1].outcomes[1].match.json")
 }
 
 func TestValidate_ChecksAllOutcomePaths(t *testing.T) {
@@ -2533,6 +2544,7 @@ func TestValidate_APrefixedPath(t *testing.T) {
 	r := validRegistry()
 	r.Channels[1].Outcomes[0].Match.JSONPrefix = map[string]string{"messageId": "msg_"}
 	r.Channels[1].Outcomes[0].Match.JSONType = map[string]string{"messageId": "string"}
+	r.Channels[1].Outcomes[0].Match.JSON["messageId"] = "msg_52"
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a prefixed string path was refused: %v", err)
 	}
