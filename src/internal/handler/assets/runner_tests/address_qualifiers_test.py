@@ -144,6 +144,15 @@ class AddressQualifierTest(unittest.TestCase):
                 with self.assertRaises(RUNNER.AddresseeChanged):
                     sink.check_addressee(REG.channel(record))
 
+    def test_an_unset_delivery_address_is_a_changed_addressee(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "XXXX", None, None, None)
+        sink.identity["addresses"].insert(0, {"channel": "t3code", "env": "T3CODE_THREAD_ID", "value": "thr-1"})
+        del sink.env[variable]
+
+        with self.assertRaises(RUNNER.AddresseeChanged):
+            sink.check_addressee(REG.channel(record))
+
     def test_another_id_in_the_check_s_answer_is_another_addressee(self):
         for record, var, value in CHECKED:
             with self.subTest(record=record):

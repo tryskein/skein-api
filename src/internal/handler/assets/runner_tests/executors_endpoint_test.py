@@ -182,9 +182,19 @@ class EndpointFileTest(unittest.TestCase):
                 self.server.respond([answer])
                 with self.assertRaises(RUNNER.RefusedBeforeSend):
                     check(sink, channel())
-        os.unlink(self.file)
-        with self.assertRaises(RUNNER.RefusedBeforeSend):
+        requests = len(self.server.requests())
+        sink.doc["endpoints"][channel()["id"]] = "http://127.0.0.1:1"
+        with self.assertRaises(RUNNER.RefusedBeforeSend) as moved:
             check(sink, channel())
+        self.assertIsInstance(moved.exception.reason, str)
+        self.assertTrue(moved.exception.reason.strip())
+        sink.doc["endpoints"][channel()["id"]] = self.server.url
+        os.unlink(self.file)
+        with self.assertRaises(RUNNER.RefusedBeforeSend) as missing:
+            check(sink, channel())
+        self.assertIsInstance(missing.exception.reason, str)
+        self.assertTrue(missing.exception.reason.strip())
+        self.assertEqual(len(self.server.requests()), requests)
 
     def test_no_program_runs_on_any_path(self):
         # The endpoint, the send, the probe and the check: no process is
