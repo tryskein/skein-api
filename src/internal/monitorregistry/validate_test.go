@@ -1960,6 +1960,48 @@ func TestValidate_DistinguishesOutcomeRows(t *testing.T) {
 	}
 }
 
+func TestValidate_RejectsOutcomeRowsThatCanMatchOneAnswer(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b Match
+		http bool
+	}{
+		{"same exit code", Match{ExitCode: intp(0)}, Match{ExitCode: intp(0)}, false},
+		{"same HTTP status", Match{HTTPStatus: intp(202)}, Match{HTTPStatus: intp(202)}, true},
+		{"exit code and JSON", Match{ExitCode: intp(0)}, Match{JSON: map[string]string{"state": "sent"}}, false},
+		{"HTTP status and JSON", Match{HTTPStatus: intp(202)}, Match{JSON: map[string]string{"state": "sent"}}, true},
+		{"empty stderr and exit code", Match{StderrEmpty: boolp(true)}, Match{ExitCode: intp(0)}, false},
+		{"both require empty stderr", Match{StderrEmpty: boolp(true)}, Match{StderrEmpty: boolp(true)}, false},
+		{"stderr JSON fields on separate paths", Match{StderrJSON: map[string]string{"report.state": "busy"}},
+			Match{StderrJSON: map[string]string{"report.retry": "true"}}, false},
+		{"same stderr JSON field and value", Match{StderrJSON: map[string]string{"state": "busy"}},
+			Match{StderrJSON: map[string]string{"state": "busy"}}, false},
+		{"overlapping JSON prefixes", Match{JSONPrefix: map[string]string{"state": "ready"}},
+			Match{JSONPrefix: map[string]string{"state": "ready:"}}, false},
+		{"JSON prefixes on separate paths", Match{JSONPrefix: map[string]string{"state": "ready"}},
+			Match{JSONPrefix: map[string]string{"detail": "queued"}}, false},
+		{"JSON prefix and type on separate paths", Match{JSONPrefix: map[string]string{"state": "ready"}},
+			Match{JSONType: map[string]string{"attempt": "number"}}, false},
+		{"JSON exclusion and value on separate paths", Match{JSONNot: map[string]string{"state": ""}},
+			Match{JSON: map[string]string{"detail": "queued"}}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, order := range [][2]Match{{tc.a, tc.b}, {tc.b, tc.a}} {
+				r := validRegistry()
+				if tc.http {
+					httpHost(r)
+				}
+				r.Channels[1].Outcomes = []OutcomeRow{
+					{Match: order[0], Outcome: OutcomeQueued},
+					{Match: order[1], Outcome: OutcomeRefused},
+				}
+				requireViolation(t, r.Validate(), RuleAmbiguousSign, "channels[1].outcomes[1].match")
+			}
+		})
+	}
+}
+
 // TestValidate_AnotherValueIsApartFromTheValue — a row of the id a check
 // expects and a row of any other id cannot match one answer; two rows of
 // "something else" can.
