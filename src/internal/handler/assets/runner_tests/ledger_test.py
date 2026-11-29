@@ -173,6 +173,27 @@ class AttemptFileRaceTest(Base):
     visible without its attempt lock held): an attempt file removed by the
     sweep before it was locked is not the one an attempt publishes."""
 
+    def test_recovery_does_not_wait_for_a_live_attempt(self):
+        identity = ident([addr("orca", "task")])
+        owner = self.ledger("mon-owner", identity)
+        live = owner.begin([ev("held")], "c1").attempt
+        self.assertIsNotNone(live)
+        self.addCleanup(live.release)
+        live_path = os.path.realpath(os.path.join(self.attempts_dir(), live.key))
+        real = RUNNER.fcntl.flock
+
+        def flock(fd, operation):
+            path = os.readlink("/proc/self/fd/%d" % fd)
+            if path == live_path and operation == RUNNER.fcntl.LOCK_EX:
+                raise AssertionError("recover would wait for a live attempt while holding the ledger lock")
+            return real(fd, operation)
+
+        other = self.ledger("mon-other", identity)
+        with mock.patch.object(RUNNER.fcntl, "flock", flock):
+            decision = other.begin([ev("held")], "c2")
+        self.assertIsNone(decision.attempt)
+        self.assertEqual(decision.pending, ["held"])
+
     def test_an_attempt_file_removed_before_its_lock(self):
         led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
         warm = led.begin([ev("warm")], "c1").attempt
@@ -327,6 +348,17 @@ class WindowFromTransferTest(_Series):
         self.series(led)
         self.clock.t += 50
         self.assertEqual(self.window_after_one(led, "other", "another"), 10)
+
+    def test_a_merge_keeps_a_long_series_over_a_newer_short_series(self):
+        orca, codex = addr("orca", "task"), addr("codex", "thread")
+        a = self.ledger("mon-a", ident([orca]))
+        b = self.ledger("mon-b", ident([codex]))
+        self.series(a)
+        self.assertEqual(self.deliver(b, [ev("newer", "same")]).published, ["newer"])
+        self.clock.t += 50
+
+        merged = self.ledger("mon-both", ident([orca, codex]))
+        self.assertEqual(self.window_after_one(merged, "next", "same"), 60)
 
     def test_a_refused_merged_attempt_preserves_the_window_of_a_successful_delivery(self):
         for case, series_active, merge_first in (
@@ -764,6 +796,63 @@ class AddresseeTest(Base):
     def test_two_servers_keep_two_deliveries(self):
         same = ident([addr("orca", "x")])
         self.assertEqual(self.both_publish(same, same, server_b="https://other.example"), (True, True))
+
+    def test_a_merge_keeps_both_processes_and_the_first_delivery(self):
+        for reorder in (False, True):
+            with self.subTest(reordered=reorder):
+                self.setUp()
+                orca, codex = addr("orca", "task"), addr("codex", "thread")
+                first, second = (41, "s41"), (52, "s52")
+                a = self.ledger("mon-a", ident([orca], process=first))
+                b = self.ledger("mon-b", ident([codex], process=second))
+                started = self.clock.t
+                self.assertEqual(self.deliver(a, ["shared"]).published, ["shared"])
+                self.clock.t += 11
+                self.assertEqual(self.deliver(b, ["shared"], outcome=UNKNOWN).published, ["shared"])
+                self.clock.t += 11
+                if reorder:
+                    a.record(["reordered"], "own-echo")
+
+                bridge = self.ledger("mon-bridge", ident([orca, codex]))
+                self.assertEqual(self.deliver(bridge, ["bridge"]).published, ["bridge"])
+                self.clock.t = started + 24 * 3600 + 1
+                bridge.record(["later"], "own-echo")
+                for process in (first, second):
+                    reader = self.ledger("mon-reader", ident(process=process))
+                    self.assertEqual(reader.outcome_of("shared")[0], QUEUED)
+                    self.assertEqual(reader.outcome_of("bridge")[0], QUEUED)
+
+    def test_a_merge_preserves_local_outcomes_for_both_monitors(self):
+        orca, codex = addr("orca", "task"), addr("codex", "thread")
+        a = self.ledger("mon-a", ident([orca]))
+        b = self.ledger("mon-b", ident([codex]))
+        a.record(["shared"], "does-not-fit")
+        b.record(["shared"], "own-echo")
+
+        bridge = self.ledger("mon-bridge", ident([orca, codex]))
+        self.assertEqual(self.deliver(bridge, ["new"]).published, ["new"])
+        self.assertEqual(a.outcome_of("shared")[0], "does-not-fit")
+        self.assertEqual(b.outcome_of("shared")[0], "own-echo")
+
+    def test_a_legacy_identity_may_omit_one_identity_list(self):
+        for missing in ("processes", "addresses"):
+            with self.subTest(missing=missing):
+                self.setUp()
+                identity = ident([addr("orca", "task")], process=(41, "s41"))
+                original = self.ledger("mon-original", identity)
+                self.assertEqual(self.deliver(original, ["done"]).published, ["done"])
+                path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+                with open(path) as saved:
+                    ledger = json.load(saved)
+                (entry,) = ledger["addressees"]
+                del entry[missing]
+                with open(path, "w") as saved:
+                    json.dump(ledger, saved)
+
+                reopened = self.ledger("mon-reopened", identity)
+                decision = reopened.begin([ev("done")], "c1")
+                self.assertIsNone(decision.attempt)
+                self.assertEqual(decision.closed, {"done": QUEUED})
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
