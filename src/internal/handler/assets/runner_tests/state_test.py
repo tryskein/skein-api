@@ -31,6 +31,7 @@ import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler
+from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -483,12 +484,41 @@ class StateDirectoryTest(unittest.TestCase):
         self.runner = harness.load_runner()
 
     def test_state_in_a_directory_others_can_write_is_not_read(self):
-        for mode, want in ((0o700, 7), (0o770, None), (0o757, None)):
+        for mode, want in ((0o700, 7), (0o701, 7), (0o770, None), (0o757, None)):
             with self.subTest(mode=oct(mode)):
                 tok = TokenDir(self, cursor_id=7)
                 os.chmod(tok.dir, mode)
                 cursor = self.runner.load_cursor(tok.token)
                 self.assertEqual(cursor and cursor["id"], want)
+
+    def test_state_file_readable_by_others_is_refused_in_a_private_directory(self):
+        tok = TokenDir(self, cursor_id=7)
+        self.assertEqual(self.runner.load_cursor(tok.token)["id"], 7)
+        for mode in (0o640, 0o604):
+            with self.subTest(mode=oct(mode)):
+                os.chmod(tok.state, mode)
+                self.assertIsNone(self.runner.load_cursor(tok.token))
+
+    def test_windows_legacy_reads_the_cursor_and_ignores_invalid_saved_state(self):
+        tok = TokenDir(self, cursor_id=7)
+        bad = {"version": self.runner.STATE_VERSION + 1,
+               "cursor": {"ts": "2026-01-01T00:00:00Z", "id": 8}}
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(self.runner, "LOADER_MODE", "legacy"), \
+                mock.patch.object(self.runner, "current_platform", side_effect=AssertionError("Windows ACL check")):
+            self.assertEqual(self.runner.load_cursor(tok.token)["id"], 7)
+            for value in ([], bad):
+                with self.subTest(value=value):
+                    with open(tok.state, "w", encoding="utf-8") as stored:
+                        json.dump(value, stored)
+                    self.assertIsNone(self.runner.load_cursor(tok.token))
+
+    def test_windows_client_does_not_use_a_cursor_refused_by_its_platform(self):
+        tok = TokenDir(self, cursor_id=7)
+        platform = mock.Mock()
+        platform.read_checked.side_effect = self.runner.PlatformRefusal("open_to_others", tok.state)
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(self.runner, "LOADER_MODE", "client"), \
+                mock.patch.object(self.runner, "current_platform", return_value=platform):
+            self.assertIsNone(self.runner.load_cursor(tok.token))
 
     def test_state_is_not_written_through_a_linked_directory(self):
         tok = TokenDir(self)
