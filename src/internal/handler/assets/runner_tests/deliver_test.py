@@ -647,6 +647,7 @@ class UnknownTest(unittest.TestCase):
         self.assertEqual([d[:2] for d in second.deliveries()], expected)
         (degraded,) = first.degraded("delivery_unknown")
         self.assertEqual((degraded["issue"], degraded["channel"], degraded["notificationIds"]), (ISSUE, "A", [1, 2]))
+        self.assertEqual(set(degraded), {"event", "cause", "issue", "channel", "notificationIds", "ts", "monitor"})
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
@@ -1319,7 +1320,9 @@ class ChannelFailingTest(unittest.TestCase):
         mon.page([note(3)], cursor={"ts": "2026-01-01T00:00:02Z", "id": 9})
         self.assertEqual(len(world.prog("chan-a").calls()), 6)
         self.assertEqual(len(mon.degraded("channel_failing")), 1)
-        self.assertEqual([(line["issue"], line["channel"]) for line in mon.recovered()], [(ISSUE, "A")])
+        (recovered,) = mon.recovered()
+        self.assertEqual((recovered["issue"], recovered["channel"]), (ISSUE, "A"))
+        self.assertEqual(set(recovered), {"event", "issue", "channel", "ts", "monitor"})
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B"), (2, "queued", "A"), (3, "queued", "A")])
 
     def test_a_forced_channel_is_tried_again_on_the_next_event(self):
