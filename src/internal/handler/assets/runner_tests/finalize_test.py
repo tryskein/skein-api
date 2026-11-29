@@ -432,21 +432,24 @@ class EndUnderLockTest(unittest.TestCase):
         mon = world.monitor()
         lock = world.runner.take_runner_lock(mon.token, world.env)
         with self.assertRaises(world.runner.Stop) as ctx:
-            mon.page([note(1), note(2)])
+            mon.page([note(1), note(2), note(3)])
         stop = ctx.exception
         self.assertEqual((stop.reason, stop.delete_token), ("addressee_gone", True))
+        _, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
+        self.assertIn("2", journaled)
         world.runner.finish_client(stop, ISSUE, mon.token, sink=mon.sink, write=self.lines.append)
         lock.release()
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
         self.assertFalse(os.path.exists(mon.token))
-        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "addressee-gone"), (2, "addressee-gone")])
+        expected = [(1, "addressee-gone"), (2, "addressee-gone"), (3, "addressee-gone")]
+        self.assertEqual([d[:2] for d in mon.deliveries()], expected)
         (waiting,) = [line for line in mon.lines() if line.get("notificationId") == 2]
         self.assertEqual((waiting["method"], waiting["reason"]), ("detached", "addressee_gone"))
         second = world.monitor("tok-b")
         world.clock.t += 60
-        second.page([note(1), note(2)])
+        second.page([note(1), note(2), note(3)])
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
-        self.assertEqual([d[:2] for d in second.deliveries()], [(1, "addressee-gone"), (2, "addressee-gone")])
+        self.assertEqual([d[:2] for d in second.deliveries()], expected)
 
     def test_a_stop_while_the_journal_refuses_keeps_a_tail_for_another_start(self):
         world = self.world
@@ -578,7 +581,16 @@ class JournalOutageThenStopTest(unittest.TestCase):
         executor = world.runner.Executor()
         self.addCleanup(executor.stop)
         outage = world.runner.JournalUnavailable("write_failed", mon.journal.path)
+        poll_once = world.runner.poll_once
+
+        def poll(*args, **kwargs):
+            answer = poll_once(*args, **kwargs)
+            if answer[0] == 401:
+                world.clock.t += 1
+            return answer
+
         with mock.patch.object(mon.journal, "delivery", side_effect=outage), \
+                mock.patch.object(world.runner, "poll_once", side_effect=poll), \
                 mock.patch.object(world.runner.time, "sleep", lambda s: None):
             with self.assertRaises(world.runner.Stop) as ctx:
                 world.runner.work(executor, server.url(), TOKEN, ISSUE, "", mon.token, sink=mon.sink)
@@ -601,6 +613,11 @@ class JournalOutageThenStopTest(unittest.TestCase):
         self.assertEqual((tail[-1]["summary"], tail[-1]["reason"], tail[-1]["events"]),
                          ("stopped_journal_unavailable", "token_expired", 2))
         self.assertFalse([l for l in tail if "bodyPreview" in l], "a line after the loss of access has the preview")
+        world.clock.t += 24 * 3600 - 0.5
+        ledger = mon.sink.ledger
+        ledger.record(["later"], "own-echo")
+        self.assertIsNone(ledger.outcome_of("1")[0])
+        self.assertEqual(ledger.outcome_of("2")[0], "access-lost")
 
     def test_a_line_written_after_the_journal_is_back_keeps_the_dropped_preview(self):
         world = World(self, [chan("A", "chan-a")])
