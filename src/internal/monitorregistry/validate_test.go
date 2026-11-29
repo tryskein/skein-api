@@ -1214,6 +1214,8 @@ func TestValidate_EnvPatternSubset(t *testing.T) {
 		`a{00001}`, `a{zero}`, `a{.}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`, `a{2}(?i:b)`,
 		`a|+b`, `a({2})`, `a+{2}`, `a{2}+`, `[z-a]`,
 		`[[]`, `[a||z]`, `[a--z]`,
+		`a)b(c`, `a[a||z]`, `[]a[b]`, `[^]a[b]`,
+		`a|{01}`, `(?:{01})`, `a({01})`, `a+{01}`, `a{2}{01}`,
 		"x\x1fy", "x\x7fy", "[x\x1f]", "[x\x7f]", `a]`, `a}`,
 	}
 	for _, p := range accepted {
@@ -1983,6 +1985,14 @@ func TestValidate_RejectsAnEnvironmentOutOfShape(t *testing.T) {
 	}
 }
 
+func TestValidate_EnvironmentDetectionRejectsAgentArguments(t *testing.T) {
+	r := validRegistry()
+	withEnvironment(r).Detect.AgentOptionsAbsent = []string{"--local"}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleInvalid, "environments[0].detect")
+	requireReportedRule(t, err, RuleInvalid, "environments[0].detect.agentOptionsAbsent")
+}
+
 // TestValidate_AVariableIsComparedOnlyByAChecks — a JSON criterion
 // "{env:NAME}" (the answer names the id the delivery addresses) is a sign
 // of a probe or of the addressee command, never of a delivery's outcome; it
@@ -2086,7 +2096,7 @@ func TestValidate_RejectsConditionsOutsideAnAlternative(t *testing.T) {
 		name string
 		alt  Conditions
 	}{
-		{"nested alternatives", Conditions{AnyOf: []Conditions{base, {Programs: []string{"alpha"}}}}},
+		{"nested alternatives", Conditions{AnyOf: []Conditions{base}}},
 		{"required record", Conditions{Records: []string{"alpha"}}},
 		{"excluded record", Conditions{RecordsAbsent: []string{"alpha"}}},
 		{"agent option", Conditions{AgentOptionsAbsent: []string{"--local"}}},
@@ -2124,6 +2134,7 @@ func TestValidate_RejectsAURLOutOfItsRules(t *testing.T) {
 		"{env:HOST_URL}/v0/%zz",
 		"https://{env:HOST_ID}.example.com/v0",
 		"https://node-{env:HOST_ID}.example.com/v0",
+		"//[::1{env:HOST_ID}]/v0",
 		"https://api.example.com/v0?session={env:HOST_ID}",
 		"https://api.example.com/v0#{env:HOST_ID}",
 		"{env:HOST_URL}/accounts/{env:ACCOUNT}/sessions/{env:HOST_ID}?format={env:FORMAT}",
@@ -2147,6 +2158,23 @@ func TestValidate_AcceptsEscapesBetweenURLVariables(t *testing.T) {
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a URL with an escape between placeholders was refused: %v", err)
 	}
+	r.Channels[1].Executor.HTTP.URL = "https://api.example.com" + strings.Repeat("/{env:PART}", 10)
+	if err := r.Validate(); err != nil {
+		t.Fatalf("a URL with multiple templated segments was refused: %v", err)
+	}
+}
+
+func TestValidate_HTTPGetNeedsAnHTTPExecutor(t *testing.T) {
+	r := validRegistry()
+	c := &r.Channels[0]
+	c.Executor.HTTP = &HTTPRequest{Method: "POST", URL: "https://api.example.com/send"}
+	c.Probes[0] = Probe{
+		Type: ProbeHTTPGet, Source: "fixture", URL: "https://api.example.com/ready",
+		Results: []ProbeResultRow{{Match: Match{HTTPStatus: intp(200)}, Result: ProbeAvailable}},
+	}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleInvalid, "channels[0].executor.http")
+	requireReportedRule(t, err, RuleInvalid, "channels[0].probes[0].url")
 }
 
 // TestValidate_APhraseInsideAnotherOverlapsIt — one stderr that holds a
