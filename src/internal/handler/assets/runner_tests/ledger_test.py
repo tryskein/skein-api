@@ -956,6 +956,18 @@ class AddresseeTest(Base):
         same = ident([addr("orca", "x")])
         self.assertEqual(self.both_publish(same, same, server_b="https://other.example"), (True, True))
 
+    def test_a_monitor_without_an_address_or_process_has_its_own_outcomes(self):
+        a = self.ledger("mon-a", ident())
+        b = self.ledger("mon-b", ident())
+        self.assertEqual(self.deliver(a, ["done"], outcome=QUEUED).published, ["done"])
+        self.assertEqual(b.outcome_of("done"), (None, None))
+        self.assertEqual(self.deliver(b, ["done"], outcome=UNKNOWN).published, ["done"])
+        for monitor, ledger, outcome in (("mon-a", a, QUEUED), ("mon-b", b, UNKNOWN)):
+            with self.subTest(monitor=monitor):
+                actual, record = ledger.outcome_of("done")
+                self.assertEqual(actual, outcome)
+                self.assertEqual(record["monitor"], monitor)
+
     def test_a_merge_keeps_both_processes_and_the_first_delivery(self):
         for reorder in (False, True):
             with self.subTest(reordered=reorder):
@@ -974,6 +986,10 @@ class AddresseeTest(Base):
 
                 bridge = self.ledger("mon-bridge", ident([orca, codex]))
                 self.assertEqual(self.deliver(bridge, ["bridge"]).published, ["bridge"])
+                path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+                with open(path) as saved:
+                    (entry,) = json.load(saved)["addressees"]
+                self.assertCountEqual(entry["processes"], [list(first), list(second)])
                 self.clock.t = started + 24 * 3600 + 1
                 bridge.record(["later"], "own-echo")
                 for process in (first, second):
@@ -1008,6 +1024,9 @@ class AddresseeTest(Base):
                 with open(path, "w") as saved:
                     json.dump(ledger, saved)
 
+                other = self.ledger("mon-other", ident([addr("orca", "different")], process=(99, "s99")))
+                self.assertEqual(other.outcome_of("done"), (None, None))
+                self.assertEqual(self.deliver(other, ["different"]).published, ["different"])
                 reopened = self.ledger("mon-reopened", identity)
                 decision = reopened.begin([ev("done")], "c1")
                 self.assertIsNone(decision.attempt)
