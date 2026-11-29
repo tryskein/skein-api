@@ -190,17 +190,18 @@ class KeyInEveryModeTest(unittest.TestCase):
 
     def test_the_stdout_monitor_of_a_client(self):
         box = Box(self, serve("leak %s here" % KEY, then=lambda h: h.send_json(401, {"error": "unauthorized"})))
-        printed = []
+        out = io.StringIO()
         executor = RUNNER.Executor()
         self.addCleanup(executor.stop)
         with mock.patch.dict(os.environ, box.env(), clear=True), \
-                mock.patch.object(RUNNER, "emit", lambda obj: printed.append(json.dumps(obj))):
+                mock.patch("sys.stdout", out):
             with self.assertRaises(RUNNER.Stop):
                 RUNNER.work(executor, box.server.url(), "skm_" + "S" * 43, st.ISSUE, "", box.token)
-        text = "\n".join(printed)
-        self.assertIn('"notification"', text)
+        text = out.getvalue()
+        (notification,) = [line["notification"] for line in map(json.loads, text.splitlines())
+                           if line["event"] == "notification"]
+        self.assertEqual(notification["bodyPreview"], "leak [redacted] here")
         self.assertNotIn(KEY, text)
-        self.assertIn(RUNNER.REDACTED, text)
 
     def test_the_selected_key_is_a_secret_whatever_its_length(self):
         self.assertEqual(RUNNER.monitor_secrets("tok", {"KEYED_KEY": SHORT}, REG), ["tok", SHORT])
