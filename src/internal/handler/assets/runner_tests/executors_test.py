@@ -336,6 +336,54 @@ class ThreadWaitTest(ProgramWaitTest):
 
 
 
+class OutcomeMatchTest(unittest.TestCase):
+    def test_json_types_distinguish_numbers_booleans_and_null(self):
+        answers = (({}, "object"), ([], "list"), ("1", "string"), (False, "boolean"),
+                   (0, "number"), (0.5, "number"), (None, None))
+        for kind in ("object", "list", "string", "boolean", "number", "null"):
+            match = {"jsonType": {"answer": kind}}
+            for value, actual in answers:
+                with self.subTest(kind=kind, value=value):
+                    self.assertEqual(RUNNER.outcome_sign_matches(match, doc={"answer": value}), kind == actual)
+            self.assertFalse(RUNNER.outcome_sign_matches(match, doc={}))
+
+    def test_the_stderr_prefix_requires_one_token_on_its_own_line(self):
+        match = {"stderrLinePrefix": "session: "}
+        for stderr, expected in ((b"noise\r\nsession: x\r\nmore\r\n", True),
+                                 (b"session: x\n", True), (b"other session: x\n", False),
+                                 (b"session: \n", False), (b"session:  x\n", False),
+                                 (b"session: x\ty\n", False), (b"session: x \n", False)):
+            with self.subTest(stderr=stderr):
+                self.assertEqual(RUNNER.outcome_sign_matches(match, stderr=stderr), expected)
+
+
+class UnreapedWaitTest(unittest.TestCase):
+    @unittest.skipUnless(hasattr(os, "waitid") and hasattr(os, "WNOWAIT"), "waitid with WNOWAIT")
+    def test_waitid_checks_without_blocking_or_reaping_the_child(self):
+        process = mock.Mock(pid=123)
+        flags = os.WEXITED | os.WNOHANG | os.WNOWAIT
+        with mock.patch.object(RUNNER.os, "waitid", side_effect=[None, object()]) as waitid:
+            self.assertFalse(RUNNER._ended_unreaped(process))
+            self.assertTrue(RUNNER._ended_unreaped(process))
+        self.assertEqual(waitid.call_args_list, [mock.call(os.P_PID, process.pid, flags)] * 2)
+        process.poll.assert_not_called()
+
+    def test_an_active_child_stops_the_wait_at_the_deadline(self):
+        now = [10.0]
+        deadline = now[0] + 0.25
+
+        def sleep(delay):
+            self.assertGreater(delay, 0)
+            self.assertLessEqual(now[0] + delay, deadline)
+            now[0] += delay
+
+        clock = SimpleNamespace(monotonic=lambda: now[0], sleep=sleep)
+        with mock.patch.object(RUNNER, "time", clock), \
+                mock.patch.object(RUNNER, "_ended_unreaped", return_value=False):
+            self.assertFalse(RUNNER._wait_unreaped(mock.Mock(), 0.25))
+        self.assertEqual(now[0], deadline)
+
+
 @unittest.skipUnless(os.name == "posix", "the POSIX executor")
 class ArgvExecutorTest(unittest.TestCase):
     """Row #43: the text of an event never steers the call (INV-5), the
