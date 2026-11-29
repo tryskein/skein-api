@@ -505,6 +505,30 @@ class StoredFinalizationTest(unittest.TestCase):
                 if method == "exit-on-event":
                     self.assertNotIn(TOKEN, row["actorSessionId"])
 
+    def test_a_refused_stored_delivery_is_deferred_in_the_same_user_state(self):
+        world = World(self, [chan("A", "chan-a")])
+        mon = world.monitor()
+        runner = world.runner
+        lock = runner.take_runner_lock(mon.token, world.env)
+        self.addCleanup(lock.release)
+        runner.save_preflight(mon.token, {
+            "version": runner.PREFLIGHT_VERSION, "preflightId": 3, "method": "exit-on-event",
+        })
+        runner.save_remainder(mon.token, CURSOR, [note(1)], CURSOR, False)
+        outage = runner.JournalUnavailable("write_failed", mon.journal.path)
+
+        with mock.patch.object(runner.Journal, "delivery", side_effect=outage):
+            runner.finalize_stored(mon.token, ISSUE, "visibility_lost", world.env)
+
+        self.assertEqual(mon.lines(), [])
+        self.assertEqual(runner.append_tails(world.env), 1)
+        delivery, summary = mon.lines()
+        self.assertEqual((delivery["event"], delivery["notificationId"], delivery["status"]),
+                         ("delivery", 1, "access-lost"))
+        self.assertNotIn("bodyPreview", delivery)
+        self.assertEqual((summary["event"], summary["reason"], summary["events"]),
+                         ("summary", "visibility_lost", 1))
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX runner")
 class CompetingStartTest(unittest.TestCase):
