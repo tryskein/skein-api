@@ -62,6 +62,40 @@ FULL_KEYS = {"event", "issue", "pollIntervalSec", "preflightId", "method", "chan
 DAY = 24 * 3600
 
 
+class StartModeDispatchTest(unittest.TestCase):
+    def test_client_start_dispatches_the_requested_mode_and_legacy_ignores_it(self):
+        cases = (("client", "preflight", 11), ("client", "run", 17),
+                 ("legacy", "preflight", 17), ("legacy", "invalid", 17))
+        for loader, requested, expected in cases:
+            with self.subTest(loader=loader, requested=requested), \
+                    mock.patch.object(RUNNER, "LOADER_MODE", loader), \
+                    mock.patch.object(RUNNER, "os", mock.Mock(environ={"SKEIN_MONITOR_MODE": requested})), \
+                    mock.patch.object(RUNNER, "run_preflight", return_value=11) as preflight, \
+                    mock.patch.object(RUNNER, "run", return_value=17) as work:
+                self.assertEqual(RUNNER.start(), expected)
+                self.assertEqual((preflight.call_count, work.call_count), (1, 0) if expected == 11 else (0, 1))
+
+    def test_client_start_with_an_invalid_mode_finishes_with_issue_token_and_hint(self):
+        for requested in (None, "PREFLIGHT", "unknown"):
+            env = {"SKEIN_ISSUE": "sk-37", "SKEIN_TOKEN_FILE": "/fixture/token"}
+            if requested is not None:
+                env["SKEIN_MONITOR_MODE"] = requested
+            with self.subTest(requested=requested), \
+                    mock.patch.object(RUNNER, "LOADER_MODE", "client"), \
+                    mock.patch.object(RUNNER, "os", mock.Mock(environ=env)), \
+                    mock.patch.object(RUNNER, "finish", return_value=23) as finish, \
+                    mock.patch.object(RUNNER, "run_preflight") as preflight, \
+                    mock.patch.object(RUNNER, "run") as work:
+                self.assertEqual(RUNNER.start(), 23)
+                preflight.assert_not_called()
+                work.assert_not_called()
+            (outcome, issue, token), kwargs = finish.call_args
+            self.assertEqual(kwargs, {})
+            self.assertEqual((outcome.reason, issue, token), ("config_invalid", "sk-37", "/fixture/token"))
+            for hint in ("SKEIN_MONITOR_MODE", "preflight", "run"):
+                self.assertIn(hint, outcome.detail)
+
+
 def wait_until(pred, sec=30):
     deadline = time.monotonic() + sec
     while time.monotonic() < deadline:
