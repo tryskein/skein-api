@@ -349,6 +349,11 @@ class ProgramFromVariableTest(unittest.TestCase):
         agent = SimpleNamespace(executable=self.program)
         self.assertEqual(RUNNER._probe_program(channel, ["host-cli", "status"], {"PATH": ""}, agent),
                          [self.program, "status"])
+        prober = RUNNER.SystemProbeRunner()
+        prober.agent = agent
+        probe = {"type": "argv", "argv": ["host-cli", "status"],
+                 "results": [{"match": {"exitCode": 0}, "result": "available"}]}
+        self.assertEqual(prober.run(channel, probe, {"PATH": ""}), "available")
 
     @unittest.skipUnless(os.name == "posix", "POSIX paths")
     def test_a_probe_can_use_a_helper_when_the_channel_has_no_argv_executor(self):

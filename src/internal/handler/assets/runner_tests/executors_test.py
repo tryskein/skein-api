@@ -1180,16 +1180,26 @@ class ProbeProgramOfThePreflightTest(unittest.TestCase):
         self.assertIn("no-such-waiter", line["reason"])
 
     def test_the_probe_reuses_the_program_checked_for_its_channel(self):
-        runner = RUNNER.SystemProbeRunner()
+        secret = "private-probe-value"
+        runner = RUNNER.SystemProbeRunner([secret], drop=("HTTP_KEY",))
         path = os.path.abspath(os.path.join("fixture", "tool"))
         runner.programs = {"selected": {"tool": path}, "other": {"tool": path + "-other"}}
-        channel = {"id": "selected", "executor": {"type": "argv", "argv": ["tool", "send"]}}
-        probe = {"type": "argv", "argv": ["tool", "status"],
-                 "results": [{"match": {"exitCode": 0}, "result": "available"}]}
-        result = RUNNER.CallResult(0, b"", b"", False)
+        channel = {"id": "selected", "executor": {"type": "argv", "argv": ["tool", "send"], "timeoutSec": 2}}
+        probe = {"type": "argv", "argv": ["tool", "status", "{env:LABEL}"],
+                 "results": [{"match": {"exitCode": 0, "json": {"label": "{env:LABEL}"},
+                                        "stderrContains": "probe-ready"}, "result": "available"}]}
+        env = {"LABEL": "work", "COPIED_SECRET": "before-" + secret, "HTTP_KEY": "drop-by-name"}
+        result = RUNNER.CallResult(0, b'{"label":"work"}', b"probe-ready", False)
         with mock.patch.object(RUNNER, "run_program", return_value=result) as run:
-            self.assertEqual(runner.run(channel, probe, {}), "available")
-        self.assertEqual(run.call_args[0][0], [path, "status"])
+            self.assertEqual(runner.run(channel, probe, env), "available")
+        run.assert_called_once_with([path, "status", "work"], {"LABEL": "work"}, None, 2, [secret])
+
+        timed_out = RUNNER.CallResult(None, b"", b"", True)
+        with mock.patch.object(RUNNER, "run_program", return_value=timed_out):
+            with self.assertRaises(RUNNER.ProbeError) as caught:
+                runner.run(channel, probe, env)
+        self.assertIn("timed out", str(caught.exception).lower())
+        self.assertIn("2 s", str(caught.exception))
 
 
 if __name__ == "__main__":
