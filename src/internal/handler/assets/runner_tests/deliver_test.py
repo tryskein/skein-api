@@ -975,6 +975,22 @@ class DeliveryWaitTest(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "access lost")
         self.assertEqual(str(caught.exception), "access lost")
 
+    @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
+    def test_a_monitor_without_a_cancellation_source_can_deliver(self):
+        world = World(self, two_channels())
+        monitor = world.monitor(cancel=world.runner.NoCancel())
+        monitor.page([note(1)])
+        self.assertEqual([delivery[:3] for delivery in monitor.deliveries()], [(1, "queued", "A")])
+
+    def test_system_clock_sleeps_only_for_positive_time(self):
+        runner = harness.load_runner()
+        clock = runner.SystemClock()
+        with mock.patch.object(runner.time, "sleep") as sleep:
+            clock.sleep(-0.25)
+            clock.sleep(0)
+            clock.sleep(0.25)
+        sleep.assert_called_once_with(0.25)
+
 
 class TwoStepUnstageTest(unittest.TestCase):
     def setUp(self):
