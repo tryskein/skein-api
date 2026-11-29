@@ -665,7 +665,8 @@ class ForegroundStartTest(unittest.TestCase):
 
     def test_the_foreground_poll_uses_the_configured_endpoint_and_token(self):
         box = Box(self)
-        pre = box.preflight(SKEIN_CLIENT="streamer")
+        extra = {"SKEIN_CLIENT": "streamer", "SKEIN_EXCLUDE_SESSION": None}
+        pre = box.preflight(**extra)
         with open(box.token) as stream:
             token = stream.read()
         requests = []
@@ -675,7 +676,7 @@ class ForegroundStartTest(unittest.TestCase):
             return {"status": 401}
 
         with mock.patch.object(RUNNER.Executor, "request", expire):
-            code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
+            code, lines = box.start(pre["preflightId"], **extra)
         self.assertEqual(code, 0)
         stopped = lines[-1]
         self.assertEqual((stopped["event"], stopped["reason"], stopped["status"]), ("closed", "token_expired", 401))
