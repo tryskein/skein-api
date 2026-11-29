@@ -1232,6 +1232,25 @@ func TestValidate_EnvPatternSubset(t *testing.T) {
 	}
 }
 
+func TestValidate_EnvPatternRejectsZeroPaddedRepeatCounts(t *testing.T) {
+	for _, pattern := range []string{`x{01}`, `x{00,}`, `x{01,2}`, `x{0,02}`} {
+		t.Run(pattern, func(t *testing.T) {
+			r := validRegistry()
+			r.Channels[0].Detect.Env[0].Pattern = pattern
+			requireViolation(t, r.Validate(), RuleInvalid, "channels[0].detect.env[0].pattern")
+		})
+	}
+	for _, pattern := range []string{`x{0}`, `x{0,}`, `x{0,2}`} {
+		t.Run(pattern, func(t *testing.T) {
+			r := validRegistry()
+			r.Channels[0].Detect.Env[0].Pattern = pattern
+			if err := r.Validate(); err != nil {
+				t.Fatalf("pattern %q with a zero count was refused: %v", pattern, err)
+			}
+		})
+	}
+}
+
 // TestValidate_AcceptsEveryWindowsShell: each shell of the closed set, and
 // none named, passes.
 func TestValidate_AcceptsEveryWindowsShell(t *testing.T) {
