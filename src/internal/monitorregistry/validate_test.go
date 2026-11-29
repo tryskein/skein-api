@@ -1122,7 +1122,7 @@ func TestValidate_EnvPatternSubset(t *testing.T) {
 	refused := []string{
 		`\d+`, "^abc$", `a\z`, "[[:alpha:]]+", "a{,3}", "(?i)abc", "[a&&b]", "a{2", "(ab", "x{1001}", "é",
 		"a\x00z", `ab\`, `ab)`, `[]ab]`, `[^]ab]`, `[`, `[a-z`, "[a\x00z]", `[\d]`, `[a~~z]`,
-		`a{00001}`, `a{zero}`, `a{.}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`,
+		`a{00001}`, `a{zero}`, `a{.}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`, `a{2}(?i:b)`,
 		`a|+b`, `a({2})`, `a+{2}`, `a{2}+`, `[z-a]`,
 		"x\x1fy", "x\x7fy", "[x\x1f]", "[x\x7f]", `a]`, `a}`,
 	}
@@ -2067,6 +2067,9 @@ func TestValidate_PhrasesThatRunOnOverlap(t *testing.T) {
 		{"session busy", "busy now", true},
 		{"busy now", "session busy", true},
 		{"not found", "found it", true},
+		{"beta", "apple", true},
+		{"session is busy now", "busy", true},
+		{"busy", "session is busy now", true},
 		{"busy", "gone", false},
 	} {
 		r := validRegistry()
@@ -2427,6 +2430,17 @@ func TestValidate_AnOutcomeRowComparesOnlyTheAddress(t *testing.T) {
 	r.Channels[1].Outcomes[0].Match.JSONNot = map[string]string{"session": "{env:HOST_ID}"}
 	if err := r.Validate(); err != nil {
 		t.Fatalf("an outcome row comparing the address in jsonNot was refused: %v", err)
+	}
+}
+
+func TestValidate_LiteralOutcomeValuesMayContainAPlaceholderFragment(t *testing.T) {
+	r := validRegistry()
+	r.Channels[1].Outcomes[0].Match.JSON = map[string]string{
+		"status":  "done}",
+		"receipt": "{env:HOST_ID",
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("literal outcome values were refused: %v", err)
 	}
 }
 
