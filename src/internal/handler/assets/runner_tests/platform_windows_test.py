@@ -518,7 +518,7 @@ class LockTest(unittest.TestCase):
         for blocking in (False, True):
             with self.subTest(blocking=blocking):
                 with self.assertRaises(RUNNER.PlatformRefusal) as ctx:
-                    self.lock_fd(OSError(errno.EIO, "I/O error"), blocking=blocking)
+                    self.lock_fd(OSError(errno.EIO, "I/O error"), blocking=blocking, limit=0)
                 self.assertEqual(ctx.exception.reason, "unreadable")
 
     def test_a_blocking_wait_ends_by_its_deadline(self):
@@ -535,7 +535,9 @@ class LockTest(unittest.TestCase):
         with world.active(RUNNER.__dict__):
             world.fake.views[RUNNER.runner_lock_path(world.token, env)] = private_file_view()
             world.crt.lock_error = error
-            return RUNNER.WindowsPlatform.acquire_runner_lock(world.token, 0, env)
+            lock = RUNNER.WindowsPlatform.acquire_runner_lock(world.token, 0, env)
+            lock.release()
+            return lock
 
     def test_the_runner_lock_takes_only_a_held_lock_for_busy(self):
         self.assertIsInstance(self.runner_lock(None), RUNNER.WindowsRunnerLock)
@@ -543,6 +545,41 @@ class LockTest(unittest.TestCase):
             self.runner_lock(OSError(errno.EACCES, "locked"))
         with self.assertRaises(RUNNER.PlatformRefusal):
             self.runner_lock(OSError(errno.EIO, "I/O error"))
+
+    def test_a_runner_lock_releases_the_byte_and_closes_its_descriptor_once(self):
+        world = WindowsWorld(self)
+        fd = os.open(world.token, os.O_RDWR)
+        with world.active(RUNNER.__dict__), mock.patch.object(world.crt, "locking") as locking:
+            lock = RUNNER.WindowsRunnerLock(world.token, fd)
+            lock.release()
+            lock.release()
+            locking.assert_called_once_with(fd, world.crt.LK_UNLCK, 1)
+        with self.assertRaises(OSError):
+            os.fstat(fd)
+        self.assertTrue(os.path.isfile(world.token))
+
+    def test_file_locks_depend_on_the_windows_runtime(self):
+        world = WindowsWorld(self)
+        with world.active(RUNNER.__dict__):
+            self.assertTrue(RUNNER.WindowsPlatform.has_file_locks())
+        with mock.patch.dict(RUNNER.__dict__, {"msvcrt": None}):
+            self.assertFalse(RUNNER.WindowsPlatform.has_file_locks())
+
+    def test_stale_cleanup_removes_only_old_lock_files_that_can_be_deleted(self):
+        world = WindowsWorld(self)
+        path = os.path.join(world.root, "runner.lock")
+        with open(path, "wb"):
+            pass
+        updated = os.stat(path).st_mtime
+        clock = types.SimpleNamespace(time=lambda: updated + 20)
+        with mock.patch.dict(RUNNER.__dict__, {"time": clock}):
+            RUNNER.WindowsPlatform.remove_stale_lock(path, 21)
+            self.assertTrue(os.path.exists(path))
+            with mock.patch.object(os, "remove", side_effect=PermissionError("still held")):
+                RUNNER.WindowsPlatform.remove_stale_lock(path, 20)
+            self.assertTrue(os.path.exists(path))
+            RUNNER.WindowsPlatform.remove_stale_lock(path, 20)
+        self.assertFalse(os.path.exists(path))
 
 
 class SuccessfulPathsTest(unittest.TestCase):
