@@ -122,6 +122,39 @@ class YamlSettingTest(unittest.TestCase):
             with self.subTest(word=word):
                 self.assert_read("display:\n  busy_input_mode: %s\n" % word, "display.busy_input_mode", expected)
 
+    def test_scalar_and_collection_boundaries(self):
+        for text, key, expected in (
+                ("Xmode: Xvalue\n", "Xmode", "Xvalue"),
+                ("mode: queue  # note # more\n", "mode", "queue"),
+                ("mode: queue\u00a0 # note\n", "mode", "queue\u00a0"),
+                ("mode: 'queue' # note\n", "mode", "queue"),
+                ('mode: "queue" # note\n', "mode", "queue"),
+                ('mode: "dir\\\\leaf"\n', "mode", "dir\\leaf"),
+                ("unrelated:\n-\nmode: queue\n", "mode", "queue")):
+            with self.subTest(text=text):
+                self.assert_read(text, key, expected)
+        for text in (
+                "mode: ? selection\n",
+                "mode: ?\n",
+                "mode: queue:\n",
+                "unrelated: string\n- an item\nmode: queue\n",
+                "unrelated:\n  \tkey: value\nmode: queue\n"):
+            with self.subTest(text=text):
+                self.assert_not_read(text, "mode")
+
+    def test_flow_continuations_keep_quotes_and_comments_in_scope(self):
+        for prefix in (
+                "other: [one,\n  # this ] does not close the list\n  two]\n",
+                "other: [X, X\"word]\n",
+                'other: {key: "}", next: "ready"}\n',
+                'other: {key:\n  "}", next: "ready"}\n',
+                "other: [name:'word]\n"):
+            with self.subTest(prefix=prefix):
+                self.assert_read(prefix + "mode: queue\n", "mode", "queue")
+        for prefix in ("other: &ref [unclosed\n", "other: [one,\ntwo]\n"):
+            with self.subTest(prefix=prefix):
+                self.assert_not_read(prefix + "mode: queue\n", "mode")
+
     def test_the_tail_of_an_entry_line_is_read_as_yaml_reads_it(self):
         # YAML 1.1: spaces and a comment after the colon are no value (the
         # key holds null, or the block below it); spaces after a scalar end
@@ -281,6 +314,34 @@ class YamlSettingTest(unittest.TestCase):
         cond = {"path": "{env:HERMES_HOME}/config.yaml", "format": "yaml-scalar",
                 "key": "display.busy_input_mode", "equals": "queue"}
         self.assertIs(RUNNER.read_setting(cond, self.env), RUNNER._MISSING)
+
+
+class _BoundedInput(str):
+    """Fail a scanner that revisits the same input indefinitely."""
+
+    def __new__(cls, text):
+        token = super().__new__(cls, text)
+        token.reads_left = 8 * len(text)
+        return token
+
+    def __getitem__(self, index):
+        self.reads_left -= 1
+        if self.reads_left < 0:
+            raise AssertionError("the scanner did not finish reading its input")
+        return super().__getitem__(index)
+
+
+class YamlScannerTerminationTest(unittest.TestCase):
+    def test_quoted_scalars_finish_after_reading_their_escapes(self):
+        for value, expected in (("'it''s here'", "it's here"), (r'"a \"quoted\" word"', 'a "quoted" word')):
+            with self.subTest(value=value):
+                self.assertEqual(RUNNER._yaml_quoted(_BoundedInput(value), value[0]), expected)
+        with self.assertRaises(RUNNER._NotRead):
+            RUNNER._yaml_quoted(_BoundedInput("'unclosed"), "'")
+
+    def test_the_flow_scan_finishes_after_whitespace_and_escapes(self):
+        text = _BoundedInput(r"""['it''s here', "a \"quoted\" word", [one, two]]""")
+        self.assertTrue(RUNNER._ValueScan().feed(text))
 
 
 if __name__ == "__main__":
