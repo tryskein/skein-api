@@ -9,10 +9,16 @@ Standard library of Python 3.6 only.
 """
 
 import base64
+import ctypes
+import ctypes.util
+import io
 import json
 import os
+import struct
 import sys
+import types
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -225,7 +231,16 @@ class AncestryTest(unittest.TestCase):
         source.add(10, 11, "python3")
         source.add(11, 12, "bash")
         source.add(12, 10, "alpha")
-        self.assertEqual([p.pid for p in RUNNER.ancestry(source, 10)], [10, 11, 12])
+        process_info = source.info
+        budget = iter(range(10))
+
+        def lookup(pid):
+            if next(budget, None) is None:
+                self.fail("process discovery did not stop at the cycle")
+            return process_info(pid)
+
+        with mock.patch.object(source, "info", side_effect=lookup):
+            self.assertEqual([p.pid for p in RUNNER.ancestry(source, 10)], [10, 11, 12])
         source.end(11)
         self.assertEqual([p.pid for p in RUNNER.ancestry(source, 10)], [10])
 
@@ -247,6 +262,182 @@ class AncestryTest(unittest.TestCase):
         source.add(11, 12, "bash", start="boot-b:900")
         source.add(12, 1, "alpha", start="Thu Nov 27 05:00:00 2026")
         self.assertEqual([p.pid for p in RUNNER.ancestry(source, 10)], [10, 11, 12])
+
+    def test_chain_caps_a_deep_sequence_of_distinct_processes(self):
+        source = fake_proc.FakeProcesses()
+        for pid in range(1, RUNNER.MAX_ANCESTRY + 3):
+            source.add(pid, pid + 1, "alpha")
+        self.assertEqual(len(RUNNER.ancestry(source, 1)), RUNNER.MAX_ANCESTRY)
+
+    def test_chain_includes_pid_one_and_stops_before_pid_zero(self):
+        source = fake_proc.FakeProcesses()
+        source.add(40, 1, "alpha", start="win:100")
+        source.add(1, 0, "init", start="win:100")
+        source.add(0, 0, "kernel", start="win:0")
+        self.assertEqual([p.pid for p in RUNNER.ancestry(source, 40)], [40, 1])
+
+    def test_process_names_include_the_system_name_and_the_normalized_command_name(self):
+        for command, name in (
+            (r"C:\ToolsXX\XXAgent", "XXAgent"),
+            ("/opt/Program Files/agent cli", "agent cli"),
+            ("-Xorg", "Xorg"),
+        ):
+            with self.subTest(command=command):
+                source = fake_proc.FakeProcesses()
+                source.add(40, 0, "launcher", argv=[command])
+                (proc,) = RUNNER.ancestry(source, 40)
+                self.assertEqual(proc.names(), {"launcher", name})
+
+
+class SystemProcessesTest(unittest.TestCase):
+
+    def test_linux_process_arguments_keep_boundaries_and_replace_invalid_utf8(self):
+        with mock.patch.object(RUNNER, "sys", types.SimpleNamespace(platform="linux")):
+            for data, expected in (
+                (b"/opt/alpha\0two words\0\xff\0", ["/opt/alpha", "two words", "\ufffd"]),
+                (b"", None),
+            ):
+                with self.subTest(data=data):
+                    reader = mock.Mock(return_value=io.BytesIO(data))
+                    with mock.patch.object(RUNNER, "open", reader, create=True):
+                        self.assertEqual(RUNNER.SystemProcesses.argv(71), expected)
+                    reader.assert_called_once_with("/proc/71/cmdline", "rb")
+            with mock.patch.object(RUNNER, "open", side_effect=FileNotFoundError, create=True):
+                self.assertIsNone(RUNNER.SystemProcesses.argv(71))
+
+    def test_linux_executable_refuses_a_relative_or_deleted_target(self):
+        with mock.patch.object(RUNNER, "sys", types.SimpleNamespace(platform="linux")):
+            for link, expected in (
+                ("/opt/alpha", "/opt/alpha"),
+                ("bin/alpha", None),
+                ("/opt/alpha (deleted)", None),
+            ):
+                with self.subTest(link=link):
+                    readlink = mock.Mock(return_value=link)
+                    process_os = types.SimpleNamespace(path=os.path, readlink=readlink)
+                    with mock.patch.object(RUNNER, "os", process_os):
+                        self.assertEqual(RUNNER.SystemProcesses.executable(71), expected)
+                    readlink.assert_called_once_with("/proc/71/exe")
+            readlink = mock.Mock(side_effect=FileNotFoundError)
+            with mock.patch.object(RUNNER, "os", types.SimpleNamespace(path=os.path, readlink=readlink)):
+                self.assertIsNone(RUNNER.SystemProcesses.executable(71))
+
+    @staticmethod
+    def _darwin_sysctl(raw, lookup_status=0, read_status=0):
+        def sysctl(mib, mib_count, dest, size, source, source_size):
+            if (list(mib) != [1, 49, 71] or mib_count != 3 or source is not None
+                    or getattr(source_size, "value", source_size) != 0):
+                return -1
+            if dest is None:
+                ctypes.cast(size, ctypes.POINTER(ctypes.c_size_t))[0] = len(raw)
+                return lookup_status
+            if read_status != 0:
+                return read_status
+            if not isinstance(dest, ctypes.Array) or ctypes.sizeof(dest) < len(raw):
+                return -1
+            ctypes.memmove(dest, raw, len(raw))
+            return 0
+
+        return types.SimpleNamespace(sysctl=sysctl)
+
+    def test_darwin_process_arguments_keep_padding_and_environment_separate(self):
+        arguments = b"/opt/alpha\0\0\0/opt/alpha\0two words\0\xff\0ENV=value\0"
+        raw = struct.pack("i", 3) + arguments
+        libc = self._darwin_sysctl(raw)
+        with mock.patch.object(RUNNER, "sys", types.SimpleNamespace(platform="darwin")), \
+                mock.patch("ctypes.util.find_library", return_value="libc"), \
+                mock.patch("ctypes.CDLL", return_value=libc):
+            self.assertEqual(RUNNER.SystemProcesses.argv(71), ["/opt/alpha", "two words", "\ufffd"])
+            self.assertEqual(RUNNER.SystemProcesses.executable(71), "/opt/alpha")
+
+    def test_darwin_refuses_unreadable_or_incomplete_process_data(self):
+        valid = struct.pack("i", 1) + b"/opt/alpha\0\0/opt/alpha\0"
+        for libc in (
+            self._darwin_sysctl(valid, lookup_status=-1),
+            self._darwin_sysctl(valid, read_status=-1),
+            self._darwin_sysctl(b"\x01"),
+            self._darwin_sysctl(struct.pack("i", 0) + b"/opt/alpha\0\0/opt/alpha\0"),
+            self._darwin_sysctl(struct.pack("i", 4) + b"/opt/alpha\0\0/opt/alpha\0"),
+        ):
+            with mock.patch.object(RUNNER, "sys", types.SimpleNamespace(platform="darwin")), \
+                    mock.patch("ctypes.util.find_library", return_value="libc"), \
+                    mock.patch("ctypes.CDLL", return_value=libc):
+                self.assertIsNone(RUNNER.SystemProcesses.argv(71))
+                self.assertIsNone(RUNNER.SystemProcesses.executable(71))
+
+    def test_windows_executable_closes_the_process_on_success_and_read_failure(self):
+        path = "C:\\Program Files\\Agent\\agent.exe"
+        for readable in (True, False):
+            with self.subTest(readable=readable):
+                kernel = mock.Mock()
+                kernel.OpenProcess.return_value = 91
+
+                def query_image(handle, flags, result, size):
+                    capacity = ctypes.cast(size, ctypes.POINTER(ctypes.c_uint32))
+                    if not readable or handle != 91 or flags != 0 or capacity[0] <= len(path):
+                        return 0
+                    result.value = path
+                    capacity[0] = len(path)
+                    return 1
+
+                kernel.QueryFullProcessImageNameW.side_effect = query_image
+                windows = types.SimpleNamespace(name="nt")
+                with mock.patch.object(RUNNER, "sys", types.SimpleNamespace(platform="win32")), \
+                        mock.patch.object(RUNNER, "os", windows), \
+                        mock.patch("ctypes.WinDLL", return_value=kernel, create=True):
+                    self.assertEqual(RUNNER.SystemProcesses.executable(71), path if readable else None)
+                kernel.OpenProcess.assert_called_once_with(0x1000, 0, 71)
+                kernel.CloseHandle.assert_called_once_with(91)
+
+    def test_windows_arguments_release_the_process_and_the_native_argument_list(self):
+        class UnicodeString(ctypes.Structure):
+            _fields_ = [("length", ctypes.c_uint16), ("maximum", ctypes.c_uint16), ("text", ctypes.c_void_p)]
+
+        path = "C:\\Program Files\\Agent\\agent.exe"
+        command = '"%s" --prompt "two words"' % path
+        line = ctypes.create_unicode_buffer(command)
+        address = ctypes.addressof(line)
+        length = len(command.encode("utf-16-le"))
+        response = UnicodeString(length, length + 2, address)
+        argv = (ctypes.c_wchar_p * 3)(path, "--prompt", "two words")
+
+        def command_line(handle, information, dest, capacity, size):
+            if handle != 91 or information != 60:
+                return -1
+            if dest is None:
+                ctypes.cast(size, ctypes.POINTER(ctypes.c_uint32))[0] = ctypes.sizeof(response)
+                return -1
+            if not isinstance(dest, ctypes.Array) or min(ctypes.sizeof(dest), capacity) < ctypes.sizeof(response):
+                return -1
+            ctypes.memmove(dest, ctypes.byref(response), ctypes.sizeof(response))
+            return 0
+
+        def split(value, argc):
+            if value != command:
+                return None
+            ctypes.cast(argc, ctypes.POINTER(ctypes.c_int))[0] = len(argv)
+            return argv
+
+        read_wide = ctypes.wstring_at
+
+        def read_line(pointer, count):
+            if pointer != address or not 0 <= count <= len(command):
+                raise ValueError("read outside the native command line")
+            return read_wide(pointer, count)
+
+        kernel, nt, shell = mock.Mock(), mock.Mock(), mock.Mock()
+        kernel.OpenProcess.return_value = 91
+        nt.NtQueryInformationProcess.side_effect = command_line
+        shell.CommandLineToArgvW.side_effect = split
+        libraries = {"kernel32": kernel, "ntdll": nt, "shell32": shell}
+        with mock.patch.object(RUNNER, "sys", types.SimpleNamespace(platform="win32")), \
+                mock.patch.object(RUNNER, "os", types.SimpleNamespace(name="nt")), \
+                mock.patch("ctypes.WinDLL", side_effect=lambda name, **kwargs: libraries[name], create=True), \
+                mock.patch("ctypes.wstring_at", side_effect=read_line):
+            self.assertEqual(RUNNER.SystemProcesses.argv(71), [path, "--prompt", "two words"])
+        kernel.CloseHandle.assert_called_once_with(91)
+        kernel.LocalFree.assert_called_once()
+        self.assertEqual(kernel.LocalFree.call_args[0][0].value, ctypes.addressof(argv))
 
 
 if __name__ == "__main__":
