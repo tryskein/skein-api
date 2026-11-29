@@ -441,6 +441,7 @@ class WindowFromTransferTest(_Series):
         for entry in doc["addressees"]:
             entry["events"] = {}
         doc["addressees"].append({"events": {}})
+        doc["addressees"].append({"events": {}, "window": {"until": self.clock.t}})
         with open(path, "w") as saved:
             json.dump(doc, saved)
 
