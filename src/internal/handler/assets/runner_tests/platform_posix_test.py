@@ -445,27 +445,38 @@ class RunnerLockTest(unittest.TestCase):
         old = os.path.join(self.root, "old.lock")
         recent = os.path.join(self.root, "recent.lock")
         link = os.path.join(self.root, "link.lock")
+        pipe = os.path.join(self.root, "pipe.lock")
         renamed = os.path.join(self.root, "replaced.lock")
         replacement = os.path.join(self.root, "replacement.lock")
         for path in (old, recent, renamed, replacement):
             _write(path, "", 0o600)
         os.symlink(old, link)
-        for path in (old, holder.path, renamed):
+        os.mkfifo(pipe, 0o600)
+        for path in (pipe, holder.path, renamed):
             os.utime(path, (100, 100))
+        os.utime(old, (110, 110))
         os.utime(recent, (140, 140))
         before = os.lstat(renamed)
         flock = RUNNER.fcntl.flock
+        original_open = os.open
 
         def replace_then_lock(fd, operation):
             os.replace(replacement, renamed)
             return flock(fd, operation)
 
-        with mock.patch.object(RUNNER, "time", mock.Mock(time=lambda: 150)):
+        def open_without_waiting_or_following(path, flags):
+            self.assertTrue(flags & os.O_NONBLOCK, "opening a FIFO could wait for a writer")
+            self.assertTrue(flags & os.O_NOFOLLOW, "cleanup must only open the lock it names")
+            return original_open(path, flags)
+
+        with mock.patch.object(RUNNER, "time", mock.Mock(time=lambda: 150)), \
+                mock.patch.object(RUNNER.os, "open", open_without_waiting_or_following):
             with mock.patch.object(RUNNER.fcntl, "flock", replace_then_lock):
                 PLATFORM.remove_stale_lock(renamed, 40)
-            for path in (link, holder.path, recent, old):
+            for path in (link, pipe, holder.path, recent, old):
                 PLATFORM.remove_stale_lock(path, 40)
         self.assertTrue(os.path.islink(link))
+        self.assertTrue(stat.S_ISFIFO(os.lstat(pipe).st_mode))
         self.assertTrue(os.path.isfile(holder.path))
         self.assertTrue(os.path.isfile(recent))
         self.assertFalse(os.path.lexists(old))
