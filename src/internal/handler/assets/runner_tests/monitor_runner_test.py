@@ -584,7 +584,7 @@ class RetryAfterAndCeilingTest(unittest.TestCase):
         try:
             mod = load_runner(poll_sec=1, ceiling_sec=ceiling, limit_sec=15, stall_sec=600)
             with runner_env(srv.url()):
-                ft = FakeTime(on_sleep=on_sleep)
+                ft = RequestLimitTime(lambda: len(srv.requests), real_time_from=1, on_sleep=on_sleep)
                 run_in_process(mod, ft, rnd=rnd)
             return ft.sleeps[0]
         finally:
