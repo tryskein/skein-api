@@ -1303,6 +1303,35 @@ class OutcomeClassTest(Base):
         }))
         self.assertEqual(self.b.outcome_of("mine"), (None, None))
 
+    def test_a_refused_attempt_without_a_call_keeps_a_zero_retry_budget(self):
+        attempt = self.a.begin([ev("mine")], "c1").attempt
+        self.assertIsNotNone(attempt)
+        self.addCleanup(attempt.release)
+        self.clock.t += 1
+
+        self.assertIs(attempt.finish(REFUSED), False)
+        self.assertTrue(attempt.settled)
+        attempt.release()
+
+        outcome, record = self.a.outcome_of("mine")
+        self.assertEqual(outcome, REFUSED)
+        self.assertEqual((record["channel"], record["calls"], record["at"]), ("c1", 0, self.clock.t))
+        self.assertEqual(record["budgets"]["c1"], {"calls": 0, "lastCall": None, "firstCall": None})
+
+    def test_finishing_a_reservation_renews_the_outcome_retention(self):
+        attempt = self.a.begin([ev("delivered")], "c1").attempt
+        self.assertIsNotNone(attempt)
+        self.addCleanup(attempt.release)
+        attempt.note_call()
+        self.clock.t += RUNNER.RETAIN_SEC
+
+        attempt.finish(QUEUED)
+        attempt.release()
+
+        self.assertEqual(self.b.outcome_of("delivered"), (QUEUED, {
+            "outcome": QUEUED, "monitor": "mon-a", "channel": "c1", "at": self.clock.t,
+        }))
+
     def test_a_restart_reads_its_own_refusal_and_calls_from_the_ledger(self):
         d = self.a.begin([ev("e1")], "c1")
         d.attempt.note_call()
