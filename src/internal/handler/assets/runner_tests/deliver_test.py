@@ -293,6 +293,7 @@ class ClassificationAndBudgetTest(unittest.TestCase):
         with self.bound_attempts(mon):
             mon.page([note(1)])
         self.assertEqual(mon.spy.times("chan-a"), [t0, t0 + 5, t0 + 35, t0 + 155])
+        self.assertTrue(all("hello there" in call["stdin"] for call in world.prog("chan-a").calls()))
         self.assertEqual(len(world.prog("chan-b").calls()), 1)
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B")])
         self.assertEqual([line["channel"] for line in mon.degraded("channel_failing")], ["A"])
@@ -432,6 +433,7 @@ class ClassificationAndBudgetTest(unittest.TestCase):
 
         self.assertEqual([entry[:2] for entry in mon.deliveries()], [(i, "queued") for i in range(1, 31)])
         (burst,) = mon.degraded("single_session_burst")
+        self.assertEqual(set(burst), {"event", "cause", "issue", "actorSessionId", "monitor", "ts"})
         self.assertEqual((burst["issue"], burst["actorSessionId"]), (ISSUE, "source-session"))
 
     def test_a_forced_channel_has_only_the_journal_after_its_budget(self):
