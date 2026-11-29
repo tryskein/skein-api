@@ -204,15 +204,59 @@ class HostDetectionTest(unittest.TestCase):
 
     def test_order_of_hosts(self):
         ctx = context(dict(ZAVOD_SELF, HOST_A_ID="a-1", ZAVOD_AGENT_ENGINE_ID="kimi", TERM_X_HANDLE="t-1"))
+        ctx.registry = RUNNER.Registry(dict(REGISTRY, channels=list(reversed(REGISTRY["channels"]))))
         self.assertEqual(ctx.detector.hosts(ctx), ["zavod", "host-a", "term-x"])
         choice = RUNNER.choose(ctx)
         self.assertEqual(choice.channel, "zavod")
         self.assertEqual(choice.fallbacks, ["host-a", "term-x"])
 
+    def test_detection_uses_the_channel_for_the_resolved_agent_record(self):
+        ctx = context({"TERM_X_HANDLE": "t-1"})
+        base = ctx.registry.channel("term-x")
+        for record, expected in (("alpha", True), ("beta", False)):
+            with self.subTest(record=record):
+                candidate = dict(base, detect=dict(base["detect"], records=[record]))
+                self.assertEqual(ctx.detector.detected(ctx, candidate), expected)
+
+    def test_detection_uses_the_host_terminal_named_by_the_addressee(self):
+        ctx = context({"HOST_A_ID": "a-1", "TERM_X_HANDLE": "t-1", "TERM_Y_ID": "t-2"})
+        ctx.identity.terminal = "term-y"
+        self.assertEqual(ctx.detector.hosts(ctx), ["term-y"])
+
+    def test_detection_excludes_addresses_inherited_from_the_outer_agent(self):
+        ctx = context({"HOST_A_ID": "a-1", "TERM_X_HANDLE": "t-1"})
+        ctx.identity.inherited.append("host-a")
+        self.assertEqual(ctx.detector.hosts(ctx), ["term-x"])
+
 
 class BlindOrderTest(unittest.TestCase):
     """Matrix row #35: the nearest multiplexer first; other blind channels and
     step 6 skipped inside a multiplexer pane."""
+
+    def test_each_blind_channel_gets_only_its_own_confirmed_binding(self):
+        ctx = context({}, bindings={"mux-1": (True, True, 1), "mux-2": (False, True, 2)})
+        self.assertEqual(ctx.detector.binding(ctx, "mux-1").channel["id"], "mux-1")
+        self.assertIsNone(ctx.detector.binding(ctx, "mux-2"))
+        self.assertIsNone(ctx.detector.binding(ctx, "emu-1"))
+
+    def test_a_blind_binding_preserves_pane_data_and_its_reason_when_unconfirmed(self):
+        ctx = context({})
+        pane = {"id": "mux-pane-1", "pid": 321}
+
+        class Binder(object):
+            def bind(self, _ctx, channel):
+                if channel["id"] == "emu-1":
+                    return RUNNER.Binding(channel, True, pane=pane, descendant=False)
+                if channel["id"] == "mux-1":
+                    return RUNNER.Binding(channel, False, cause="pane process is missing")
+                return None
+
+        detector = RUNNER.RegistryDetector(Binder())
+        binding = detector.binding(ctx, "emu-1")
+        self.assertEqual(binding.pane, pane)
+        self.assertTrue(binding.descendant)
+        self.assertFalse(detector.in_multiplexer(ctx))
+        self.assertIn("pane process is missing", detector.blind_causes(ctx)[0])
 
     def test_nearest_multiplexer_first_and_emulators_skipped(self):
         bindings = {"mux-1": (True, True, 3), "mux-2": (True, True, 2), "emu-1": (True, False, None)}
