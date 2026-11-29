@@ -15,6 +15,7 @@ Standard library of Python 3.6 only.
 """
 
 import errno
+import hashlib
 import json
 import os
 import subprocess
@@ -99,6 +100,21 @@ class AttemptLockTest(Base):
 
     def open_fds(self):
         return set(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else None
+
+    def test_a_ledger_change_holds_the_lock_in_the_user_state_directory(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        lock_path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.LEDGER_LOCK_NAME)
+        save = ledger._save
+
+        def save_while_locked(doc):
+            with self.assertRaises(RUNNER.LockBusy):
+                with RUNNER._FileLock(lock_path, blocking=False):
+                    pass
+            return save(doc)
+
+        with mock.patch.object(ledger, "_save", side_effect=save_while_locked):
+            self.assertEqual(self.deliver(ledger, ["locked"]).published, ["locked"])
+        self.assertEqual(ledger.outcome_of("locked")[0], QUEUED)
 
     def test_releasing_a_lock_closes_its_descriptor_once(self):
         lock = RUNNER._FileLock(os.path.join(self.root, "fixture.lock"))
@@ -1276,6 +1292,25 @@ class TailTest(Base):
         self.assertEqual(self.journal_ids(), ["line-0", "line-1", "line-summary"])
         self.assertEqual(self.tails(), [])
 
+    def test_a_new_tail_appends_to_storage_from_an_earlier_monitor(self):
+        journal = os.path.join(os.path.dirname(self.journal.path), os.fsdecode(b"journal-\xff.jsonl"))
+        lines = self.lines()
+        directory = os.path.join(RUNNER._ledger_root(self.env), RUNNER.TAILS_DIR_NAME)
+        os.mkdir(directory, 0o700)
+        earlier_key = hashlib.sha256(os.fsencode(journal)).hexdigest()[:32] + ".json"
+        prior = os.path.join(directory, earlier_key)
+        data = json.dumps({"journal": journal, "lines": lines[:1]}).encode("utf-8")
+        fd = os.open(prior, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+
+        RUNNER.defer_lines(journal, lines[1:], self.env)
+        self.assertEqual(self.tails(), [earlier_key])
+        self.assertEqual(RUNNER.append_tails(self.env), 1)
+        self.assertEqual(self.tails(), [])
+        with open(journal, encoding="utf-8") as fh:
+            self.assertEqual([json.loads(line)["lineId"] for line in fh], ["line-0", "line-1", "line-summary"])
+
     def test_a_repeat_after_a_crash_writes_no_line_twice_and_restores_a_cut_line(self):
         lines = self.lines()
         RUNNER.defer_lines(self.journal.path, lines, self.env)
@@ -1595,6 +1630,31 @@ class WindowInFlightTest(Base):
         dc = c.begin([ev("e3")], "c1")
         self.assertIsNone(dc.attempt, "a third attempt started while the first one is in flight")
         da.attempt.release()
+
+    def test_a_merged_window_stays_reserved_after_its_event_has_a_delivered_outcome(self):
+        orca = addr("orca", "t-1")
+        codex = addr("codex", "th-9")
+        first = self.ledger("mon-a", ident([orca]))
+        second = self.ledger("mon-b", ident([codex]))
+        merged = self.ledger("mon-merged", ident([orca, codex]))
+        self.assertEqual(self.deliver(first, ["shared"]).published, ["shared"])
+        self.clock.t += 20
+        held = second.begin([ev("shared")], "c2").attempt
+        self.assertIsNotNone(held)
+        self.addCleanup(held.release)
+
+        self.clock.t += 120
+        waiting = merged.begin([ev("next")], "c1")
+        if waiting.attempt is not None:
+            self.addCleanup(waiting.attempt.release)
+        self.assertIsNone(waiting.attempt)
+        self.assertEqual(waiting.pending, ["next"])
+        self.assertEqual(merged.outcome_of("shared")[0], QUEUED)
+        with self.assertRaises(RUNNER.AttemptLost):
+            held.confirm()
+        held.abandon()
+        held.release()
+        self.assertEqual(self.deliver(merged, ["next"]).published, ["next"])
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
