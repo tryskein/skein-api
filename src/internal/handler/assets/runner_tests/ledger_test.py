@@ -560,6 +560,27 @@ class SeriesEndTest(_Series):
         self.clock.t += 601
         self.assertEqual(self.window_after_one(led, "after-pause", "same"), 10)
 
+    def test_a_series_starts_at_the_inclusive_boundary_and_is_reported_once(self):
+        now = self.clock.t
+        entry = {"series": {"session": "same", "times": [now] * 29, "long": False}}
+        self.assertTrue(RUNNER._note_series(entry, {"same"}, now + 600))
+        self.assertFalse(RUNNER._note_series(entry, {"same"}, now + 601))
+        self.assertTrue(entry["series"]["long"])
+
+    def test_a_series_window_includes_both_the_oldest_and_newest_delivery(self):
+        now = self.clock.t
+        entry = {"series": {"session": "same", "times": [now] + [now + 2] * 28, "long": False}}
+        self.assertFalse(RUNNER._note_series(entry, {"same"}, now + 601))
+        self.assertFalse(entry["series"]["long"])
+
+    def test_a_batch_without_one_known_session_resets_the_series(self):
+        now = self.clock.t
+        for sessions in (set(), {None}, {"same", "other"}):
+            with self.subTest(sessions=sessions):
+                entry = {"series": {"session": "same", "times": [now] * 30, "long": True}}
+                self.assertFalse(RUNNER._note_series(entry, sessions, now + 60))
+                self.assertEqual(entry["series"], {})
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class WindowFromTransferTest(_Series):
@@ -769,6 +790,11 @@ class BatchHistoryTest(Base):
         self.assertEqual((d.published, d.attempt.calls), (["new"], 0))
         d.attempt.abandon()
         d.attempt.release()
+
+    def test_comparable_call_history_keeps_count_and_both_times(self):
+        self.assertEqual(RUNNER._history(None), (0, None, None))
+        self.assertEqual(RUNNER._history({"calls": 2, "lastCall": 140, "firstCall": 120}),
+                         (2, 140, 120))
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
