@@ -856,10 +856,35 @@ class AddresseeCheckTest(unittest.TestCase):
     def test_over_every_limit_the_event_does_not_fit(self):
         world = World(self, two_channels({"limit": 30}, {"limit": 30}))
         mon = world.monitor()
+        own_echo = mon.sink._own_echo
+        remaining_passes = iter(range(2))
+
+        def check_for_echoes(*args):
+            self.assertIsNotNone(next(remaining_passes, None), "the event repeated a channel")
+            return own_echo(*args)
+
+        mon.sink._own_echo = check_for_echoes
         mon.page([note(1)])
         self.assertEqual(world.prog("chan-a").calls(), [])
         self.assertEqual(world.prog("chan-b").calls(), [])
         self.assertEqual(mon.deliveries(), [(1, "does-not-fit", "B", True)])
+        outcome, record = mon.sink.ledger.outcome_of("1")
+        self.assertEqual(outcome, "does-not-fit")
+        self.assertEqual(record["channel"], "B")
+        self.assertEqual(world.runner.load_page_outcomes(mon.token, CURSOR), ({"1": "does-not-fit"}, {"1"}))
+
+    def test_the_first_channel_measures_bytes_and_the_fallback_keeps_the_preview(self):
+        channels = two_channels()
+        channels[0]["textNotes"] = ["é" * 100]
+        channels[0]["limits"] = {"line": {"max": 199, "unit": "bytes"}}
+        world = World(self, channels)
+        mon = world.monitor()
+        preview = "the first successful delivery retains this preview"
+        mon.page([note(1, preview=preview)])
+        self.assertEqual(world.prog("chan-a").calls(), [])
+        (text,) = [text for program, _, text in mon.spy.calls if program == "chan-b"]
+        self.assertIn(preview, text)
+        self.assertEqual(mon.deliveries(), [(1, "queued", "B", True)])
 
 
 def harness_info(pid):
