@@ -92,7 +92,7 @@ def _significant_lines(text):
         indent = len(raw) - len(content)
         if content.startswith("\t"):
             raise _NotRead()
-        if raw.startswith(("---", "...", "%")):
+        if raw.startswith("%") or (raw[:3] in ("---", "...") and raw[3:4] in ("", " ", "\t")):
             raise _NotRead()
         if not content or content.startswith("#"):
             continue

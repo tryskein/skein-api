@@ -184,6 +184,12 @@ class YamlSettingTest(unittest.TestCase):
             with self.subTest(case=name):
                 self.assert_not_read(text, key)
 
+    def test_a_plain_key_starting_with_dots_is_not_a_document_end_marker(self):
+        settings = "display:\n  busy_input_mode: queue\n"
+        key = "display.busy_input_mode"
+        self.assertEqual(self.read("...metadata: default\n" + settings, key), "queue")
+        self.assert_not_read(settings + "... # document end\n", key)
+
     def test_a_key_the_file_does_not_hold_is_absent(self):
         # No such key: the agent's default applies (a setting that must not
         # carry a value holds then; one that must carry it does not).
