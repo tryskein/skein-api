@@ -206,6 +206,8 @@ class PrivateCriterionTest(unittest.TestCase):
                     with self.assertRaises(RUNNER.PlatformRefusal) as ctx:
                         RUNNER.WindowsPlatform.read_token(world.token)
                 self.assertEqual(ctx.exception.reason, "open_to_others")
+                expected_path = world.token_dir if "dir_view" in kwargs else world.token
+                self.assertEqual(ctx.exception.path, expected_path)
 
     def test_a_path_that_resolves_elsewhere_is_refused(self):
         # A junction on a component above the file: the reparse check of the
@@ -224,14 +226,78 @@ class PrivateCriterionTest(unittest.TestCase):
                     with self.assertRaises(RUNNER.PlatformRefusal) as ctx:
                         RUNNER.WindowsPlatform.read_token(world.token)
                 self.assertEqual(ctx.exception.reason, "symlink")
+                self.assertEqual(ctx.exception.path, world.token if target == "token" else world.token_dir)
 
-    def test_an_unreadable_descriptor_of_the_open_file_refuses(self):
-        world = WindowsWorld(self, fail_view=[os.path.join(tempfile.gettempdir(), "never")])
-        world.fake.fail_view = {world.token}
+    def test_the_token_and_its_parent_have_distinct_file_types(self):
+        cases = [
+            ("token", fs.FILE_ATTRIBUTE_DIRECTORY, "not_regular"),
+            ("token_dir", 0, "not_directory"),
+        ]
+        for target, attributes, reason in cases:
+            with self.subTest(target=target):
+                world = WindowsWorld(self)
+                path = getattr(world, target)
+                world.fake.views[path].attributes = attributes
+                with world.active(RUNNER.__dict__):
+                    with self.assertRaises(RUNNER.PlatformRefusal) as ctx:
+                        RUNNER.WindowsPlatform.read_token(world.token)
+                self.assertEqual((ctx.exception.reason, ctx.exception.path), (reason, path))
+                self.assertNotIn(world.token, [handle.path for handle in world.crt.handles.values()])
+                self.assertEqual(world.fake.open_handles(), [])
+
+    def test_a_reparse_point_on_the_token_is_refused_without_reading_its_data(self):
+        world = WindowsWorld(self)
+        world.fake.views[world.token].reparse = True
         with world.active(RUNNER.__dict__):
             with self.assertRaises(RUNNER.PlatformRefusal) as ctx:
                 RUNNER.WindowsPlatform.read_token(world.token)
-        self.assertEqual(ctx.exception.reason, "unreadable")
+        self.assertEqual((ctx.exception.reason, ctx.exception.path), ("symlink", world.token))
+        self.assertEqual(world.crt.handles, {})
+        self.assertEqual(world.fake.open_handles(), [])
+
+    def test_a_missing_token_and_an_open_error_keep_the_refused_path(self):
+        for code, reason in ((2, "not_found"), (3, "not_found"), (5, "unreadable")):
+            with self.subTest(winerror=code):
+                world = WindowsWorld(self)
+                open_path = world.fake.open
+
+                def refuse_token(path, data=False):
+                    if path == world.token:
+                        raise OSError(code, "cannot open token")
+                    return open_path(path, data)
+
+                with world.active(RUNNER.__dict__), mock.patch.object(world.fake, "open", side_effect=refuse_token):
+                    with self.assertRaises(RUNNER.PlatformRefusal) as ctx:
+                        RUNNER.WindowsPlatform.read_token(world.token)
+                self.assertEqual((ctx.exception.reason, ctx.exception.path), (reason, world.token))
+                self.assertEqual(world.fake.open_handles(), [])
+
+    def test_the_token_parent_is_opened_for_security_and_the_token_for_data(self):
+        world = WindowsWorld(self)
+        open_path = world.fake.open
+
+        def require_access(path, data=False):
+            if path == world.token_dir and data:
+                raise OSError(5, "only metadata access to the directory is allowed")
+            if path == world.token and not data:
+                raise OSError(5, "the token must be opened for data")
+            return open_path(path, data)
+
+        with world.active(RUNNER.__dict__), mock.patch.object(world.fake, "open", side_effect=require_access):
+            self.assertEqual(RUNNER.WindowsPlatform.read_token(world.token), b"skm_" + b"A" * 43)
+        self.assertEqual([handle.path for handle in world.fake.closed], [world.token_dir])
+
+    def test_an_unreadable_descriptor_of_the_open_file_refuses(self):
+        for target in ("token", "token_dir"):
+            with self.subTest(target=target):
+                world = WindowsWorld(self)
+                path = getattr(world, target)
+                world.fake.fail_view = {path}
+                with world.active(RUNNER.__dict__):
+                    with self.assertRaises(RUNNER.PlatformRefusal) as ctx:
+                        RUNNER.WindowsPlatform.read_token(world.token)
+                self.assertEqual((ctx.exception.reason, ctx.exception.path), ("unreadable", path))
+                self.assertEqual(world.fake.open_handles(), [])
 
     def test_the_loader_refuses_starter_and_token_directory_before_the_token(self):
         cases = [
