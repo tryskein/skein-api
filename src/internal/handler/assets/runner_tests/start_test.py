@@ -492,6 +492,7 @@ class StaleResultTest(unittest.TestCase):
         def old_python(box, pre):
             with mock.patch.object(sys, "version_info", (3, 5)):
                 code, lines = box.start(pre["preflightId"])
+            self.assertRegex(lines[0]["action"], r"\bpython3\b")
             self.assertIn("3.6", lines[0]["action"])
             return code, lines
 
@@ -663,6 +664,15 @@ class ForegroundStartTest(unittest.TestCase):
             return real(*args, **kwargs)
         return mock.patch.object(RUNNER, "poll_once", poll)
 
+    def signal_during_error_reporting(self):
+        log = RUNNER.log_stderr
+
+        def report(text):
+            RUNNER._on_signal(signal.SIGTERM, None)
+            log(text)
+
+        return mock.patch.object(RUNNER, "log_stderr", report)
+
     def test_the_foreground_poll_uses_the_configured_endpoint_and_token(self):
         box = Box(self)
         extra = {"SKEIN_CLIENT": "streamer", "SKEIN_EXCLUDE_SESSION": None}
@@ -800,6 +810,8 @@ class ForegroundStartTest(unittest.TestCase):
         box = Box(self)
         pre = box.preflight(SKEIN_CLIENT="streamer")
         with mock.patch.object(RUNNER, "poll_once", side_effect=RuntimeError("poll fault")), \
+                mock.patch.object(RUNNER, "_stopping", False), \
+                self.signal_during_error_reporting(), \
                 mock.patch("sys.stderr", io.StringIO()) as err:
             code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
         self.assertEqual(lines[0]["event"], "monitor_started")
@@ -834,6 +846,8 @@ class ForegroundStartTest(unittest.TestCase):
                 box = Box(self)
                 pre = box.preflight(SKEIN_CLIENT="exiter")
                 with mock.patch.object(RUNNER, "probe_journal_dir", side_effect=failure), \
+                        mock.patch.object(RUNNER, "_stopping", False), \
+                        self.signal_during_error_reporting(), \
                         mock.patch("sys.stderr", io.StringIO()) as err:
                     code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
                 one_stop(self, code, lines, reason, exit_code)
