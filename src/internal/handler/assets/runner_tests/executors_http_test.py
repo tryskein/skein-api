@@ -710,16 +710,21 @@ class ResponseBoundaryTest(unittest.TestCase):
                 self.assertIs(result.truncated, size > cap)
                 self.assertEqual(source.tell(), min(size, cap + 1))
 
-    def test_a_body_read_uses_the_remaining_deadline(self):
+    def test_the_request_and_body_use_the_remaining_deadline(self):
         for elapsed in (0.25, 0.5):
             with self.subTest(elapsed=elapsed):
                 self.now = 10.0
+                self.socket.settimeout.reset_mock()
+                send_timeouts = []
+                self.socket.sendall.side_effect = lambda _: send_timeouts.append(self.socket.settimeout.call_args)
                 self.response.read.reset_mock()
                 self.response.read.return_value = b""
                 self.response.begin.side_effect = lambda: setattr(self, "now", 10.0 + elapsed)
                 transfer = self.runner._Transfer(self.now + 0.5)
                 self.executor._send(transfer, self.url, "POST", b"{}", {})
                 self.assertTrue(transfer.sent)
+                self.assertTrue(send_timeouts)
+                self.assertEqual(send_timeouts, [mock.call(0.5)] * len(send_timeouts))
                 if elapsed == 0.5:
                     self.assertIn("timeout", transfer.answer)
                     self.response.read.assert_not_called()
