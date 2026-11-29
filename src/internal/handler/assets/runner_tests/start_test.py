@@ -680,6 +680,26 @@ class ForegroundStartTest(unittest.TestCase):
         self.assertEqual(lines[-1]["reason"], "token_expired")
         self.assertEqual(requests, [(box.server.url() + "/agent/v1/notifications/poll?limit=50", True)])
 
+    def test_the_foreground_stream_redacts_its_token_from_event_data(self):
+        page = event_page(1)
+        box = Box(self, lambda handler, _: handler.send_json(200, page))
+        pre = box.preflight(SKEIN_CLIENT="streamer")
+        with open(box.token) as stream:
+            token = stream.read().strip()
+        self.assertTrue(token)
+        page["notifications"][0]["bodyPreview"] = "before " + token + " after"
+
+        with self.stop_on_poll(2):
+            code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
+
+        self.assertEqual(code, 0)
+        (event,) = [line for line in lines if line["event"] == "notification"]
+        preview = event["notification"]["bodyPreview"]
+        self.assertIn("before ", preview)
+        self.assertIn(" after", preview)
+        self.assertNotIn(token, preview)
+        self.assertNotIn(token, json.dumps(box.journal_lines()))
+
     def test_a_stream_result_runs_in_the_foreground_within_its_limits(self):
         def long_preview(handler, qs):
             page = event_page(len(box.server.requests))
