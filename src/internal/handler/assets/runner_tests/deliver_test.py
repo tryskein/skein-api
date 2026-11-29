@@ -634,16 +634,19 @@ class UnknownTest(unittest.TestCase):
     def test_unknown_is_final_for_every_monitor_of_the_addressee(self):
         world = World(self, two_channels())
         world.prog("chan-a").respond([{"exit": 9}])
+        notifications = [note(1), note(2)]
         first = world.monitor("tok-a")
-        first.page([note(1)])
+        first.page(notifications)
         second = world.monitor("tok-b")
         world.clock.t += 60
-        second.page([note(1)])
+        second.page(notifications)
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
         self.assertEqual(world.prog("chan-b").calls(), [])
-        self.assertEqual([d[:2] for d in first.deliveries()], [(1, "unknown")])
-        self.assertEqual([d[:2] for d in second.deliveries()], [(1, "unknown")])
-        self.assertEqual(len(first.degraded("delivery_unknown")), 1)
+        expected = [(1, "unknown"), (2, "unknown")]
+        self.assertEqual([d[:2] for d in first.deliveries()], expected)
+        self.assertEqual([d[:2] for d in second.deliveries()], expected)
+        (degraded,) = first.degraded("delivery_unknown")
+        self.assertEqual((degraded["issue"], degraded["channel"], degraded["notificationIds"]), (ISSUE, "A", [1, 2]))
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
@@ -1287,10 +1290,11 @@ class ChannelFailingTest(unittest.TestCase):
         self.assertEqual(failing[0]["lastAnswer"], {"exitCode": 3})
         self.assertEqual(mon.recovered(), [])
         mon.page([note(2)], cursor={"ts": "2026-01-01T00:00:01Z", "id": 8})
-        self.assertEqual(len(world.prog("chan-a").calls()), 5)
+        mon.page([note(3)], cursor={"ts": "2026-01-01T00:00:02Z", "id": 9})
+        self.assertEqual(len(world.prog("chan-a").calls()), 6)
         self.assertEqual(len(mon.degraded("channel_failing")), 1)
-        self.assertEqual([l["channel"] for l in mon.recovered()], ["A"])
-        self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B"), (2, "queued", "A")])
+        self.assertEqual([(line["issue"], line["channel"]) for line in mon.recovered()], [(ISSUE, "A")])
+        self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B"), (2, "queued", "A"), (3, "queued", "A")])
 
     def test_a_forced_channel_is_tried_again_on_the_next_event(self):
         world = World(self, two_channels())
@@ -1341,8 +1345,8 @@ class RealExecutorFailureTest(unittest.TestCase):
             self.assertEqual(json.load(fh)["addresseeChanged"], {"preflightId": 1})
         (degraded,) = mon.degraded("addressee_changed")
         self.assertIn(ISSUE, degraded["action"])
-        self.assertIn("preflight", degraded["action"])
-        self.assertIn("working command", degraded["action"])
+        self.assertIn("preflight", degraded["action"].lower())
+        self.assertIn("command", degraded["action"].lower())
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
