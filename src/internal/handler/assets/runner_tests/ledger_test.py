@@ -264,8 +264,14 @@ class AttemptFileRaceTest(Base):
         other = self.ledger("mon-other", identity)
         with mock.patch.object(RUNNER.fcntl, "flock", flock):
             decision = other.begin([ev("held")], "c2")
+            self.clock.t += 11
+            competing = other.begin([ev("new")], "c2")
         self.assertIsNone(decision.attempt)
         self.assertEqual(decision.pending, ["held"])
+        if competing.attempt is not None:
+            self.addCleanup(competing.attempt.release)
+        self.assertIsNone(competing.attempt)
+        self.assertEqual(competing.pending, ["new"])
 
     def test_an_attempt_file_removed_before_its_lock(self):
         led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
