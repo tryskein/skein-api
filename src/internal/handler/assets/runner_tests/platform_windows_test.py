@@ -560,6 +560,84 @@ class SuccessfulPathsTest(unittest.TestCase):
         self.assertEqual(world.fake.made, [os.path.dirname(target), target])
         self.assertTrue(os.path.isdir(target))
 
+    def test_a_new_private_directory_is_checked_and_an_existing_one_is_refused(self):
+        world = WindowsWorld(self)
+        target = os.path.join(world.root, "private")
+        with world.active(RUNNER.__dict__):
+            RUNNER.WindowsPlatform.make_private_dir(target)
+            with self.assertRaises(RUNNER.PlatformRefusal) as ctx:
+                RUNNER.WindowsPlatform.make_private_dir(target)
+        self.assertEqual((ctx.exception.reason, ctx.exception.path), ("exists", target))
+        self.assertEqual(world.fake.made, [target])
+        self.assertEqual([handle.path for handle in world.fake.closed], [target])
+
+    def test_a_missing_volume_refuses_creation_when_its_owner_cannot_be_read(self):
+        world = WindowsWorld(self)
+        root = os.path.abspath(os.sep)
+        target = os.path.join(world.root, "missing")
+        world.fake.fail_view.add(root)
+        missing = OSError(3, "volume is missing")
+        with world.active(RUNNER.__dict__), mock.patch.object(os.path, "lexists", return_value=False), \
+                mock.patch.object(world.fake, "make_private_dir", side_effect=missing):
+            with self.assertRaises(RUNNER.DirectoryCreateRefusal) as ctx:
+                RUNNER.WindowsPlatform.ensure_private_dir(target)
+        refusal = ctx.exception
+        self.assertEqual((refusal.reason, refusal.path, refusal.parent, refusal.owner),
+                         ("create_failed", root, root, None))
+        self.assertEqual(refusal.error.errno, 3)
+        self.assertEqual(world.fake.open_handles(), [])
+
+    def test_a_new_directory_is_refused_when_the_system_cannot_create_it(self):
+        world = WindowsWorld(self)
+        target = os.path.join(world.root, "private")
+        world.fake.views[world.root] = fs.View(owner=fs.ADMINS)
+        denied = OSError(5, "creation denied")
+        with world.active(RUNNER.__dict__), mock.patch.object(world.fake, "make_private_dir", side_effect=denied):
+            with self.assertRaises(RUNNER.DirectoryCreateRefusal) as ctx:
+                RUNNER.WindowsPlatform.make_private_dir(target)
+        refusal = ctx.exception
+        self.assertEqual((refusal.reason, refusal.path, refusal.parent, refusal.owner),
+                         ("create_failed", target, world.root, fs.ADMINS))
+        self.assertEqual(refusal.error.errno, 5)
+        self.assertFalse(os.path.exists(target))
+
+    def test_an_open_file_is_checked_by_its_handle(self):
+        world = WindowsWorld(self)
+        fd = os.open(world.token, os.O_RDONLY)
+        self.addCleanup(os.close, fd)
+        with world.active(RUNNER.__dict__):
+            self.assertIsNone(RUNNER.WindowsPlatform.open_file_refusal(fd, world.token))
+            world.fake.views[world.token] = private_file_view([FOREIGN_READ])
+            self.assertEqual(RUNNER.WindowsPlatform.open_file_refusal(fd, world.token), "open_to_others")
+
+    def test_a_large_own_file_returns_all_bytes_without_text_translation(self):
+        world = WindowsWorld(self)
+        contents = b"\r\n\x1a" * 24000
+        with open(world.token, "wb") as saved:
+            saved.write(contents)
+
+        with world.active(RUNNER.__dict__), mock.patch.object(os, "O_BINARY", 0x8000, create=True):
+            open_descriptor = world.crt.open_osfhandle
+
+            def require_binary(handle, flags):
+                if not flags & os.O_BINARY:
+                    raise OSError(5, "the file must be opened as bytes")
+                return open_descriptor(handle, flags)
+
+            with mock.patch.object(world.crt, "open_osfhandle", side_effect=require_binary):
+                self.assertEqual(RUNNER.WindowsPlatform.read_own_file(world.token), contents)
+
+    def test_a_read_error_names_the_file_and_closes_its_descriptor(self):
+        world = WindowsWorld(self)
+        with world.active(RUNNER.__dict__), mock.patch.object(os, "read", side_effect=OSError(5, "read failed")):
+            with self.assertRaises(RUNNER.PlatformRefusal) as ctx:
+                RUNNER.WindowsPlatform.read_token(world.token)
+        self.assertEqual((ctx.exception.reason, ctx.exception.path), ("unreadable", world.token))
+        (fd,) = world.crt.handles
+        with self.assertRaises(OSError) as closed:
+            os.fstat(fd)
+        self.assertEqual(closed.exception.errno, errno.EBADF)
+
     def test_an_existing_directory_that_is_not_private_is_refused_not_repaired(self):
         world = WindowsWorld(self, dir_view=private_dir_view([FOREIGN_READ]))
         with world.active(RUNNER.__dict__):
