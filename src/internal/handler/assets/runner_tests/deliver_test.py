@@ -948,6 +948,49 @@ class TwoStepAddressTest(unittest.TestCase):
                 self.assertEqual(driver.send("text", guard)[0], outcome)
 
 
+class TwoStepUnstageTest(unittest.TestCase):
+    def setUp(self):
+        self.runner = harness.load_runner()
+        self.executor = mock.Mock(env={})
+        self.guard = mock.Mock()
+        self.guard.remaining.return_value = 30
+        self.guard.final.side_effect = self.runner.RefusedBeforeSend("pane unavailable")
+        stage = {"argv": ["stage", "{delivery}"], "timeoutSec": 3}
+        insert = {"executor": {"argv": ["insert", "{delivery}"]}}
+        unstage = {"argv": ["unstage", "{delivery}"], "timeoutSec": 7}
+        self.driver = self.runner.TwoStepDriver({"id": "mux"}, self.executor, insert, None, stage, unstage)
+
+    def test_a_refusal_before_staging_makes_no_cleanup_call(self):
+        self.guard.prepare.side_effect = self.runner.RefusedBeforeSend("pane unavailable")
+        with self.assertRaises(self.runner.RefusedBeforeSend):
+            self.driver.send("text", self.guard)
+        self.executor.call.assert_not_called()
+
+    def test_the_cleanup_of_staged_text_preserves_the_refusal(self):
+        ok = self.runner.CallResult(0, b"", b"", False)
+        timeout = self.runner.CallResult(None, b"", b"", True)
+        tree_failure = self.runner.CallResult(0, b"", b"", False, tree_failure="could not stop the child")
+        for result, failed in ((ok, False), (timeout, True), (tree_failure, True),
+                               (self.runner.ExecutorRefusal("cleanup program unavailable"), True),
+                               (OSError("cleanup program failed"), True)):
+            with self.subTest(result=result):
+                self.guard.final.side_effect = self.runner.RefusedBeforeSend("pane unavailable")
+                self.executor.call.reset_mock()
+                self.executor.call.side_effect = [ok, result]
+                with self.assertRaises(self.runner.RefusedBeforeSend) as caught:
+                    self.driver.send("text", self.guard)
+                reason = caught.exception.reason
+                self.assertIn("pane unavailable", reason)
+                self.assertEqual("staged text" in reason.lower(), failed)
+                self.assertEqual("not removed" in reason.lower(), failed)
+                self.assertEqual(str(caught.exception), reason)
+                (stage, _), (unstage, _) = self.executor.call.call_args_list
+                name = stage[0]["argv"][1]
+                self.assertNotEqual(name, "{delivery}")
+                self.assertEqual((stage[0]["argv"][0], stage[1], stage[2]), ("stage", "text", 3))
+                self.assertEqual((unstage[0]["argv"], unstage[1], unstage[2]), (["unstage", name], "", 7))
+
+
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
 class TwoStepCancelTest(unittest.TestCase):
     """Row #55: a cancel signal after a confirmed insert of a two-step
