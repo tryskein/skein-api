@@ -885,6 +885,7 @@ class ProxyTest(unittest.TestCase):
 
         self.assertEqual(connect.call_count, 1)
         self.assertEqual(connect.call_args[0][1:], ("proxy.example", 3128))
+        self.assertIs(connect.call_args[0][0].sock, tls)
         (proxy_write,) = [args[0] for args, _ in transport.sendall.call_args_list]
         self.assertTrue(proxy_write.startswith(b"CONNECT api.example:8443 HTTP/1.1\r\n"))
         self.assertNotIn(KEY.encode("ascii"), proxy_write)
@@ -893,12 +894,47 @@ class ProxyTest(unittest.TestCase):
         writes = [args[0] for args, _ in tls.sendall.call_args_list]
         head, body = b"".join(writes).split(b"\r\n\r\n", 1)
         self.assertTrue(head.startswith(b"POST /messages?delivery=queued HTTP/1.1\r\n"))
+        self.assertIn(b"\r\nHost: api.example:8443\r\n", head + b"\r\n")
         self.assertIn(KEY.encode("ascii"), head)
         self.assertIn(b"hello", body)
         self.assertLess(tls.mock_calls.index(mock.call.do_handshake()),
                         tls.mock_calls.index(mock.call.sendall(writes[0])))
         self.assertEqual((result.http_status, result.json, result.truncated), (201, {"state": "queued"}, False))
         tls.close.assert_called_once_with()
+
+    def test_the_origin_and_proxy_use_their_default_ports(self):
+        runner = harness.load_runner()
+        cases = (
+            ("http://127.0.0.1", True, ("127.0.0.1", 80), b"127.0.0.1", False),
+            ("https://api.example", False, ("api.example", 443), b"api.example", True),
+            ("https://api.example", True, ("proxy.example", 80), b"api.example", True),
+        )
+        for url, with_proxy, destination, authority, secure in cases:
+            with self.subTest(url=url, proxy=with_proxy):
+                env = {"HTTPS_PROXY": "http://proxy.example"} if with_proxy else {}
+                transport = mock.Mock()
+                transport.recv.return_value = b"HTTP/1.1 200 Connection established\r\n\r\n"
+                tls = mock.Mock()
+                context = mock.Mock()
+                context.wrap_socket.return_value = tls
+                target = tls if secure else transport
+                target.makefile.return_value = io.BytesIO(b"HTTP/1.1 204 No Content\r\n\r\n")
+                with mock.patch.object(runner, "_connect_within", return_value=transport) as connect, \
+                        mock.patch.object(runner.ssl, "create_default_context", return_value=context):
+                    result = runner.HTTPExecutor(env, []).request({}, url, "POST", "hello", 0.5)
+
+                self.assertEqual(connect.call_args[0][1:], destination)
+                self.assertEqual(result.http_status, 204)
+                head = target.sendall.call_args_list[0][0][0]
+                self.assertTrue(head.startswith(b"POST / HTTP/1.1\r\n"))
+                self.assertIn(b"\r\nHost: " + authority + b"\r\n", head)
+                if secure:
+                    (handshake_timeout,), _ = tls.settimeout.call_args_list[0]
+                    self.assertGreater(handshake_timeout, 0)
+                    self.assertLessEqual(handshake_timeout, 0.5)
+                if with_proxy and secure:
+                    connect_line = transport.sendall.call_args_list[0][0][0].split(b"\r\n", 1)[0]
+                    self.assertEqual(connect_line, b"CONNECT api.example:443 HTTP/1.1")
 
     def test_no_proxy_and_a_local_server_go_direct(self):
         r = World(self).runner
