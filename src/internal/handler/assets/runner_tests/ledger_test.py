@@ -1656,6 +1656,54 @@ class WindowInFlightTest(Base):
         held.release()
         self.assertEqual(self.deliver(merged, ["next"]).published, ["next"])
 
+    def test_a_batch_examines_events_after_pending_closed_and_locally_closed_entries(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.assertEqual(self.deliver(ledger, ["closed"]).published, ["closed"])
+        self.clock.t += 20
+        ledger.record(["local"], "does-not-fit", "c1")
+        held = ledger.begin([ev("in-flight")], "c1").attempt
+        self.assertIsNotNone(held)
+        self.addCleanup(held.release)
+
+        self.clock.t += 120
+        batch = [ev(eid) for eid in ("in-flight", "closed", "local", "next")]
+        waiting = ledger.begin(batch, "c1")
+        if waiting.attempt is not None:
+            self.addCleanup(waiting.attempt.release)
+        self.assertIsNone(waiting.attempt)
+        self.assertEqual(waiting.pending, ["in-flight", "next"])
+        self.assertEqual(waiting.closed, {"closed": QUEUED})
+        self.assertEqual(waiting.own["local"]["outcome"], "does-not-fit")
+
+    def test_a_retry_of_an_existing_event_does_not_take_a_second_ledger_slot(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        with mock.patch.object(RUNNER, "LEDGER_MAX", 1):
+            self.assertEqual(self.deliver(ledger, ["retry"], outcome=REFUSED).published, ["retry"])
+            retry = ledger.begin([ev("retry")], "c1")
+        self.assertIsNotNone(retry.attempt)
+        self.addCleanup(retry.attempt.release)
+        self.assertEqual(retry.published, ["retry"])
+
+    def test_finishing_a_batch_skips_a_displaced_event_and_records_the_remaining_one(self):
+        orca = addr("orca", "t-1")
+        codex = addr("codex", "th-9")
+        first = self.ledger("mon-a", ident([orca]))
+        second = self.ledger("mon-b", ident([codex]))
+        merged = self.ledger("mon-merged", ident([orca, codex]))
+        self.assertEqual(self.deliver(first, ["shared"], channel="c1").published, ["shared"])
+        self.clock.t += 20
+        batch = second.begin([ev("shared"), ev("unique")], "c2").attempt
+        self.assertIsNotNone(batch)
+        self.addCleanup(batch.release)
+        batch.note_call()
+
+        self.assertEqual(merged.begin([ev("shared")], "c1").closed, {"shared": QUEUED})
+        batch.finish(QUEUED)
+        batch.release()
+        self.assertEqual(merged.outcome_of("shared")[1]["channel"], "c1")
+        outcome, saved = merged.outcome_of("unique")
+        self.assertEqual((outcome, saved["channel"]), (QUEUED, "c2"))
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class UnusableLedgerTest(Base):
