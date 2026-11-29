@@ -881,6 +881,53 @@ class PolledWaitTest(unittest.TestCase):
 
 
 class ProgramIOTest(unittest.TestCase):
+    @unittest.skipUnless(os.name == "posix", "the POSIX process session")
+    def test_a_posix_call_starts_in_its_own_session(self):
+        code = "import os, sys\nsys.exit(0 if os.getsid(0) == os.getpid() else 1)\n"
+        result = RUNNER._run_posix([sys.executable, "-c", code], {}, None, 4)
+        self.assertFalse(result.timed_out)
+        self.assertEqual(result.exit_code, 0)
+
+    @unittest.skipUnless(os.name == "posix", "the POSIX process session")
+    def test_a_posix_timeout_ends_and_reaps_the_program_s_process_group(self):
+        clock = FakeMonotonic(step=0.25)
+        deadline = clock.t + 0.25 + 0.5
+        proc = mock.Mock(pid=120, stdin=None, returncode=None)
+        proc.stdout.fileno.return_value = 10
+        proc.stderr.fileno.return_value = 11
+        killed = []
+
+        def kill_group(group):
+            self.assertEqual(group, proc.pid)
+            killed.append(clock.t)
+
+        def reap():
+            proc.returncode = -9
+            return proc.returncode
+
+        proc.wait.side_effect = reap
+        turns = []
+
+        def select(reading, _writing, _errors, timeout):
+            self.assertIsNotNone(timeout, "the pipe wait must end before the next deadline check")
+            self.assertGreater(timeout, 0)
+            turns.append(clock.t)
+            self.assertLessEqual(len(turns), 6, "the process waited beyond its deadline")
+            return (reading if killed else [], [], [])
+
+        with mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(RUNNER, "_ended_unreaped", lambda child: child.returncode is not None), \
+                mock.patch.object(RUNNER.PosixPlatform, "kill_group", staticmethod(kill_group)), \
+                mock.patch.object(RUNNER.os, "set_blocking"), \
+                mock.patch.object(RUNNER.os, "read", return_value=b""), \
+                mock.patch.object(RUNNER.time, "monotonic", clock), \
+                mock.patch.object(RUNNER.select, "select", select):
+            result = RUNNER._run_posix(["program"], {}, None, 0.5)
+        self.assertTrue(result.timed_out)
+        self.assertIsNone(result.exit_code)
+        self.assertEqual(killed[0], deadline)
+        proc.wait.assert_called_once_with()
+
     def test_the_process_is_resumed_in_its_own_tree(self):
         platform = mock.Mock()
         proc, job = object(), object()
