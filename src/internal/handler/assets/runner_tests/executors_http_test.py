@@ -24,6 +24,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -184,6 +185,51 @@ class RequestFromTheRecordTest(unittest.TestCase):
         mon.page([note(1)])
         self.assertEqual(world.server.requests()[0]["headers"].get("Authorization"), "Bearer " + TOKEN_KEY)
 
+    def test_the_executor_defaults_to_a_text_field_and_get_has_no_payload(self):
+        world = World(self)
+        executor = world.runner.HTTPExecutor(world.env, [])
+        spec = {"keyEnv": ["HOST_KEY"], "bodyFixed": {"source": "fixture"}}
+        url = world.server.url + "/available"
+        executor.request(spec, url, "POST", None, 2)
+        executor.get(spec, url, 2)
+        post, get = world.server.requests()
+
+        post_headers = {name.lower(): value for name, value in post["headers"].items()}
+        get_headers = {name.lower(): value for name, value in get["headers"].items()}
+        self.assertEqual(post_headers["accept"].lower(), "application/json")
+        self.assertEqual(post_headers["content-type"].lower(), "application/json")
+        self.assertEqual(json.loads(post["body"]), {"source": "fixture", "text": ""})
+        self.assertEqual(get["method"], "GET")
+        self.assertFalse(get["body"])
+        self.assertNotIn("content-type", get_headers)
+        self.assertEqual(get_headers["authorization"], "Bearer " + KEY)
+
+    def test_key_validation_refuses_before_the_request_with_a_reason(self):
+        world = World(self)
+        spec = {"keyEnv": ["HOST_KEY", "HOST_TOKEN"]}
+        for env, missing in (({}, True), ({"HOST_KEY": "first\rsecond"}, False)):
+            with self.subTest(missing=missing):
+                executor = world.runner.HTTPExecutor(env, [])
+                with self.assertRaises(world.runner.ExecutorRefusal) as caught:
+                    executor.get(spec, world.server.url + "/available", 2)
+                reason = caught.exception.reason
+                self.assertIsInstance(reason, str)
+                self.assertTrue(reason.strip())
+                if missing:
+                    self.assertIn("HOST_KEY", reason)
+                    self.assertIn("HOST_TOKEN", reason)
+        self.assertEqual(world.server.requests(), [])
+
+    def test_a_key_used_by_the_executor_is_removed_from_the_body(self):
+        world = World(self)
+        executor = world.runner.HTTPExecutor(world.env, [])
+        spec = {"keyEnv": ["HOST_KEY"]}
+        executor.request(spec, world.server.url + "/messages", "POST", "send around " + KEY, 2)
+        (sent,) = world.server.requests()
+        text = json.loads(sent["body"])["text"]
+        self.assertIn("send around ", text)
+        self.assertNotIn(KEY, text)
+
     def test_each_answer_gives_one_outcome(self):
         cases = [("201 queued", {"status": 201, "json": {"state": "queued"}}, "queued"),
                  ("201 sent", {"status": 201, "json": {"state": "sent"}}, "input-written"),
@@ -315,6 +361,23 @@ class BudgetTest(unittest.TestCase):
     could not reach the server is a refusal before send, repeated within the
     budget of INV-8 like any refusal; unknown is never repeated and never
     moves to another channel."""
+
+    def test_a_worker_still_connecting_cannot_extend_the_caller_deadline(self):
+        world = World(self)
+        runner = world.runner
+        executor = runner.HTTPExecutor(world.env, [])
+        worker = mock.Mock()
+        worker.is_alive.return_value = True
+        threads = SimpleNamespace(Thread=mock.Mock(return_value=worker), Lock=threading.Lock)
+        clock = SimpleNamespace(monotonic=lambda: 100)
+        with mock.patch.object(runner, "threading", threads), mock.patch.object(runner, "time", clock):
+            with self.assertRaises(runner.ExecutorRefusal) as caught:
+                executor.get({}, world.server.url + "/available", 0.25)
+        self.assertIsInstance(caught.exception.reason, str)
+        self.assertTrue(caught.exception.reason.strip())
+        self.assertIs(worker.daemon, True)
+        worker.join.assert_called_once_with(0.25)
+        self.assertEqual(world.server.requests(), [])
 
     def test_a_worker_cannot_begin_transmission_after_its_deadline(self):
         runner = harness.load_runner()
@@ -568,6 +631,29 @@ class OutcomeBranchesTest(unittest.TestCase):
         world = World(self)
         world.server.respond([{"status": 201, "json": {"state": "queued", "pad": "x" * (70 * 1024)}}])
         self.assertEqual(self.outcome(world), ([(1, "unknown")], 1))
+
+    def test_the_executor_preserves_distinct_transport_outcomes(self):
+        world = World(self)
+        executor = world.runner.HTTPExecutor(world.env, [])
+        url = world.server.url + "/message"
+        for answer, status, body, timed_out, error, truncated in (
+            ({"timeout": True}, None, None, True, None, False),
+            ({"error": "ConnectionResetError"}, None, None, False, "ConnectionResetError", False),
+            ({"status": 201, "body": b'{"partial":true}', "truncated": True},
+             201, b'{"partial":true}', False, None, True),
+        ):
+            with self.subTest(answer=answer):
+                def send(transfer, *_):
+                    transfer.answer.update(answer)
+
+                with mock.patch.object(executor, "_send", side_effect=send):
+                    result = executor.request({}, url, "POST", "", 2)
+                self.assertEqual(result.http_status, status)
+                self.assertEqual(result.stdout, body)
+                self.assertIs(result.timed_out, timed_out)
+                self.assertEqual(result.error, error)
+                self.assertIs(result.truncated, truncated)
+                self.assertIsNone(result.json)
 
 
 class OneDeadlineTest(unittest.TestCase):
