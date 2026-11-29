@@ -992,6 +992,29 @@ class DeliveryWaitTest(unittest.TestCase):
         sleep.assert_called_once_with(0.25)
 
 
+class TwoStepReceiptTest(unittest.TestCase):
+    def test_a_stop_receipt_checks_the_addressee_before_enter(self):
+        world = World(self, two_channels())
+        runner = world.runner
+        channel = world.reg.channel("A")
+        insert = {"executor": {"argv": ["insert"]},
+                  "outcomes": [{"match": {"exitCode": 0}, "outcome": "input-written"}]}
+        commit = {"executor": {"argv": ["enter"], "timeoutSec": 2},
+                  "outcomes": [{"match": {"exitCode": 0}, "outcome": "turn-started"}]}
+        refused = runner.RefusedBeforeSend("pane unavailable")
+        for final_check, expected in ((None, ["insert", "enter"]), (refused, ["insert"])):
+            with self.subTest(final_check=final_check):
+                executor = mock.Mock(env={})
+                executor.call.return_value = runner.CallResult(0, b"", b"", False)
+                driver = runner.TwoStepDriver(channel, executor, insert, commit)
+                sink = world.monitor(drivers={"A": driver}).sink
+                with mock.patch.object(sink, "check_addressee", side_effect=[None, None, final_check]) as check:
+                    sink.receipt("monitor stopped")
+
+                self.assertEqual(check.call_count, 3)
+                self.assertEqual([args[0]["argv"][0] for args, _ in executor.call.call_args_list], expected)
+
+
 class TwoStepUnstageTest(unittest.TestCase):
     def setUp(self):
         self.runner = harness.load_runner()
