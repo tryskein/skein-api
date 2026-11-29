@@ -316,6 +316,34 @@ class BudgetTest(unittest.TestCase):
     budget of INV-8 like any refusal; unknown is never repeated and never
     moves to another channel."""
 
+    def test_a_worker_cannot_begin_transmission_after_its_deadline(self):
+        runner = harness.load_runner()
+        transfer = runner._Transfer(10.0)
+        with mock.patch.object(runner, "time", mock.Mock(monotonic=lambda: 10.0)):
+            self.assertFalse(transfer.begin_send())
+        self.assertFalse(transfer.cancel())
+
+    def test_a_socket_arriving_after_cancellation_is_closed(self):
+        runner = harness.load_runner()
+        transfer = runner._Transfer(10.0)
+        self.assertFalse(transfer.cancel())
+        late_socket = mock.Mock(spec=socket.socket)
+        self.assertFalse(transfer.hold(late_socket))
+        late_socket.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+        late_socket.close.assert_called_once_with()
+
+    def test_a_failed_connection_hands_a_refusal_reason_back_to_the_caller(self):
+        runner = harness.load_runner()
+        transfer = runner._Transfer(10.0)
+        executor = runner.HTTPExecutor({}, [])
+        failure = runner._NotReached("connection failed")
+        with mock.patch.object(runner, "time", mock.Mock(monotonic=lambda: 0.0)), \
+                mock.patch.object(runner, "_connect_within", side_effect=failure):
+            executor._send(transfer, "http://127.0.0.1", "GET", None, {})
+        self.assertFalse(transfer.sent)
+        self.assertIsInstance(transfer.answer["refused"], str)
+        self.assertTrue(transfer.answer["refused"])
+
     def test_a_request_past_its_timeout_is_unknown_and_its_thread_ends(self):
         world = World(self, [http_channel(timeout=1)])
         # The server takes the request and never answers.

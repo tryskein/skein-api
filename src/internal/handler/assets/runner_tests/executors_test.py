@@ -400,6 +400,15 @@ class ArgvExecutorTest(unittest.TestCase):
             self.call(["chan", "--key", TOKEN], "stdin")
         self.assertEqual(self.prog.calls(), [])
 
+    def test_the_executor_keeps_its_own_copy_of_a_secret_list(self):
+        secrets = [TOKEN]
+        self.executor = RUNNER.ArgvExecutor(self.box.token, self.box.env(), secrets)
+        secrets.clear()
+        with self.assertRaises(RUNNER.ExecutorRefusal) as refused:
+            self.call(["chan", "--key", TOKEN], "stdin")
+        self.assertTrue(refused.exception.reason)
+        self.assertEqual(self.prog.calls(), [])
+
     def test_a_call_past_its_timeout_is_killed(self):
         self.prog.respond([{"hang": True}])
         started = time.monotonic()
@@ -736,6 +745,46 @@ class PolledWaitTest(unittest.TestCase):
         self.assertTrue(box["result"].timed_out)
         self.assertIsNone(box["result"].exit_code)
 
+    def test_a_program_without_its_tree_is_killed_and_reaped_within_the_grace(self):
+        proc = mock.Mock()
+
+        def unreaped(timeout=None):
+            self.assertIsNotNone(timeout)
+            self.assertGreater(timeout, 0)
+            raise RUNNER.subprocess.TimeoutExpired("program", timeout)
+
+        proc.wait.side_effect = unreaped
+        self.assertIsNone(RUNNER._end_tree(proc, None))
+        proc.kill.assert_called_once_with()
+        proc.wait.assert_called_once()
+
+
+class ProgramIOTest(unittest.TestCase):
+    def test_the_process_is_resumed_in_its_own_tree(self):
+        platform = mock.Mock()
+        proc, job = object(), object()
+        platform.tree_make.return_value = job
+        platform.tree_kill.return_value = "termination failed"
+        with mock.patch.object(RUNNER, "current_platform", return_value=platform):
+            tree = RUNNER._ProcessTree(proc)
+            tree.start()
+            tree.kill()
+        self.assertEqual(platform.mock_calls, [
+            mock.call.tree_make(proc), mock.call.tree_start(proc, job), mock.call.tree_kill(proc, job),
+        ])
+        self.assertEqual(tree.failure, "termination failed")
+
+    def test_multiple_reads_form_one_stdout_value(self):
+        pipe = mock.Mock(spec=["read"])
+        pipe.read.side_effect = [b'{"status":', b'"ready"}', b""]
+        reader = RUNNER._Reader(pipe)
+        reader.run()
+        self.assertEqual(reader.data(), b'{"status":"ready"}')
+
+    def test_a_blocked_writer_cannot_keep_the_runner_alive(self):
+        writer = RUNNER._Writer(mock.Mock(), b"event")
+        self.assertTrue(writer.daemon)
+
 
 class ProbeProgramOfThePreflightTest(unittest.TestCase):
     """Round 2 of the wave 11 review, line 9: the probe runs the program the
@@ -789,6 +838,18 @@ class ProbeProgramOfThePreflightTest(unittest.TestCase):
         line, own, decoy = self.preflight(idle_program="no-such-waiter")
         self.assertEqual((line["method"], line["channel"]), ("journal", None))
         self.assertIn("no-such-waiter", line["reason"])
+
+    def test_the_probe_reuses_the_program_checked_for_its_channel(self):
+        runner = RUNNER.SystemProbeRunner()
+        path = os.path.abspath(os.path.join("fixture", "tool"))
+        runner.programs = {"selected": {"tool": path}, "other": {"tool": path + "-other"}}
+        channel = {"id": "selected", "executor": {"type": "argv", "argv": ["tool", "send"]}}
+        probe = {"type": "argv", "argv": ["tool", "status"],
+                 "results": [{"match": {"exitCode": 0}, "result": "available"}]}
+        result = RUNNER.CallResult(0, b"", b"", False)
+        with mock.patch.object(RUNNER, "run_program", return_value=result) as run:
+            self.assertEqual(runner.run(channel, probe, {}), "available")
+        self.assertEqual(run.call_args[0][0], [path, "status"])
 
 
 if __name__ == "__main__":

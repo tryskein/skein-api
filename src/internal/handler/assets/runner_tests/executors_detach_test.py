@@ -485,6 +485,23 @@ class StillRunningSignTest(unittest.TestCase):
         rows = [r for r in ROWS if "stillRunning" not in r["match"]]
         self.assertEqual(RUNNER.classify(rows, still_running=True), ("unknown", {"stillRunning": True}))
 
+class DetachedCallLifecycleTest(unittest.TestCase):
+    def test_a_busy_channel_refuses_with_a_reason(self):
+        calls = RUNNER.DetachedCalls(clock=lambda: 0)
+        calls.reserve("channel")
+        with self.assertRaises(RUNNER.ExecutorRefusal) as refused:
+            calls.reserve("channel")
+        self.assertIsInstance(refused.exception.reason, str)
+        self.assertTrue(refused.exception.reason)
+
+    def test_the_monitor_cannot_leave_a_call_running_after_close(self):
+        calls = RUNNER.DetachedCalls(clock=lambda: 0)
+        calls.reserve("channel")
+        calls.close()
+        with mock.patch.object(calls, "_watch_call") as watch:
+            self.assertFalse(calls.leave("channel", 10))
+        watch.assert_not_called()
+
 
 if __name__ == "__main__":
     unittest.main()
