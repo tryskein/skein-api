@@ -681,6 +681,72 @@ class OutcomeBranchesTest(unittest.TestCase):
         self.assertEqual(world.server.requests(), [])
 
 
+class ResponseBoundaryTest(unittest.TestCase):
+    def setUp(self):
+        self.runner = harness.load_runner()
+        self.executor = self.runner.HTTPExecutor({}, [])
+        self.url = "http://127.0.0.1/message"
+        self.socket = mock.Mock()
+        self.response = mock.Mock(status=201)
+        self.now = 10.0
+        patches = (
+            mock.patch.object(self.runner, "_connect_within", return_value=self.socket),
+            mock.patch.object(self.runner.http.client, "HTTPResponse", return_value=self.response),
+            mock.patch.object(self.runner, "time", SimpleNamespace(monotonic=lambda: self.now)),
+        )
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_response_reads_at_most_one_byte_past_the_output_cap(self):
+        cap = self.runner.OUTPUT_CAP_BYTES
+        for size in (cap - 1, cap, cap + 4):
+            with self.subTest(size=size):
+                raw = (b"a" * (cap - 1) + b"bcdef")[:size]
+                source = io.BytesIO(raw)
+                self.response.read.side_effect = source.read
+                result = self.executor.request({}, self.url, "POST", "", 0.5)
+                self.assertEqual((result.http_status, result.stdout), (201, raw[:cap]))
+                self.assertIs(result.truncated, size > cap)
+                self.assertEqual(source.tell(), min(size, cap + 1))
+
+    def test_a_body_read_uses_the_remaining_deadline(self):
+        for elapsed in (0.25, 0.5):
+            with self.subTest(elapsed=elapsed):
+                self.now = 10.0
+                self.response.read.reset_mock()
+                self.response.read.return_value = b""
+                self.response.begin.side_effect = lambda: setattr(self, "now", 10.0 + elapsed)
+                transfer = self.runner._Transfer(self.now + 0.5)
+                self.executor._send(transfer, self.url, "POST", b"{}", {})
+                self.assertTrue(transfer.sent)
+                if elapsed == 0.5:
+                    self.assertIn("timeout", transfer.answer)
+                    self.response.read.assert_not_called()
+                else:
+                    self.assertEqual(transfer.answer["status"], 201)
+                    self.socket.settimeout.assert_called_with(0.25)
+
+    def test_a_broken_body_read_after_cancel_is_a_timeout(self):
+        for cancelled in (False, True):
+            with self.subTest(cancelled=cancelled):
+                transfer = self.runner._Transfer(self.now + 0.5)
+
+                def interrupted(_):
+                    if cancelled:
+                        self.assertTrue(transfer.cancel())
+                    raise ConnectionResetError()
+
+                self.response.read.side_effect = interrupted
+                self.executor._send(transfer, self.url, "POST", b"{}", {})
+                if cancelled:
+                    self.assertIn("timeout", transfer.answer)
+                    self.assertNotIn("error", transfer.answer)
+                else:
+                    self.assertEqual(transfer.answer["error"], "ConnectionResetError")
+                    self.assertNotIn("timeout", transfer.answer)
+
+
 class OneDeadlineTest(unittest.TestCase):
     """Warnings 4-6 of the wave 12 review, round 2: one deadline bounds the
     name lookup, the connection, the TLS handshake, the request and every
