@@ -737,6 +737,9 @@ class DeadOwnerTest(Base):
                     self.assertEqual((recovered["monitor"], recovered["channel"]), ("mon-live", "orca"))
                     self.assertIs(recovered["recovered"], True)
                     self.assertEqual(recovered["at"], self.clock.t)
+                    self.clock.t += 24 * 3600 - 0.5
+                    other.record(["later"], "own-echo")
+                    self.assertEqual(other.outcome_of("e1")[0], UNKNOWN)
                 else:
                     self.assertEqual(first.recovered, [])
                     self.assertEqual(first.closed, {"e1": QUEUED})
