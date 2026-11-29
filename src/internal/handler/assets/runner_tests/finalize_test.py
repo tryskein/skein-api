@@ -343,11 +343,14 @@ class EndUnderLockTest(unittest.TestCase):
     def test_a_close_keeps_the_summary_in_the_receipt_and_journal(self):
         summary = {"undelivered": 43, "unknown": 61, "inputWithoutReceipt": 17, "doesNotFit": 52}
         self.end(self.r.Stop("root_closed", detail=summary, delete_token=True), sink=self.mon.sink)
-        self.assertEqual(self.mon.lines()[-1]["summary"], summary)
+        saved = self.mon.lines()[-1]
+        self.assertEqual(saved["summary"], summary)
         (receipt,) = self.world.prog("chan-a").calls()
         for count in summary.values():
             self.assertIn(str(count), receipt["stdin"])
             self.assertIn(str(count), self.lines[-1]["action"])
+            self.assertIn(str(count), saved["action"])
+        self.assertIn('skein_get_monitor_script(id="%s"' % ISSUE, receipt["stdin"])
 
     def test_a_receipt_call_keeps_within_the_idle_window(self):
         # Review finding 23 of wave 7 (INV-8: the receipt goes within the
@@ -437,6 +440,8 @@ class EndUnderLockTest(unittest.TestCase):
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
         self.assertFalse(os.path.exists(mon.token))
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "addressee-gone"), (2, "addressee-gone")])
+        (waiting,) = [line for line in mon.lines() if line.get("notificationId") == 2]
+        self.assertEqual((waiting["method"], waiting["reason"]), ("detached", "addressee_gone"))
         second = world.monitor("tok-b")
         world.clock.t += 60
         second.page([note(1), note(2)])
@@ -544,6 +549,7 @@ class JournalOutageThenStopTest(unittest.TestCase):
         world = World(self, [chan("A", "chan-a", limit=limit), chan("B", "chan-b")])
         mon = world.monitor()
         page = {"notifications": [note(1), note(2)], "cursor": {"ts": "2026-01-01T00:00:09Z", "id": 9}}
+        world.runner.save_page_outcomes(mon.token, CURSOR, {"3": "queued"}, set(), {"3"})
         server = server_answering(self, [200, 401], page=page)
         executor = world.runner.Executor()
         self.addCleanup(executor.stop)
@@ -553,6 +559,10 @@ class JournalOutageThenStopTest(unittest.TestCase):
             with self.assertRaises(world.runner.Stop) as ctx:
                 world.runner.work(executor, server.url(), TOKEN, ISSUE, "", mon.token, sink=mon.sink)
         self.assertEqual(ctx.exception.reason, "token_expired")
+        outcomes, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
+        self.assertEqual(outcomes, {"1": "queued", "2": "access-lost", "3": "queued"})
+        self.assertEqual(journaled, set())
+        self.assertEqual(world.runner.load_page_redacted(mon.token, CURSOR), {"1", "2", "3"})
         # Event 1 went to the channel; event 2 waited.
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
         world.runner.ledger_tails_at_start(world.env)
