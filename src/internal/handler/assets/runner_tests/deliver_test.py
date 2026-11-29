@@ -272,6 +272,19 @@ class ClassificationAndBudgetTest(unittest.TestCase):
                 self.assertEqual(world.prog("chan-b").calls(), [])
                 self.assertEqual([d[:3] for d in mon.deliveries()], [(1, outcome, "A")])
 
+    def test_invalid_notifications_do_not_stop_or_join_the_delivery(self):
+        world = World(self, two_channels())
+        mon = world.monitor(fallbacks=())
+        missing = note(3, preview="missing id")
+        del missing["id"]
+        with self.bound_attempts(mon):
+            mon.page(["not an event", missing, dict(note(4), id=None), note(1)])
+
+        (call,) = world.prog("chan-a").calls()
+        self.assertIn('"c1"', call["stdin"])
+        self.assertNotIn("missing id", call["stdin"])
+        self.assertEqual([entry[:3] for entry in mon.deliveries()], [(1, "queued", "A")])
+
     def test_refusals_follow_the_schedule_then_the_next_channel(self):
         world = World(self, two_channels())
         world.prog("chan-a").respond([REFUSE])
