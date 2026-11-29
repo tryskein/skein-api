@@ -24,6 +24,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -1286,19 +1287,44 @@ class TailTest(Base):
         self.assertEqual(self.journal_ids(), ["line-0", "line-1", "line-summary"])
         self.assertEqual(self.tails(), [])
 
-    def test_a_repeat_after_two_rotations_writes_no_line_twice(self):
+    def test_a_repeat_skips_missing_rotations_and_ignores_files_outside_retention(self):
         # Review finding 18 of wave 7: the journal keeps 5 files (P-12, the
         # journal); an earlier append may have rotated it more than once.
         lines = self.lines()
         RUNNER.defer_lines(self.journal.path, lines, self.env)
         os.makedirs(os.path.dirname(self.journal.path), 0o700, exist_ok=True)
-        for suffix, text in ((".2", lines[0]), (".1", lines[1]), ("", "")):
+        for suffix, text in ((".4", lines[0]), (".2", lines[1]), (".0", lines[2]), ("", "")):
             # Private, as the journal keeps its files.
             fd = os.open(self.journal.path + suffix, os.O_WRONLY | os.O_CREAT, 0o600)
             os.write(fd, (text + "\n" if text else "").encode("utf-8"))
             os.close(fd)
         RUNNER.append_tails(self.env)
         self.assertEqual(self.journal_ids(), ["line-summary"])
+
+    def test_a_corrupt_deferred_tail_is_retained_without_writing_a_journal(self):
+        RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
+        (name,) = self.tails()
+        path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.TAILS_DIR_NAME, name)
+        for doc in ([], {"journal": None, "lines": self.lines()},
+                    {"journal": self.journal.path, "lines": "not a list"}):
+            with self.subTest(document=doc):
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(doc, fh)
+                self.assertEqual(RUNNER.append_tails(self.env), 0)
+                self.assertFalse(os.path.exists(self.journal.path))
+                self.assertEqual(self.tails(), [name])
+
+    def test_a_windows_journal_uses_the_checked_platform_read(self):
+        platform = mock.Mock()
+        refusal = RUNNER.PlatformRefusal("foreign_owner", self.journal.path)
+        platform.read_own_file.side_effect = (b"checked journal", refusal)
+        with mock.patch.object(RUNNER, "os", types.SimpleNamespace(name="nt")), \
+                mock.patch.object(RUNNER, "current_platform", return_value=platform):
+            self.assertEqual(RUNNER._read_journal_file(self.journal.path), b"checked journal")
+            with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                RUNNER._read_journal_file(self.journal.path)
+        self.assertIs(failure.exception, refusal)
+        self.assertEqual(platform.read_own_file.call_args_list, [mock.call(self.journal.path)] * 2)
 
     def test_a_tail_line_over_the_line_limit_is_not_written(self):
         # Review finding 38 of wave 7: the journal's limit of one line holds
@@ -1408,6 +1434,17 @@ class TailTest(Base):
         with mock.patch.object(RUNNER, "append_tails") as append:
             timer.maybe()
             self.clock.t += 2
+            timer.maybe()
+            append.assert_called_once_with(self.env)
+            self.clock.t += 1
+            timer.maybe()
+        self.assertEqual(append.call_args_list, [mock.call(self.env), mock.call(self.env)])
+
+    def test_the_default_tail_interval_blocks_early_retries_after_a_refusal(self):
+        timer = RUNNER.TailTimer(self.env, clock=self.clock)
+        with mock.patch.object(RUNNER, "append_tails", side_effect=[RUNNER.LedgerUnavailable("refused"), 1]) as append:
+            timer.maybe()
+            self.clock.t += RUNNER.TAILS_EVERY_SEC - 1
             timer.maybe()
             append.assert_called_once_with(self.env)
             self.clock.t += 1
