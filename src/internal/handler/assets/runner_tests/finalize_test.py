@@ -77,6 +77,12 @@ class AccessBoundaryTest(unittest.TestCase):
                 self.assertEqual(world.prog("chan-b").calls(), [])
                 self.assertEqual(mon.deliveries(), [(1, "access-lost", None, False),
                                                     (2, "access-lost", None, False)])
+                self.assertTrue(server.requests)
+                self.assertTrue(all(query.get("since_id") == [str(CURSOR["id"])] for query in server.requests))
+                self.assertEqual(world.runner.load_page_outcomes(mon.token, CURSOR)[0],
+                                 {"1": "access-lost", "2": "access-lost"})
+                self.assertEqual([row["reason"] for row in mon.lines() if row.get("event") == "delivery"],
+                                 [reason, reason])
 
     def test_the_age_of_the_last_successful_poll(self):
         world = World(self, [chan("A", "chan-a")])
@@ -435,8 +441,10 @@ class EndUnderLockTest(unittest.TestCase):
             mon.page([note(1), note(2), note(3)])
         stop = ctx.exception
         self.assertEqual((stop.reason, stop.delete_token), ("addressee_gone", True))
-        _, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
+        outcomes, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
+        self.assertEqual(outcomes, {str(i): "addressee-gone" for i in (1, 2, 3)})
         self.assertIn("2", journaled)
+        mon.sink.end_open_page("token_expired")
         world.runner.finish_client(stop, ISSUE, mon.token, sink=mon.sink, write=self.lines.append)
         lock.release()
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
@@ -657,18 +665,21 @@ class JournalOutageThenStopTest(unittest.TestCase):
             if program == "insert":
                 world.clock.t += 2   # the poll before Enter answers 401
         mon.spy.after = after
+        world.runner.save_page_outcomes(mon.token, CURSOR, {"8": "queued", "9": "queued"}, {"8", "9"})
         outage = world.runner.JournalUnavailable("write_failed", mon.journal.path)
         with mock.patch.object(mon.journal, "delivery", side_effect=outage):
             # Review round 3 of wave 7, row 21: the stop by lost access wins
             # although the journal refuses the outcome's line; the line goes
             # to the deferred tail with the stop.
             with self.assertRaises(world.runner.Stop) as caught:
-                mon.page([note(1)])
+                mon.page([note(1), note(8), None, {}])
         self.assertEqual(caught.exception.reason, "token_expired")
         self.assertEqual(enter.calls(), [])
         # The journal is back: the deferred tail brings the line, without
         # the preview.
         world.runner.append_tails(world.env)
+        self.assertEqual(mon.deliveries(), [(1, "unknown", None, False)])
+        mon.sink.end_open_page("token_expired")
         self.assertEqual(mon.deliveries(), [(1, "unknown", None, False)])
 
 
