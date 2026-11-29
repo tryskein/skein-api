@@ -143,6 +143,55 @@ class WorkingStartFailureTest(unittest.TestCase):
         platform.acquire_runner_lock.assert_called_once_with(held.token_file, 0, env)
         self.assertIsNone(held.lock)
 
+    def test_foreground_keeps_the_issue_and_state_directory_through_start_and_stop(self):
+        with tempfile.TemporaryDirectory(prefix="skein-foreground-") as root:
+            token_file = os.path.join(root, "token")
+            env = {"HOME": root, "XDG_STATE_HOME": os.path.join(root, "foreground-state")}
+            doc = {"preflightId": 7, "method": "exit-on-event", "record": "exiter"}
+            held = mock.Mock(token="skm_" + "S" * 43, doc=doc, full=False, lock=object(),
+                             line={"event": "monitor_started", "preflightId": 7})
+            with mock.patch.dict(os.environ, HOME=root, XDG_STATE_HOME=os.path.join(root, "other-state")), \
+                    mock.patch.object(RUNNER, "_stopping", False), \
+                    mock.patch.object(RUNNER, "Executor"), mock.patch.object(RUNNER, "DETACHED_CALLS"), \
+                    mock.patch.object(RUNNER, "write_stdout"), \
+                    mock.patch.object(RUNNER, "cycle_stop_lines", wraps=RUNNER.cycle_stop_lines) as stop_lines, \
+                    mock.patch.object(RUNNER, "finish_client", return_value=23) as finish:
+                stopped = RUNNER.Stop("token_expired")
+                with mock.patch.object(RUNNER, "run_stream_loop", side_effect=stopped) as stream:
+                    self.assertEqual(RUNNER._run_foreground(held, token_file, ISSUE, env, {}, doc), 23)
+
+            (_, _, _, issue, _, token, used_doc, output), options = stream.call_args
+            self.assertEqual((issue, token, used_doc, options), (ISSUE, token_file, doc, {"env": env}))
+            self.assertEqual(output.issue, ISSUE)
+            self.assertEqual(output.journal.path, RUNNER.journal_path(token_file, env))
+            stop_lines.assert_called_once_with(ISSUE, 7)
+            held.started.assert_called_once_with(output.journal)
+            held.failed.assert_called_once_with(stopped, output.journal)
+            finish.assert_called_once_with(stopped, ISSUE, token_file, write=output.stop_line, preflight=7)
+
+    def test_foreground_refusal_before_start_has_no_journal_and_keeps_the_issue(self):
+        held = mock.Mock(lock=None, doc=None)
+        held.begin.side_effect = RUNNER.ConfigInvalid("fixture", "choose a usable setting")
+        token_file = "/fixture/token"
+        with mock.patch.object(RUNNER, "_stopping", False), \
+                mock.patch.object(RUNNER, "Executor"), mock.patch.object(RUNNER, "DETACHED_CALLS"), \
+                mock.patch.object(RUNNER, "finish", return_value=23) as finish:
+            self.assertEqual(RUNNER._run_foreground(held, token_file, ISSUE, {}, {}, {}), 23)
+        (outcome, issue, token), _ = finish.call_args
+        self.assertEqual((outcome.reason, issue, token), ("config_invalid", ISSUE, token_file))
+        self.assertIn("fixture", outcome.detail)
+        held.started.assert_not_called()
+        held.failed.assert_called_once_with(outcome, None)
+
+    def test_a_misconfigured_client_with_no_environment_has_empty_stop_context(self):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(RUNNER, "_stopping", False), \
+                mock.patch.object(RUNNER, "unowned_lock", return_value=None), \
+                mock.patch.object(RUNNER, "finish", return_value=23) as finish:
+            self.assertEqual(RUNNER.run_client(), 23)
+        (outcome, issue, token_file), _ = finish.call_args
+        self.assertEqual((outcome.reason, issue, token_file), ("misconfigured", "", ""))
+
 
 def wait_until(pred, sec=30):
     deadline = time.monotonic() + sec
