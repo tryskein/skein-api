@@ -417,6 +417,9 @@ class EndUnderLockTest(unittest.TestCase):
         self.assertEqual(len(self.world.prog("chan-a").calls()), 1)
         last = self.mon.lines()[-1]
         self.assertEqual((last["event"], last["reason"]), ("paused", "stopped"))
+        self.assertEqual(last["action"], self.lines[-1]["action"])
+        self.assertIn(ISSUE, last["action"])
+        self.assertRegex(last["action"], r"\b3\b")
         self.assertTrue(os.path.exists(self.mon.token))
 
     def test_addressee_gone_closes_for_the_addressee_without_a_receipt(self):
@@ -480,7 +483,7 @@ class StoredFinalizationTest(unittest.TestCase):
                     "version": runner.PREFLIGHT_VERSION, "preflightId": 3, "method": method,
                 })
                 if method == "exit-on-event":
-                    runner.save_remainder(mon.token, CURSOR, [note(event_id)], CURSOR, False)
+                    runner.save_remainder(mon.token, CURSOR, [note(event_id, session=TOKEN)], CURSOR, False)
                 else:
                     runner.save_page_outcomes(mon.token, CURSOR, {"2": status, "3": "queued"}, {"3"})
 
@@ -488,11 +491,14 @@ class StoredFinalizationTest(unittest.TestCase):
 
                 (row,) = mon.lines()
                 self.assertEqual(row["event"], "delivery")
+                self.assertEqual(row["issue"], ISSUE)
                 self.assertEqual(str(row["notificationId"]), str(event_id))
                 self.assertEqual(row["status"], status)
                 self.assertEqual(row["method"], method)
                 self.assertEqual(row["reason"], "visibility_lost")
                 self.assertNotIn("bodyPreview", row)
+                if method == "exit-on-event":
+                    self.assertNotIn(TOKEN, row["actorSessionId"])
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX runner")
@@ -553,6 +559,13 @@ class JournalOutageThenStopTest(unittest.TestCase):
         tail = [l for l in mon.lines() if l.get("lineId")]
         self.assertEqual([(l["event"], l.get("notificationId"), l.get("status")) for l in tail],
                          [("delivery", 2, "access-lost"), ("delivery", 1, "queued"), ("summary", None, None)])
+        for row in tail[:2]:
+            self.assertEqual(row["method"], "detached")
+            self.assertEqual(row["reason"], "token_expired")
+            for field in ("channel", "addressee", "channelAnswer"):
+                self.assertIsNone(row[field])
+        self.assertEqual((tail[-1]["summary"], tail[-1]["reason"], tail[-1]["events"]),
+                         ("stopped_journal_unavailable", "token_expired", 2))
         self.assertFalse([l for l in tail if "bodyPreview" in l], "a line after the loss of access has the preview")
 
     def test_a_line_written_after_the_journal_is_back_keeps_the_dropped_preview(self):
