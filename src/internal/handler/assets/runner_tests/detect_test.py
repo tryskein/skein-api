@@ -202,6 +202,29 @@ class HostDetectionTest(unittest.TestCase):
                 choice = RUNNER.choose(ctx)
                 self.assertEqual((choice.method, choice.channel), want)
 
+    def test_host_messages_follow_matching_environments_and_are_reported_once(self):
+        environments = [
+            {"id": "needs-both", "name": "Missing host", "hostMessage": "cannot-wake",
+             "detect": {"env": [{"name": "HOST_ONE"}, {"name": "HOST_MISSING"}]}},
+            {"id": "one", "name": "Named host", "hostMessage": "cannot-wake",
+             "detect": {"env": [{"name": "HOST_ONE"}]}},
+            {"id": "another-alias", "name": "Named host", "hostMessage": "cannot-wake",
+             "detect": {"env": [{"name": "HOST_ALIAS"}]}},
+            {"id": "without-message", "detect": {"env": [{"name": "HOST_ONE"}]}},
+            {"id": "unsupported-host", "hostMessage": "unsupported",
+             "detect": {"env": [{"name": "HOST_ONE"}]}},
+        ]
+        ctx = context({"HOST_ONE": "one", "HOST_ALIAS": "alias"})
+        ctx.registry = RUNNER.Registry(dict(REGISTRY, environments=environments))
+
+        first, second = ctx.detector.host_messages(ctx)
+
+        self.assertEqual(first.partition(": ")[0], "host_cannot_wake")
+        self.assertIn("Named host", first)
+        self.assertIn("own method", first)
+        self.assertEqual(second.partition(": ")[0], "host_unsupported")
+        self.assertIn("unsupported-host", second)
+
     def test_order_of_hosts(self):
         ctx = context(dict(ZAVOD_SELF, HOST_A_ID="a-1", ZAVOD_AGENT_ENGINE_ID="kimi", TERM_X_HANDLE="t-1"))
         ctx.registry = RUNNER.Registry(dict(REGISTRY, channels=list(reversed(REGISTRY["channels"]))))
@@ -257,6 +280,13 @@ class BlindOrderTest(unittest.TestCase):
         self.assertTrue(binding.descendant)
         self.assertFalse(detector.in_multiplexer(ctx))
         self.assertIn("pane process is missing", detector.blind_causes(ctx)[0])
+
+    def test_an_unconfirmed_binding_without_a_reason_still_names_its_channel(self):
+        ctx = context({}, bindings={"mux-1": (False, True, 1), "mux-2": (True, True, 2)})
+        (reason,) = ctx.detector.blind_causes(ctx)
+        channel_id, _, detail = reason.partition(": ")
+        self.assertEqual(channel_id, "mux-1")
+        self.assertIn("pane", detail.lower())
 
     def test_nearest_multiplexer_first_and_emulators_skipped(self):
         bindings = {"mux-1": (True, True, 3), "mux-2": (True, True, 2), "emu-1": (True, False, None)}
