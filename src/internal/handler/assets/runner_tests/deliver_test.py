@@ -1348,11 +1348,12 @@ class CursorResetTest(unittest.TestCase):
     def test_cursor_reset_in_a_detached_monitor(self):
         world = World(self, two_channels())
         mon = world.monitor()
+        rejected_cursor = {"ts": "2026-01-01T00:00:05Z", "id": 5}
 
         def respond(h, qs):
             n = len(h.server.requests)
             if n == 1:
-                h.send_json(200, {"notifications": [], "cursor": {"ts": "2026-01-01T00:00:05Z", "id": 5}})
+                h.send_json(200, {"notifications": [], "cursor": rejected_cursor})
             elif n == 2:
                 h.send_json(400, {"error": "invalid_cursor"})
             else:
@@ -1367,6 +1368,7 @@ class CursorResetTest(unittest.TestCase):
         self.assertEqual(len(mon.degraded("cursor_reset")), 1)
         summaries = [l for l in mon.lines() if l.get("event") == "summary"]
         self.assertEqual([s["summary"] for s in summaries], ["cursor_reset"])
+        self.assertEqual(summaries[0]["cursor"], rejected_cursor)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
