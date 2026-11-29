@@ -216,6 +216,30 @@ class AtomicWriteTest(unittest.TestCase):
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         self.assertEqual(os.listdir(directory), ["state.json"])
 
+    def test_write_keeps_the_old_state_when_the_temporary_name_is_already_in_use(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            path = os.path.join(directory, "state.json")
+            PLATFORM.atomic_write(path, b"old")
+            original_open = os.open
+            existing = []
+
+            def open_with_collision(name, flags, mode=0o777, *, dir_fd=None):
+                if dir_fd is not None and flags & os.O_CREAT:
+                    existing.append(os.path.join(directory, name))
+                    fd = original_open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=dir_fd)
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(b"other writer")
+                return original_open(name, flags, mode, dir_fd=dir_fd)
+
+            with mock.patch.object(RUNNER.os, "open", open_with_collision):
+                with self.assertRaises(FileExistsError):
+                    PLATFORM.atomic_write(path, b"new")
+            (collision,) = existing
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), b"old")
+            with open(collision, "rb") as fh:
+                self.assertEqual(fh.read(), b"other writer")
+
     def test_checked_write_refuses_a_directory_whose_mode_changed(self):
         with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
             path = os.path.join(directory, "state.json")
