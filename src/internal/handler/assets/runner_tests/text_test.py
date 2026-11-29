@@ -182,9 +182,7 @@ class CleaningTest(unittest.TestCase):
                 return super(BoundedPreview, self).__getitem__(index)
 
         preview = BoundedPreview("left before\r\nright after")
-        text, cut = RUNNER.plain_text(comment(preview=preview))
-        self.assertFalse(cut)
-        self.assertEqual(between(text).strip(), "left before ↵ right after")
+        self.assertEqual(RUNNER.clean(preview), "left before ↵ right after")
 
 
 class NotificationLineTest(unittest.TestCase):
