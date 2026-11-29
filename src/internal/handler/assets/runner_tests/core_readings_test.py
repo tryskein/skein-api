@@ -324,6 +324,23 @@ class ProgramFromVariableTest(unittest.TestCase):
         cause = RUNNER._missing_programs_cause("host", ["host", "{env:HOST_CLI}"], {"PATH": self.root})
         self.assertIn("HOST_CLI not set", cause)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX paths")
+    def test_a_probe_honors_the_checked_programs_and_can_find_its_own_helper(self):
+        env = {"PATH": self.root}
+        channel = {"executor": {"argv": ["host-cli"]}}
+        self.assertEqual(RUNNER._probe_program(channel, ["host-cli", "status"], env,
+                                              programs={"host-cli": self.program}),
+                         [self.program, "status"])
+        with self.assertRaises(RUNNER.ProbeError) as caught:
+            RUNNER._probe_program(channel, ["host-cli", "status"], env, programs={})
+        self.assertIn("host-cli", str(caught.exception))
+        channel["executor"]["argv"] = ["agent-cli"]
+        self.assertEqual(RUNNER._probe_program(channel, ["host-cli", "status"], env, programs={}),
+                         [self.program, "status"])
+        with self.assertRaises(RUNNER.ProbeError) as caught:
+            RUNNER._probe_program(channel, ["absent-cli", "status"], env, programs={})
+        self.assertIn("absent-cli", str(caught.exception))
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX probe executor")
 class CaptureAtPreflightTest(unittest.TestCase):

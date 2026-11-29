@@ -793,6 +793,27 @@ class ProxyTest(unittest.TestCase):
         result = world.runner.HTTPExecutor(env, []).call(http_channel()["executor"], "hello", 2)
         self.assertEqual(result.http_status, 201)
 
+    def test_the_bypass_matches_the_request_port_and_accepts_uppercase_names(self):
+        runner = harness.load_runner()
+        env = {"HTTPS_PROXY": "proxy.example:3128", "NO_PROXY": "api.host.test:443, api.host.test:8443"}
+        for url, bypassed in (("https://api.host.test", True), ("https://api.host.test:8443", True),
+                              ("https://api.host.test:9443", False), ("https://other.host.test", False)):
+            with self.subTest(url=url):
+                proxy = runner._proxy_for(runner.urllib.parse.urlsplit(url), env)
+                if bypassed:
+                    self.assertIsNone(proxy)
+                else:
+                    self.assertEqual((proxy.scheme, proxy.hostname, proxy.port), ("http", "proxy.example", 3128))
+
+    def test_an_unsupported_proxy_is_refused_with_its_scheme_in_the_reason(self):
+        runner = harness.load_runner()
+        target = runner.urllib.parse.urlsplit("https://api.host.test")
+        for proxy, hint in (("socks5://proxy.example", "socks5"), ("http:///no-host", "http")):
+            with self.subTest(proxy=proxy):
+                with self.assertRaises(runner._NotReached) as caught:
+                    runner._proxy_for(target, {"https_proxy": proxy})
+                self.assertIn(hint, str(caught.exception).lower())
+
 
 if __name__ == "__main__":
     unittest.main()
