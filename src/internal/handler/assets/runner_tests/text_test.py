@@ -135,10 +135,11 @@ class CleaningTest(unittest.TestCase):
                ' Привет 😀')
 
     def test_hostile_preview_is_one_line_within_the_boundaries(self):
-        text, _ = RUNNER.plain_text(comment(preview=self.HOSTILE, actor={"username": "eve\nroot"}))
+        text, _ = RUNNER.plain_text(comment(preview=self.HOSTILE, actor={"username": "Ева\nroot"}))
         for ch in ("\r", "\n", "\x1b", "\x07", "\x9b", "\u202e", "\u2028"):
             self.assertNotIn(ch, text)
         self.assertTrue(text.startswith(LABEL))
+        self.assertIn('by "Ева ↵ root"', text)
         self.assertEqual(text.count("SKEIN-DATA>>>"), 1, text)
         inner = between(text)
         self.assertNotIn(RUNNER.DATA_CLOSE, inner)
@@ -170,6 +171,14 @@ class CleaningTest(unittest.TestCase):
         crlf = between(RUNNER.plain_text(comment(preview="Prefix X\r\nSuffix X"))[0])
         self.assertEqual(crlf, lf)
         self.assertEqual(crlf, " Prefix X ↵ Suffix X ")
+
+    def test_cleaning_preserves_visible_characters_at_control_boundaries(self):
+        self.assertEqual(RUNNER.clean(None), "")
+        self.assertEqual(RUNNER.clean("aX\x1bbX"), "aX�bX")
+        cleaned = RUNNER.clean("a>>>b<<<c")
+        self.assertEqual(cleaned.replace(" ", ""), "a>>>b<<<c")
+        self.assertNotIn(">>>", cleaned)
+        self.assertNotIn("<<<", cleaned)
 
     def test_preview_cleaning_finishes_after_a_crlf_inside_the_text(self):
         class BoundedPreview(str):
