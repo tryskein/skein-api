@@ -434,6 +434,19 @@ class StaleResultTest(unittest.TestCase):
         self.assertEqual(box.journal_lines(), [], "the journal got lines of a refused start")
         self.assertTrue(os.path.exists(box.token), "the token was not kept")
 
+    def test_a_windows_journal_refusal_names_the_state_directory_setting(self):
+        parent = r"C:\Users\fixture\AppData\Local"
+        path = parent + r"\skein-monitor"
+        refusal = RUNNER.DirectoryCreateRefusal(path, OSError(5, "fixture access denied"), parent)
+        unavailable = RUNNER.JournalUnavailable(refusal.reason, refusal.path, refusal)
+        with mock.patch.object(RUNNER, "actual_platform", return_value="windows"), \
+                mock.patch.object(RUNNER, "probe_journal_dir", side_effect=unavailable):
+            with self.assertRaises(RUNNER.ConfigInvalid) as config:
+                RUNNER.require_journal_dir({})
+        self.assertEqual(config.exception.variable, path)
+        self.assertIn("fixture access denied", config.exception.detail)
+        self.assertRegex(config.exception.detail, r"(?i)\bLOCALAPPDATA\b")
+
     @harness.subprocess_runner
     def test_a_result_replaced_before_the_child_holds_the_lock(self):
         box = Box(self)
