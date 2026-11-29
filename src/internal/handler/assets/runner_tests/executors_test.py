@@ -740,7 +740,14 @@ class PolledWaitTest(unittest.TestCase):
             "sys.stderr.buffer.write(b'e' * 8192)\n"
             "sys.exit(7 if len(data) == 12800 and os.getsid(0) == os.getpid() else 8)\n"
         )
-        with mock.patch.object(RUNNER, "OUTPUT_CAP_BYTES", cap):
+        write = os.write
+
+        def write_nonblocking(fd, data):
+            self.assertFalse(os.get_blocking(fd), "the call could wait forever for the child to read")
+            return write(fd, data)
+
+        with mock.patch.object(RUNNER, "OUTPUT_CAP_BYTES", cap), \
+                mock.patch.object(RUNNER.os, "write", write_nonblocking):
             result = RUNNER._run_polled([sys.executable, "-c", code], {"SKEIN_TEST_MARKER": "child:"},
                                         payload, 4)
         self.assertFalse(result.timed_out)
@@ -761,12 +768,26 @@ class PolledWaitTest(unittest.TestCase):
             "try:\n"
             "    os.fstat(int(sys.argv[1]))\n"
             "except OSError:\n"
+            "    sys.stdout.write('{\"ready\": true}')\n"
             "    sys.exit(0 if sys.stdin.buffer.read() == b'' else 1)\n"
             "sys.exit(2)\n"
         )
         result = RUNNER._run_polled([sys.executable, "-c", code, str(read_fd)], {}, None, 4)
         self.assertFalse(result.timed_out)
         self.assertEqual(result.exit_code, 0)
+        self.assertEqual(result.json, {"ready": True})
+        self.assertFalse(result.truncated)
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "non-blocking pipes of POSIX")
+    def test_the_polled_call_reads_stderr_after_the_child_closes_its_input(self):
+        code = "import os,sys\nos.close(0)\nsys.stderr.buffer.write(b'e' * 1500)\n"
+        with mock.patch.object(RUNNER, "OUTPUT_CAP_BYTES", 1024):
+            result = RUNNER._run_polled([sys.executable, "-c", code], {}, b"message" * 5000, 4)
+        self.assertFalse(result.timed_out)
+        self.assertEqual(result.exit_code, 0)
+        self.assertEqual(result.stderr, b"e" * 1024)
+        self.assertTrue(result.stderr_truncated)
+        self.assertIsNone(result.sign_stderr)
 
     def test_a_polled_call_reports_why_its_program_cannot_start(self):
         refused = FileNotFoundError(errno.ENOENT, "executable fixture not found")
@@ -774,6 +795,34 @@ class PolledWaitTest(unittest.TestCase):
             with self.assertRaises(RUNNER.ExecutorRefusal) as failure:
                 RUNNER._run_polled(["unavailable-program"], {}, None, 4)
         self.assertIn(refused.strerror, failure.exception.reason)
+
+    def test_a_polled_call_waits_for_progress_and_stops_at_its_deadline(self):
+        clock = FakeMonotonic(step=0.25)
+        deadline = clock.t + 0.25 + 0.5
+        proc = mock.Mock(stdin=None, returncode=None)
+        proc.stdout.fileno.return_value = 10
+        proc.stderr.fileno.return_value = 11
+        proc.poll.return_value = None
+        killed = []
+        tree = mock.Mock(failure=None)
+        tree.kill.side_effect = lambda: killed.append(clock.t)
+
+        def read(_fd, _size):
+            if killed:
+                return b""
+            raise BlockingIOError()
+
+        with mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(RUNNER, "_ProcessTree", return_value=tree), \
+                mock.patch.object(RUNNER.os, "set_blocking", create=True), \
+                mock.patch.object(RUNNER.os, "read", read), \
+                mock.patch.object(RUNNER.time, "monotonic", clock), \
+                mock.patch.object(RUNNER.time, "sleep") as rest:
+            result = RUNNER._run_polled(["program"], {}, None, 0.5)
+        self.assertTrue(result.timed_out)
+        self.assertIsNone(result.exit_code)
+        self.assertEqual(killed[0], deadline)
+        self.assertGreater(rest.call_count, 0)
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "non-blocking pipes of POSIX")
     def test_a_program_the_kill_does_not_end_does_not_hold_the_call(self):
