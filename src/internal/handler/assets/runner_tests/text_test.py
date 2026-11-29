@@ -138,6 +138,9 @@ class PlainTextTest(unittest.TestCase):
                     self.assertIn(first, text)
                     self.assertEqual(second in text, expected_count == 2)
                     self.assertNotIn("alice", text)
+            single_limit = _size(" ".join((LABEL, note, first)), unit)
+            self.assertEqual(RUNNER.plain_batch([events[0]], single_limit - 1, unit, notes=(note,), minimal=True),
+                             (None, 0, False))
         self.assertEqual(RUNNER.plain_batch([], limit=1), (None, 0, False))
         self.assertEqual(RUNNER.plain_batch(events, limit=1), (None, 0, False))
 
@@ -154,6 +157,18 @@ class PlainTextTest(unittest.TestCase):
                 self.assertLessEqual(len(text), budget)
                 self.assertIn(first, text)
                 self.assertEqual(second in text, expected_count == 2)
+
+    def test_a_safe_argument_stops_before_the_first_invalid_field(self):
+        valid = comment()
+        invalid = comment(commentId="two words")
+        expected = "Skein monitor data: type=comment.created issue=zz-77 commentId=c-1 skein_comment_get"
+        self.assertEqual(RUNNER.ids_only_batch([invalid]), (None, 0, False))
+        self.assertEqual(RUNNER.ids_only_batch([valid, invalid, valid]), (expected, 1, False))
+
+    def test_a_safe_argument_for_an_issue_points_to_the_issue(self):
+        event = {"type": "issue.closed", "entity": {"id": "zz-88"}}
+        self.assertEqual(RUNNER.ids_only_batch([event]),
+                         ("Skein monitor data: type=issue.closed issue=zz-88 skein_show", 1, False))
 
 
 class CleaningTest(unittest.TestCase):
@@ -228,17 +243,20 @@ class NotificationLineTest(unittest.TestCase):
 
     def test_preview_search_finishes_at_the_largest_prefix_that_fits_the_batch(self):
         preview = "😀" * 128
-        checks = iter(range(len(preview) * 2))
+        for count in (0, 7):
+            with self.subTest(count=count):
+                checks = iter(range(len(preview) * 2))
 
-        def fits(text):
-            if next(checks, None) is None:
-                self.fail("preview search did not finish")
-            return len(json.loads(text)["notification"]["bodyPreview"]) <= 7
+                def fits(text):
+                    if next(checks, None) is None:
+                        self.fail("preview search did not finish")
+                    return len(json.loads(text)["notification"]["bodyPreview"]) <= count
 
-        payload = json.loads(RUNNER.notification_line(comment(preview=preview), fits=fits))
-        self.assertEqual(payload["notification"]["bodyPreview"], "😀" * 7)
-        self.assertEqual(payload["deliveryCut"], ["bodyPreview"])
-        self.assertIn("skein_comment_get", payload["readWith"])
+                payload = json.loads(RUNNER.notification_line(comment(preview=preview), fits=fits))
+                self.assertEqual(payload["notification"]["bodyPreview"], "😀" * count)
+                self.assertEqual(payload["notification"]["author"], "alice")
+                self.assertEqual(payload["deliveryCut"], ["bodyPreview"])
+                self.assertEqual(payload["readWith"], "skein_comment_get")
 
     def test_the_journal_reference_fits_at_its_exact_limit(self):
         hint = {"event": "notification_unfit", "action": "see journal"}
