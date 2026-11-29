@@ -422,6 +422,37 @@ class ArgvExecutorTest(unittest.TestCase):
         self.assertEqual(call["files"][path]["mode"], 0o600)
         self.assertEqual(self.box.messages(), [])
 
+    def test_message_file_creation_preserves_an_existing_file(self):
+        with tempfile.TemporaryDirectory(dir=self.box.root) as directory:
+            busy, free = b"occupied", b"fresh-id"
+            existing = os.path.join(directory, RUNNER.MESSAGE_FILE_PREFIX + busy.hex())
+            with open(existing, "wb") as stored:
+                stored.write(b"keep")
+
+            with mock.patch.object(RUNNER.os, "urandom", side_effect=[busy, free]):
+                result = RUNNER.write_message_file(self.box.token, "new text", directory)
+            self.assertNotEqual(result, existing)
+            with open(result, "rb") as stored:
+                self.assertEqual(stored.read(), b"new text")
+
+            with mock.patch.object(RUNNER.os, "urandom", return_value=busy):
+                with self.assertRaises(RUNNER.ExecutorRefusal) as caught:
+                    RUNNER.write_message_file(self.box.token, "another text", directory)
+            self.assertIn("no free name", caught.exception.reason.lower())
+            with open(existing, "rb") as stored:
+                self.assertEqual(stored.read(), b"keep")
+
+    def test_message_file_open_and_flush_errors_leave_no_partial_file(self):
+        cases = (("open", OSError(errno.EACCES, "permission denied")),
+                 ("fsync", OSError(errno.ENOSPC, "disk full")))
+        for operation, error in cases:
+            with self.subTest(operation=operation), tempfile.TemporaryDirectory(dir=self.box.root) as directory:
+                with mock.patch.object(RUNNER.os, operation, side_effect=error):
+                    with self.assertRaises(RUNNER.ExecutorRefusal) as caught:
+                        RUNNER.write_message_file(self.box.token, "message", directory)
+                self.assertIn(error.strerror, caught.exception.reason.lower())
+                self.assertEqual(os.listdir(directory), [])
+
     def test_the_token_is_in_neither_argv_nor_environment_nor_message_file(self):
         for argv, feed in ((["chan", "--", "{text}"], "arg"), (["chan"], "stdin"),
                            (["chan", "{textFile}"], "file")):
