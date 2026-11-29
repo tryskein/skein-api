@@ -265,6 +265,58 @@ class HostDetectionTest(unittest.TestCase):
         ctx.identity.inherited.append("host-a")
         self.assertEqual(ctx.detector.hosts(ctx), ["term-x"])
 
+    def test_a_launcher_terminal_keeps_methods_for_the_active_record(self):
+        ctx = context({"HOST_A_ID": "a-1"})
+        host = dict(ctx.registry.channel("host-a"),
+                    launcher={"keeps": {"alpha": ["stream"], "general": ["delivery"]}})
+        ctx.registry = RUNNER.Registry(dict(REGISTRY, channels=[host]))
+        ctx.identity.terminal = "host-a"
+        for record, kept in ((RUNNER.resolve_record(REG, "alpha"), ("stream",)),
+                             (RUNNER.resolve_record(REG, "beta"), ()),
+                             (None, ("delivery",))):
+            with self.subTest(kept=kept):
+                ctx.settings.record = record
+                self.assertEqual(ctx.detector.under_host(ctx), ("host-a", kept))
+        ctx.env.clear()
+        self.assertIsNone(ctx.detector.under_host(ctx))
+
+
+class AddressSpecsTest(unittest.TestCase):
+    def test_specs_keep_only_eligible_channels_and_preserve_qualifiers(self):
+        ctx = context({"LOCAL_AVAILABLE": "1"}, bindings={"mux-1": (True, True, 1), "mux-2": (False, True, 2)})
+        local = dict(channel("local", 3, 1), address={"env": "LOCAL_ID", "perProcess": True})
+        foreign = dict(channel("foreign", 3, 2), address={"env": "FOREIGN_ID", "perProcess": True})
+        host_address = {"env": "HOST_A_ID", "rootPidEnv": "HOST_ROOT_PID",
+                        "qualifiers": ["HOST_DIRECTORY", "HOST_PORT"],
+                        "qualifierPaths": {"HOST_DIRECTORY": "~/.agent"},
+                        "qualifierDefaults": {"HOST_PORT": "8080"}}
+        host = dict(ctx.registry.channel("host-a"), address=host_address, detect={"records": ["alpha"]})
+        wrong_record = dict(channel("wrong-record", 5, 1), detect={"records": ["beta"]},
+                            address={"env": "WRONG_ID"})
+        terminal = dict(ctx.registry.channel("term-x"), address={"env": "TERM_X_HANDLE"})
+        bound = dict(ctx.registry.channel("mux-1"), address={"env": "BOUND_PANE"})
+        unbound = dict(ctx.registry.channel("mux-2"), address={"env": "UNBOUND_PANE"})
+        methods = [{"kind": "delivery", "channel": "local", "conditions": {"env": [{"name": "LOCAL_AVAILABLE"}]}}]
+        agent = dict(REG.agents["alpha"], methods=methods)
+        channels = [unbound, terminal, host, bound, foreign, wrong_record, local, ctx.registry.channel("zavod")]
+        ctx.registry = RUNNER.Registry(dict(REGISTRY, agents=[agent], channels=channels))
+        ctx.settings.record = RUNNER.resolve_record(ctx.registry, "alpha")
+
+        specs = ctx.detector.address_specs(ctx)
+
+        self.assertEqual([spec.channel for spec in specs], ["local", "foreign", "host-a", "term-x", "mux-1"])
+        self.assertEqual([spec.channel for spec in specs if spec.per_process], ["local"])
+        self.assertEqual([spec.channel for spec in specs if spec.host], ["host-a", "term-x"])
+        host_spec = specs[2]
+        self.assertEqual(host_spec.env, host_address["env"])
+        self.assertEqual(host_spec.root_pid_env, host_address["rootPidEnv"])
+        self.assertEqual(host_spec.qualifiers, tuple(host_address["qualifiers"]))
+        self.assertEqual(host_spec.qualifier_paths, host_address["qualifierPaths"])
+        self.assertEqual(host_spec.qualifier_defaults, host_address["qualifierDefaults"])
+        ctx.env.clear()
+        self.assertEqual([spec.channel for spec in ctx.detector.address_specs(ctx)],
+                         ["foreign", "host-a", "term-x", "mux-1"])
+
 
 class BlindOrderTest(unittest.TestCase):
     """Matrix row #35: the nearest multiplexer first; other blind channels and
@@ -322,6 +374,18 @@ class BlindOrderTest(unittest.TestCase):
         # Not in any multiplexer pane: step 6 is reached.
         ctx = context({"TERM_X_HANDLE": "t-1"}, bindings={"mux-1": (False, True, 2, False)})
         self.assertEqual(ctx.detector.hosts(ctx), ["term-x"])
+
+    def test_forced_host_choices_respect_the_multiplexer_boundary(self):
+        for forced, expected in (("term-x", None), ("host-a", "host-a")):
+            with self.subTest(forced=forced):
+                ctx = context({"TERM_X_HANDLE": "t-1", "HOST_A_ID": "a-1"},
+                              bindings={"mux-1": (True, True, 1)})
+                ctx.settings.forced = forced
+                choice = RUNNER.choose(ctx)
+                self.assertEqual(choice.channel, expected)
+                if expected is None:
+                    self.assertEqual(choice.method, "journal")
+                    self.assertTrue(any("term-x" in reason for reason in choice.reasons))
 
 
 class AmbiguousTerminalTest(unittest.TestCase):
