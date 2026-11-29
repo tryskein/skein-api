@@ -663,6 +663,23 @@ class ForegroundStartTest(unittest.TestCase):
             return real(*args, **kwargs)
         return mock.patch.object(RUNNER, "poll_once", poll)
 
+    def test_the_foreground_poll_uses_the_configured_endpoint_and_token(self):
+        box = Box(self)
+        pre = box.preflight(SKEIN_CLIENT="streamer")
+        with open(box.token) as stream:
+            token = stream.read()
+        requests = []
+
+        def expire(_executor, url, key):
+            requests.append((url, key == token))
+            return {"status": 401}
+
+        with mock.patch.object(RUNNER.Executor, "request", expire):
+            code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
+        self.assertEqual(code, 0)
+        self.assertEqual(lines[-1]["reason"], "token_expired")
+        self.assertEqual(requests, [(box.server.url() + "/agent/v1/notifications/poll?limit=50", True)])
+
     def test_a_stream_result_runs_in_the_foreground_within_its_limits(self):
         def long_preview(handler, qs):
             page = event_page(len(box.server.requests))
