@@ -324,6 +324,7 @@ class TakeoverTest(unittest.TestCase):
         start.held.failed(world.runner.Stop("config_invalid"))
         (incomplete,) = [line for line in world.journal_lines() if line["event"] == "takeover_incomplete"]
         self.assertEqual(incomplete["reason"], "config_invalid")
+        self.assertEqual(incomplete["issue"], ISSUE)
         self.assertFalse(world.request_file())
         self.assertTrue(os.path.exists(world.token))
 
@@ -458,6 +459,9 @@ class TakeoverTest(unittest.TestCase):
         self.assertGreaterEqual(clock.t - 1000.0, r.TAKEOVER_WAIT_SEC)
         with self.assertRaises(r.LockBusy):
             r.take_runner_lock(world.token, world.env)
+        with open(os.path.join(os.path.dirname(world.token), "state.json")) as state_file:
+            state = json.load(state_file)
+        self.assertEqual(state["addresseeChanged"]["preflightId"], 1)
         self.assertEqual(world.preflight(), 3, "the old runner must allow another takeover")
 
     def test_the_old_runner_cannot_retake_a_lock_the_successor_holds(self):
@@ -489,7 +493,7 @@ class TakeoverTest(unittest.TestCase):
         with mock.patch.object(r.PosixPlatform, "atomic_write", staticmethod(write)), \
                 mock.patch("sys.stderr", io.StringIO()) as err:
             self.assertTrue(old.retake(world.env))
-        self.assertTrue(err.getvalue().strip())
+        self.assertIn(state_path, err.getvalue())
         self.assertEqual(getattr(world.preflight(), "reason", None), "already_running")
 
     def test_a_misconfigured_start_leaves_a_live_runner_its_files(self):
