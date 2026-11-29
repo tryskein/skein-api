@@ -313,6 +313,64 @@ class AttemptFileRaceTest(Base):
         d.attempt.abandon()
         d.attempt.release()
 
+    def test_recovery_does_not_create_a_file_for_a_missing_attempt(self):
+        identity = ident([addr("orca", "task")])
+        owner = self.ledger("mon-owner", identity)
+        attempt = owner.begin([ev("orphan")], "c1").attempt
+        path = os.path.join(self.attempts_dir(), attempt.key)
+        attempt.release()
+        self.assertFalse(os.path.exists(path))
+        real_open = os.open
+
+        def open_without_recreating(name, flags, *args, **kwargs):
+            if name == path:
+                self.assertFalse(flags & os.O_CREAT, "recovery tried to recreate the missing attempt")
+            return real_open(name, flags, *args, **kwargs)
+
+        other = self.ledger("mon-other", identity)
+        with mock.patch.object(os, "open", open_without_recreating):
+            decision = other.begin([ev("orphan")], "c2")
+        self.assertEqual(decision.closed, {"orphan": UNKNOWN})
+
+    def test_recovery_closes_an_orphan_whose_saved_attempt_key_is_missing(self):
+        identity = ident([addr("orca", "task")])
+        owner = self.ledger("mon-owner", identity)
+        attempt = owner.begin([ev("orphan")], "c1").attempt
+        attempt.release()
+
+        def forget_attempt_key(entry):
+            del entry["events"]["orphan"]["delivering"]["attempt"]
+
+        owner._change(forget_attempt_key)
+        other = self.ledger("mon-other", identity)
+        self.assertEqual(other.begin([ev("orphan")], "c2").closed, {"orphan": UNKNOWN})
+
+    def test_a_withdrawn_reservation_recovers_the_confirmed_window_after_a_merge(self):
+        first_addr, other_addr = addr("orca", "first"), addr("orca", "other")
+        first = self.ledger("mon-first", ident([first_addr]))
+        self.deliver(first, ["delivered"])
+        confirmed = first.begin([ev("blocked")], "c1")
+        self.assertIsNotNone(confirmed.wait_until)
+        self.clock.t += 1
+        other = self.ledger("mon-other", ident([other_addr]))
+        attempt = other.begin([ev("withdrawn")], "c2").attempt
+        self.addCleanup(attempt.release)
+        bridge = self.ledger("mon-bridge", ident([first_addr, other_addr]))
+        bridge.record(["bridge"], "own-echo")
+
+        with mock.patch.object(other, "_change", side_effect=RUNNER.LedgerUnavailable("write_failed")):
+            with self.assertRaises(RUNNER.LedgerUnavailable):
+                attempt.abandon()
+        attempt.release()
+
+        recovered = bridge.begin([ev("withdrawn")], "c2")
+        if recovered.attempt is not None:
+            self.addCleanup(recovered.attempt.release)
+        self.assertEqual(recovered.recovered, ["withdrawn"])
+        self.assertEqual(recovered.closed, {})
+        self.assertIsNone(recovered.attempt)
+        self.assertEqual(recovered.wait_until, confirmed.wait_until)
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class RecordLimitTest(Base):
