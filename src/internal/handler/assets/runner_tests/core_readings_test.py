@@ -228,6 +228,12 @@ class ClassificationEvidenceTest(unittest.TestCase):
             with self.subTest(row=row):
                 self.assertEqual(RUNNER.classify_result([row], result), ("unknown", sign))
 
+    def test_an_unset_variable_does_not_match_an_absent_json_field(self):
+        sign = {"json": {"pane": "{env:TEST_PANE}"}}
+        rows = [{"match": sign, "outcome": "queued"}]
+        self.assertEqual(RUNNER.classify(rows, doc={"other": "ready"}, env={})[0], "unknown")
+        self.assertEqual(RUNNER.classify(rows, doc={"pane": "123"}, env={"TEST_PANE": "123"})[0], "queued")
+
 
 class StderrJsonSignTest(unittest.TestCase):
     """The JSON document a program wrote to its stderr as a sign (a CLI that
@@ -266,6 +272,19 @@ class StderrJsonSignTest(unittest.TestCase):
         for name, (doc, err) in cases.items():
             with self.subTest(case=name):
                 self.assertEqual(self.outcome(doc, err), "unknown")
+
+
+class StderrTextSignTest(unittest.TestCase):
+    def test_a_stderr_criterion_can_identify_an_outcome_on_its_own(self):
+        for sign, stderr in (
+            ({"stderrEmpty": True}, b" \t\n"),
+            ({"stderrContains": "confirmed"}, b"\xffconfirmed\n"),
+            ({"stderrLinePrefix": "session: "}, b"warning\xff\nsession: abc\r\n"),
+        ):
+            with self.subTest(sign=sign):
+                rows = [{"match": sign, "outcome": "queued"}]
+                self.assertEqual(RUNNER.classify(rows, stderr=stderr), ("queued", sign))
+                self.assertEqual(RUNNER.classify(rows, stderr=None)[0], "unknown")
 
 
 class ProgramFromVariableTest(unittest.TestCase):
