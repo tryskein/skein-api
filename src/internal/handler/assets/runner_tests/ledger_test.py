@@ -331,6 +331,30 @@ class RecordLimitTest(Base):
         self.assertEqual(led.outcome_of("u1"), (None, None), "a record older than 24 h was kept")
         self.assertEqual(led.outcome_of("u4")[0], "does-not-fit")
 
+    def test_only_distinct_new_events_count_against_the_remaining_capacity(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        with mock.patch.object(RUNNER, "LEDGER_MAX", 2):
+            with self.assertRaises(RUNNER.LedgerFull):
+                ledger.record(["u1", "u2", "u3"], "own-echo")
+            ledger.record(["u1", "u2", "u2"], "own-echo")
+            ledger.record(["u1"], "does-not-fit")
+        self.assertEqual(ledger.outcome_of("u1")[0], "does-not-fit")
+        self.assertEqual(ledger.outcome_of("u2")[0], "own-echo")
+        self.assertEqual(ledger.outcome_of("u3"), (None, None))
+
+    def test_an_attempt_at_the_retention_boundary_does_not_count_as_a_young_record(self):
+        identity = ident([addr("orca", "t-1")])
+        owner = self.ledger("mon-owner", identity)
+        attempt = owner.begin([ev("held")], "c1").attempt
+        self.addCleanup(attempt.release)
+        self.clock.t += 24 * 3600
+
+        other = self.ledger("mon-other", identity)
+        with mock.patch.object(RUNNER, "LEDGER_MAX", 1):
+            other.record(["fresh"], "own-echo")
+        self.assertEqual(other.outcome_of("fresh")[0], "own-echo")
+        self.assertEqual(other.begin([ev("held")], "c2").pending, ["held"])
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class WholeLedgerBoundTest(Base):
@@ -1116,6 +1140,29 @@ class OutcomeClassTest(Base):
                     own = self.a.begin([ev(eid)], "c1")
                     self.assertIsNone(own.attempt)
                     self.assertEqual(own.own[eid]["outcome"], outcome)
+
+    def test_record_keeps_final_and_reserved_events_while_saving_a_new_outcome(self):
+        self.deliver(self.a, ["finished"])
+        self.clock.t += 61
+        decision = self.a.begin([ev("held")], "c1")
+        self.assertIsNotNone(decision.attempt)
+        self.addCleanup(decision.attempt.release)
+
+        self.b.record(["held", "finished", "new"], "addressee-gone", "c2")
+
+        self.assertEqual(self.b.outcome_of("finished")[0], QUEUED)
+        self.assertEqual(self.b.outcome_of("held"), (None, None))
+        self.assertEqual(self.b.begin([ev("held")], "c2").pending, ["held"])
+        self.assertEqual(self.a.outcome_of("new"), ("addressee-gone", {
+            "outcome": "addressee-gone", "monitor": "mon-b", "channel": "c2", "at": self.clock.t,
+        }))
+
+    def test_record_keeps_local_outcome_details_without_reporting_a_call(self):
+        self.a.record(["mine"], "does-not-fit", "c1")
+        self.assertEqual(self.a.outcome_of("mine"), ("does-not-fit", {
+            "outcome": "does-not-fit", "channel": "c1", "calls": 0, "lastCall": None, "at": self.clock.t,
+        }))
+        self.assertEqual(self.b.outcome_of("mine"), (None, None))
 
     def test_a_restart_reads_its_own_refusal_and_calls_from_the_ledger(self):
         d = self.a.begin([ev("e1")], "c1")
