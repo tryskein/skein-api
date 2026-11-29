@@ -804,8 +804,18 @@ class PolledWaitTest(unittest.TestCase):
         proc.stderr.fileno.return_value = 11
         proc.poll.return_value = None
         killed = []
+        waits = []
         tree = mock.Mock(failure=None)
         tree.kill.side_effect = lambda: killed.append(clock.t)
+
+        def wait(timeout):
+            waits.append(timeout)
+            if len(waits) == 1:
+                raise RUNNER.subprocess.TimeoutExpired("program", timeout)
+            proc.returncode = -9
+            return proc.returncode
+
+        proc.wait.side_effect = wait
 
         def read(_fd, _size):
             if killed:
@@ -823,23 +833,40 @@ class PolledWaitTest(unittest.TestCase):
         self.assertIsNone(result.exit_code)
         self.assertEqual(killed[0], deadline)
         self.assertGreater(rest.call_count, 0)
+        self.assertEqual(len(waits), 2)
 
     def test_a_polled_call_counts_all_chunks_and_preserves_a_tree_failure(self):
         proc = mock.Mock(stdin=None, returncode=7)
         proc.stdout.fileno.return_value = 10
         proc.stderr.fileno.return_value = 11
         proc.poll.return_value = 7
-        chunks = {10: iter((b"abc", b"de", b"f", b"")), 11: iter((b"12", b"34", b""))}
+        chunks = {10: iter((b"abc", b"de", b"f", b"")), 11: iter((b"12", b"34", OSError()))}
+        first_read = True
+        closed = set()
         tree = mock.Mock(failure="fixture tree could not be closed")
 
         def read(fd, _size):
-            return next(chunks[fd])
+            nonlocal first_read
+            if first_read:
+                first_read = False
+                raise BlockingIOError()
+            chunk = next(chunks[fd])
+            if isinstance(chunk, OSError):
+                closed.add(fd)
+                raise chunk
+            if not chunk:
+                closed.add(fd)
+            return chunk
+
+        def sleep(_seconds):
+            self.assertEqual(closed, set(chunks), "an output pipe was ready while the call waited")
 
         with mock.patch.object(RUNNER, "OUTPUT_CAP_BYTES", 4), \
                 mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
                 mock.patch.object(RUNNER, "_ProcessTree", return_value=tree), \
                 mock.patch.object(RUNNER.os, "set_blocking", create=True), \
-                mock.patch.object(RUNNER.os, "read", read):
+                mock.patch.object(RUNNER.os, "read", read), \
+                mock.patch.object(RUNNER.time, "sleep", sleep):
             result = RUNNER._run_polled(["program"], {}, None, 4)
         self.assertEqual(result.exit_code, 7)
         self.assertFalse(result.timed_out)
@@ -848,6 +875,56 @@ class PolledWaitTest(unittest.TestCase):
         self.assertEqual(result.tree_failure, "fixture tree could not be closed")
         proc.stdout.close.assert_called_once_with()
         proc.stderr.close.assert_called_once_with()
+
+    def test_a_polled_call_reaps_the_program_when_the_tree_cannot_be_created(self):
+        proc = mock.Mock(returncode=None, stdin=None)
+        with mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(RUNNER, "_ProcessTree", side_effect=RuntimeError("tree setup failed")):
+            with self.assertRaisesRegex(RuntimeError, "tree setup failed"):
+                RUNNER._run_polled(["program"], {}, None, 4)
+        proc.kill.assert_called_once_with()
+        self.assertTrue(proc.wait.called)
+
+    def test_a_polled_call_finishes_the_input_pipe_after_a_write_or_a_refusal(self):
+        for refused in (False, True):
+            with self.subTest(refused=refused):
+                proc = mock.Mock(returncode=0)
+                proc.stdin.fileno.return_value = 9
+                proc.stdout.fileno.return_value = 10
+                proc.stderr.fileno.return_value = 11
+                proc.poll.side_effect = lambda: 0 if proc.stdin.close.called else None
+                tree = mock.Mock(failure=None)
+                stdout = iter((b"answer", b""))
+                writes = []
+                empty_waits = []
+
+                def write(fd, data):
+                    writes.append((fd, bytes(data)))
+                    self.assertEqual(writes, [(9, b"x")])
+                    if refused:
+                        raise BrokenPipeError()
+                    return 1
+
+                def read(fd, _size):
+                    if not proc.stdin.close.called:
+                        raise BlockingIOError()
+                    return next(stdout) if fd == 10 else b""
+
+                def sleep(_seconds):
+                    empty_waits.append(proc.poll.call_count)
+
+                with mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
+                        mock.patch.object(RUNNER, "_ProcessTree", return_value=tree), \
+                        mock.patch.object(RUNNER.os, "set_blocking", create=True), \
+                        mock.patch.object(RUNNER.os, "read", read), \
+                        mock.patch.object(RUNNER.os, "write", write), \
+                        mock.patch.object(RUNNER.time, "sleep", sleep):
+                    result = RUNNER._run_polled(["program"], {}, b"x", 4)
+                self.assertFalse(result.timed_out)
+                self.assertEqual((result.exit_code, result.stdout), (0, b"answer"))
+                self.assertEqual(writes, [(9, b"x")])
+                if not refused:
+                    self.assertNotIn(1, empty_waits, "writing one byte already made progress")
 
     @unittest.skipUnless(sys.platform.startswith("linux"), "non-blocking pipes of POSIX")
     def test_a_program_the_kill_does_not_end_does_not_hold_the_call(self):
