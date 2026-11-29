@@ -122,6 +122,18 @@ func TestValidate_AcceptsOneAtThePositiveLimitsAndTimeoutBoundaries(t *testing.T
 	}
 }
 
+func TestValidate_AcceptsAnAbsoluteQualifierPath(t *testing.T) {
+	r := validRegistry()
+	r.Channels[0].Address = &AddressSpec{
+		Env:            "ALPHA_THREAD",
+		Qualifiers:     []string{"ALPHA_HOME"},
+		QualifierPaths: map[string]string{"ALPHA_HOME": t.TempDir()},
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("absolute qualifier path was refused: %v", err)
+	}
+}
+
 // TestValidate_RejectsEachRule — P-1, INV-13 (row #8): each violation is
 // refused, and the refusal names exactly that rule (one cause per case).
 func TestValidate_RejectsEachRule(t *testing.T) {
@@ -750,6 +762,9 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"a variable as the argv program", func(r *Registry) {
 			r.Channels[0].Executor.Argv[0] = "{env:PROGRAM}"
 		}, RuleInvalid, "channels[0].executor.argv[0]"},
+		{"a blank argv program", func(r *Registry) {
+			r.Channels[0].Executor.Argv[0] = " "
+		}, RuleInvalid, "channels[0].executor.argv[0]"},
 		{"an invalid argv placeholder after a valid argument", func(r *Registry) {
 			r.Channels[0].Executor.Argv = []string{"alpha", "queue", "{env:ALPHA THREAD}"}
 		}, RuleInvalid, "channels[0].executor.argv[2]"},
@@ -763,13 +778,19 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"an invalid pane probe placeholder after a valid argument", func(r *Registry) {
 			r.Channels[2].PanePID.Argv = []string{"mux", "pid", "{env:BAD PANE}"}
 		}, RuleInvalid, "channels[2].panePid.argv[2]"},
+		{"an empty argument in a pane probe", func(r *Registry) {
+			r.Channels[2].PanePID.Argv = []string{"mux", "pid", ""}
+		}, RuleInvalid, "channels[2].panePid.argv[2]"},
 		{"an unknown idle mode", func(r *Registry) { r.Channels[0].Idle.Type = "until-ready" }, RuleInvalid, "channels[0].idle.type"},
 		{"an idle command without a positive timeout", func(r *Registry) {
 			r.Channels[0].Idle = Idle{Type: IdleArgv, Argv: []string{"alpha", "status"}}
 		}, RuleInvalid, "channels[0].idle.timeoutSec"},
 		{"a command in a builtin idle check", func(r *Registry) {
-			r.Channels[1].Idle.Argv = []string{"host", "status"}
+			r.Channels[1].Idle.Argv = []string{"host"}
 		}, RuleInvalid, "channels[1].idle.argv"},
+		{"an idle command with an event text", func(r *Registry) {
+			r.Channels[0].Idle = Idle{Type: IdleArgv, Argv: []string{"alpha", "{text}"}, TimeoutSec: 1}
+		}, RuleProbeFeedsText, "channels[0].idle.argv[1]"},
 		{"a command in a directory probe", func(r *Registry) {
 			r.Channels[0].Probes[0].Argv = []string{"alpha"}
 		}, RuleInvalid, "channels[0].probes[0].argv"},
@@ -783,6 +804,15 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 			r.Channels[0].Probes[0].Paths = []string{"{env:HOME}/{env:DIR}"}
 			r.Channels[0].Probes[0].Path = ""
 		}, RuleInvalid, "channels[0].probes[0].paths[0]"},
+		{"a probe path with a home prefix alone", func(r *Registry) {
+			r.Channels[0].Probes[0].Path = "~/"
+		}, RuleInvalid, "channels[0].probes[0].path"},
+		{"a probe path with an invalid variable", func(r *Registry) {
+			r.Channels[0].Probes[0].Path = "{env:BAD NAME}/queue"
+		}, RuleInvalid, "channels[0].probes[0].path"},
+		{"a probe path with an unfinished variable", func(r *Registry) {
+			r.Channels[0].Probes[0].Path = "{env:ALPHA_HOME/queue"
+		}, RuleInvalid, "channels[0].probes[0].path"},
 		{"an argv probe without results", func(r *Registry) { r.Channels[2].Probes[0].Results = nil }, RuleInvalid, "channels[2].probes[0].results"},
 		{"a path in an argv probe", func(r *Registry) {
 			r.Channels[2].Probes[0].Path = "/opt/pane.sock"
@@ -1624,6 +1654,27 @@ func TestValidate_AnEmptyStderrIsApartFromAStderrJSON(t *testing.T) {
 	}
 }
 
+func TestValidate_AcceptsNonemptyStderrWithAnOutputCriterion(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		match Match
+	}{
+		{"JSON", Match{StderrJSON: map[string]string{"error.code": "BUSY"}}},
+		{"phrase", Match{StderrContains: strp("session busy")}},
+		{"line prefix", Match{StderrLinePrefix: strp("status: ")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := validRegistry()
+			tc.match.ExitCode = intp(3)
+			tc.match.StderrEmpty = boolp(false)
+			r.Channels[0].Outcomes[1].Match = tc.match
+			if err := r.Validate(); err != nil {
+				t.Fatalf("nonempty stderr with an output criterion was refused: %v", err)
+			}
+		})
+	}
+}
+
 func TestOutcomeSignsWithEmptyOrNonemptyStderr(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -2240,6 +2291,39 @@ func TestValidate_ChecksAllOutcomePaths(t *testing.T) {
 			tc.match.ExitCode = intp(1)
 			r.Channels[1].Outcomes[1].Match = tc.match
 			requireViolation(t, r.Validate(), RuleInvalid, "channels[1].outcomes[1].match."+tc.field)
+		})
+	}
+}
+
+func TestValidate_ChecksJSONExclusionsInProbeResults(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		match Match
+		valid bool
+	}{
+		{"invalid variable", Match{JSONNot: map[string]string{"state": "{env:BAD NAME}"}}, false},
+		{"equality and exclusion of the same value", Match{
+			JSON: map[string]string{"state": "ready"}, JSONNot: map[string]string{"state": "ready"},
+		}, false},
+		{"object and exclusion of a scalar", Match{
+			JSONType: map[string]string{"state": "object"}, JSONNot: map[string]string{"state": "ready"},
+		}, false},
+		{"list and exclusion of a scalar", Match{
+			JSONType: map[string]string{"state": "list"}, JSONNot: map[string]string{"state": "ready"},
+		}, false},
+		{"equality and exclusion of a different value", Match{
+			JSON: map[string]string{"state": "ready"}, JSONNot: map[string]string{"state": "stopped"},
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := validRegistry()
+			r.Channels[2].Probes[0].Results[0].Match = tc.match
+			err := r.Validate()
+			if !tc.valid {
+				requireViolation(t, err, RuleInvalid, "channels[2].probes[0].results[0].match.jsonNot.state")
+			} else if err != nil {
+				t.Fatalf("compatible equality and exclusion were refused: %v", err)
+			}
 		})
 	}
 }
