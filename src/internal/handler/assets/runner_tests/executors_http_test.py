@@ -15,6 +15,7 @@ Standard library of Python 3.6 only.
 """
 
 import base64
+import io
 import json
 import os
 import shutil
@@ -794,6 +795,39 @@ class ProxyTest(unittest.TestCase):
         self.assertTrue(head.startswith("CONNECT api.host.test:443 HTTP/1.1\r\n"), head)
         self.assertIn("Proxy-Authorization: Basic " + base64.b64encode(b"u@x:p").decode(), head)
         self.assertNotIn(KEY, head)
+
+    def test_a_successful_tunnel_hands_the_request_and_its_key_to_tls(self):
+        runner = harness.load_runner()
+        env = {"HTTPS_PROXY": "http://user:pass@proxy.example:3128", "HOST_KEY": KEY}
+        transport = mock.Mock()
+        transport.recv.return_value = b"HTTP/1.1 200 Connection established\r\n\r\n"
+        tls = mock.Mock()
+        tls.makefile.return_value = io.BytesIO(
+            b"HTTP/1.1 201 Created\r\nContent-Length: 18\r\n\r\n" b'{"state":"queued"}')
+        context = mock.Mock()
+        context.wrap_socket.return_value = tls
+        spec = http_channel()["executor"]["http"]
+        url = "https://api.example:8443/messages?delivery=queued"
+        with mock.patch.object(runner, "_connect_within", return_value=transport) as connect, \
+                mock.patch.object(runner.ssl, "create_default_context", return_value=context):
+            result = runner.HTTPExecutor(env, []).request(spec, url, "POST", "hello", 5)
+
+        self.assertEqual(connect.call_count, 1)
+        self.assertEqual(connect.call_args[0][1:], ("proxy.example", 3128))
+        (proxy_write,) = [args[0] for args, _ in transport.sendall.call_args_list]
+        self.assertTrue(proxy_write.startswith(b"CONNECT api.example:8443 HTTP/1.1\r\n"))
+        self.assertNotIn(KEY.encode("ascii"), proxy_write)
+        context.wrap_socket.assert_called_once_with(transport, server_hostname="api.example",
+                                                   do_handshake_on_connect=False)
+        writes = [args[0] for args, _ in tls.sendall.call_args_list]
+        head, body = b"".join(writes).split(b"\r\n\r\n", 1)
+        self.assertTrue(head.startswith(b"POST /messages?delivery=queued HTTP/1.1\r\n"))
+        self.assertIn(KEY.encode("ascii"), head)
+        self.assertIn(b"hello", body)
+        self.assertLess(tls.mock_calls.index(mock.call.do_handshake()),
+                        tls.mock_calls.index(mock.call.sendall(writes[0])))
+        self.assertEqual((result.http_status, result.json, result.truncated), (201, {"state": "queued"}, False))
+        tls.close.assert_called_once_with()
 
     def test_no_proxy_and_a_local_server_go_direct(self):
         r = World(self).runner
