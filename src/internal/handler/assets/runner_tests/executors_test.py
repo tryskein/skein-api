@@ -885,10 +885,11 @@ class PolledWaitTest(unittest.TestCase):
         proc.poll.return_value = 0
         clock = FakeMonotonic(step=0.5)
         ended_at = clock.t + 1
+        grace = 2.5
         closed = set()
 
         def read(fd, _size):
-            if clock.t >= ended_at + 2:
+            if clock.t >= ended_at + grace:
                 return b"late"
             if not closed:
                 closed.add(fd)
@@ -897,7 +898,7 @@ class PolledWaitTest(unittest.TestCase):
                 return b"last output"
             raise BlockingIOError()
 
-        with mock.patch.object(RUNNER, "_READER_GRACE_SEC", 2), \
+        with mock.patch.object(RUNNER, "_READER_GRACE_SEC", grace), \
                 mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
                 mock.patch.object(RUNNER, "_ProcessTree", return_value=mock.Mock(failure=None)), \
                 mock.patch.object(RUNNER.os, "set_blocking", create=True), \

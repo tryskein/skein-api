@@ -335,6 +335,32 @@ class ClassificationAndBudgetTest(unittest.TestCase):
         self.assertIn('"c2"', call["stdin"])
         self.assertCountEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A"), (2, "queued", "A")])
 
+    def test_a_batch_that_no_longer_fits_reports_why_no_call_was_sent(self):
+        world = World(self, two_channels())
+        world.prog("chan-a").respond([REFUSE])
+        mon = world.monitor(idle=25, fallbacks=())
+        deliver = mon.sink._deliver
+
+        def no_longer_fits(*_args, **_kwargs):
+            world.clock.sleep(25)
+            return None, 0
+
+        def deliver_after_the_text_stops_fitting(*args, **kwargs):
+            if not mon.spy.calls:
+                return deliver(*args, **kwargs)
+            with mock.patch.object(mon.sink, "_text", side_effect=no_longer_fits):
+                return deliver(*args, **kwargs)
+
+        with self.bound_attempts(mon), \
+                mock.patch.object(mon.sink, "_deliver", side_effect=deliver_after_the_text_stops_fitting):
+            mon.page([note(1)])
+        self.assertEqual(len(world.prog("chan-a").calls()), 1)
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "refused-before-send")])
+        (failure,) = mon.degraded("channel_failing")
+        reason = failure["lastAnswer"]["notSent"]
+        self.assertIsInstance(reason, str)
+        self.assertTrue(reason.strip())
+
     def test_the_call_keeps_to_the_remaining_idle_window_with_or_without_a_timeout(self):
         for configured, outcome in ((False, "queued"), (True, "refused-before-send")):
             with self.subTest(configured=configured):
