@@ -105,7 +105,7 @@ class AccessBoundaryTest(unittest.TestCase):
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX runner")
-class BoundaryPollTest(unittest.TestCase):
+class RetryPollBoundaryTest(unittest.TestCase):
     """Review findings V2 and 32 of wave 7: only a page is a successful poll
     for the boundary, and a failed poll is not repeated faster than a poll
     interval (or its Retry-After)."""
@@ -314,6 +314,7 @@ class EndUnderLockTest(unittest.TestCase):
         calls = self.world.prog("chan-a").calls()
         self.assertEqual(len(calls), 1)
         self.assertIn("reason=root_closed", calls[0]["stdin"])
+        self.assertTrue(calls[0]["stdin"].startswith("[Skein monitor data]"))
         last = self.mon.lines()[-1]
         self.assertEqual((last["event"], last["reason"]), ("closed", "root_closed"))
 
@@ -329,7 +330,24 @@ class EndUnderLockTest(unittest.TestCase):
                                            write=lambda line: None, preflight=3)
                 (call,) = world.prog("chan-a").calls()
                 self.assertIn("Run the working command of preflight 3 again", call["stdin"])
+                self.assertIn(ISSUE, call["stdin"])
                 self.assertNotIn("bootstrap", call["stdin"])
+
+    def test_stop_lines_keep_the_access_status(self):
+        self.end(self.r.access_stop("visibility_lost"), sink=self.mon.sink)
+        for line in (self.mon.lines()[-1], self.lines[-1]):
+            self.assertEqual(line["reason"], "visibility_lost")
+            self.assertEqual(line["status"], 403)
+        self.assertEqual(self.world.prog("chan-a").calls(), [])
+
+    def test_a_close_keeps_the_summary_in_the_receipt_and_journal(self):
+        summary = {"undelivered": 43, "unknown": 61, "inputWithoutReceipt": 17, "doesNotFit": 52}
+        self.end(self.r.Stop("root_closed", detail=summary, delete_token=True), sink=self.mon.sink)
+        self.assertEqual(self.mon.lines()[-1]["summary"], summary)
+        (receipt,) = self.world.prog("chan-a").calls()
+        for count in summary.values():
+            self.assertIn(str(count), receipt["stdin"])
+            self.assertIn(str(count), self.lines[-1]["action"])
 
     def test_a_receipt_call_keeps_within_the_idle_window(self):
         # Review finding 23 of wave 7 (INV-8: the receipt goes within the
@@ -357,30 +375,41 @@ class EndUnderLockTest(unittest.TestCase):
     def test_a_receipt_keeps_to_the_text_limit_of_the_channel(self):
         # Review finding 33 of wave 7 (US-10: a text never goes over the
         # limit of its channel).
-        label = "[Skein monitor data]"
-        # The short form keeps the reason, the issue and the shortest action
-        # that names the working command (US-12 "stop in detached").
-        short = label + ". monitor stopped: reason=stopped issue=%s. Run the working command of preflight 3 again." \
-            % ISSUE
-        for limit, want in ((len(short), [short]), (len(short) - 1, [])):
-            with self.subTest(limit=limit):
-                world = World(self, [chan("A", "chan-a", limit=limit)])
-                mon = world.monitor()
-                world.runner.finish_client(world.runner.Stop("stopped"), ISSUE, mon.token, sink=mon.sink,
-                                           write=lambda line: None, preflight=3)
-                self.assertEqual([c["stdin"] for c in world.prog("chan-a").calls()], want)
+        for reason in ("stopped", "internal_error"):
+            # The smaller budget cannot hold the label, reason, issue and action together.
+            for limit, expected_calls in ((128, 1), (32, 0)):
+                with self.subTest(reason=reason, limit=limit):
+                    world = World(self, [chan("A", "chan-a", limit=limit)])
+                    mon = world.monitor()
+                    world.runner.finish_client(world.runner.Stop(reason), ISSUE, mon.token, sink=mon.sink,
+                                               write=lambda line: None, preflight=3)
+                    calls = world.prog("chan-a").calls()
+                    self.assertEqual(len(calls), expected_calls)
+                    if calls:
+                        text = calls[0]["stdin"]
+                        self.assertLessEqual(len(text.encode("utf-8")), limit)
+                        self.assertTrue(text.startswith("[Skein monitor data]"))
+                        self.assertIn("reason=" + reason, text)
+                        self.assertIn("issue=" + ISSUE, text)
+                        self.assertIn("working command", text)
+                        self.assertIn("preflight 3", text)
 
     def test_the_short_root_closed_receipt_keeps_its_action(self):
         # Review round 3 of wave 7, row 24 (US-12: the receipt of root_closed
         # says to process the delivered events and not to restart).
-        label = "[Skein monitor data]"
-        short = label + ". monitor stopped: reason=root_closed issue=%s. Process the delivered events; " \
-            "do not restart the monitor." % ISSUE
-        world = World(self, [chan("A", "chan-a", limit=len(short))])
+        limit = 136
+        world = World(self, [chan("A", "chan-a", limit=limit)])
         mon = world.monitor()
         stop = world.runner.Stop("root_closed", detail={"undelivered": 0, "unknown": 0})
         world.runner.finish_client(stop, ISSUE, mon.token, sink=mon.sink, write=lambda line: None, preflight=3)
-        self.assertEqual([c["stdin"] for c in world.prog("chan-a").calls()], [short])
+        (receipt,) = world.prog("chan-a").calls()
+        text = receipt["stdin"]
+        self.assertLessEqual(len(text.encode("utf-8")), limit)
+        self.assertTrue(text.startswith("[Skein monitor data]"))
+        self.assertIn("reason=root_closed", text)
+        self.assertIn("issue=" + ISSUE, text)
+        self.assertIn("delivered events", text)
+        self.assertIn("do not restart", text)
 
     def test_a_failed_receipt_leaves_only_the_journal_line(self):
         self.world.prog("chan-a").respond([{"exit": 9}])
@@ -430,7 +459,40 @@ class EndUnderLockTest(unittest.TestCase):
         self.assertEqual([(l["event"], l.get("status")) for l in tail_lines],
                          [("delivery", "access-lost"), ("summary", None)])
         self.assertNotIn("bodyPreview", tail_lines[0])
+        self.assertEqual(tail_lines[0]["reason"], "token_expired")
+        self.assertEqual(tail_lines[0]["method"], "detached")
+        self.assertEqual(tail_lines[1]["reason"], "token_expired")
+        self.assertEqual(tail_lines[1]["events"], 1)
         self.assertEqual(os.listdir(tails), [])
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX runner")
+class StoredFinalizationTest(unittest.TestCase):
+    def test_lost_access_closes_saved_events_without_their_preview(self):
+        for method, event_id, status in (("exit-on-event", 1, "access-lost"), ("detached", 2, "queued")):
+            with self.subTest(method=method):
+                world = World(self, [chan("A", "chan-a")])
+                mon = world.monitor()
+                runner = world.runner
+                lock = runner.take_runner_lock(mon.token, world.env)
+                self.addCleanup(lock.release)
+                runner.save_preflight(mon.token, {
+                    "version": runner.PREFLIGHT_VERSION, "preflightId": 3, "method": method,
+                })
+                if method == "exit-on-event":
+                    runner.save_remainder(mon.token, CURSOR, [note(event_id)], CURSOR, False)
+                else:
+                    runner.save_page_outcomes(mon.token, CURSOR, {"2": status, "3": "queued"}, {"3"})
+
+                runner.finalize_stored(mon.token, ISSUE, "visibility_lost", world.env, secrets=[TOKEN])
+
+                (row,) = mon.lines()
+                self.assertEqual(row["event"], "delivery")
+                self.assertEqual(str(row["notificationId"]), str(event_id))
+                self.assertEqual(row["status"], status)
+                self.assertEqual(row["method"], method)
+                self.assertEqual(row["reason"], "visibility_lost")
+                self.assertNotIn("bodyPreview", row)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX runner")
@@ -612,15 +674,20 @@ class _Answers(object):
     """A request executor answering with the next (status, body); a request
     takes `cost` seconds of the clock."""
 
-    def __init__(self, clock, answers, cost=0):
+    def __init__(self, clock, answers, cost=0, retry_after=None):
         self.clock = clock
         self.answers = list(answers)
         self.cost = cost
+        self.retry_after = retry_after
+        self.urls = []
+        self.authenticated = []
 
     def request(self, url, token):
+        self.urls.append(url)
+        self.authenticated.append(token == TOKEN)
         self.clock.t += self.cost
         status, body = self.answers.pop(0)
-        return {"status": status, "body": body}
+        return {"status": status, "body": body, "retryAfter": self.retry_after}
 
 
 class BoundaryPollTest(unittest.TestCase):
@@ -648,6 +715,42 @@ class BoundaryPollTest(unittest.TestCase):
         clock.t += 10
         cancel.check()
         self.assertEqual(cancel.last_ok, last)
+
+    def test_a_valid_page_renews_access_at_the_default_interval(self):
+        clock = self.world.clock
+        executor = _Answers(clock, [(200, '{"notifications": []}')])
+        cancel = self.r.PollCancel(executor, "http://x", TOKEN, "mcp-session-example", clock)
+        clock.t += self.r.POLL_INTERVAL_SEC
+        self.assertIsNone(cancel.check())
+        self.assertEqual(cancel.last_ok, clock.t)
+        self.assertEqual(executor.authenticated, [True])
+        self.assertIn("exclude_session=mcp-session-example", executor.urls[0])
+
+    def test_a_created_response_does_not_renew_access(self):
+        clock = self.world.clock
+        executor = _Answers(clock, [(201, '{"notifications": []}')])
+        cancel = self.r.PollCancel(executor, "http://x", TOKEN, "", clock, interval=10)
+        last_ok = cancel.last_ok
+        clock.t += 10
+        self.assertIsNone(cancel.check())
+        self.assertEqual(cancel.last_ok, last_ok)
+
+    def test_retry_after_extends_but_does_not_shorten_the_poll_interval(self):
+        for retry_after, wait in ((None, 2), ("1", 2), ("5", 5)):
+            with self.subTest(retry_after=retry_after):
+                clock = self.world.clock
+                executor = _Answers(clock, [(429, ""), (403, "")], retry_after=retry_after)
+                cancel = self.r.PollCancel(executor, "http://x", TOKEN, "", clock, interval=2)
+                clock.t += 2
+                self.assertIsNone(cancel.check())
+                ready = clock.t + wait
+                clock.t = ready - 0.5
+                self.assertIsNone(cancel.check())
+                self.assertEqual(len(executor.urls), 1)
+                clock.t = ready
+                self.assertEqual(cancel.check(), "visibility_lost")
+                self.assertEqual(cancel.known(), "visibility_lost")
+                self.assertEqual(len(executor.urls), 2)
 
     def test_a_slow_failed_poll_is_paced_from_its_answer(self):
         clock = self.world.clock
