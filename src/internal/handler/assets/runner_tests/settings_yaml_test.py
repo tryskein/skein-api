@@ -343,6 +343,11 @@ class YamlScannerTerminationTest(unittest.TestCase):
         text = _BoundedInput(r"""['it''s here', "a \"quoted\" word", [one, two]]""")
         self.assertTrue(RUNNER._ValueScan().feed(text))
 
+    def test_the_scan_finishes_quotes_after_indentation(self):
+        for text in ("    'quoted text'", r' "two \"words\""'):
+            with self.subTest(text=text):
+                self.assertTrue(RUNNER._ValueScan().feed(_BoundedInput(text)))
+
 
 if __name__ == "__main__":
     unittest.main()
