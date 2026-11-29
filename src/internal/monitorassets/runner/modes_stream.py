@@ -318,20 +318,14 @@ class StreamOutput(object):
         of the stop line, when the batch limit is in characters or bytes."""
         lim = self.limits
         n = _redact(n, self.secrets)
-        text = notification_line(n, lim.line_max, lim.line_unit)
-        if text is not None and self.fits([text] + self.room):
+        def fits(text):
+            return self.fits([text] + self.room)
+
+        text = notification_line(n, lim.line_max, lim.line_unit, fits=fits)
+        if text is not None:
             return text, STATUS_PRINTED
-        if lim.batch_max and lim.batch_unit in _LINE_UNITS:
-            used = lim.batch_size((self.cycle_texts if self.cycle else []) + self.room)
-            budget = lim.batch_max - used - 1
-            if budget > 0:
-                short = notification_line(n, budget, _LINE_UNITS[lim.batch_unit])
-                if (short is not None and (lim.line_max is None or measure(short, lim.line_unit) <= lim.line_max)
-                        and self.fits([short] + self.room)):
-                    return short, STATUS_PRINTED
-        nid = n.get("id") if isinstance(n, dict) else None
-        stub = unfit_stub_line(nid, lim.line_max, lim.line_unit)
-        if stub is not None and self.fits([stub] + self.room):
+        stub = unfit_stub_line(lim.line_max, lim.line_unit)
+        if stub is not None and fits(stub):
             return stub, STATUS_UNFIT
         return None, STATUS_UNFIT
 

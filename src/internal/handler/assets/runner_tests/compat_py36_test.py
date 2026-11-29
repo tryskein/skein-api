@@ -150,7 +150,7 @@ class WithoutClientTest(unittest.TestCase):
             server.pages.append({"notifications": [event(5)], "cursor": {"ts": "t", "id": 5}})
         self.assertTrue(wait_until(lambda: any(l.get("event") == "notification" for l in lines)), lines)
         note = [l for l in lines if l.get("event") == "notification"][0]
-        self.assertEqual(note["notification"]["id"], 5)
+        self.assertEqual(note["notification"]["commentId"], "c5")
         os.killpg(proc.pid, signal.SIGTERM)
         self.assertTrue(done.wait(60))
         proc.wait(60)

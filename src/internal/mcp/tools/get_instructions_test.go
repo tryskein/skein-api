@@ -278,7 +278,7 @@ func TestGetInstructions_SearchHintSet(t *testing.T) {
 // common sense, plus the rules agents actually got wrong — claim and
 // close discipline (own subagents, epic close), expectedVersion /
 // serialization_retry, «absent key ≠ empty» with the truncation markers,
-// the monitor's self-skip by actorSessionId, mentions, no free-text
+// the monitor’s echo suppression, mentions, no free-text
 // dependencies, no closing another agent's work. Everything that
 // restated initialize.txt or a tool description, every rationale
 // paragraph, the per-tool defaults table, the lifecycle and standing

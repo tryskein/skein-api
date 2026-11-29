@@ -129,7 +129,7 @@ class CmuxMessageTest(CmuxCase):
         self.assertEqual(mon.statuses(), [(1, "queued")])
         [send] = self.cli.calls(MESSAGE)
         self.assertEqual(send["argv"], ["--json", "agent", "message", SURFACE, "--from", "skein-monitor", "--", "-"])
-        self.assertIn('notification="1"', send["stdin"])
+        self.assertIn('"c1"', send["stdin"])
         self.assertEqual(self.cli.calls(PASTE), [])
 
     def test_every_sign_other_than_a_refusal_gives_one_outcome(self):
@@ -185,7 +185,7 @@ class CmuxPasteTest(CmuxCase):
         [send] = self.cli.calls(PASTE)
         self.assertEqual(send["argv"], ["--json", "paste", "--surface", SURFACE, "--submit", "-"])
         self.assertNotIn("--force", send["argv"])
-        self.assertIn('notification="1"', send["stdin"])
+        self.assertIn('"c1"', send["stdin"])
 
     def test_every_sign_other_than_a_refusal_gives_one_outcome(self):
         self.cases(PASTE, "codex", [

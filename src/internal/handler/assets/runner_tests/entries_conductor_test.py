@@ -139,7 +139,7 @@ class ConductorRecordTest(unittest.TestCase):
         self.assertEqual(req["path"], "/v0/sessions/%s/messages" % SESSION)
         body = json.loads(req["body"])
         self.assertEqual(list(body), ["message"])
-        self.assertIn('notification="1"', body["message"])
+        self.assertIn('"c1"', body["message"])
         self.assertEqual(req["headers"].get("Authorization"), "Bearer " + KEY)
 
     def test_the_workspace_token_when_there_is_no_own_key(self):

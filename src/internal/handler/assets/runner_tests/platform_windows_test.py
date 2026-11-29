@@ -592,7 +592,8 @@ class BatchProgramTest(unittest.TestCase):
         self.assertEqual(count, 1)
         for untrusted in ("Иван", "secret body", "&"):
             self.assertNotIn(untrusted, text)
-        for value in ("comment_added", "12", "sk-1-2", "c5"):
+        self.assertNotIn("12", text)
+        for value in ("comment_added", "sk-1-2", "c5", "skein_comment_get"):
             self.assertIn(value, text)
         # Through the shim the text passes the argument rule of cmd.exe.
         self.run_call(os.path.join(self.root, "tok"), "arg", ["codex", "queue", "--message", "{text}"], text,

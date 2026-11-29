@@ -1316,8 +1316,7 @@
         "Events come as Zavod letters from your own address. Do not reply to this letter. Do not clear the input field."
       ],
       "textNotes": [
-        "Do not reply to this letter.",
-        "Do not clear the input field."
+        "Do not reply or clear input."
       ],
       "address": {
         "env": "ZAVOD_ME",

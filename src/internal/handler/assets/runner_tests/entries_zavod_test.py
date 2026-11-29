@@ -34,6 +34,7 @@ SEND_LIMIT_BYTES = 65536
 RING_LIMIT_CHARS = 10000
 NO_REPLY = "Do not reply to this letter."
 NO_CLEAR = "Do not clear the input field."
+DELIVERY_NOTE = "Do not reply or clear input."
 
 
 def envelope(exit_code, code=None, outcome="refused"):
@@ -91,7 +92,7 @@ class SendTest(unittest.TestCase):
         call = world.calls("zavod")[0]
         self.assertEqual(call["argv"], ["--json", "send", ft.ZAVOD_UUID, "--text-file", "-"])
         self.assertNotIn(ft.PREVIEW, " ".join(call["argv"]))
-        for part in ('notification="1"', ft.PREVIEW, NO_REPLY, NO_CLEAR):
+        for part in ('"c1"', ft.PREVIEW, DELIVERY_NOTE):
             self.assertIn(part, call["stdin"])
 
     def test_each_code(self):
@@ -132,7 +133,7 @@ class SendTest(unittest.TestCase):
         self.assertEqual(len(calls), 2)
         self.assertIn(ft.PREVIEW, calls[0]["stdin"])
         self.assertNotIn(ft.PREVIEW, calls[1]["stdin"])
-        self.assertIn('notification="1"', calls[1]["stdin"])
+        self.assertIn('"c1"', calls[1]["stdin"])
         self.assertLess(len(calls[1]["stdin"]), len(calls[0]["stdin"]))
         self.assertEqual(mon.statuses(), [(1, "queued")])
 
@@ -150,14 +151,14 @@ class SendTest(unittest.TestCase):
         self.assertEqual(mon.statuses(), [(1, "queued"), (2, "queued")])
 
     def test_the_minimal_form_says_where_to_read_and_what_was_deleted(self):
-        cut, _ = RUNNER.plain_text(ft.note(1), "", minimal=True)
+        cut, _ = RUNNER.plain_text(ft.note(1), minimal=True)
         self.assertIn("deliveryCut=true", cut)
-        self.assertIn('skein_comment_get(commentId="c1")', cut)
+        self.assertIn('skein_comment_get', cut)
         self.assertNotIn(ft.PREVIEW, cut)
         deleted = dict(ft.note(2))
         del deleted["bodyPreview"]
-        text, _ = RUNNER.plain_text(deleted, "", minimal=True)
-        self.assertIn("commentDeleted=true", text)
+        text, _ = RUNNER.plain_text(deleted, minimal=True)
+        self.assertIn("deleted", text)
 
     def test_the_cli_in_the_home_bin_directory(self):
         """Review finding (line 15) of wave 9, A.2: the CLI is found in PATH
@@ -194,15 +195,15 @@ class SendTest(unittest.TestCase):
 
     def test_a_minimal_form_over_the_limit_is_no_text(self):
         note = ft.note(1)
-        full, _ = RUNNER.plain_text(note, "", minimal=True)
-        self.assertEqual(RUNNER.plain_text(note, "", limit=len(full) // 4, minimal=True), (None, False))
+        full, _ = RUNNER.plain_text(note, minimal=True)
+        self.assertEqual(RUNNER.plain_text(note, limit=len(full) // 4, minimal=True), (None, False))
 
     def test_the_stop_receipt_carries_the_notes_of_the_channel(self):
         world, mon = zavod_monitor(self, [envelope(0, outcome="ok")])
         mon.sink.receipt("The monitor of sk-86 stopped.")
         calls = world.calls("zavod")
         self.assertEqual(len(calls), 1)
-        for part in ("The monitor of sk-86 stopped.", NO_REPLY, NO_CLEAR):
+        for part in ("The monitor of sk-86 stopped.", DELIVERY_NOTE):
             self.assertIn(part, calls[0]["stdin"])
 
     def test_a_letter_keeps_to_the_own_limit(self):
@@ -215,8 +216,7 @@ class SendTest(unittest.TestCase):
         for call in calls:
             self.assertLessEqual(len(call["stdin"]), RING_LIMIT_CHARS)
             self.assertLessEqual(len(call["stdin"].encode("utf-8")), SEND_LIMIT_BYTES)
-            self.assertIn(NO_REPLY, call["stdin"])
-            self.assertIn(NO_CLEAR, call["stdin"])
+            self.assertIn(DELIVERY_NOTE, call["stdin"])
         self.assertEqual(sorted(n for n, s in mon.statuses() if s == "queued"), list(range(1, 31)))
 
 

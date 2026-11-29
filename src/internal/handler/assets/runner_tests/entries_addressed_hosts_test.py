@@ -208,7 +208,7 @@ class AgentDeckRecordTest(HostCase):
         self.assertEqual(mon.statuses(), [(1, "queued")])
         [send] = self.cli.calls("session send")
         self.assertEqual(send["argv"], ["session", "send", DECK_ID, "--message-file", "-", "--no-tag", "--json"])
-        self.assertIn('notification="1"', send["stdin"])
+        self.assertIn('"c1"', send["stdin"])
         self.assertNotIn(ft.PREVIEW, " ".join(send["argv"]))
 
     def test_every_sign_other_than_a_refusal_gives_one_outcome(self):
@@ -301,7 +301,7 @@ class T3CodeRecordTest(HostCase):
         mon.page([ft.note(1)])
         [send] = self.cli.calls("thread send")
         self.assertEqual(send["argv"], ["thread", "send", THREAD, "-", "--json"])
-        self.assertIn('notification="1"', send["stdin"])
+        self.assertIn('"c1"', send["stdin"])
         self.assertNotIn(ft.PREVIEW, " ".join(send["argv"]))
 
     def test_every_sign_gives_one_outcome(self):
@@ -388,7 +388,7 @@ class SculptorRecordTest(HostCase):
         argv = send["argv"]
         self.assertEqual(argv[:5], ["agent", "send", "--json", SCULPT_ID, "--"])
         self.assertEqual(len(argv), 6)
-        self.assertIn('notification="1"', argv[5])
+        self.assertIn('"c1"', argv[5])
 
     def test_every_sign_other_than_a_refusal_gives_one_outcome(self):
         self.outcome_cases("agent send", [

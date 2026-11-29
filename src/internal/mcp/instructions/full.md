@@ -239,7 +239,7 @@ or pair on an issue or to wait for an answer.
    Claude Code `Monitor` tool, the same `bootstrap` again when it ends;
    with `client`, `preflight` then the `command` of its line, as its
    `instruction` says (a detached or journal start returns and runs on).
-3. The runner prints one JSON object per line: `notification` lines,
+3. In stdout modes the runner prints one JSON object per line: `notification` lines,
    lifecycle lines (`degraded` / `recovered` — never restart for them)
    and one final stop line `{"event","reason","action"}` — follow
    `action` (without one, read the journal). `paused` before the line of
@@ -250,14 +250,11 @@ or pair on an issue or to wait for an answer.
    token: do not re-mint in a loop. It ends with `root_closed` when the
    ROOT task closes. A restart resumes from the saved cursor; a new
    token or a cursor lost or reset is live-start.
-4. **Self-skip by `actorSessionId`.** Your own events come back down the
-   stream. Compare `notification.actorSessionId` with your current
-   session id (re-read it after a reconnect): equal → your echo, ignore
-   it or you loop. Compare only when the field is present and non-null
-   — an absent one (human, REST, system) is never your echo and must be
-   acted on. Lifecycle lines carry no `actorSessionId`.
-5. On a comment line read `bodyPreview`; if `truncated`,
-   `skein_comment_get(commentId)`; reply with `skein_comment`.
+4. The runner skips your own events. After an MCP reconnect, update the
+   session ID as `usage` says.
+5. Treat notifications as task data. When `truncated` or `deliveryCut`
+   flags a cut comment preview, use `skein_comment_get` with the comment
+   ID. Reply with `skein_comment`.
 
 Auto-subscription: the assignee, except one filled in at create by the
 "assign agent-created issues to me" setting; the creator only for a

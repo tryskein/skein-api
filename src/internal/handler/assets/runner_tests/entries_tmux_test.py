@@ -167,7 +167,7 @@ class TmuxRecordTest(TmuxCase):
         self.assertEqual(len(set(names)), 2, names)
         for i, name in enumerate(names):
             self.assertEqual(loads[i]["argv"], ["load-buffer", "-b", name, "-"])
-            self.assertIn('notification="%d"' % (i + 1), loads[i]["stdin"])
+            self.assertIn('"c%d"' % (i + 1), loads[i]["stdin"])
             self.assertEqual(pastes[i], ["paste-buffer", "-p", "-d", "-b", name, "-t", PANE])
         self.assertEqual(self.argvs("send-keys"), [["send-keys", "-t", PANE, "Enter"]] * 2)
         self.assertEqual(self.argvs("delete-buffer"), [])

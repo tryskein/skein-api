@@ -11,7 +11,7 @@
 #   - EXACTLY one JSON object per line on stdout, flushed immediately. Claude
 #     Monitor reads line-by-line; a buffered stdout means the agent sees
 #     nothing until the process exits, which destroys the near-real-time goal.
-#   - Notification lines carry the poll payload verbatim under "notification".
+#   - Notification lines carry a compact projection of the poll payload.
 #   - Lifecycle lines carry {"event": "..."}: monitor_started, degraded and
 #     recovered are non-terminal; a stop prints exactly one last line per
 #     the stop table (STOPS). Only a stop line carries "reason" — degraded
@@ -343,8 +343,9 @@ class StdoutSink(object):
     """Where the lines of a legacy monitor go: stdout, one JSON line each,
     beginning with its monitor_started line."""
 
-    def __init__(self, issue, secrets=()):
+    def __init__(self, issue, secrets=(), exclude_session=""):
         self.issue = issue
+        self.exclusion = as_exclusion(exclude_session)
         # The secrets of the monitor: no line on stdout carries one (INV-6).
         self.secrets = [s for s in secrets if s]
 
@@ -356,7 +357,8 @@ class StdoutSink(object):
         emit(_redact(line, self.secrets))
 
     def notification(self, n):
-        emit({"event": "notification", "notification": _redact(n, self.secrets)})
+        if not self.exclusion.own(n):
+            write_stdout([notification_line(_redact(n, self.secrets))])
 
 
 # Stands for "the state still keeps a rest of a page": the next persist
@@ -373,7 +375,7 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
     monitor, which reads on after rootClosed (rootclosed.py); without it the
     first page with rootClosed ends the monitor."""
     if sink is None:
-        sink = StdoutSink(issue, monitor_secrets(token, os.environ, load_registry()))
+        sink = StdoutSink(issue, monitor_secrets(token, os.environ, load_registry()), exclude_session)
     if hasattr(sink, "started"):
         sink.started()
 
@@ -583,7 +585,7 @@ def run():
     try:
         base = os.environ.get("SKEIN_PUBLIC_URL", "")
         # sk-164 FR-2: read once at start (detached runner — env is static for
-        # the process lifetime). Empty = no server-side echo suppression.
+        # the process lifetime). Empty = no echo suppression.
         exclude_session = os.environ.get("SKEIN_EXCLUDE_SESSION", "")
         if not token_file or not base:
             raise Stop("misconfigured", delete_token=bool(token_file))

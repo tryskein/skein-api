@@ -568,9 +568,6 @@ class DeliverySink(object):
         self.channels = [doc.get("channel")] + [c for c in doc.get("fallbacks") or []
                                                 if not registry.is_blind(c)]
         self.identity = doc.get("identity") or {}
-        # The exclusion file of one's own echo (P-5, US-13): its literal path
-        # goes into every plain delivery once.
-        self.exclude_file = exclude_file_path(token_file)
         # The exclusion in force (echo.py), shared with the polls that read
         # it again; None applies none.
         self.exclusion = as_exclusion(exclusion) if exclusion is not None else None
@@ -1018,7 +1015,7 @@ class DeliverySink(object):
         if channel_takes_ids_only(channel, self.doc.get("programs"), self.env):
             text, count, _ = ids_only_batch(batch, limit, unit)
         else:
-            text, count, _ = plain_batch(batch, self.exclude_file, limit, unit, channel.get("textNotes"), minimal)
+            text, count, _ = plain_batch(batch, limit, unit, channel.get("textNotes"), minimal)
         return text, count
 
     def _deliver(self, cursor, outcomes, journaled, attempt, channel_id, channel, batch, step):

@@ -88,7 +88,7 @@ class AgentOrchestratorRecordTest(ah.HostCase):
         argv = send["argv"]
         self.assertEqual(argv[:4], ["send", "--session", AO_SESSION, "--message"])
         self.assertEqual(len(argv), 5)
-        self.assertIn('notification="1"', argv[4])
+        self.assertIn('"c1"', argv[4])
         self.assertNotIn("--steer", argv)
         self.assertNotIn("--client-message-id", argv)
 
@@ -188,7 +188,7 @@ class HerdrRecordTest(ah.HostCase):
         self.assertEqual(prompt[:9], ["agent", "prompt", PANE, "--wait", "--until", "working", "--timeout", "30000",
                                       "--"])
         self.assertEqual(len(prompt), 10)
-        self.assertIn('notification="1"', prompt[9])
+        self.assertIn('"c1"', prompt[9])
 
     def test_every_sign_other_than_a_refusal_gives_one_outcome(self):
         self.outcome_cases("agent prompt", [
@@ -284,7 +284,7 @@ class ParadevRecordTest(ah.HostCase):
         argv = send["argv"]
         self.assertEqual(argv[:8], ["terminals", "send", "--local", "--workspace", WORKSPACE, "--terminal",
                                     TERMINAL, "--text"])
-        self.assertIn('notification="1"', argv[8])
+        self.assertIn('"c1"', argv[8])
         self.assertEqual(argv[9:], ["--wait", "--until", "working", "--timeout", "30", "--json"])
 
     def test_every_sign_gives_one_outcome(self):

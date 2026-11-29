@@ -197,38 +197,20 @@ class LimitsTest(unittest.TestCase):
 
     def test_an_event_that_does_not_fit_gets_a_stand_in_or_only_the_journal(self):
         box = Box(self)
-        long_id = "x" * 300
-        huge = dict(event(9), actorSessionId=long_id)
+        huge = dict(event(9), entity={"id": "x" * 300})
         out = Out()
         output = box.output({"line": {"max": 250, "unit": "chars"}}, "stream", out=out)
         done = RUNNER.print_events(output, [huge], False, None)
         self.assertEqual(done, [huge])
         (stub,) = out.lines()
-        self.assertEqual((stub["event"], stub["notificationId"]), ("notification_unfit", 9))
-        # The journal by reference to the preflight line, not by its path
-        # again (INV-17).
-        self.assertNotIn(box.journal.path, json.dumps(stub))
-        self.assertEqual(stub["action"], "This event does not fit the line limit; read it in the journal "
-                                         "named in the preflight line.")
-        # The compact reference fits exactly when there is no room for
-        # the full action.
-        reference = {"event": "notification_unfit", "notificationId": 9, "action": SEE_JOURNAL}
-        limit = size(json.dumps(reference, separators=(",", ":")), "bytes")
-        out = Out()
-        output = box.output({"line": {"max": limit, "unit": "bytes"}}, "stream", out=out)
-        self.assertEqual(RUNNER.print_events(output, [huge], False, None), [huge])
-        (_, text), = out.writes
-        self.assertLessEqual(size(text.rstrip("\n"), "bytes"), limit)
-        (stub,) = out.lines()
-        self.assertEqual((stub["event"], stub["notificationId"], stub["action"]),
-                         ("notification_unfit", 9, SEE_JOURNAL))
+        self.assertEqual(stub, {"event": "notification_unfit", "action": "see journal"})
         # A limit too small even for the stand-in: only the journal.
         out = Out()
         output = box.output({"line": {"max": 20, "unit": "chars"}}, "stream", out=out)
         self.assertEqual(RUNNER.print_events(output, [huge], False, None), [huge])
         self.assertEqual(out.writes, [])
         unfit = [l for l in box.journal_lines() if l.get("notificationId") == 9 and l.get("status") == "unfit"]
-        self.assertEqual(len(unfit), 3)
+        self.assertEqual(len(unfit), 2)
 
     def test_events_beyond_a_batch_go_into_the_next_one_and_into_the_journal(self):
         box = Box(self)
@@ -240,7 +222,7 @@ class LimitsTest(unittest.TestCase):
         self.assertEqual(stop.reason, "token_expired")
         batches = [[json.loads(l) for l in t.splitlines()] for _, t in out.writes]
         events = [b for b in batches if b[0]["event"] == "notification"]
-        self.assertEqual([[l["notification"]["id"] for l in b] for b in events], [[1, 2], [3, 4], [5]])
+        self.assertEqual([[l["notification"]["commentId"] for l in b] for b in events], [["c-1", "c-2"], ["c-3", "c-4"], ["c-5"]])
         printed = [l["notificationId"] for l in box.journal_lines()
                    if l.get("event") == "delivery" and l.get("status") == "printed"]
         self.assertEqual(printed, [1, 2, 3, 4, 5])
@@ -296,7 +278,7 @@ class JournalUnavailableTest(unittest.TestCase):
     journal has no outcome while the journal refuses it (US-10, the
     journal_unavailable degraded line of "Runner stdout lines")."""
 
-    LONG = dict(event(9), actorSessionId="x" * 300)
+    LONG = dict(event(9), entity={"id": "x" * 300})
 
     def unfit_records(self, box, nid):
         return [l for l in box.journal_lines() if l.get("notificationId") == nid and l.get("status") == "unfit"]
@@ -420,7 +402,7 @@ class AccessLostInTheHoldTest(unittest.TestCase):
         stop, _ = box.cycle(FakeExecutor([answer]), box.output(self.LIMITS, "exit-on-event", out=first),
                             "exit-on-event")
         self.assertEqual(stop.reason, "delivered")
-        printed = [l["notification"]["id"] for l in first.lines() if l["event"] == "notification"]
+        printed = [l["notification"]["commentId"] for l in first.lines() if l["event"] == "notification"]
         self.assertIsNotNone(RUNNER.load_remainder(box.token, RUNNER.load_cursor(box.token)))
 
         def refuse(*args):
@@ -430,11 +412,11 @@ class AccessLostInTheHoldTest(unittest.TestCase):
             stop, _ = box.cycle(FakeExecutor([answer, 401]), box.output(self.LIMITS, "exit-on-event", out=second),
                                 "exit-on-event")
         self.assertEqual(stop.reason, "token_expired")
-        printed += [l["notification"]["id"] for l in second.lines() if l["event"] == "notification"]
+        printed += [l["notification"]["commentId"] for l in second.lines() if l["event"] == "notification"]
         self.assertLess(len(printed), 8)
         lost = [l for l in box.journal_lines()
                 if l.get("event") == "delivery" and l.get("status") == RUNNER.OUTCOME_ACCESS_LOST]
-        self.assertEqual(sorted(l["notificationId"] for l in lost), [i for i in range(1, 9) if i not in printed])
+        self.assertEqual(sorted(l["notificationId"] for l in lost), [i for i in range(1, 9) if "c-%d" % i not in printed])
         self.assertFalse(any("bodyPreview" in l for l in lost))
         self.assertFalse(os.path.exists(box.token))
 
@@ -475,7 +457,7 @@ class KeptRestAnyMethodTest(unittest.TestCase):
         executor = FakeExecutor([page([7], 7), 401])
         stop, _ = box.cycle(executor, box.output(None, "stream", out=out), "stream")
         self.assertEqual(stop.reason, "token_expired")
-        self.assertEqual([l["notification"]["id"] for l in out.lines() if l["event"] == "notification"], [5, 6])
+        self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"], ["c-5", "c-6"])
         self.assertIn("since_id=6", executor.urls[1])
 
     def test_lost_access_on_the_first_poll_closes_the_kept_rest(self):
@@ -502,7 +484,7 @@ class BoundaryAfterThePaceTest(unittest.TestCase):
         executor = FakeExecutor([page([1, 2], 2), 401])
         stop, _ = box.cycle(executor, box.output(self.LIMITS, "stream", clock=clock, out=out), "stream")
         self.assertEqual(stop.reason, "token_expired")
-        self.assertEqual([l["notification"]["id"] for l in out.lines() if l["event"] == "notification"], [1])
+        self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"], ["c-1"])
         lost = [l for l in box.journal_lines()
                 if l.get("event") == "delivery" and l.get("status") == RUNNER.OUTCOME_ACCESS_LOST]
         self.assertEqual([l["notificationId"] for l in lost], [2])
@@ -516,7 +498,7 @@ class BoundaryAfterThePaceTest(unittest.TestCase):
         out = Out(clock)
         executor = FakeExecutor([page([1, 2], 2), page([1, 2], 2), 401])
         stop, _ = box.cycle(executor, box.output(self.LIMITS, "stream", clock=clock, out=out), "stream")
-        self.assertEqual([l["notification"]["id"] for l in out.lines() if l["event"] == "notification"], [1, 2])
+        self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"], ["c-1", "c-2"])
         self.assertEqual(stop.reason, "token_expired")
 
 
@@ -538,7 +520,7 @@ class ExitOnEventTest(unittest.TestCase):
                                    "exit-on-event")
         self.assertEqual(ops, ["write", "flush", "cursor", "write", "flush"])
         lines = out.lines()
-        self.assertEqual([l["notification"]["id"] for l in lines[:-1]], [1, 2])
+        self.assertEqual([l["notification"]["commentId"] for l in lines[:-1]], ["c-1", "c-2"])
         last = lines[-1]
         self.assertEqual((last["event"], last["reason"], code), ("paused", "delivered", 0))
         self.assertEqual([l for l in lines if l.get("reason")], [last], "more than one stop line")
@@ -562,13 +544,13 @@ class ExitOnEventTest(unittest.TestCase):
             with self.assertRaises(Killed):
                 box.cycle(FakeExecutor([page([7, 8], 8)]), box.output(None, "exit-on-event", out=out),
                           "exit-on-event")
-        self.assertEqual([l["notification"]["id"] for l in out.lines()], [7, 8])
+        self.assertEqual([l["notification"]["commentId"] for l in out.lines()], ["c-7", "c-8"])
         # The next cycle polls from the old cursor and prints the same ids.
         executor = FakeExecutor([page([7, 8], 8)])
         out = Out()
         stop, _ = box.cycle(executor, box.output(None, "exit-on-event", out=out), "exit-on-event")
         self.assertIn("since_id=0", executor.urls[0])
-        self.assertEqual([l["notification"]["id"] for l in out.lines() if l["event"] == "notification"], [7, 8])
+        self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"], ["c-7", "c-8"])
         self.assertEqual(stop.reason, "delivered")
 
     def test_a_partial_page_goes_on_in_the_next_cycle_and_root_closed_only_at_its_end(self):
@@ -580,11 +562,11 @@ class ExitOnEventTest(unittest.TestCase):
             out = Out()
             stop, _ = box.cycle(FakeExecutor([closing]), box.output(limits, "exit-on-event", out=out),
                                 "exit-on-event")
-            got.append(([l["notification"]["id"] for l in out.lines() if l["event"] == "notification"],
+            got.append(([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"],
                         stop.reason))
         # Two events and delivered fill the first batch of three lines; the
         # rest of the same page, then root_closed (INV-11).
-        self.assertEqual(got, [([1, 2], "delivered"), ([3, 4], "root_closed")])
+        self.assertEqual(got, [(["c-1", "c-2"], "delivered"), (["c-3", "c-4"], "root_closed")])
 
 
 class ReservedSlotTest(unittest.TestCase):
@@ -646,15 +628,15 @@ class PageRestTest(unittest.TestCase):
             out = Out()
             stop, _ = box.cycle(FakeExecutor([answer]), box.output(limits, "exit-on-event", out=out),
                                 "exit-on-event")
-            got.append(([l["notification"]["id"] for l in out.lines() if l["event"] == "notification"],
+            got.append(([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"],
                         stop.reason))
-        self.assertEqual(got, [([1, 2], "delivered"), ([3, 4], "delivered")])
+        self.assertEqual(got, [(["c-1", "c-2"], "delivered"), (["c-3", "c-4"], "delivered")])
         self.assertEqual(RUNNER.load_cursor(box.token)["id"], 4)
 
     def test_a_stream_rest_waiting_for_the_journal_is_kept_across_polls(self):
         box = Box(self)
         JournalDown(box, 1)
-        long_event = dict(event(9), actorSessionId="x" * 300)
+        long_event = dict(event(9), entity={"id": "x" * 300})
         first = page([1], 9)
         first["notifications"].insert(0, long_event)
         # The second poll no longer has event 9.
@@ -693,22 +675,24 @@ class CycleOutputTest(unittest.TestCase):
             stop, _ = self.run_cycle(box, limits, [answer], out)
             text = "".join(t for _, t in out.writes)
             self.assertLessEqual(len(text.encode("utf-8")), 700, text)
-            got += [l["notification"]["id"] for l in out.lines() if l["event"] == "notification"]
+            got += [l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"]
             self.assertEqual(out.lines()[-1]["reason"], "delivered")
-            if stop.reason == "delivered" and got == [1, 2, 3, 4]:
+            if stop.reason == "delivered" and got == ["c-1", "c-2", "c-3", "c-4"]:
                 break
-        self.assertEqual(got, [1, 2, 3, 4])
+        self.assertEqual(got, ["c-1", "c-2", "c-3", "c-4"])
 
     def test_an_event_is_shortened_to_what_the_batch_holds(self):
         box = Box(self)
         out = Out()
-        output = box.output({"batch": {"max": 300, "unit": "bytes"}}, "stream", out=out)
+        limits = {"line": {"max": 210, "unit": "chars"}, "batch": {"max": 300, "unit": "bytes"}}
+        output = box.output(limits, "stream", out=out)
         long_event = event(5, preview="ж" * 400)
         self.assertEqual(RUNNER.print_events(output, [long_event], False, None), [long_event])
         (line,) = out.lines()
         self.assertEqual(line["event"], "notification")
-        self.assertEqual(line["notification"]["id"], 5)
+        self.assertEqual(line["notification"]["commentId"], "c-5")
         self.assertIn("bodyPreview", line["deliveryCut"])
+        self.assertLessEqual(len(out.writes[0][1].rstrip("\n")), 210)
         self.assertLessEqual(len(out.writes[0][1].encode("utf-8")), 300)
 
     def test_the_stdout_is_utf8_under_an_ascii_locale(self):
@@ -758,7 +742,7 @@ class RateAndUnitsTest(unittest.TestCase):
         box = Box(self)
         out = Out()
         output = box.output({"batch": {"max": 600, "unit": "chars"}}, "stream", out=out)
-        events = [event(i, preview="ж" * 80) for i in (1, 2, 3, 4)]
+        events = [event(i, preview="ж" * 90) for i in (1, 2, 3, 4)]
         self.assertEqual(RUNNER.print_events(output, events, False, None), events)
         first = out.writes[0][1]
         self.assertEqual(len(first.splitlines()), 2)

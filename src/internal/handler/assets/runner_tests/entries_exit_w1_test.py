@@ -108,8 +108,8 @@ class TwoCyclesTest(unittest.TestCase):
             self.assertEqual(code, 0, lines)
             self.assertEqual((lines[-1]["event"], lines[-1]["reason"]), ("paused", "delivered"), lines)
             self.assertEqual([l["event"] for l in lines].count("paused"), 1)
-            seen.append([l["notification"]["id"] for l in lines if l.get("event") == "notification"])
-        self.assertEqual(seen, [[1, 2], [3]])
+            seen.append([l["notification"]["commentId"] for l in lines if l.get("event") == "notification"])
+        self.assertEqual(seen, [["c1", "c2"], ["c3"]])
         self.assertTrue(os.path.exists(box.token))
 
 

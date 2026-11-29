@@ -277,8 +277,8 @@ class CoreScenariosTest(unittest.TestCase):
         mon.page([note(1), note(2), note(3)])
         self.assertEqual(len(world.calls("zavod")), 2)
         self.assertEqual(mon.statuses(), [(1, "queued"), (2, "queued"), (3, "queued")])
-        self.assertIn('notification="3"', world.calls("zavod")[1]["stdin"])
-        self.assertNotIn('notification="1"', world.calls("zavod")[1]["stdin"])
+        self.assertIn('"c3"', world.calls("zavod")[1]["stdin"])
+        self.assertNotIn('"c1"', world.calls("zavod")[1]["stdin"])
 
     def test_addressee_changed_then_a_new_preflight_takes_the_monitor_over(self):
         world = World(self)
@@ -340,8 +340,8 @@ class CoreScenariosTest(unittest.TestCase):
         printed = [l["notificationId"] for l in box.journal_lines()
                    if l.get("event") == "delivery" and l.get("status") == "printed"]
         self.assertEqual(printed, [2])
-        shown = [l["notification"]["id"] for l in output.out.lines() if l.get("event") == "notification"]
-        self.assertEqual(shown, [2])
+        shown = [l["notification"]["commentId"] for l in output.out.lines() if l.get("event") == "notification"]
+        self.assertEqual(shown, ["c2"])
         # Codex detached in the same series: only the other session's event
         # goes to the thread; its own echo gets "own echo".
         world = World(self)
@@ -349,8 +349,8 @@ class CoreScenariosTest(unittest.TestCase):
         mon.page([note(1, mine), note(2, other)])
         calls = world.calls("codex")
         self.assertEqual(len(calls), 1)
-        self.assertIn('notification="2"', calls[0]["argv"][-1])
-        self.assertNotIn('notification="1"', calls[0]["argv"][-1])
+        self.assertIn('"c2"', calls[0]["argv"][-1])
+        self.assertNotIn('"c1"', calls[0]["argv"][-1])
         statuses = dict(mon.statuses())
         self.assertEqual(statuses[2], "queued")
         self.assertNotIn(statuses[1], RUNNER.DELIVERED_OUTCOMES)

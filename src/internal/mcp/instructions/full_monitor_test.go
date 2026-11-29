@@ -47,33 +47,14 @@ func TestFullGuide_MonitorOperationalFacts(t *testing.T) {
 	}
 }
 
-// TestFullGuide_MonitorEchoAndVisibilityContract asserts the sk-164 FR-3
-// agent-facing contract the guide MUST publish, or the fix provokes a
-// self-loop after a session rotation. Two load-bearing rules replace the
-// pre-fix "reply on every line" guidance:
-//
-//	(1) reader-side self-skip: ignore a notification line whose actorSessionId
-//	    equals the agent's CURRENT MCP session — compared only when present /
-//	    non-null; a session-less (absent) actor is never the agent's echo;
-//	    lifecycle lines carry no actorSessionId and are exempt;
-//	(2) the stop-line 403 semantics: visibility_lost (status 403) is loss of
-//	    project visibility, NOT token death (token_expired, 401) — do not
-//	    re-mint in a loop.
-//
-// Each string is a contiguous substring of the section; dropping one silently
-// re-opens the self-loop / conflates 403 with 401 without failing any other
-// test.
+// TestFullGuide_MonitorEchoAndVisibilityContract checks that the served
+// guide refers to usage for rebinding and distinguishes credential loss
+// from visibility loss.
 func TestFullGuide_MonitorEchoAndVisibilityContract(t *testing.T) {
 	wants := []string{
-		// (1) reader-side self-skip by actorSessionId.
-		"actorSessionId",              // the per-line echo marker
-		"notification.actorSessionId", // the exact nested field the reader reads
-		"current",                     // compare against the CURRENT session
-		"present and non-null",        // compare only when present
-		"never your echo",             // absent / session-less ⇒ act on it
-		// lifecycle lines are exempt from self-skip.
-		"Lifecycle lines",
-		// (2) stop-line status: 403 = visibility loss ≠ 401.
+		"The runner skips your own events",
+		"After an MCP reconnect",
+		"session ID as `usage` says",
 		"status: 401",     // credential dead → re-mint
 		"status: 403",     // visibility lost → do NOT re-mint in a loop
 		"visibility_lost", // the wire error for 403

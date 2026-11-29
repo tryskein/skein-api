@@ -271,8 +271,8 @@ class WithoutClientTest(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "root_closed")
         self.assertEqual(len(executor.urls), 1)
         lines = [json.loads(l) for l in out.getvalue().splitlines() if l]
-        ids = [l["notification"]["id"] for l in lines if l.get("event") == "notification"]
-        self.assertEqual(ids, list(range(1, FULL + 1)))
+        ids = [l["notification"]["commentId"] for l in lines if l.get("event") == "notification"]
+        self.assertEqual(ids, ["c-%d" % i for i in range(1, FULL + 1)])
 
 
 if __name__ == "__main__":

@@ -404,9 +404,9 @@ func monitorClientUsage(r monitorregistry.Resolution, reg *monitorregistry.Regis
 	}
 	b.WriteString("1. Run `preflight`. It prints one JSON line {\"event\":\"preflight\",...}.\n")
 	b.WriteString("2. Run its `command` (the working command) as its `instruction` says.\n")
-	b.WriteString("3. If a notification's actorSessionId is your current MCP session, write that " +
-		"session id to " + excludePath + " and do not reply to it; after an MCP reconnect write " +
-		"the new one.\n")
+	b.WriteString("3. The runner skips your own events. After an MCP reconnect, write the new " +
+		"session ID from skein_whoami to " + excludePath + ".\n")
+	b.WriteString(monitorNotificationUsage + "\n")
 	b.WriteString("Every stop prints one final JSON line {event, reason, action}: follow its `action`. " +
 		"If Python cannot open starter.py, mint a new monitor with the same parameters. " +
 		"Reply to comments with skein_comment as usual.")

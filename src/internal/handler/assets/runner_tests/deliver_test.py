@@ -312,10 +312,10 @@ class IdOnlyBatchTest(unittest.TestCase):
             mon.page([note(1), no_issue, note(3)])
         texts = [t for p, _, t in mon.spy.calls if p == "chan-a"]
         self.assertTrue(texts)
-        self.assertIn("notification=1", texts[0])
-        self.assertNotIn("notification=2", texts[0])
-        self.assertNotIn("notification=3", texts[0])
-        self.assertFalse(any("notification=2" in t or "notification=None" in t for t in texts))
+        self.assertIn("commentId=c1", texts[0])
+        self.assertNotIn("commentId=c2", texts[0])
+        self.assertNotIn("commentId=c3", texts[0])
+        self.assertFalse(any("commentId=c2" in t or "issue=None" in t for t in texts))
         statuses = dict((d[0], d[1]) for d in mon.deliveries())
         self.assertEqual(statuses[1], "queued")
         self.assertEqual(statuses[3], "queued")
@@ -1202,25 +1202,18 @@ class BudgetAfterRestartTest(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
 class BatchTextTest(unittest.TestCase):
-    """Row #152: a plain delivery of a batch carries the label and the echo
-    phrase with the literal path of the exclusion file once, and the fields
-    of every event."""
-
-    def test_label_and_echo_phrase_once_per_delivery(self):
+    def test_one_label_for_the_batch_and_no_echo_metadata(self):
         world = World(self, two_channels())
         mon = world.monitor()
         mon.page([note(1, "s-1"), note(2, "s-2"), note(3, "s-3")])
         calls = world.prog("chan-a").calls()
         self.assertEqual(len(calls), 1)
         text = calls[0]["stdin"]
-        r = world.runner
-        exclusion = os.path.join(os.path.dirname(mon.token), "exclude_session")
-        self.assertEqual(text.count(r.DELIVERY_LABEL), 1)
-        self.assertEqual(text.count(r.echo_phrase(exclusion)), 1)
-        self.assertEqual(text.count(json.dumps(exclusion)), 1)
-        for i in (1, 2, 3):
-            self.assertIn('notification="%d"' % i, text)
-            self.assertIn('actorSessionId="s-%d"' % i, text)
+        self.assertEqual(text.count("[Skein monitor data]"), 1)
+        for comment_id in ('"c1"', '"c2"', '"c3"'):
+            self.assertIn(comment_id, text)
+        for internal in ("actorSessionId", "exclude_session", "notification=", "summary:"):
+            self.assertNotIn(internal, text)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")

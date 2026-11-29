@@ -734,7 +734,9 @@ func (b *bootstrapServer) push() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.nextID++
-	b.pending = append(b.pending, map[string]any{"id": b.nextID, "type": "comment.created"})
+	b.pending = append(b.pending, map[string]any{
+		"id": b.nextID, "type": "comment.created", "commentId": "c-" + strconv.Itoa(b.nextID),
+	})
 	return b.nextID
 }
 
@@ -895,7 +897,7 @@ func TestBootstrapCommand_EndToEnd(t *testing.T) {
 		id := srv.push()
 		got := second.next(t)
 		n, _ := got["notification"].(map[string]any)
-		if got["event"] != "notification" || n["id"] != float64(id) {
+		if got["event"] != "notification" || n["commentId"] != "c-"+strconv.Itoa(id) {
 			t.Fatalf("restart delivered %v, want notification %d", got, id)
 		}
 	})

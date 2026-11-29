@@ -657,7 +657,7 @@ class ForegroundStartTest(unittest.TestCase):
         self.assertEqual(set(lines[0]), FULL_KEYS)
         self.assertEqual((lines[0]["issue"], lines[0]["method"], lines[0]["channel"]),
                          (ISSUE, "stream", "stdout"))
-        self.assertEqual(lines[1]["notification"]["id"], 1)
+        self.assertEqual(lines[1]["notification"]["commentId"], "c-1")
         self.assertIn("bodyPreview", lines[1]["deliveryCut"])
         self.assertEqual(lines[2]["reason"], "stopped")
         # The line limit of the record, carried by preflight.json.
@@ -702,7 +702,7 @@ class ForegroundStartTest(unittest.TestCase):
         self.assertEqual((code, [line["event"] for line in lines]),
                          (0, ["monitor_started", "notification", "paused"]))
         self.assertEqual(lines[0]["issue"], "sk-738")
-        self.assertEqual(lines[1]["notification"]["id"], 2)
+        self.assertEqual(lines[1]["notification"]["commentId"], "c-2")
         self.assertEqual(lines[-1]["reason"], "delivered")
         self.assertRegex(lines[-1]["action"], r"\b%d\b" % pre["preflightId"])
         self.assertNotIn("SKEIN_MONITOR_PREFLIGHT=", lines[-1]["action"])
@@ -714,7 +714,7 @@ class ForegroundStartTest(unittest.TestCase):
         code, lines = box.start(pre["preflightId"], **extra)
         self.assertEqual((code, [line["event"] for line in lines]),
                          (0, ["monitor_started", "notification", "paused"]))
-        self.assertEqual(lines[1]["notification"]["id"], 3)
+        self.assertEqual(lines[1]["notification"]["commentId"], "c-3")
         self.assertEqual(lines[-1]["reason"], "delivered")
 
     def test_exit_on_event_uses_the_exclusion_file_before_sending(self):
@@ -729,7 +729,7 @@ class ForegroundStartTest(unittest.TestCase):
 
         code, lines = box.start(pre["preflightId"], **extra)
         self.assertEqual((code, [line["event"] for line in lines]), (0, ["monitor_started", "notification", "paused"]))
-        self.assertEqual(lines[1]["notification"]["id"], 2)
+        self.assertEqual(lines[1]["notification"]["commentId"], "c-2")
         deliveries = [line for line in box.journal_lines() if line["event"] == "delivery"]
         self.assertEqual({line["notificationId"]: line["status"] for line in deliveries},
                          {1: "own-echo", 2: "printed"})

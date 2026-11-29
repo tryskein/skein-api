@@ -120,7 +120,7 @@ class CodexQueueTest(unittest.TestCase):
             self.assertEqual(len(call["argv"]), 5)
             self.assertNotIn("--resume", call["argv"])
             self.assertEqual(call["CODEX_HOME"], home)
-        self.assertIn('notification="1"', calls[0]["argv"][4])
+        self.assertIn('"c1"', calls[0]["argv"][4])
         # exit 0 without a warning: queued; with a warning: unknown; an
         # error after the request may have gone: unknown; an exit code the
         # source does not give: unknown.

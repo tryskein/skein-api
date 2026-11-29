@@ -127,7 +127,8 @@ class EventServer(harness.ThreadingHTTPServer):
     def push(self):
         with self.lock:
             nid = self.newest() + 1
-            self.events.append({"id": nid, "type": "comment.created", "issueId": harness.ROOT})
+            self.events.append({"id": nid, "type": "comment.created",
+                                "entity": {"id": harness.ROOT}, "commentId": "c-%d" % nid})
             return nid
 
     def url(self):
@@ -270,8 +271,8 @@ class Monitor(object):
             self.proc.kill()
             self.proc.wait()
 
-    def notification_ids(self):
-        return [l["notification"]["id"] for l in self.lines if l.get("event") == "notification"]
+    def comment_ids(self):
+        return [l["notification"]["commentId"] for l in self.lines if l.get("event") == "notification"]
 
     def stop_line(self):
         stops = [l for l in self.lines if "reason" in l]
@@ -283,7 +284,7 @@ def is_event(name):
 
 
 def notification_id(nid):
-    return lambda o: o.get("event") == "notification" and o["notification"].get("id") == nid
+    return lambda o: o.get("event") == "notification" and o["notification"].get("commentId") == "c-%d" % nid
 
 
 @harness.subprocess_runner
@@ -316,7 +317,7 @@ class CursorTest(unittest.TestCase):
         self.assertEqual(resumed.get("since_id"), [str(one)])
         self.assertEqual(resumed.get("since_ts"), [EventServer.cursor_at(one)["ts"]])
         # Nothing repeated, nothing lost.
-        self.assertEqual(second.notification_ids(), [missed])
+        self.assertEqual(second.comment_ids(), ["c-%d" % missed])
 
     def test_rejected_cursor_degrades_and_restarts_live(self):
         tok = TokenDir(self, cursor_id=5)
@@ -461,8 +462,8 @@ class CursorSaveRetryTest(unittest.TestCase):
         gap = srv.push()
         second = harness.load_runner(poll_sec=1, ceiling_sec=1)
         lines = _run_in_process(self, second, srv, tok, stop_after_sleeps=1)
-        self.assertEqual([l["notification"]["id"] for l in lines if l.get("event") == "notification"],
-                         [gap])
+        self.assertEqual([l["notification"]["commentId"] for l in lines if l.get("event") == "notification"],
+                         ["c-%d" % gap])
 
 
 def _restore_env(saved):

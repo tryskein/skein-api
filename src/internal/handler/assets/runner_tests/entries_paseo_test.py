@@ -169,7 +169,7 @@ class PaseoRecordTest(unittest.TestCase):
         self.assertEqual(argv[:4], ["agent", "send", AGENT_ID, "--prompt-file"])
         self.assertEqual(argv[5:], ["--no-wait", "--json"])
         self.assertNotIn("--behavior", argv)
-        self.assertIn('notification="1"', send["text"])
+        self.assertIn('"c1"', send["text"])
         self.assertNotIn(ft.PREVIEW, " ".join(argv))
         self.assertFalse(os.path.exists(argv[4]))
         # The check before the transfer is the inspection of the agent.

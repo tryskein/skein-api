@@ -268,7 +268,7 @@ class OrcaRecordTest(unittest.TestCase):
         [send] = self.orca.calls("send")
         self.assertEqual(send[:6], ["terminal", "send", "--terminal", HANDLE, "--text", send[5]])
         self.assertEqual(send[6:], ["--enter", "--wait-submit", "30", "--json"])
-        self.assertIn('notification="1"', send[5])
+        self.assertIn('"c1"', send[5])
         self.assertNotIn("--retry-request", send)
         # Before the wait and right before the send: terminal show.
         self.assertTrue(all(c[:4] == ["terminal", "show", "--terminal", HANDLE] for c in self.orca.calls("show")))

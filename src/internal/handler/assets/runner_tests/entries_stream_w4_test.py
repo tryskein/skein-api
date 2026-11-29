@@ -327,9 +327,9 @@ class OhMyPiAfterStoppedTest(unittest.TestCase):
             with self.assertRaises(ms.RUNNER.Stop):
                 ms.RUNNER.run_stream_loop(executor, "http://poll.test", "skm_x", ms.ISSUE, "", box.token,
                                           {"method": "stream", "preflightId": ms.PREFLIGHT_ID}, output)
-        printed = [l["notification"]["id"] for l in output.out.lines() if l.get("event") == "notification"]
+        printed = [l["notification"]["commentId"] for l in output.out.lines() if l.get("event") == "notification"]
         journal = [l for l in box.journal_lines() if l.get("event") == "delivery" and l.get("status") == "printed"]
-        self.assertEqual(printed, [1, 2, 3])
+        self.assertEqual(printed, ["c-1", "c-2", "c-3"])
         self.assertEqual(sorted(l.get("notificationId") for l in journal), [1, 2, 3])
 
 
@@ -423,8 +423,8 @@ class RearmDeliversTheNextEventTest(unittest.TestCase):
         with mock.patch.object(RUNNER, "Executor", lambda: first), \
                 mock.patch.object(RUNNER.time, "sleep", lambda s: None):
             code, lines = box.run(env)
-        printed = [l["notification"]["id"] for l in lines if l.get("event") == "notification"]
-        self.assertEqual(printed, [1, 2], lines)
+        printed = [l["notification"]["commentId"] for l in lines if l.get("event") == "notification"]
+        self.assertEqual(printed, ["c-1", "c-2"], lines)
         self.assertEqual(lines[-1].get("reason"), "stopped", lines)
 
         held = RUNNER.PosixPlatform.acquire_runner_lock(box.token, 0, env)
@@ -437,8 +437,8 @@ class RearmDeliversTheNextEventTest(unittest.TestCase):
             code, lines = box.run(env)
         self.assertGreaterEqual(clock.t, 10)
         self.assertEqual(lines[0]["event"], "monitor_started", lines)
-        printed = [l["notification"]["id"] for l in lines if l.get("event") == "notification"]
-        self.assertEqual(printed, [3], lines)
+        printed = [l["notification"]["commentId"] for l in lines if l.get("event") == "notification"]
+        self.assertEqual(printed, ["c-3"], lines)
         since = parse_qs(urlparse(second.urls[0]).query).get("since_id")
         self.assertEqual(since, ["1"], second.urls[0])
 

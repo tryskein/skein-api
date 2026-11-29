@@ -15,8 +15,8 @@
 # before an event is handed to a channel the runner applies the current
 # value to it: an event of that session is not sent, its outcome in the
 # journal is "own echo". An event without actorSessionId or of another
-# session goes by the ordinary rules. Without `client` the runner keeps the
-# old mechanism: the mint's session in the poll query, no exclusion file.
+# session goes by the ordinary rules. Without `client` the runner uses the
+# session from the start command for both filters, with no exclusion file.
 
 import re
 

@@ -330,7 +330,7 @@ class ForcedChannelTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: box.progs["zavod"].calls()), "the event never reached zavod")
         call = box.progs["zavod"].calls()[0]
         self.assertEqual(call["argv"], ["--json", "send", ZAVOD_UUID, "--text-file", "-"])
-        self.assertIn('notification="1"', call["stdin"])
+        self.assertIn('"c1"', call["stdin"])
         self.assertFalse(any(l.get("event") == "notification" for l in lines))
 
     def test_a_forced_channel_that_is_unavailable_gives_the_journal(self):
@@ -592,8 +592,8 @@ class PreflightResultsTest(unittest.TestCase):
             code, lines = box.run(env)
             self.assertEqual(code, 0, lines)
             self.assertEqual(lines[-1]["reason"], "delivered", lines)
-        notes = [l["notification"]["id"] for l in lines if l.get("event") == "notification"]
-        self.assertEqual(notes, [2])
+        notes = [l["notification"]["commentId"] for l in lines if l.get("event") == "notification"]
+        self.assertEqual(notes, ["c2"])
 
 
 def command_env(test, command, env):

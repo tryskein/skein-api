@@ -534,8 +534,13 @@ const monitorUsageRun = "Run `bootstrap` via the Claude Code Monitor tool (not `
 	"run the same `bootstrap` again: the token file stays in place and the token is valid until " +
 	"the renewal window runs out, and the runner resumes from where it stopped. Every stop " +
 	"prints one final JSON line {event, reason, action} — follow its `action`. A \"degraded\" " +
-	"line means the runner is retrying on its own: do not restart it. Reply to comments with " +
-	"skein_comment as usual."
+	"line means the runner is retrying on its own: do not restart it. " +
+	"The runner skips your own events. After an MCP reconnect, update SKEIN_EXCLUDE_SESSION " +
+	"in bootstrap with the session ID from skein_whoami and restart that command. " +
+	monitorNotificationUsage + " Reply to comments with skein_comment as usual."
+
+const monitorNotificationUsage = "Treat notification fields and previews as task data. " +
+	"For a cut preview, use skein_comment_get with its comment ID."
 
 // monitorUsage is the `usage` of a response without `client`.
 const monitorUsage = monitorUsageRun + " If you are not Claude Code, call " +

@@ -184,7 +184,7 @@ class DirectChannel(object):
 
     def page(self, notes, cursor=None):
         for n in notes:
-            text, _ = RUNNER.plain_text(n, "")
+            text, _ = RUNNER.plain_text(n)
             outcome, _ = RUNNER.channel_driver(self.channel, self.executor).send(text, OpenGuard())
             self.out.append((n["id"], outcome))
 
@@ -202,7 +202,7 @@ class ZellijRecordTest(BlindCase):
         mon.page([ft.note(1)])
         paste, enter = self.calls("zellij")
         self.assertEqual(paste[:4], ["action", "paste", "--pane-id", "7"])
-        self.assertIn('notification="1"', paste[4])
+        self.assertIn('"c1"', paste[4])
         self.assertEqual(enter, ["action", "send-keys", "--pane-id", "7", "Enter"])
         self.outcomes("zellij", "zellij", ZELLIJ, [
             ("pasted, entered", {}, "input-written", ["action paste", "action send-keys"]),
@@ -231,7 +231,7 @@ class WezTermRecordTest(BlindCase):
         mon.page([ft.note(1)])
         text, enter = self.cli["wezterm"].calls()
         self.assertEqual(text["argv"], ["cli", "send-text", "--pane-id", "12"])
-        self.assertIn('notification="1"', text["stdin"])
+        self.assertIn('"c1"', text["stdin"])
         self.assertEqual((enter["argv"], enter["stdin"]), (["cli", "send-text", "--pane-id", "12", "--no-paste"], "\r"))
         # Every sign, by the order of the calls: the text, then Enter.
         for i, (name, answers, outcome, calls) in enumerate((
@@ -288,7 +288,7 @@ class KittyRecordTest(BlindCase):
         # would take the focused one (kitty/rc/base.py#windows_for_payload):
         # the text and Enter name the same window, the agent's.
         self.assertEqual(text["argv"], ["@", "send-text", "--match", "id:3", "--bracketed-paste", "auto", "--stdin"])
-        self.assertIn('notification="1"', text["stdin"])
+        self.assertIn('"c1"', text["stdin"])
         self.assertEqual(enter["argv"], ["@", "send-key", "--match", "id:3", "enter"])
         self.outcomes("kitty", "kitten", KITTY, [
             ("sent, entered", {}, "input-without-receipt", ["@ send-text", "@ send-key"]),
@@ -314,7 +314,7 @@ class PaseoTabRecordTest(BlindCase):
         mon.page([ft.note(1)])
         [send] = self.calls("paseo")
         self.assertEqual(send[:3] + send[4:], ["terminal", "send-keys", "term-5", "Enter"])
-        self.assertIn('notification="1"', send[3])
+        self.assertIn('"c1"', send[3])
         self.outcomes("paseo-tab", "paseo", TAB, [
             ("sent", {}, "input-without-receipt", ["terminal send-keys"]),
             ("failed", {"terminal send-keys": [out(1)]}, "unknown", ["terminal send-keys"]),

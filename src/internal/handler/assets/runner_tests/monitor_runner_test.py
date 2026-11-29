@@ -65,12 +65,12 @@ class _FakeHandler(BaseHTTPRequestHandler):
         self.server.requests.append((parsed.path, qs))
         mode = self.server.mode
         if mode == "notify":
-            # sk-164 FR-3: the notification carries actorSessionId; the runner
-            # must pass the whole notification object through verbatim (the
-            # reader-side self-skip happens in the agent, not the runner).
+            # Simulate a poll that still returns the excluded session.
             payload = {
-                "notifications": [{"id": 1, "type": "comment.created", "issueId": "sk-1",
-                                   "actorSessionId": "mcp-session-peer"}],
+                "notifications": [
+                    {"id": 1, "type": "comment.created", "commentId": "c-1", "actorSessionId": "mcp-session-self"},
+                    {"id": 2, "type": "comment.created", "commentId": "c-2", "actorSessionId": "mcp-session-peer"},
+                ],
                 "cursor": {"ts": "2026-01-01T00:00:00Z", "id": 1},
             }
             self._json(200, payload)
@@ -92,7 +92,7 @@ class _FakeHandler(BaseHTTPRequestHandler):
             # Always return the SAME notification id: the runner's seen-set
             # must dedupe it so it is emitted exactly once across many polls.
             self._json(200, {
-                "notifications": [{"id": 7, "type": "comment.created", "issueId": "sk-1"}],
+                "notifications": [{"id": 7, "type": "comment.created", "commentId": "c-7"}],
                 "cursor": {"ts": "2026-01-01T00:00:00Z", "id": 7},
             })
         else:
@@ -261,21 +261,13 @@ class MonitorRunnerTest(unittest.TestCase):
         finally:
             h.close()
 
-    def test_notification_line(self):
-        """A 200 with a notification → one notification JSON line on stdout.
-
-        sk-164 FR-3: the runner passes the notification object through VERBATIM,
-        including actorSessionId — reader-side self-skip is the agent's job, not
-        the runner's, so the field must survive the emit intact.
-        """
-        h = RunnerHarness("notify")
+    def test_legacy_stdout_filters_an_echo_even_when_the_poll_returns_it(self):
+        h = RunnerHarness("notify", exclude_session="mcp-session-self")
         try:
             obj = h.read_event("notification", timeout=8)
-            self.assertEqual(obj["notification"]["id"], 1)
-            self.assertEqual(obj["notification"]["type"], "comment.created")
-            # actorSessionId must pass through unchanged (echo self-skip marker).
-            self.assertEqual(obj["notification"].get("actorSessionId"), "mcp-session-peer",
-                             "runner must pass actorSessionId through verbatim")
+            self.assertEqual(obj["notification"]["commentId"], "c-2")
+            self.assertNotIn("actorSessionId", obj["notification"])
+            self.assertIsNone(h.try_read_event("notification", timeout=4))
         finally:
             h.close()
 
@@ -324,7 +316,7 @@ class MonitorRunnerTest(unittest.TestCase):
         h = RunnerHarness("dup")
         try:
             first = h.read_event("notification", timeout=8)
-            self.assertEqual(first["notification"]["id"], 7)
+            self.assertEqual(first["notification"]["commentId"], "c-7")
             # The server keeps returning id=7 on every poll; the seen-set must
             # suppress all repeats. No second notification within the window.
             dup = h.try_read_event("notification", timeout=4)
@@ -516,7 +508,7 @@ class TransientFailureTest(unittest.TestCase):
                         fail(h)
                     else:
                         state["phase"] = "done"
-                        h.send_json(200, {"notifications": [{"id": 99, "type": "comment.created"}],
+                        h.send_json(200, {"notifications": [{"id": 99, "type": "comment.created", "commentId": "c-99"}],
                                           "cursor": {"ts": "2026-01-01T00:00:02Z", "id": 99}})
 
                 def on_sleep(ft, state=state):
@@ -543,7 +535,7 @@ class TransientFailureTest(unittest.TestCase):
                         self.assertEqual(qs.get("since_ts"), ["2026-01-01T00:00:01Z"])
                         self.assertEqual(qs.get("since_id"), ["5"])
                     notifs = events(lines, "notification")
-                    self.assertEqual([n["notification"]["id"] for n in notifs], [99])
+                    self.assertEqual([n["notification"]["commentId"] for n in notifs], ["c-99"])
                 finally:
                     srv.stop()
 
@@ -846,7 +838,7 @@ class RejectedCursorTest(unittest.TestCase):
             elif qs.get("since_id") == ["7"]:
                 h.send_json(400, {"error": "invalid_cursor"})
             else:
-                h.send_json(200, {"notifications": [{"id": 42, "type": "comment.created"}],
+                h.send_json(200, {"notifications": [{"id": 42, "type": "comment.created", "commentId": "c-42"}],
                                   "cursor": {"ts": "2026-01-01T00:00:08Z", "id": 42}})
 
         def on_sleep(ft):
@@ -865,7 +857,7 @@ class RejectedCursorTest(unittest.TestCase):
         self.assertNotIn("since_ts", srv.requests[2], "the cursor the server rejected was sent again")
         self.assertNotIn("since_id", srv.requests[2])
         self.assertEqual(len(events(lines, "degraded")), 1, lines)
-        self.assertEqual([n["notification"]["id"] for n in events(lines, "notification")], [42])
+        self.assertEqual([n["notification"]["commentId"] for n in events(lines, "notification")], ["c-42"])
 
 
 
@@ -1485,8 +1477,8 @@ def is_event(name):
     return lambda o: o.get("event") == name
 
 
-def notification_id(nid):
-    return lambda o: o.get("event") == "notification" and o["notification"].get("id") == nid
+def notification_for(nid):
+    return lambda o: o.get("event") == "notification" and o["notification"].get("commentId") == "c-%d" % nid
 
 
 def fresh_token(dirpath, name="tok"):
@@ -1534,14 +1526,14 @@ class OneRunnerTest(StopLineAssertions, unittest.TestCase):
                     self.assertEqual((open(token).read(), os.stat(token).st_mtime_ns), before,
                                      "the second runner touched the token file")
             nid = srv.push()
-            first.wait_for(notification_id(nid))
+            first.wait_for(notification_for(nid))
             self.assertIsNone(first.proc.poll(), "the first runner stopped")
 
             other = LiveRunner(srv.url(), fresh_token(tmpdir, "other"))
             runners.append(other)
             other.wait_for(is_event("monitor_started"))
             nid = srv.push()
-            other.wait_for(notification_id(nid))
+            other.wait_for(notification_for(nid))
         finally:
             for r in runners:
                 r.kill()
@@ -1562,11 +1554,11 @@ class NoFileLocksTest(unittest.TestCase):
         try:
             first.wait_for(is_event("monitor_started"))
             nid = srv.push()
-            first.wait_for(notification_id(nid))
+            first.wait_for(notification_for(nid))
             second = LiveRunner(srv.url(), token, site)
             second.wait_for(is_event("monitor_started"))
             nid = srv.push()
-            second.wait_for(notification_id(nid))
+            second.wait_for(notification_for(nid))
             self.assertIsNone(first.proc.poll())
             self.assertFalse(events(first.lines, "paused"), first.lines)
             self.assertEqual(len(first.err), 1, "want exactly one diagnostic line: %r" % first.err)
@@ -1591,7 +1583,7 @@ class LockFailureTest(unittest.TestCase):
         try:
             runner.wait_for(is_event("monitor_started"))
             nid = srv.push()
-            runner.wait_for(notification_id(nid))
+            runner.wait_for(notification_for(nid))
             self.assertIsNone(runner.proc.poll())
             self.assertFalse([l for l in runner.lines if "reason" in l], runner.lines)
             self.assertEqual(len(runner.err), 1, "want exactly one diagnostic line: %r" % runner.err)
@@ -1620,12 +1612,13 @@ class RootClosedTest(StopLineAssertions, unittest.TestCase):
 
     def test_page_then_root_closed(self):
         def respond(h, qs):
-            h.send_json(200, {"notifications": [{"id": 1, "type": "comment.created"},
+            h.send_json(200, {"notifications": [{"id": 1, "type": "comment.created", "commentId": "c-1"},
                                                 {"id": 2, "type": "issue.closed"}],
                               "cursor": {"ts": "2026-01-01T00:00:01Z", "id": 2}, "rootClosed": True})
 
         rc, lines, exists = self._run(respond)
-        self.assertEqual([l["notification"]["id"] for l in events(lines, "notification")], [1, 2])
+        self.assertEqual([l["notification"]["type"] for l in events(lines, "notification")],
+                         ["comment.created", "issue.closed"])
         self.assert_single_stop_line(lines, "root_closed", "closed")
         self.assertEqual(rc, 0)
         self.assertFalse(exists, "token file kept after root_closed")
@@ -1692,14 +1685,14 @@ class RestartTest(unittest.TestCase):
                     seen = len(srv.requests)
                     second = LiveRunner(srv.url(), token)
                     second.wait_for(is_event("monitor_started"))
-                    second.wait_for(notification_id(nid))
+                    second.wait_for(notification_for(nid))
                     restart_first = srv.requests[seen]
                     self.assertEqual(restart_first.get("since_id"), [before_stop],
                                      "the restart did not continue the saved cursor")
                     self.assertEqual(restart_first.get("since_ts"), ["2026-01-01T00:00:00Z"])
-                    delivered = [l["notification"]["id"] for l in first.lines + second.lines
+                    delivered = [l["notification"]["commentId"] for l in first.lines + second.lines
                                  if l.get("event") == "notification"]
-                    self.assertEqual(delivered, [nid], "an event was repeated or lost")
+                    self.assertEqual(delivered, ["c-%d" % nid], "an event was repeated or lost")
                 finally:
                     first.kill()
                     if second:
@@ -1714,7 +1707,7 @@ class RestartTest(unittest.TestCase):
             runner.wait_for(is_event("monitor_started"))
             os.remove(token)
             nid = srv.push()
-            runner.wait_for(notification_id(nid))
+            runner.wait_for(notification_for(nid))
             self.assertFalse([l for l in runner.lines if "reason" in l], runner.lines)
             self.assertIsNone(runner.proc.poll())
         finally:

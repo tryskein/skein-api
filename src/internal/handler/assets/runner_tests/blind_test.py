@@ -210,7 +210,7 @@ class BlindAddresseeTest(unittest.TestCase):
         self.assertEqual([c[0] for c in calls], ["load", "paste", "enter"])
         self.assertEqual(calls[0][1], calls[1][1])
         self.assertRegex(calls[0][1], r"\Askein-[0-9a-f]{16}\Z")
-        self.assertIn("notification=\"1\"", self.box.progs["mux"].calls()[0]["stdin"])
+        self.assertIn("\"c1\"", self.box.progs["mux"].calls()[0]["stdin"])
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "input-written")])
 
     def test_an_agent_that_ended_in_a_live_shell_gets_no_input(self):

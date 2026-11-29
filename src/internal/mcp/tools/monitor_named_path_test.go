@@ -250,7 +250,7 @@ func TestMonitorNamedPath_WithoutClientIgnoresTheEnvironment(t *testing.T) {
 	id := w.srv.push()
 	l := next()
 	n, _ := l["notification"].(map[string]any)
-	if l["event"] != "notification" || n["id"] != float64(id) {
+	if l["event"] != "notification" || n["commentId"] != "c-"+strconv.Itoa(id) {
 		t.Fatalf("line = %v, want notification %d", l, id)
 	}
 	for _, prog := range []string{"zavod", "tmux", "codex"} {
@@ -392,7 +392,7 @@ func TestMonitorNamedPath_ZavodRecordFromResponseToChannel(t *testing.T) {
 			t.Fatalf("zavod calls = %q, want one `--json send %s --text-file -`", args, namedPathZavodUUID)
 		}
 		stdin := bin.read("zavod.stdin")
-		if !strings.Contains(stdin, "notification=\""+strconv.Itoa(id)+"\"") {
+		if !strings.Contains(stdin, "\"c-"+strconv.Itoa(id)+"\"") {
 			t.Fatalf("zavod stdin lacks notification %d: %q", id, stdin)
 		}
 	})

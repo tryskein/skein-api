@@ -340,7 +340,8 @@ class PushServer(ThreadingHTTPServer):
     def push(self):
         with self.lock:
             self.next_id += 1
-            self.notifications.append({"id": self.next_id, "type": "comment.created", "issueId": ROOT})
+            self.notifications.append({"id": self.next_id, "type": "comment.created",
+                                       "entity": {"id": ROOT}, "commentId": "c-%d" % self.next_id})
             return self.next_id
 
     def url(self):

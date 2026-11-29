@@ -405,7 +405,7 @@ class LiveRunner(object):
 
     def push(self, nid):
         with self.lock:
-            self.pending.append({"id": nid, "type": "comment.created"})
+            self.pending.append({"id": nid, "type": "comment.created", "commentId": "c-%d" % nid})
 
     def _pump(self):
         for line in self.proc.stdout:
@@ -445,7 +445,7 @@ class StarterRestartTest(unittest.TestCase):
             raise AssertionError("the owner never polled")
         # A first delivery leaves the owner's saved cursor in state.json.
         owner.push(41)
-        owner.wait_for(lambda l: l.get("event") == "notification" and l["notification"]["id"] == 41)
+        owner.wait_for(lambda l: l.get("event") == "notification" and l["notification"]["commentId"] == "c-41")
         # Notification 42 is on its way to the owner, not delivered yet,
         # while second starts fail at the starter.
         owner.hold.set()
@@ -462,11 +462,11 @@ class StarterRestartTest(unittest.TestCase):
                     self.assertEqual((rc, len(lines), lines[0]["reason"]), (1, 1, reason), out)
                     self.assertEqual(box.snapshot(), before, (form, mode, name))
         self.assertIsNone(owner.proc.poll(), "the owner stopped")
-        self.assertFalse([l for l in owner.lines if l.get("notification", {}).get("id") == 42],
+        self.assertFalse([l for l in owner.lines if l.get("notification", {}).get("commentId") == "c-42"],
                          "the pending notification was delivered before the release")
         owner.release.set()
-        line = owner.wait_for(lambda l: l.get("event") == "notification" and l["notification"]["id"] == 42)
-        self.assertEqual(line["notification"]["id"], 42)
+        line = owner.wait_for(lambda l: l.get("event") == "notification" and l["notification"]["commentId"] == "c-42")
+        self.assertEqual(line["notification"]["commentId"], "c-42")
 
     def test_a_tail_without_owner_stays_as_it_is_while_the_starter_refuses(self):
         box = TokenDir(self)
