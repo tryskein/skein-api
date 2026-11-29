@@ -992,6 +992,10 @@ func TestLoad(t *testing.T) {
 	t.Run("case and repeated keys", func(t *testing.T) {
 		r := validRegistry()
 		httpHost(r)
+		r.Agents[0].Methods[0].Conditions.Settings = []SettingCondition{{
+			Path: "~/.alpha/settings.json", Format: SettingJSON, Key: "delivery",
+			Equals: json.RawMessage(`{"mode":"queue","Mode":"literal"}`),
+		}}
 		doc, err := json.Marshal(r)
 		if err != nil {
 			t.Fatal(err)
@@ -1005,6 +1009,8 @@ func TestLoad(t *testing.T) {
 			{"repeated top-level key", `"schemaVersion":1`, `"schemaVersion":1,"schemaVersion":1`, "$.schemaVersion"},
 			{"repeated key in a schema object", `"method":"POST"`, `"method":"POST","method":"POST"`, "$.channels[1].executor.http.method"},
 			{"repeated key of a map", `"alpha-engine":"alpha"`, `"alpha-engine":"alpha","alpha-engine":"alpha"`, "$.zavodEngines.alpha-engine"},
+			{"repeated key in a raw setting value", `"mode":"queue"`, `"mode":"queue","mode":"stream"`,
+				"$.agents[0].methods[0].conditions.settings[0].equals.mode"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				if count := strings.Count(valid, tc.before); count != 1 {
