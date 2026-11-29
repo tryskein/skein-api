@@ -410,6 +410,46 @@ class SystemProcessesTest(unittest.TestCase):
                 kernel.OpenProcess.assert_called_once_with(0x1000, 0, 71)
                 kernel.CloseHandle.assert_called_once_with(91)
 
+    @unittest.skipUnless(ctypes.sizeof(ctypes.c_void_p) == 8, "a native handle wider than a C int")
+    def test_windows_executable_reads_and_closes_a_full_width_native_handle(self):
+        handle = 0x20000005B
+        image = ctypes.create_unicode_buffer("C:\\Agent\\agent.exe")
+        released = []
+
+        @ctypes.CFUNCTYPE(ctypes.c_void_p, ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32)
+        def open_process(access, inherit, pid):
+            return handle if (access, inherit, pid) == (0x1000, 0, 71) else None
+
+        @ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p)
+        def query_image(process, flags, result, capacity):
+            if process != handle or flags != 0 or not result or not capacity:
+                return 0
+            size = ctypes.cast(capacity, ctypes.POINTER(ctypes.c_uint32))
+            if size[0] < len(image):
+                return 0
+            ctypes.memmove(result, image, ctypes.sizeof(image))
+            size[0] = len(image) - 1
+            return 1
+
+        @ctypes.CFUNCTYPE(ctypes.c_int, ctypes.c_void_p)
+        def close_handle(process):
+            released.append(process)
+            return 1
+
+        kernel = types.SimpleNamespace(OpenProcess=open_process, QueryFullProcessImageNameW=query_image,
+                                       CloseHandle=close_handle)
+
+        def open_library(name, **_options):
+            if not isinstance(name, str) or name.lower() != "kernel32":
+                raise OSError("the process API is unavailable")
+            return kernel
+
+        with mock.patch.object(RUNNER, "sys", types.SimpleNamespace(platform="win32")), \
+                mock.patch.object(RUNNER, "os", types.SimpleNamespace(name="nt")), \
+                mock.patch("ctypes.WinDLL", side_effect=open_library, create=True):
+            self.assertEqual(RUNNER.SystemProcesses.executable(71), image.value)
+        self.assertEqual(released, [handle])
+
     def test_windows_arguments_release_the_process_and_the_native_argument_list(self):
         class UnicodeString(ctypes.Structure):
             _fields_ = [("length", ctypes.c_uint16), ("maximum", ctypes.c_uint16), ("text", ctypes.c_void_p)]

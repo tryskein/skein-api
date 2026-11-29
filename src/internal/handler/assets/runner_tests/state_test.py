@@ -520,6 +520,27 @@ class StateDirectoryTest(unittest.TestCase):
                 mock.patch.object(self.runner, "current_platform", return_value=platform):
             self.assertIsNone(self.runner.load_cursor(tok.token))
 
+    def test_a_retained_page_keeps_its_events_next_cursor_and_closed_root(self):
+        token = TokenDir(self, cursor_id=7)
+        cursor = self.runner.load_cursor(token.token)
+        next_cursor = dict(cursor, id=9)
+        events = [{"id": 8}, {"id": 9}]
+
+        self.runner.save_remainder(token.token, cursor, events, next_cursor, True)
+
+        self.assertEqual(self.runner.load_remainder(token.token, cursor), (events, next_cursor, True))
+        self.assertIsNone(self.runner.load_remainder(token.token, next_cursor))
+
+    def test_a_saved_remainder_requires_events_and_tolerates_an_invalid_next_cursor(self):
+        token = TokenDir(self, cursor_id=7)
+        cursor = self.runner.load_cursor(token.token)
+        for events, want in (([], None), ("invalid", None), ([{"id": 8}], ([{"id": 8}], None, False))):
+            with self.subTest(events=events):
+                with open(token.state, "w", encoding="utf-8") as stored:
+                    json.dump({"version": self.runner.STATE_VERSION, "cursor": cursor,
+                               "remainder": {"events": events, "next": "invalid", "rootClosed": 1}}, stored)
+                self.assertEqual(self.runner.load_remainder(token.token, cursor), want)
+
     def test_state_is_not_written_through_a_linked_directory(self):
         tok = TokenDir(self)
         link = os.path.join(os.path.dirname(tok.dir), "linked-dir")
