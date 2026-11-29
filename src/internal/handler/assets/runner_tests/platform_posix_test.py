@@ -221,7 +221,7 @@ class _FakeClock(object):
             self.on_sleep()
 
     def patch(self):
-        return mock.patch.multiple(RUNNER.time, monotonic=self.monotonic, sleep=self.sleep)
+        return mock.patch.object(RUNNER, "time", self)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
