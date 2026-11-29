@@ -245,6 +245,29 @@ class EndpointFileTest(unittest.TestCase):
         with self.assertRaises(RUNNER.ProbeError):
             prober.run(channel(), probe, self.env)
 
+    def test_the_http_probe_uses_the_saved_endpoint_deadline_and_answer_fields(self):
+        prober = RUNNER.SystemProbeRunner()
+        saved = (self.server.url, "agent", PASSWORD)
+        record = channel()
+        record["executor"]["timeoutSec"] = 2
+        spec = record["executor"]["http"]
+        probe = {"type": "http-get", "url": record["probes"][0]["url"],
+                 "results": [{"match": {"httpStatus": 200, "json": {"data.id": "{env:AGENT_SESSION}"}},
+                              "result": "available"}]}
+        prober.endpoints = {record["id"]: saved}
+        reply = RUNNER.HTTPResult(200, b'{"data": {"id": "ses_abc"}}', False)
+        with mock.patch.object(RUNNER.HTTPExecutor, "get", return_value=reply) as get:
+            self.assertEqual(prober.run(record, probe, self.env), "available")
+            get.assert_called_once_with(spec, probe["url"], 2, endpoint=saved)
+            self.assertEqual(prober.run(record, probe, dict(self.env, AGENT_SESSION="other")), "unavailable")
+
+        timed_out = RUNNER.HTTPResult(None, None, True)
+        with mock.patch.object(RUNNER.HTTPExecutor, "get", return_value=timed_out):
+            with self.assertRaises(RUNNER.ProbeError) as caught:
+                prober.run(record, probe, self.env)
+        self.assertIn("timed out", str(caught.exception).lower())
+        self.assertIn("2 s", str(caught.exception))
+
     def test_the_check_hands_over_only_a_session_found(self):
         sink = mock.Mock()
         sink.identity, sink.env = {}, self.env
