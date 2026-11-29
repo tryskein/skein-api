@@ -123,6 +123,25 @@ class AttemptLockTest(Base):
             with RUNNER._FileLock(link):
                 pass
 
+    def test_a_lock_without_a_nofollow_flag_still_respects_create_and_supports_io(self):
+        path = os.path.join(self.root, "fixture.lock")
+
+        class PortableOS(object):
+            def __getattr__(self, name):
+                if name == "O_NOFOLLOW":
+                    raise AttributeError(name)
+                return getattr(os, name)
+
+        with mock.patch.object(RUNNER, "os", PortableOS()):
+            with self.assertRaises(FileNotFoundError):
+                with RUNNER._FileLock(path, create=False):
+                    pass
+            self.assertFalse(os.path.exists(path))
+            with RUNNER._FileLock(path) as lock:
+                os.write(lock.fd, b"kept")
+                os.lseek(lock.fd, 0, os.SEEK_SET)
+                self.assertEqual(os.read(lock.fd, 4), b"kept")
+
     def test_a_failure_taking_the_lock_closes_its_descriptor(self):
         path = os.path.join(self.root, "fixture.lock")
         for failure, expected, reason in (
