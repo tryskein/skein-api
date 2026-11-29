@@ -357,6 +357,16 @@ class RunnerLockTest(unittest.TestCase):
     def test_waiting_acquire_gives_up_after_the_wait(self):
         self.acquire()
         clock = _FakeClock()
+        deadline = clock.now + 3
+        last_wake = clock.now
+
+        def check_sleep():
+            nonlocal last_wake
+            self.assertGreater(clock.now, last_wake, "the lock retried without waiting")
+            self.assertLessEqual(clock.now, deadline, "the lock slept past its deadline")
+            last_wake = clock.now
+
+        clock.on_sleep = check_sleep
         with clock.patch():
             with self.assertRaises(RUNNER.LockBusy):
                 PLATFORM.acquire_runner_lock(self.token, wait_sec=3, env=self.env)
@@ -415,6 +425,51 @@ class RunnerLockTest(unittest.TestCase):
         second = self.acquire(token=other)
         self.assertNotEqual(first.path, second.path)
         self.assertEqual(os.path.dirname(first.path), os.path.dirname(second.path))
+
+    def test_a_busy_file_lock_uses_the_nonblocking_system_call(self):
+        holder = self.acquire()
+        fd = os.open(holder.path, os.O_RDWR)
+        self.addCleanup(os.close, fd)
+        flock = RUNNER.fcntl.flock
+
+        def try_lock(descriptor, flags):
+            self.assertTrue(flags & RUNNER.fcntl.LOCK_NB, "a busy file must fail without waiting")
+            return flock(descriptor, flags)
+
+        with mock.patch.object(RUNNER.fcntl, "flock", try_lock):
+            with self.assertRaises(BlockingIOError):
+                PLATFORM.lock_fd(fd, blocking=False)
+
+    def test_stale_lock_cleanup_preserves_recent_held_and_linked_files(self):
+        holder = self.acquire()
+        old = os.path.join(self.root, "old.lock")
+        recent = os.path.join(self.root, "recent.lock")
+        link = os.path.join(self.root, "link.lock")
+        renamed = os.path.join(self.root, "replaced.lock")
+        replacement = os.path.join(self.root, "replacement.lock")
+        for path in (old, recent, renamed, replacement):
+            _write(path, "", 0o600)
+        os.symlink(old, link)
+        for path in (old, holder.path, renamed):
+            os.utime(path, (100, 100))
+        os.utime(recent, (140, 140))
+        before = os.lstat(renamed)
+        flock = RUNNER.fcntl.flock
+
+        def replace_then_lock(fd, operation):
+            os.replace(replacement, renamed)
+            return flock(fd, operation)
+
+        with mock.patch.object(RUNNER, "time", mock.Mock(time=lambda: 150)):
+            with mock.patch.object(RUNNER.fcntl, "flock", replace_then_lock):
+                PLATFORM.remove_stale_lock(renamed, 40)
+            for path in (link, holder.path, recent, old):
+                PLATFORM.remove_stale_lock(path, 40)
+        self.assertTrue(os.path.islink(link))
+        self.assertTrue(os.path.isfile(holder.path))
+        self.assertTrue(os.path.isfile(recent))
+        self.assertFalse(os.path.lexists(old))
+        self.assertNotEqual((before.st_dev, before.st_ino), (os.lstat(renamed).st_dev, os.lstat(renamed).st_ino))
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "reads /proc of Linux")
