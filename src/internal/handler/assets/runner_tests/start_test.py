@@ -106,6 +106,44 @@ class StartModeDispatchTest(unittest.TestCase):
         self.assertEqual(failure.exception.variable, "SKEIN_MONITOR_MODE")
 
 
+@unittest.skipUnless(os.name == "posix", "the POSIX journal")
+class WorkingStartFailureTest(unittest.TestCase):
+    def test_an_incomplete_takeover_journals_a_redacted_failure_in_its_own_state(self):
+        with tempfile.TemporaryDirectory(prefix="skein-start-failed-") as root:
+            held = RUNNER.WorkingStart()
+            held.env = {"HOME": root, "XDG_STATE_HOME": os.path.join(root, "state")}
+            held.token_file = os.path.join(root, "token")
+            held.token = "skm_" + "F" * 43
+            held.issue = ISSUE + " " + held.token
+            held.doc = {"record": "streamer"}
+            request = object()
+            held.takeover = request
+            with mock.patch.object(RUNNER, "_stopping", False), \
+                    mock.patch.object(RUNNER, "load_registry", return_value=REG), \
+                    mock.patch.object(RUNNER, "monitor_secrets", wraps=RUNNER.monitor_secrets) as secrets, \
+                    mock.patch.object(RUNNER, "withdraw_takeover") as withdraw:
+                held.failed(RUNNER.Stop("config_invalid"))
+            secrets.assert_called_once_with(held.token, held.env, REG, "streamer")
+            withdraw.assert_called_once_with(held.token_file, request)
+            self.assertIsNone(held.takeover)
+            path = RUNNER.journal_path(held.token_file, held.env)
+            with open(path, encoding="utf-8") as fh:
+                (line,) = [json.loads(text) for text in fh]
+            self.assertEqual((line["event"], line["reason"]), ("takeover_incomplete", "config_invalid"))
+            self.assertEqual(line["issue"], ISSUE + " [redacted]")
+
+    def test_a_runner_does_not_wait_to_retake_a_lock_held_by_its_successor(self):
+        held = RUNNER.WorkingStart()
+        held.token_file = "/fixture/token"
+        env = {"HOME": "/fixture"}
+        platform = mock.Mock()
+        platform.acquire_runner_lock.side_effect = RUNNER.LockBusy(held.token_file)
+        with mock.patch.object(RUNNER, "current_platform", return_value=platform):
+            self.assertFalse(held.retake(env))
+        platform.acquire_runner_lock.assert_called_once_with(held.token_file, 0, env)
+        self.assertIsNone(held.lock)
+
+
 def wait_until(pred, sec=30):
     deadline = time.monotonic() + sec
     while time.monotonic() < deadline:
