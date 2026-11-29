@@ -644,6 +644,15 @@ class ForegroundStopLineTest(unittest.TestCase):
         (text,) = box.text_lines
         self.assertLessEqual(len(text), 300)
 
+    def test_a_missing_token_path_does_not_limit_the_stop_to_an_unrelated_result(self):
+        box = Box(self)
+        unrelated = {"method": "stream", "limits": {"line": {"max": 80, "unit": "chars"}}}
+        with mock.patch.object(RUNNER, "load_preflight", return_value=unrelated):
+            code, lines = box.start(1, SKEIN_CLIENT="streamer", SKEIN_TOKEN_FILE=None)
+        one_stop(self, code, lines, "misconfigured", 1)
+        self.assertIn("server address", lines[0]["action"])
+        self.assertIn("token file path", lines[0]["action"])
+
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX flock")
 class ForegroundStartTest(unittest.TestCase):
