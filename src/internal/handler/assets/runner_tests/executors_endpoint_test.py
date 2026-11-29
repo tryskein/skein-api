@@ -49,6 +49,39 @@ def channel():
     }
 
 
+class ExecutorURLTest(unittest.TestCase):
+
+    def test_a_session_is_one_escaped_path_element_of_a_literal_or_file_base(self):
+        env = {"AGENT_SESSION": "agent / new#fragment"}
+        path = "/api/agent%20%2F%20new%23fragment"
+        self.assertEqual(RUNNER.expand_url("https://service.test/api/{env:AGENT_SESSION}", env),
+                         "https://service.test" + path)
+        self.assertEqual(RUNNER.expand_url("{endpoint}/api/{env:AGENT_SESSION}", env,
+                                          endpoint="https://service.test/baseX///"),
+                         "https://service.test/baseX" + path)
+        with self.assertRaises(RUNNER.ExecutorRefusal):
+            RUNNER.expand_url("{endpoint}/api/{env:AGENT_SESSION}", env)
+
+    def test_a_base_must_arrive_without_a_query_or_fragment(self):
+        for suffix in ("?", "#", "?x=1", "#fragment"):
+            with self.subTest(suffix=suffix):
+                base = "https://service.test" + suffix
+                with self.assertRaises(RUNNER.ExecutorRefusal):
+                    RUNNER.expand_url("{endpoint}/api", {}, endpoint=base)
+                with self.assertRaises(RUNNER.ExecutorRefusal):
+                    RUNNER.expand_url("{env:SERVICE}/api", {"SERVICE": base})
+
+    def test_the_url_requires_a_host_and_a_valid_transport_and_port(self):
+        for url in ("https://service.test", "https://service.test:1", "https://service.test:65535",
+                    "http://127.0.0.1:1"):
+            with self.subTest(url=url):
+                self.assertEqual(RUNNER.expand_url(url, {}), url)
+        for url in ("https:///api", "https://service.test:0", "https://service.test:65536",
+                    "https://service.test:word", "https://@service.test", "http://service.test", "ftp://127.0.0.1"):
+            with self.subTest(url=url), self.assertRaises(RUNNER.ExecutorRefusal):
+                RUNNER.expand_url(url, {})
+
+
 @unittest.skipUnless(os.name == "posix", "the POSIX file modes")
 class EndpointFileTest(unittest.TestCase):
 
@@ -127,6 +160,27 @@ class EndpointFileTest(unittest.TestCase):
                 with self.assertRaises(RUNNER.ExecutorRefusal):
                     self.send()
         self.assertEqual(self.server.requests(), [])
+
+    def test_the_endpoint_file_requires_a_path_and_a_text_url(self):
+        http = channel()["executor"]["http"]
+        with self.assertRaises(RUNNER.ExecutorRefusal):
+            RUNNER.read_endpoint(http, {})
+        for base in (None, "", 7):
+            with self.subTest(url=base):
+                self.register({"url": base})
+                with self.assertRaises(RUNNER.ExecutorRefusal):
+                    RUNNER.read_endpoint(http, self.env)
+
+    def test_an_endpoint_password_is_optional_and_must_fit_on_one_line(self):
+        http = channel()["executor"]["http"]
+        for password in (7, "first\rsecond", "first\nsecond"):
+            with self.subTest(password=password):
+                self.register({"url": self.server.url, "password": password})
+                with self.assertRaises(RUNNER.ExecutorRefusal):
+                    RUNNER.read_endpoint(http, self.env)
+        no_password = dict(http, endpointFile=dict(http["endpointFile"]))
+        del no_password["endpointFile"]["passwordField"]
+        self.assertEqual(RUNNER.read_endpoint(no_password, self.env), (self.server.url, "agent", None))
 
     def registry(self):
         return RUNNER.Registry({"agents": [{"id": "agent", "methods": [{"kind": "delivery", "channel": "local-server"}]},
