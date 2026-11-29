@@ -22,6 +22,7 @@ Standard library of Python 3.6 only.
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -262,6 +263,29 @@ class RecreatedAddresseeTest(unittest.TestCase):
         mon.page([ft.note(1)])
         self.assertEqual(world.calls("zavod"), [])
         self.assertEqual(mon.statuses(), [(1, "unknown")])
+
+    def test_a_saved_address_without_a_root_pid_refuses_the_letter(self):
+        world, mon = zavod_monitor(self, [envelope(0, outcome="ok")])
+        (address,) = [a for a in mon.sink.identity["addresses"] if a["channel"] == "zavod"]
+        address["qualifiers"] = [q for q in address["qualifiers"] if q[0] != "ZAVOD_AGENT_ROOT_PID"]
+
+        mon.page([ft.note(1)])
+
+        self.assertEqual(world.calls("zavod"), [])
+        self.assertEqual(mon.statuses(), [(1, "unknown")])
+        self.assertTrue(mon.sink.journal_only)
+
+    def test_an_unreadable_root_life_marks_the_addressee_changed(self):
+        world, mon = zavod_monitor(self, [envelope(0, outcome="ok")])
+        pid = int(mon.sink.env["ZAVOD_AGENT_ROOT_PID"])
+        alive = RUNNER.PosixPlatform.process_info(pid)
+        self.assertIsNotNone(alive)
+        denied = RUNNER.PlatformRefusal("unreadable", "/proc/%d/stat" % pid)
+        channel = ft.REG.channel("zavod")
+        with mock.patch.object(RUNNER.PosixPlatform, "process_info", side_effect=[alive, denied]):
+            with self.assertRaises(RUNNER.AddresseeChanged):
+                mon.sink.check_addressee(channel)
+        self.assertEqual(world.calls("zavod"), [])
 
     def test_after_exit_0_the_letter_stands(self):
         world, mon = zavod_monitor(self, [envelope(0, outcome="ok")])
