@@ -243,6 +243,18 @@ class ClassificationAndBudgetTest(unittest.TestCase):
     window; then the next non-blind channel of the preflight, a forced one
     only the journal."""
 
+    def bound_attempts(self, mon):
+        begin = mon.sink.ledger.begin
+        attempts = 0
+
+        def bounded_begin(*args, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            self.assertLessEqual(attempts, 12, "the retry did not advance when it became due")
+            return begin(*args, **kwargs)
+
+        return mock.patch.object(mon.sink.ledger, "begin", bounded_begin)
+
     def test_each_sign_gives_one_outcome(self):
         cases = [("queued", QUEUED, "queued"),
                  ("input written", {"exit": 0, "stdout": {"state": "written"}}, "input-written"),
@@ -265,19 +277,43 @@ class ClassificationAndBudgetTest(unittest.TestCase):
         world.prog("chan-a").respond([REFUSE])
         mon = world.monitor()
         t0 = world.clock.now()
-        mon.page([note(1)])
+        with self.bound_attempts(mon):
+            mon.page([note(1)])
         self.assertEqual(mon.spy.times("chan-a"), [t0, t0 + 5, t0 + 35, t0 + 155])
         self.assertEqual(len(world.prog("chan-b").calls()), 1)
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B")])
+        self.assertEqual([line["channel"] for line in mon.degraded("channel_failing")], ["A"])
 
     def test_the_budget_ends_with_the_idle_window(self):
+        for idle in (60, 140, 155):
+            with self.subTest(idle=idle):
+                world = World(self, two_channels())
+                world.prog("chan-a").respond([REFUSE])
+                mon = world.monitor(idle=idle)
+                t0 = world.clock.now()
+                with self.bound_attempts(mon):
+                    mon.page([note(1)])
+                self.assertEqual(mon.spy.times("chan-a"), [t0, t0 + 5, t0 + 35])
+                self.assertEqual(mon.spy.times("chan-b"), [t0 + 35])
+                self.assertEqual([line["channel"] for line in mon.degraded("channel_failing")], ["A"])
+
+    def test_the_last_refusal_stands_when_the_idle_window_has_just_expired(self):
         world = World(self, two_channels())
         world.prog("chan-a").respond([REFUSE])
         mon = world.monitor(idle=60)
         t0 = world.clock.now()
-        mon.page([note(1)])
-        self.assertEqual(mon.spy.times("chan-a"), [t0, t0 + 5, t0 + 35])
-        self.assertEqual(len(world.prog("chan-b").calls()), 1)
+
+        def finish_at_expiry(program):
+            if program == "chan-a":
+                world.clock.t = t0 + 60
+
+        mon.spy.after = finish_at_expiry
+        with self.bound_attempts(mon):
+            mon.page([note(1)])
+        self.assertEqual(mon.spy.times("chan-a"), [t0])
+        self.assertEqual(mon.spy.times("chan-b"), [t0 + 60])
+        (failing,) = mon.degraded("channel_failing")
+        self.assertEqual(failing["lastAnswer"], {"exitCode": 3})
 
     def test_a_forced_channel_has_only_the_journal_after_its_budget(self):
         world = World(self, two_channels())
