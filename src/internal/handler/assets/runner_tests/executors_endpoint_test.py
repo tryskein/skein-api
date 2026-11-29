@@ -59,17 +59,20 @@ class ExecutorURLTest(unittest.TestCase):
         self.assertEqual(RUNNER.expand_url("{endpoint}/api/{env:AGENT_SESSION}", env,
                                           endpoint="https://service.test/baseX///"),
                          "https://service.test/baseX" + path)
-        with self.assertRaises(RUNNER.ExecutorRefusal):
+        with self.assertRaises(RUNNER.ExecutorRefusal) as refusal:
             RUNNER.expand_url("{endpoint}/api/{env:AGENT_SESSION}", env)
+        self.assertTrue(refusal.exception.reason)
 
     def test_a_base_must_arrive_without_a_query_or_fragment(self):
         for suffix in ("?", "#", "?x=1", "#fragment"):
             with self.subTest(suffix=suffix):
                 base = "https://service.test" + suffix
-                with self.assertRaises(RUNNER.ExecutorRefusal):
+                with self.assertRaises(RUNNER.ExecutorRefusal) as file_refusal:
                     RUNNER.expand_url("{endpoint}/api", {}, endpoint=base)
-                with self.assertRaises(RUNNER.ExecutorRefusal):
+                with self.assertRaises(RUNNER.ExecutorRefusal) as env_refusal:
                     RUNNER.expand_url("{env:SERVICE}/api", {"SERVICE": base})
+                self.assertTrue(file_refusal.exception.reason)
+                self.assertTrue(env_refusal.exception.reason)
 
     def test_the_url_requires_a_host_and_a_valid_transport_and_port(self):
         for url in ("https://service.test", "https://service.test:1", "https://service.test:65535",
@@ -78,8 +81,10 @@ class ExecutorURLTest(unittest.TestCase):
                 self.assertEqual(RUNNER.expand_url(url, {}), url)
         for url in ("https:///api", "https://service.test:0", "https://service.test:65536",
                     "https://service.test:word", "https://@service.test", "http://service.test", "ftp://127.0.0.1"):
-            with self.subTest(url=url), self.assertRaises(RUNNER.ExecutorRefusal):
-                RUNNER.expand_url(url, {})
+            with self.subTest(url=url):
+                with self.assertRaises(RUNNER.ExecutorRefusal) as refusal:
+                    RUNNER.expand_url(url, {})
+                self.assertTrue(refusal.exception.reason)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX file modes")
@@ -142,8 +147,9 @@ class EndpointFileTest(unittest.TestCase):
             with self.subTest(case=name):
                 self.register({"url": self.server.url, "password": PASSWORD})
                 prepare()
-                with self.assertRaises(RUNNER.ExecutorRefusal):
+                with self.assertRaises(RUNNER.ExecutorRefusal) as refusal:
                     self.send()
+                self.assertTrue(refusal.exception.reason)
                 if os.path.islink(self.file):
                     os.unlink(self.file)
         self.assertEqual(self.server.requests(), [])
@@ -163,21 +169,24 @@ class EndpointFileTest(unittest.TestCase):
 
     def test_the_endpoint_file_requires_a_path_and_a_text_url(self):
         http = channel()["executor"]["http"]
-        with self.assertRaises(RUNNER.ExecutorRefusal):
+        with self.assertRaises(RUNNER.ExecutorRefusal) as refusal:
             RUNNER.read_endpoint(http, {})
+        self.assertTrue(refusal.exception.reason)
         for base in (None, "", 7):
             with self.subTest(url=base):
                 self.register({"url": base})
-                with self.assertRaises(RUNNER.ExecutorRefusal):
+                with self.assertRaises(RUNNER.ExecutorRefusal) as refusal:
                     RUNNER.read_endpoint(http, self.env)
+                self.assertTrue(refusal.exception.reason)
 
     def test_an_endpoint_password_is_optional_and_must_fit_on_one_line(self):
         http = channel()["executor"]["http"]
         for password in (7, "first\rsecond", "first\nsecond"):
             with self.subTest(password=password):
                 self.register({"url": self.server.url, "password": password})
-                with self.assertRaises(RUNNER.ExecutorRefusal):
+                with self.assertRaises(RUNNER.ExecutorRefusal) as refusal:
                     RUNNER.read_endpoint(http, self.env)
+                self.assertTrue(refusal.exception.reason)
         no_password = dict(http, endpointFile=dict(http["endpointFile"]))
         del no_password["endpointFile"]["passwordField"]
         self.assertEqual(RUNNER.read_endpoint(no_password, self.env), (self.server.url, "agent", None))
