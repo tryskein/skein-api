@@ -268,6 +268,13 @@ class EndpointFileTest(unittest.TestCase):
         self.assertIn("timed out", str(caught.exception).lower())
         self.assertIn("2 s", str(caught.exception))
 
+        prober.endpoints[record["id"]] = RUNNER.ExecutorRefusal("saved endpoint unavailable")
+        with mock.patch.object(RUNNER.HTTPExecutor, "get") as get:
+            with self.assertRaises(RUNNER.ProbeError) as caught:
+                prober.run(record, probe, self.env)
+        get.assert_not_called()
+        self.assertIn("saved endpoint unavailable", str(caught.exception))
+
     def test_the_check_hands_over_only_a_session_found(self):
         sink = mock.Mock()
         sink.identity, sink.env = {}, self.env

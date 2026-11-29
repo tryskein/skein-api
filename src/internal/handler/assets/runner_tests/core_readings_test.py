@@ -360,7 +360,11 @@ class ProgramFromVariableTest(unittest.TestCase):
         helper = os.path.join(self.root, "XXXX")
         shutil.copy(self.program, helper)
         channel = {"executor": {"type": "http"}}
-        self.assertEqual(RUNNER._probe_program(channel, ["XXXX"], {"PATH": self.root}), [helper])
+        env = {"PATH": self.root}
+        self.assertEqual(RUNNER._probe_program(channel, ["XXXX"], env), [helper])
+        probe = {"type": "argv", "argv": ["XXXX"],
+                 "results": [{"match": {"exitCode": 0}, "result": "available"}]}
+        self.assertEqual(RUNNER.SystemProbeRunner().run(channel, probe, env), "available")
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX probe executor")
