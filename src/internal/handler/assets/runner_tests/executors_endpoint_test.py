@@ -214,7 +214,7 @@ class EndpointFileTest(unittest.TestCase):
         sink.identity, sink.env = {}, self.env
         sink.executor.secrets = []
         sink.doc = {"endpoints": {channel()["id"]: self.server.url}}
-        answer = mock.Mock(error="fixture transport refused", timed_out=False, http_status=None, json=None)
+        answer = RUNNER.HTTPResult(None, None, False, error="fixture transport refused")
         for requested, expected in ((0.25, 0.25), (60, RUNNER._CHECK_SEC)):
             with self.subTest(timeout=requested), \
                     mock.patch.object(RUNNER.HTTPExecutor, "get", return_value=answer) as request:
