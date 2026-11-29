@@ -367,6 +367,32 @@ class ArgvExecutorTest(unittest.TestCase):
         detached.assert_called_once_with([program, "--session", "session-22"], expected_env,
                                          b"see [redacted]", 9, [TOKEN], key=tuple(argv))
 
+    def test_file_and_argument_feeds_expand_the_registry_environment(self):
+        executor = RUNNER.ArgvExecutor(self.box.token, self.box.env(SKEIN_TEST_RECIPIENT="session-22"), [TOKEN])
+        for feed, extra in (("file", ["{textFile}"]), ("arg", ["--", "{text}"])):
+            with self.subTest(feed=feed):
+                argv = ["chan", "--session", "{env:SKEIN_TEST_RECIPIENT}"] + extra
+                executor.call({"argv": argv, "feed": feed}, "body", 5)
+        calls = self.prog.calls()
+        self.assertEqual([call["argv"][:2] for call in calls], [["--session", "session-22"]] * 2)
+
+    def test_a_program_missing_from_preflight_is_refused_even_if_it_is_on_path(self):
+        executor = RUNNER.ArgvExecutor(self.box.token, self.box.env(), [TOKEN], programs={})
+        with self.assertRaises(RUNNER.ExecutorRefusal) as failure:
+            executor.call({"argv": ["chan"], "feed": "stdin"}, "body", 5)
+        self.assertIsInstance(failure.exception.reason, str)
+        self.assertIn("chan", failure.exception.reason)
+        self.assertIn("preflight", failure.exception.reason.lower())
+        self.assertEqual(self.prog.calls(), [])
+
+    def test_an_unsupported_feed_reports_the_requested_and_available_feeds(self):
+        with self.assertRaises(RUNNER.ExecutorRefusal) as failure:
+            self.call(["chan"], "unsupported-feed", text="body")
+        self.assertIsInstance(failure.exception.reason, str)
+        for name in ("unsupported-feed", "stdin", "file", "arg"):
+            self.assertIn(name, failure.exception.reason.lower())
+        self.assertEqual(self.prog.calls(), [])
+
     def test_the_text_goes_only_to_a_private_message_file_removed_after_the_call(self):
         self.call(["chan", "--prompt-file", "{textFile}"], "file")
         call = self.prog.calls()[0]

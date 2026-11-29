@@ -619,10 +619,12 @@ class BatchProgramTest(unittest.TestCase):
     def test_without_an_ascii_private_directory_the_program_is_not_used(self):
         unicode_root = os.path.join(self.root, "Иван")
         os.mkdir(unicode_root)
-        with self.assertRaises(RUNNER.ExecutorRefusal):
+        with self.assertRaises(RUNNER.ExecutorRefusal) as failure:
             self.run_call(os.path.join(unicode_root, "tok"), "file",
                           ["paseo", "send", "--prompt-file", "{textFile}"], "body",
                           env={"LOCALAPPDATA": unicode_root}, programs={"paseo": self.paseo_cmd})
+        self.assertIsInstance(failure.exception.reason, str)
+        self.assertIn("ascii", failure.exception.reason.lower())
         self.assertEqual(self.calls, [])
 
     def test_a_native_program_takes_the_full_text(self):
