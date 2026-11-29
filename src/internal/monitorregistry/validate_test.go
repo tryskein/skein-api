@@ -848,6 +848,8 @@ func TestLoad(t *testing.T) {
 			{"invalid object field", `{"agents":[{}, {"id":}]}`},
 			{"invalid scalar", `{"schemaVersion":truth}`},
 			{"wrong scalar type", `{"schemaVersion":"1"}`},
+			{"array in a scalar field", `{"schemaVersion":[1]}`},
+			{"object in a scalar field", `{"schemaVersion":{"value":1}}`},
 			{"trailing document", `{} {}`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -1378,15 +1380,54 @@ func httpHost(r *Registry) {
 // of variables, no programs) passes, and so does a literal URL of a local
 // test server.
 func TestValidate_AcceptsAnHTTPChannel(t *testing.T) {
-	for _, url := range []string{"{env:HOST_URL}/v0/sessions/{env:HOST_ID}/messages",
+	for _, url := range []string{
+		"{env:HOST_URL}",
+		"{env:HOST_URL}/v0/sessions/{env:HOST_ID}/messages",
+		"{env:HOST_URL}/accounts/{env:ACCOUNT}/sessions/{env:HOST_ID}/messages",
 		"https://api.example.com/v0/sessions/{env:HOST_ID}/messages",
-		"http://127.0.0.1:8080/sessions/{env:HOST_ID}", "http://localhost/sessions/{env:HOST_ID}"} {
+		"https://api.example.com:65535/v0/sessions/{env:HOST_ID}/messages",
+		"http://127.0.0.1:8080/sessions/{env:HOST_ID}",
+		"http://localhost/sessions/{env:HOST_ID}",
+	} {
 		r := validRegistry()
 		httpHost(r)
 		r.Channels[1].Executor.HTTP.URL = url
 		if err := r.Validate(); err != nil {
 			t.Fatalf("a correct http record with URL %q was refused: %v", url, err)
 		}
+	}
+}
+
+func TestValidate_HTTPGetProbeChecksTheRequestURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		http    bool
+		url     string
+		invalid bool
+	}{
+		{"literal URL of the HTTP channel", true, "https://api.example.com/ready", false},
+		{"malformed path in a GET URL", true, "https://api.example.com/ready/%zz", true},
+		{"GET needs an HTTP channel", false, "https://api.example.com/ready", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := validRegistry()
+			if tc.http {
+				httpHost(r)
+			}
+			channel := &r.Channels[1]
+			channel.ProbeUndefined = false
+			channel.Probes = []Probe{{
+				Type: ProbeHTTPGet, Source: "fixture", URL: tc.url,
+				Results: []ProbeResultRow{{Match: Match{HTTPStatus: intp(200)}, Result: ProbeAvailable}},
+			}}
+			err := r.Validate()
+			if tc.invalid {
+				requireViolation(t, err, RuleInvalid, "channels[1].probes[0].url")
+			} else if err != nil {
+				t.Fatalf("a valid probe URL was refused: %v", err)
+			}
+		})
 	}
 }
 
@@ -1970,6 +2011,8 @@ func TestValidate_RejectsOutcomeRowsThatCanMatchOneAnswer(t *testing.T) {
 		{"same HTTP status", Match{HTTPStatus: intp(202)}, Match{HTTPStatus: intp(202)}, true},
 		{"exit code and JSON", Match{ExitCode: intp(0)}, Match{JSON: map[string]string{"state": "sent"}}, false},
 		{"HTTP status and JSON", Match{HTTPStatus: intp(202)}, Match{JSON: map[string]string{"state": "sent"}}, true},
+		{"same JSON field and value", Match{JSON: map[string]string{"state": "sent"}},
+			Match{JSON: map[string]string{"state": "sent"}}, false},
 		{"empty stderr and exit code", Match{StderrEmpty: boolp(true)}, Match{ExitCode: intp(0)}, false},
 		{"both require empty stderr", Match{StderrEmpty: boolp(true)}, Match{StderrEmpty: boolp(true)}, false},
 		{"stderr JSON fields on separate paths", Match{StderrJSON: map[string]string{"report.state": "busy"}},
@@ -1982,6 +2025,8 @@ func TestValidate_RejectsOutcomeRowsThatCanMatchOneAnswer(t *testing.T) {
 			Match{JSONPrefix: map[string]string{"detail": "queued"}}, false},
 		{"JSON prefix and type on separate paths", Match{JSONPrefix: map[string]string{"state": "ready"}},
 			Match{JSONType: map[string]string{"attempt": "number"}}, false},
+		{"JSON prefix and string on the same path", Match{JSONPrefix: map[string]string{"state": "ready"}},
+			Match{JSONType: map[string]string{"state": "string"}}, false},
 		{"JSON exclusion and value on separate paths", Match{JSONNot: map[string]string{"state": ""}},
 			Match{JSON: map[string]string{"detail": "queued"}}, false},
 	}
@@ -2000,6 +2045,12 @@ func TestValidate_RejectsOutcomeRowsThatCanMatchOneAnswer(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidate_ReportsAnEmptyOutcomeRowAtItsOwnPath(t *testing.T) {
+	r := validRegistry()
+	r.Channels[1].Outcomes[0].Match = Match{}
+	requireViolation(t, r.Validate(), RuleAmbiguousSign, "channels[1].outcomes[0].match")
 }
 
 // TestValidate_AnotherValueIsApartFromTheValue — a row of the id a check
