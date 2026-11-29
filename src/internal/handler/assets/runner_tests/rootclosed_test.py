@@ -85,7 +85,9 @@ class BudgetTest(unittest.TestCase):
         summaries = [l for l in box.journal_lines() if l.get("summary") == "read_limited"]
         self.assertEqual(len(summaries), 1)
         self.assertEqual(summaries[0]["pages"], BUDGET_PAGES)
-        self.assertIn("skein_show", RUNNER.summary_text(stop.detail))
+        action = RUNNER.summary_text(stop.detail)
+        self.assertIn("skein_show", action)
+        self.assertEqual(re.findall(r"\d+", action), ["0", "0", "0", "0"])
 
     def test_an_answer_at_the_same_cursor_spends_nothing(self):
         box = ms.Box(self)
@@ -247,7 +249,8 @@ class KeptRestTest(unittest.TestCase):
                 page = ms.page([5, 6, 7], 7, root_closed=True)
                 for event in page["notifications"]:
                     event["bodyPreview"] = "preview before access was lost"
-                RUNNER.save_remainder(box.token, None, page["notifications"], page["cursor"], True)
+                events = [None, {"id": None}] + page["notifications"]
+                RUNNER.save_remainder(box.token, None, events, page["cursor"], True)
                 write_delivery = box.journal.delivery
 
                 def deliver(notification, *args, **kwargs):
@@ -269,9 +272,23 @@ class KeptRestTest(unittest.TestCase):
                 for line in lost:
                     self.assertEqual(line["reason"], reason)
                     self.assertEqual(line["method"], "exit-on-event")
+                    for field in ("channel", "addressee", "channelAnswer"):
+                        self.assertIsNone(line[field])
                     self.assertNotIn("bodyPreview", line)
                 summary, = [line for line in lines if line.get("summary") == "stopped_journal_unavailable"]
+                self.assertEqual(summary["event"], "summary")
+                self.assertTrue(summary.get("lineId"))
                 self.assertEqual((summary["reason"], summary["events"]), (reason, 2))
+
+    def test_access_loss_with_a_writable_journal_needs_no_deferred_summary(self):
+        box = ms.Box(self)
+        page = ms.page([5, 6], 6, root_closed=True)
+        RUNNER.save_remainder(box.token, None, page["notifications"], page["cursor"], True)
+        stop = cycle(box, ms.FakeExecutor([403]), box.output(None, "exit-on-event"), "exit-on-event")
+        self.assertEqual(stop.reason, "visibility_lost")
+        RUNNER.ledger_tails_at_start(box.env)
+        self.assertEqual(outcome_lines(box), [(5, "access-lost"), (6, "access-lost")])
+        self.assertFalse(any(line.get("summary") == "stopped_journal_unavailable" for line in box.journal_lines()))
 
     def test_a_kept_full_page_at_a_saved_cursor_is_followed_by_the_next_page(self):
         box = ms.Box(self)
