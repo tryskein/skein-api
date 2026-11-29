@@ -14,6 +14,7 @@ import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -46,6 +47,49 @@ class ConditionsTest(unittest.TestCase):
         self.assertTrue(self.holds(conds))
         self.assertTrue(self.holds(conds, dict(self.env, AGENT_MODE="")))
         self.assertFalse(self.holds(conds, dict(self.env, AGENT_MODE="queue")))
+
+    def test_a_variable_must_differ_from_the_excluded_value_after_folding(self):
+        plain = {"name": "AGENT_MODE", "equals": "queue"}
+        folded = dict(plain, fold="strip-lower")
+        cases = [
+            (plain, {}, True),
+            (plain, {"AGENT_MODE": ""}, True),
+            (plain, {"AGENT_MODE": "queue"}, False),
+            (plain, {"AGENT_MODE": "Queue"}, True),
+            (folded, {"AGENT_MODE": " QuEuE\t"}, False),
+            (folded, {"AGENT_MODE": " direct "}, True),
+            (folded, {"AGENT_MODE": " \t"}, True),
+        ]
+        for cond, extra, expected in cases:
+            with self.subTest(cond=cond, env=extra):
+                enabled, reason = RUNNER.conditions_hold({"envNot": [cond]}, dict(self.env, **extra))
+                self.assertEqual(enabled, expected)
+                if expected:
+                    self.assertIsNone(reason)
+                else:
+                    self.assertIn("AGENT_MODE", reason)
+                    self.assertIn("queue", reason)
+
+    def test_a_platform_condition_matches_the_system_the_runner_is_on(self):
+        for os_name, native, other in (("nt", "windows", "posix"), ("posix", "posix", "windows")):
+            with self.subTest(os_name=os_name), mock.patch.object(os, "name", os_name):
+                self.assertEqual(RUNNER.conditions_hold({"platform": native}, self.env), (True, None))
+                enabled, reason = RUNNER.conditions_hold({"platform": other}, self.env)
+                self.assertFalse(enabled)
+                self.assertIn(other, reason)
+
+    def test_a_settings_path_accepts_an_optional_environment_component(self):
+        self.config("display:\n  notify: all\n")
+        conds = {"settings": [{"path": "~/agent{env?:CONFIG_SUFFIX}/config.yaml", "format": "yaml-scalar",
+                                "key": "display.notify", "equals": "all"}]}
+        self.assertTrue(self.holds(conds))
+        self.assertTrue(self.holds(conds, dict(self.env, CONFIG_SUFFIX="  \t")))
+        self.assertFalse(self.holds(conds, dict(self.env, CONFIG_SUFFIX="-cached")))
+        cached = os.path.join(self.root, "agent-cached")
+        os.mkdir(cached)
+        with open(os.path.join(cached, "config.yaml"), "w") as fh:
+            fh.write("display:\n  notify: all\n")
+        self.assertTrue(self.holds(conds, dict(self.env, CONFIG_SUFFIX="-cached")))
 
     def test_a_setting_that_must_not_carry_a_value(self):
         conds = {"settingsNot": OFF}

@@ -32,6 +32,7 @@ import shutil
 import stat
 import sys
 import tempfile
+import types
 import unittest
 from unittest import mock
 
@@ -287,6 +288,12 @@ class PrivateCriterionTest(unittest.TestCase):
             self.assertEqual(RUNNER.WindowsPlatform.read_token(world.token), b"skm_" + b"A" * 43)
         self.assertEqual([handle.path for handle in world.fake.closed], [world.token_dir])
 
+    def test_the_first_token_read_uses_the_current_users_security_source(self):
+        world = WindowsWorld(self)
+        with world.active(RUNNER.__dict__), mock.patch.dict(RUNNER.__dict__, {"_WIN_SECURITY": []}), \
+                mock.patch.object(RUNNER, "WinSecurity", return_value=world.fake):
+            self.assertEqual(RUNNER.WindowsPlatform.read_token(world.token), b"skm_" + b"A" * 43)
+
     def test_an_unreadable_descriptor_of_the_open_file_refuses(self):
         for target in ("token", "token_dir"):
             with self.subTest(target=target):
@@ -482,12 +489,14 @@ class LockTest(unittest.TestCase):
     any other error is a refusal of the platform, and a blocking wait ends
     by its deadline."""
 
-    def lock_fd(self, error, blocking, limit=None):
+    def lock_fd(self, error, blocking, limit=None, errno_codes=errno):
         world = WindowsWorld(self)
         fd = os.open(world.token, os.O_RDWR)
         self.addCleanup(os.close, fd)
-        patches = [mock.patch.dict(RUNNER.__dict__, {"_WIN_LOCK_BLOCKING_SEC": limit})] if limit is not None else []
-        with world.active(RUNNER.__dict__), _Stack(patches):
+        globals_to_patch = {"errno": errno_codes}
+        if limit is not None:
+            globals_to_patch["_WIN_LOCK_BLOCKING_SEC"] = limit
+        with world.active(RUNNER.__dict__), mock.patch.dict(RUNNER.__dict__, globals_to_patch):
             world.crt.lock_error = error
             RUNNER.WindowsPlatform.lock_fd(fd, blocking=blocking)
 
@@ -496,6 +505,14 @@ class LockTest(unittest.TestCase):
             with self.subTest(errno=code):
                 with self.assertRaises(BlockingIOError):
                     self.lock_fd(OSError(code, "locked"), blocking=False)
+
+    def test_a_deadlock_is_busy_when_the_runtime_names_its_code_differently(self):
+        crt_has_edeadlock = types.SimpleNamespace(EACCES=errno.EACCES, EDEADLK=errno.EDEADLK, EDEADLOCK=10001)
+        crt_has_only_edeadlk = types.SimpleNamespace(EACCES=errno.EACCES, EDEADLK=errno.EDEADLK)
+        for codes, deadlock in ((crt_has_edeadlock, 10001), (crt_has_only_edeadlk, errno.EDEADLK)):
+            with self.subTest(deadlock=deadlock):
+                with self.assertRaises(BlockingIOError):
+                    self.lock_fd(OSError(deadlock, "locked"), blocking=False, errno_codes=codes)
 
     def test_another_error_is_a_refusal_not_a_lock(self):
         for blocking in (False, True):
