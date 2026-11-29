@@ -645,6 +645,22 @@ class ReservedSlotTest(unittest.TestCase):
         self.assertEqual(len(self.groups(out)), 2)
         self.assertGreaterEqual(out.writes[1][0] - out.writes[0][0], 5 - 1e-6)
 
+    def test_a_batch_takes_the_longest_prefix_that_leaves_room_for_the_stop(self):
+        box = Box(self)
+        events = ["first", "second", "third"]
+        for limit, expected in ((4, 3), (3, 2), (1, 0)):
+            with self.subTest(limit=limit):
+                output = box.output({"batch": {"max": limit, "unit": "lines"}}, "exit-on-event")
+                fits = output.fits
+                checks = iter(range(len(events) + 1))
+
+                def bounded_fit(lines):
+                    self.assertIsNotNone(next(checks, None), "the batch prefix did not advance")
+                    return fits(lines)
+
+                with mock.patch.object(output, "fits", bounded_fit):
+                    self.assertEqual(output.take(events, "stop"), expected)
+
 
 class PageRestTest(unittest.TestCase):
     """Review finding 6 of wave 6: a page printed in part goes on from the
