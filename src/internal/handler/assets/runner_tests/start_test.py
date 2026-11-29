@@ -416,7 +416,7 @@ class AnnouncedTest(unittest.TestCase):
             code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
         self.assertEqual((code, lines[-1]["reason"]), (0, "delivered"))
         self.assertEqual(set(lines[0]), FULL_KEYS)
-        self.assertTrue(err.getvalue().strip())
+        self.assertIn(result_path, err.getvalue())
         code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
         self.assertEqual(code, 0)
         self.assertEqual(set(lines[0]), FULL_KEYS)
@@ -677,7 +677,10 @@ class ForegroundStartTest(unittest.TestCase):
         with mock.patch.object(RUNNER.Executor, "request", expire):
             code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
         self.assertEqual(code, 0)
-        self.assertEqual(lines[-1]["reason"], "token_expired")
+        stopped = lines[-1]
+        self.assertEqual((stopped["event"], stopped["reason"], stopped["status"]), ("closed", "token_expired", 401))
+        self.assertIn('id="%s"' % ISSUE, stopped["action"])
+        self.assertFalse(os.path.exists(box.token))
         self.assertEqual(requests, [(box.server.url() + "/agent/v1/notifications/poll?limit=50", True)])
 
     def test_the_foreground_stream_redacts_its_token_from_event_data(self):
@@ -800,8 +803,9 @@ class ForegroundStartTest(unittest.TestCase):
             code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
         self.assertEqual(lines[0]["event"], "monitor_started")
         one_stop(self, code, lines[1:], "internal_error", 1)
+        self.assertIn(ISSUE, lines[-1]["action"])
         self.assertRegex(lines[-1]["action"], r"\b%d\b" % pre["preflightId"])
-        self.assertTrue(err.getvalue().strip())
+        self.assertIn("poll fault", err.getvalue())
         self.assertFalse(box.lock_busy())
         self.assertTrue(os.path.exists(box.token))
 
