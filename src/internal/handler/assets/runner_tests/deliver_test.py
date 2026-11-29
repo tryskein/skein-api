@@ -948,6 +948,34 @@ class TwoStepAddressTest(unittest.TestCase):
                 self.assertEqual(driver.send("text", guard)[0], outcome)
 
 
+class DeliveryWaitTest(unittest.TestCase):
+    def test_the_wait_ends_at_the_deadline(self):
+        world = World(self, two_channels())
+        sink = world.monitor().sink
+        deadline = world.clock.now() + 0.5
+        sleep = world.clock.sleep
+
+        def bounded_sleep(delay):
+            self.assertGreater(delay, 0)
+            self.assertLessEqual(world.clock.now() + delay, deadline)
+            sleep(delay)
+
+        with mock.patch.object(world.clock, "sleep", side_effect=bounded_sleep):
+            sink._wait(deadline)
+        self.assertEqual(world.clock.now(), deadline)
+
+    def test_a_stop_during_the_wait_preserves_its_reason(self):
+        world = World(self, two_channels())
+        sink = world.monitor().sink
+        sink.cancel = FakeCancel(["access lost"])
+
+        with mock.patch.object(world.clock, "sleep", side_effect=AssertionError("waited after the stop")):
+            with self.assertRaises(world.runner.DeliveryCancelled) as caught:
+                sink._wait(world.clock.now() + 1)
+        self.assertEqual(caught.exception.reason, "access lost")
+        self.assertEqual(str(caught.exception), "access lost")
+
+
 class TwoStepUnstageTest(unittest.TestCase):
     def setUp(self):
         self.runner = harness.load_runner()
