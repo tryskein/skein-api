@@ -484,6 +484,82 @@ class JobObjectTest(unittest.TestCase):
         self.assertEqual(RUNNER.classify_result(rows, RUNNER.CallResult(0, b"", b"", False))[0], "queued")
 
 
+class WindowsProcessInfoTest(unittest.TestCase):
+    def setUp(self):
+        self.pid = 123
+        self.snapshot = 0x100000045
+        self.process = 0x100000067
+        self.kernel = mock.Mock()
+        self.kernel.CreateToolhelp32Snapshot.return_value = self.snapshot
+        self.kernel.OpenProcess.return_value = self.process
+        self.kernel.Process32FirstW.side_effect = lambda _, ref: self.entry(ref, 11, "unrelated.exe")
+        self.kernel.Process32NextW.side_effect = [True, False]
+        patch = mock.patch.object(RUNNER, "_win_kernel32", return_value=self.kernel)
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def entry(self, ref, pid, name):
+        entry = ref._obj
+        self.assertEqual(entry.size, RUNNER.ctypes.sizeof(RUNNER._ProcessEntry32W))
+        entry.pid = pid
+        entry.ppid = 23
+        entry.exe = name
+        return True
+
+    def times(self, _, creation, exit_time, kernel, user, exited=0):
+        creation._obj.value = 0x100000089
+        exit_time._obj.value = exited
+        kernel._obj.value = 2
+        user._obj.value = 3
+        return True
+
+    def test_process_info_reads_the_matching_entry_and_start(self):
+        for executable, name in (("agent.EXE", "agent"), ("agent-worker", "agent-worker")):
+            with self.subTest(executable=executable):
+                self.kernel.reset_mock()
+
+                def next_entry(_, ref):
+                    return self.kernel.Process32NextW.call_count == 1 and self.entry(ref, self.pid, executable)
+
+                self.kernel.Process32NextW.side_effect = next_entry
+                self.kernel.GetProcessTimes.side_effect = self.times
+                info = RUNNER.WindowsPlatform.process_info(self.pid)
+
+                self.assertEqual((info.pid, info.ppid, info.start, info.name),
+                                 (self.pid, 23, "win:%d" % 0x100000089, name))
+                self.assertEqual((info.pgid, info.tpgid, info.tty), (self.pid, -1, None))
+                self.kernel.CreateToolhelp32Snapshot.assert_called_once_with(0x2, 0)
+                self.kernel.OpenProcess.assert_called_once_with(0x1000, 0, self.pid)
+                self.assertEqual(self.kernel.CloseHandle.call_args_list,
+                                 [mock.call(self.snapshot), mock.call(self.process)])
+
+    def test_process_info_refuses_an_unavailable_snapshot(self):
+        for invalid in (None, RUNNER.ctypes.c_void_p(-1).value):
+            with self.subTest(invalid=invalid):
+                self.kernel.CreateToolhelp32Snapshot.return_value = invalid
+                self.assertIsNone(RUNNER.WindowsPlatform.process_info(self.pid))
+        self.kernel.Process32FirstW.assert_not_called()
+        self.kernel.OpenProcess.assert_not_called()
+        self.kernel.CloseHandle.assert_not_called()
+
+    def test_process_info_refuses_an_exited_or_unreadable_process(self):
+        self.kernel.Process32FirstW.side_effect = lambda _, ref: self.entry(ref, self.pid, "agent.exe")
+        for open_handle, exited in ((0, None), (self.process, None), (self.process, 1)):
+            with self.subTest(open_handle=open_handle, exited=exited):
+                self.kernel.reset_mock()
+                self.kernel.OpenProcess.return_value = open_handle
+                self.kernel.GetProcessTimes.return_value = False
+                self.kernel.GetProcessTimes.side_effect = (lambda *args: self.times(*args, exited=exited)) \
+                    if exited is not None else None
+
+                self.assertIsNone(RUNNER.WindowsPlatform.process_info(self.pid))
+
+                handles = [mock.call(self.snapshot)]
+                if open_handle:
+                    handles.append(mock.call(open_handle))
+                self.assertEqual(self.kernel.CloseHandle.call_args_list, handles)
+
+
 class LockTest(unittest.TestCase):
     """msvcrt.locking: only EACCES or EDEADLOCK is another process's lock;
     any other error is a refusal of the platform, and a blocking wait ends
@@ -545,6 +621,55 @@ class LockTest(unittest.TestCase):
             self.runner_lock(OSError(errno.EACCES, "locked"))
         with self.assertRaises(RUNNER.PlatformRefusal):
             self.runner_lock(OSError(errno.EIO, "I/O error"))
+
+    def test_the_runner_lock_releases_each_busy_descriptor_before_retrying(self):
+        world = WindowsWorld(self)
+        env = {"LOCALAPPDATA": world.root}
+        with world.active(RUNNER.__dict__):
+            path = RUNNER.runner_lock_path(world.token, env)
+            world.fake.views[path] = private_file_view()
+            now = [10.0]
+            timeout = 0.25
+            deadline = now[0] + timeout
+            tried = []
+
+            def lock_byte(fd, mode, length):
+                if mode == world.crt.LK_UNLCK:
+                    return
+                self.assertEqual((mode, length), (world.crt.LK_NBLCK, 1))
+                tried.append(fd)
+                raise OSError(errno.EACCES, "held by another monitor")
+
+            def sleep(delay):
+                self.assertGreater(delay, 0)
+                self.assertLessEqual(now[0] + delay, deadline)
+                with self.assertRaises(OSError) as closed:
+                    os.fstat(tried[-1])
+                self.assertEqual(closed.exception.errno, errno.EBADF)
+                now[0] += delay
+
+            clock = types.SimpleNamespace(monotonic=lambda: now[0], sleep=sleep)
+            with mock.patch.object(RUNNER, "time", clock), mock.patch.object(world.crt, "locking", lock_byte):
+                with self.assertRaises(RUNNER.LockBusy) as busy:
+                    RUNNER.WindowsPlatform.acquire_runner_lock(world.token, timeout, env)
+
+            self.assertEqual(busy.exception.path, path)
+            self.assertEqual(now[0], deadline)
+            self.assertGreater(len(tried), 1)
+            with self.assertRaises(OSError):
+                os.fstat(tried[-1])
+
+    def test_the_runner_lock_checks_the_open_file_before_taking_its_byte(self):
+        world = WindowsWorld(self)
+        env = {"LOCALAPPDATA": world.root}
+        with world.active(RUNNER.__dict__), mock.patch.object(world.crt, "locking") as locking:
+            path = RUNNER.runner_lock_path(world.token, env)
+            world.fake.views[path] = private_file_view([FOREIGN_READ])
+            with self.assertRaises(RUNNER.PlatformRefusal) as refusal:
+                RUNNER.WindowsPlatform.acquire_runner_lock(world.token, 0, env)
+
+        self.assertEqual((refusal.exception.reason, refusal.exception.path), ("open_to_others", path))
+        locking.assert_not_called()
 
     def test_a_runner_lock_releases_the_byte_and_closes_its_descriptor_once(self):
         world = WindowsWorld(self)
