@@ -824,6 +824,31 @@ class PolledWaitTest(unittest.TestCase):
         self.assertEqual(killed[0], deadline)
         self.assertGreater(rest.call_count, 0)
 
+    def test_a_polled_call_counts_all_chunks_and_preserves_a_tree_failure(self):
+        proc = mock.Mock(stdin=None, returncode=7)
+        proc.stdout.fileno.return_value = 10
+        proc.stderr.fileno.return_value = 11
+        proc.poll.return_value = 7
+        chunks = {10: iter((b"abc", b"de", b"f", b"")), 11: iter((b"12", b"34", b""))}
+        tree = mock.Mock(failure="fixture tree could not be closed")
+
+        def read(fd, _size):
+            return next(chunks[fd])
+
+        with mock.patch.object(RUNNER, "OUTPUT_CAP_BYTES", 4), \
+                mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(RUNNER, "_ProcessTree", return_value=tree), \
+                mock.patch.object(RUNNER.os, "set_blocking", create=True), \
+                mock.patch.object(RUNNER.os, "read", read):
+            result = RUNNER._run_polled(["program"], {}, None, 4)
+        self.assertEqual(result.exit_code, 7)
+        self.assertFalse(result.timed_out)
+        self.assertEqual((result.stdout, result.truncated), (b"abcd", True))
+        self.assertEqual((result.stderr, result.stderr_truncated), (b"1234", False))
+        self.assertEqual(result.tree_failure, "fixture tree could not be closed")
+        proc.stdout.close.assert_called_once_with()
+        proc.stderr.close.assert_called_once_with()
+
     @unittest.skipUnless(sys.platform.startswith("linux"), "non-blocking pipes of POSIX")
     def test_a_program_the_kill_does_not_end_does_not_hold_the_call(self):
         box = {}
