@@ -187,6 +187,20 @@ class HostDetectionTest(unittest.TestCase):
                 ctx = context(env)
                 self.assertEqual("zavod" in ctx.detector.hosts(ctx), detected)
 
+    def test_the_zavod_cli_can_be_the_agent_executable_outside_path(self):
+        with tempfile.TemporaryDirectory(prefix="skein-detect-exe-") as directory:
+            executable = os.path.join(directory, "zavod")
+            with open(executable, "w") as out:
+                out.write("#!/bin/sh\nexit 0\n")
+            os.chmod(executable, 0o700)
+            ctx = context(dict(ZAVOD_SELF, ZAVOD_AGENT_ENGINE_ID="kimi", PATH=""))
+            ctx.placement.agent.executable = executable
+            record = dict(REG.channel("zavod"), binaries={"linux": ["zavod"], "macos": ["zavod"]})
+
+            self.assertTrue(ctx.detector.zavod_holds(ctx, record))
+            del ctx.env["ZAVOD_ME"]
+            self.assertFalse(ctx.detector.zavod_holds(ctx, record))
+
     def test_a_forced_zavod_passes_the_detection_checks(self):
         # Forced Zavod whose engine does not match the client, or whose
         # address is not the agent's own: the journal, not Zavod.
