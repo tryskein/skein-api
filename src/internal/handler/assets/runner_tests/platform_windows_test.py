@@ -485,6 +485,32 @@ class SuccessfulPathsTest(unittest.TestCase):
         self.assertEqual(ctx.exception.reason, "open_to_others")
         self.assertEqual(world.fake.made, [])
 
+    def test_access_denied_creating_state_under_local_app_data(self):
+        world = WindowsWorld(self)
+        parent = os.path.join(world.root, "LocalAppData")
+        os.mkdir(parent)
+        world.fake.views[parent] = fs.View(owner=fs.ADMINS)
+        state = os.path.join(parent, "skein-monitor")
+        env = {"LOCALAPPDATA": parent}
+
+        # Only CreateDirectoryW fails. Reading the parent's owner still works.
+        denied = OSError(5, "Windows error 5")
+        with world.active(RUNNER.__dict__), \
+                mock.patch.object(world.fake, "make_private_dir", side_effect=denied):
+            with self.assertRaises(RUNNER.JournalUnavailable) as ctx:
+                RUNNER.probe_journal_dir(env)
+            failure = ctx.exception.refusal
+            self.assertEqual((failure.reason, failure.path, failure.parent, failure.owner),
+                             ("create_failed", state, parent, fs.ADMINS))
+            self.assertEqual(failure.error.errno, 5)
+            with self.assertRaises(RUNNER.ConfigInvalid) as ctx:
+                RUNNER.check_sandbox(world.token, env)
+            self.assertIn(state, ctx.exception.variable)
+            self.assertIn("LOCALAPPDATA", ctx.exception.detail)
+            self.assertIn(fs.ADMINS, ctx.exception.detail)
+        self.assertFalse(os.path.exists(state))
+        self.assertEqual(world.fake.open_handles(), [])
+
     def test_an_atomic_write_replaces_the_file_and_leaves_no_temporary_one(self):
         world = WindowsWorld(self)
         path = os.path.join(world.token_dir, "state.json")

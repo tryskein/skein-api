@@ -105,6 +105,20 @@ def _win_check_dir(path):
         source.close(handle)
 
 
+def _win_directory_create_refusal(source, path, error):
+    parent = os.path.dirname(os.path.abspath(path))
+    owner = None
+    try:
+        handle = source.open(parent)
+        try:
+            owner = source.view(handle).owner
+        finally:
+            source.close(handle)
+    except OSError:
+        pass  # READ_CONTROL on the parent can be denied too.
+    return DirectoryCreateRefusal(path, error, parent, owner)
+
+
 def _win_read_checked(path):
     """Check the directory of path, open the file once (no reparse point
     followed), check that handle by criterion (a) and read that same handle;
@@ -272,8 +286,8 @@ class WindowsPlatform(object):
             source.make_private_dir(path)
         except FileExistsError:
             raise PlatformRefusal("exists", path)
-        except OSError:
-            raise PlatformRefusal("unreadable", path)
+        except OSError as exc:
+            raise _win_directory_create_refusal(source, path, exc)
         _win_check_dir(path)
 
     @staticmethod
@@ -295,8 +309,8 @@ class WindowsPlatform(object):
                 source.make_private_dir(directory)
             except FileExistsError:
                 pass  # created meanwhile: checked below like any existing one
-            except OSError:
-                raise PlatformRefusal("unreadable", directory)
+            except OSError as exc:
+                raise _win_directory_create_refusal(source, directory, exc)
         _win_check_dir(path)
 
     @staticmethod

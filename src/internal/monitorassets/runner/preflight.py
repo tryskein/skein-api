@@ -1005,12 +1005,7 @@ def check_sandbox(token_file, env):
     token_dir = os.path.dirname(os.path.abspath(token_file))
     if not dir_writable(token_dir):
         raise ConfigInvalid(token_dir, "the token directory does not take a write")
-    try:
-        probe_journal_dir(env)
-    except JournalUnavailable as exc:
-        raise ConfigInvalid(exc.path, "the journal directory is unavailable (%s)" % exc.reason)
-    except PlatformRefusal as exc:
-        raise ConfigInvalid(journal_dir_name(env), "the journal directory is unavailable (%s)" % exc.reason)
+    require_journal_dir(env)
     try:
         ledger = ledger_dir(env)
         current_platform().ensure_private_dir(ledger)
@@ -1020,11 +1015,25 @@ def check_sandbox(token_file, env):
     return journal_path(token_file, env), external
 
 
-def journal_dir_name(env):
+def require_journal_dir(env):
+    """Refuse preflight and working starts alike when the journal is unavailable."""
     try:
-        return journal_dir(env)
-    except PlatformRefusal:
-        return "the journal directory"
+        probe_journal_dir(env)
+    except JournalUnavailable as exc:
+        raise state_dir_config_error(exc, "the journal directory is unavailable")
+
+
+def state_dir_config_error(error, problem):
+    refusal = error.refusal if isinstance(error, JournalUnavailable) else error
+    if isinstance(refusal, DirectoryCreateRefusal):
+        variable = "LOCALAPPDATA" if actual_platform() == "windows" else "XDG_STATE_HOME"
+        return ConfigInvalid(refusal.path, "%s. Set %s to a writable absolute path"
+                             % (refusal.detail(), variable))
+    return ConfigInvalid(error.path, "%s (%s)" % (problem, error.reason))
+
+
+def runner_lock_config_error(refusal):
+    return state_dir_config_error(refusal, "the runner lock cannot be taken")
 
 
 # --- preflight.json ------------------------------------------------------------
@@ -1097,7 +1106,7 @@ def runner_alive(token_file, env):
     except LockBusy:
         return True
     except PlatformRefusal as exc:
-        raise ConfigInvalid(runner_lock_path(token_file, env), "the runner lock cannot be taken (%s)" % exc.reason)
+        raise runner_lock_config_error(exc)
     lock.release()
     return False
 

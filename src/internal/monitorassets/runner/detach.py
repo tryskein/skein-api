@@ -104,12 +104,7 @@ def check_start(token_file, env, settings):
     if sys.version_info < MIN_PYTHON:
         raise ConfigInvalid("python3", "Python %d.%d or newer is needed" % MIN_PYTHON)
     doc = check_result(token_file, env, settings)
-    try:
-        probe_journal_dir(env)
-    except JournalUnavailable as exc:
-        raise ConfigInvalid(exc.path, "the journal directory is unavailable (%s)" % exc.reason)
-    except PlatformRefusal as exc:
-        raise ConfigInvalid(journal_dir_name(env), "the journal directory is unavailable (%s)" % exc.reason)
+    require_journal_dir(env)
     return doc
 
 
@@ -153,8 +148,7 @@ class WorkingStart(object):
         except LockBusy:
             self.lock, self.takeover = take_over(token_file, env, settings, held=self)
         except PlatformRefusal as exc:
-            raise ConfigInvalid(runner_lock_path(token_file, env),
-                                "the runner lock cannot be taken (%s)" % exc.reason)
+            raise runner_lock_config_error(exc)
         sweep_stale_locks(env, self.lock.path)
         sweep_message_files(token_file)
         self.token = read_token_once(token_file)
@@ -535,7 +529,7 @@ def _run_detached_child(held, issue, token_file):
             try:
                 journal.lifecycle(fields.pop("event"), **fields)
             except JournalUnavailable as exc:
-                raise ConfigInvalid(exc.path, "the journal cannot be written (%s)" % exc.reason)
+                raise state_dir_config_error(exc, "the journal cannot be written")
             exclusion = Exclusion(token_file, env.get("SKEIN_EXCLUDE_SESSION", ""))
             if held.doc.get("method") == METHOD_DETACHED:
                 sink = delivery_sink(journal, token_file, held.doc, env, base, issue, held.token, executor,

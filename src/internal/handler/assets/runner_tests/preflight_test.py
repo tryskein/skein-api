@@ -538,6 +538,45 @@ class ConfigInvalidLineTest(unittest.TestCase):
         code, lines = self.run_line({"SKEIN_MONITOR_CHANNEL": "no-such-channel"})
         self.assert_refused(code, lines, "SKEIN_MONITOR_CHANNEL")
 
+    @harness.subprocess_runner
+    def test_root_owned_state_home_denies_directory_creation(self):
+        parent = os.path.join(self.box.root, ".local", "state")
+        os.makedirs(parent, 0o755)
+        state = os.path.join(parent, "skein-monitor")
+        owner = os.geteuid()
+        mode = 0o555
+        drop_root = ""
+        if owner == 0:
+            import pwd
+            nobody = pwd.getpwnam("nobody")
+            # Let an unprivileged runner use its token while keeping the
+            # state parent root-owned and traversable.
+            for directory in (self.box.root, os.path.dirname(parent)):
+                os.chmod(directory, 0o755)
+            for path in (self.box.token_dir, self.box.token):
+                os.chown(path, nobody.pw_uid, nobody.pw_gid)
+            mode = 0o755
+            drop_root = (
+                "import os\nos.setgroups([])\nos.setgid(%d)\nos.setuid(%d)\n"
+                % (nobody.pw_gid, nobody.pw_uid)
+            )
+        os.chmod(parent, mode)
+        runner = os.path.join(self.box.root, "runner.py")
+        with open(runner, "w", encoding="utf-8") as fh:
+            fh.write(drop_root + "_SKEIN_LOADER_MODE = 'client'\n" + harness.render_runner(registry=REGISTRY_B64))
+        env = self.box.env(SKEIN_MONITOR_MODE="preflight", XDG_STATE_HOME="")
+        proc = subprocess.run([sys.executable, runner], env=env, stdout=subprocess.PIPE,
+                              stderr=subprocess.PIPE, universal_newlines=True, timeout=30)
+        self.assertEqual(proc.stderr, "")
+        lines = [json.loads(line) for line in proc.stdout.splitlines()]
+        self.assert_refused(proc.returncode, lines, state)
+        action = lines[0]["action"]
+        self.assertIn("parent " + parent, action)
+        self.assertIn("uid %d" % owner, action)
+        self.assertIn("%04o" % mode, action)
+        self.assertIn("XDG_STATE_HOME", action)
+        self.assertFalse(os.path.exists(state))
+
     def test_a_forced_host_of_a_nested_agent_is_one_stop_line(self):
         code, lines = self.run_line({"SKEIN_MONITOR_CHANNEL": "host-1"}, nested=True)
         self.assert_refused(code, lines, "SKEIN_MONITOR_CHANNEL")

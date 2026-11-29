@@ -37,10 +37,11 @@ class JournalUnavailable(Exception):
 
     stop_reason = JOURNAL_START_REFUSAL
 
-    def __init__(self, reason, path):
+    def __init__(self, reason, path, refusal=None):
         Exception.__init__(self, "journal unavailable (%s): %s" % (reason, path))
         self.reason = reason
         self.path = path
+        self.refusal = refusal
 
 
 def journal_dir(env=None):
@@ -56,18 +57,25 @@ def journal_path(token_file, env=None):
     return os.path.join(journal_dir(env), "%s-%s.jsonl" % (name, key))
 
 
-def probe_journal_dir(env=None):
-    """The check of preflight and of a monitor start: the journal directory
-    exists (made when absent) as a private directory of the user and takes a
-    write. An existing private directory is fine. Returns its path; raises
-    JournalUnavailable, whose stop_reason a start answers with."""
-    directory = journal_dir(env)
+def ensure_journal_dir(directory):
     plat = current_platform()
     try:
         plat.ensure_private_dir(os.path.dirname(directory))
         plat.ensure_private_dir(directory)
     except PlatformRefusal as exc:
-        raise JournalUnavailable(exc.reason, exc.path)
+        raise JournalUnavailable(exc.reason, exc.path, exc)
+
+
+def probe_journal_dir(env=None):
+    """The check of preflight and of a monitor start: the journal directory
+    exists (made when absent) as a private directory of the user and takes a
+    write. An existing private directory is fine. Returns its path; raises
+    JournalUnavailable, whose stop_reason a start answers with."""
+    try:
+        directory = journal_dir(env)
+    except PlatformRefusal as exc:
+        raise JournalUnavailable(exc.reason, exc.path, exc)
+    ensure_journal_dir(directory)
     probe = os.path.join(directory, ".probe-%d-%s" % (os.getpid(), os.urandom(6).hex()))
     try:
         fd = os.open(probe, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), 0o600)
@@ -179,13 +187,8 @@ class Journal(object):
             # is not written; the caller records the failure.
             raise JournalUnavailable("too_large", self.path)
         directory = os.path.dirname(self.path)
-        plat = current_platform()
         with _JOURNAL_WRITE_LOCK:
-            try:
-                plat.ensure_private_dir(os.path.dirname(directory))
-                plat.ensure_private_dir(directory)
-            except PlatformRefusal as exc:
-                raise JournalUnavailable(exc.reason, exc.path)
+            ensure_journal_dir(directory)
             try:
                 self._append(data)
             except OSError:
