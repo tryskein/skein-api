@@ -723,6 +723,7 @@ class DeadOwnerTest(Base):
                 self.addCleanup(shutil.rmtree, self.root, True)
                 self.env = {"HOME": self.root, "XDG_STATE_HOME": os.path.join(self.root, "state")}
                 self.owner_dies_at(step, identity)
+                self.clock.t += 1
                 other = self.ledger("mon-live", identity)
                 first = other.begin([ev("e1")], "codex")
                 second = other.begin([ev("e1")], "codex")
@@ -731,6 +732,11 @@ class DeadOwnerTest(Base):
                 if step < 3:
                     self.assertEqual(first.recovered, ["e1"])
                     self.assertEqual(first.closed, {"e1": UNKNOWN})
+                    status, recovered = other.outcome_of("e1")
+                    self.assertEqual(status, UNKNOWN)
+                    self.assertEqual((recovered["monitor"], recovered["channel"]), ("mon-live", "orca"))
+                    self.assertIs(recovered["recovered"], True)
+                    self.assertEqual(recovered["at"], self.clock.t)
                 else:
                     self.assertEqual(first.recovered, [])
                     self.assertEqual(first.closed, {"e1": QUEUED})
