@@ -1901,6 +1901,78 @@ class BatchOutcomeAndReceiptTest(unittest.TestCase):
                 mon.sink.receipt("receipt text", "short")
         self.assertEqual(world.prog("chan-a").calls(), [])
 
+    def test_receipt_sizes_both_forms_in_bytes_and_keeps_the_channel_notes(self):
+        channel = chan("A", "chan-a")
+        channel["textNotes"] = ["é"]
+        channel["limits"] = {"line": {"max": len("short é".encode("utf-8")), "unit": "bytes"}}
+        world = World(self, [channel])
+        mon = world.monitor(fallbacks=())
+        driver = mock.Mock()
+        driver.send.return_value = ("queued", None)
+        mon.sink.drivers["A"] = driver
+
+        mon.sink.receipt("short")
+        mon.sink.receipt("é" * 5, "short")
+        mon.sink.receipt("an oversized full receipt", "é" * 5)
+
+        self.assertEqual([args[0] for args, _ in driver.send.call_args_list], ["short é", "short é"])
+
+    def test_a_receipt_retry_uses_the_last_second_of_the_window(self):
+        channel = chan("A", "chan-a")
+        del channel["executor"]["timeoutSec"]
+        world = World(self, [channel])
+        mon = world.monitor(fallbacks=(), idle=6)
+        start = world.clock.now()
+        calls = []
+        sleep = world.clock.sleep
+
+        def send(text, guard):
+            calls.append((world.clock.now() - start, guard.remaining()))
+            if len(calls) == 1:
+                raise world.runner.RefusedBeforeSend("busy")
+            return "queued", None
+
+        def bounded_sleep(delay):
+            self.assertGreater(delay, 0)
+            self.assertLessEqual(world.clock.now() + delay, start + 5)
+            sleep(delay)
+
+        mon.sink.drivers["A"] = mock.Mock(send=send)
+        with mock.patch.object(world.runner, "WAIT_STEP_SEC", 0.6), \
+                mock.patch.object(world.clock, "sleep", bounded_sleep):
+            mon.sink.receipt("receipt")
+        self.assertEqual(calls, [(0, 6), (5, 1)])
+
+    def test_a_receipt_never_waits_for_a_retry_due_at_the_end_of_the_window(self):
+        world = World(self, [chan("A", "chan-a")])
+        mon = world.monitor(fallbacks=(), idle=5)
+        driver = mock.Mock()
+        driver.send.return_value = ("refused-before-send", None)
+        mon.sink.drivers["A"] = driver
+        start = world.clock.now()
+
+        mon.sink.receipt("receipt")
+
+        self.assertEqual(driver.send.call_count, 1)
+        self.assertEqual(world.clock.now(), start)
+
+    def test_a_receipt_does_not_retry_when_a_wait_used_all_its_time(self):
+        world = World(self, [chan("A", "chan-a")])
+        mon = world.monitor(fallbacks=(), idle=6)
+        driver = mock.Mock()
+        driver.send.return_value = ("refused-before-send", None)
+        mon.sink.drivers["A"] = driver
+        end = world.clock.now() + 6
+
+        def wake_at_the_deadline(delay):
+            world.clock.t = end
+
+        with mock.patch.object(world.clock, "sleep", wake_at_the_deadline):
+            mon.sink.receipt("receipt")
+
+        self.assertEqual(driver.send.call_count, 1)
+        self.assertEqual(world.clock.now(), end)
+
 
 if __name__ == "__main__":
     unittest.main()
