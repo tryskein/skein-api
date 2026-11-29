@@ -257,6 +257,24 @@ class ThreadWaitTest(ProgramWaitTest):
         patcher.start()
         self.addCleanup(patcher.stop)
 
+    def test_every_wait_of_the_threaded_executor_has_a_deadline(self):
+        real_popen = RUNNER.subprocess.Popen
+
+        def popen(*args, **kwargs):
+            proc = real_popen(*args, **kwargs)
+            real_wait = proc.wait
+
+            def wait(timeout=None):
+                self.assertIsNotNone(timeout, "the executor waited for the program without a deadline")
+                return real_wait(timeout=timeout)
+
+            proc.wait = wait
+            return proc
+
+        with mock.patch.object(RUNNER.subprocess, "Popen", popen):
+            result = RUNNER.run_program(["sleep", "60"], dict(os.environ), None, 0)
+        self.assertTrue(result.timed_out)
+
     # Review round 3 of wave 7, row 11: this wait blocks on Popen.wait and
     # Thread.join, which read the real clock, so its bounds are taken on
     # the real clock (the timeout of the call, then one grace of the
