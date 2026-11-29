@@ -820,8 +820,11 @@ class ForegroundStartTest(unittest.TestCase):
         mark.assert_not_called()
         self.assertEqual(lines[0]["reason"], "token_expired")
         self.assertEqual(lines[0]["status"], 401)
-        (started,) = [line for line in box.journal_lines() if line["event"] == "monitor_started"]
+        journal = box.journal_lines()
+        (started,) = [line for line in journal if line["event"] == "monitor_started"]
+        (closed,) = [line for line in journal if line["event"] == "closed"]
         self.assertEqual(started["preflightId"], pre["preflightId"])
+        self.assertEqual((closed["reason"], closed["status"]), ("token_expired", 401))
 
     def test_a_refusal_during_the_early_start_produces_one_stop(self):
         for failure, reason, exit_code in ((RUNNER.StopSignal(), "stopped", 0),
