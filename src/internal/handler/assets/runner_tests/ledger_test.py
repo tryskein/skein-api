@@ -1173,6 +1173,38 @@ class AddresseeTest(Base):
                 self.assertEqual(decision.closed, {"done": QUEUED})
 
 
+class RecordMergeTest(unittest.TestCase):
+
+    def test_a_final_outcome_survives_a_merge_with_a_delivery_reservation(self):
+        final = {"addressee": {"outcome": QUEUED, "at": 10}, "at": 10}
+        reserved = {"delivering": {"attempt": "other-attempt"}, "at": 20}
+        for left, right in ((final, reserved), (reserved, final)):
+            with self.subTest(left=left):
+                merged = RUNNER._merge_record(left, right)
+                self.assertEqual(merged, {"addressee": final["addressee"], "at": 20})
+
+    def test_a_live_reservation_survives_a_merge_with_a_monitor_only_outcome(self):
+        reserved = {"delivering": {"attempt": "live"}, "at": 10}
+        local = {"monitors": {"mon-other": {"outcome": "own-echo"}}, "at": 20}
+        for left, right in ((reserved, local), (local, reserved)):
+            with self.subTest(left=left):
+                self.assertEqual(RUNNER._merge_record(left, right), {
+                    "delivering": reserved["delivering"], "monitors": local["monitors"], "at": 20,
+                })
+
+    def test_equal_outcome_times_keep_the_first_record(self):
+        first = {"addressee": {"outcome": QUEUED, "at": 20}, "at": 20}
+        second = {"addressee": {"outcome": UNKNOWN, "at": 20}, "at": 30}
+        self.assertEqual(RUNNER._merge_record(first, second), {"addressee": first["addressee"], "at": 30})
+
+    def test_an_old_result_with_no_timestamp_can_still_be_merged(self):
+        legacy = {"addressee": {"outcome": UNKNOWN}}
+        newer = {"addressee": {"outcome": QUEUED, "at": 1}, "at": 30}
+        for left, right in ((legacy, newer), (newer, legacy)):
+            with self.subTest(left=left):
+                self.assertEqual(RUNNER._merge_record(left, right), {"addressee": legacy["addressee"], "at": 30})
+
+
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class OutcomeClassTest(Base):
     """Row #48: an outcome for the addressee closes the event for every
