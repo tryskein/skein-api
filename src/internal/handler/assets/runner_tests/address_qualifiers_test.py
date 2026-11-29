@@ -19,6 +19,7 @@ Standard library of Python 3.6 only.
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -151,6 +152,40 @@ class AddressQualifierTest(unittest.TestCase):
         del sink.env[variable]
 
         with self.assertRaises(RUNNER.AddresseeChanged):
+            sink.check_addressee(REG.channel(record))
+
+    def test_a_directory_qualifier_uses_the_same_default_and_normalization_at_delivery(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "inst-1", None, None, None)
+        channel = dict(REG.channel(record))
+        qualifier = "TEST_AGENT_DIRECTORY"
+        channel["address"] = dict(channel["address"], qualifierPaths={qualifier: "~/.agent"})
+        saved = os.path.join(sink.env["HOME"], ".agent")
+        sink.identity["addresses"][0]["qualifiers"].append([qualifier, saved])
+
+        sink.check_addressee(channel)
+        sink.env[qualifier] = "~/.agent/../.agent"
+        sink.check_addressee(channel)
+        sink.env[qualifier] = "~/.other-agent"
+        with self.assertRaises(RUNNER.AddresseeChanged):
+            sink.check_addressee(channel)
+
+    def test_the_command_check_drops_credentials_from_its_environment(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "inst-1", None, None, None)
+        private = "fixture-private-value"
+        sink.executor.secrets = [private]
+        sink.executor.drop = ("TEST_KEY",)
+        sink.env.update({"TEST_SECRET": private, "TEST_KEY": "fixture-key", "TEST_LABEL": "kept"})
+        run = RUNNER.run_program
+
+        def check(argv, env, *args, **kwargs):
+            self.assertNotIn("TEST_SECRET", env)
+            self.assertNotIn("TEST_KEY", env)
+            self.assertEqual(env.get("TEST_LABEL"), "kept")
+            return run(argv, env, *args, **kwargs)
+
+        with mock.patch.object(RUNNER, "run_program", side_effect=check):
             sink.check_addressee(REG.channel(record))
 
     def test_another_id_in_the_check_s_answer_is_another_addressee(self):

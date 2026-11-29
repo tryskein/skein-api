@@ -209,6 +209,20 @@ class EndpointFileTest(unittest.TestCase):
             RUNNER.SystemProbeRunner().run(channel(), channel()["probes"][0], self.env)
             RUNNER.DeliverySink.check_addressee(sink, channel())
 
+    def test_the_check_keeps_its_deadline_and_reports_transport_failures(self):
+        sink = mock.Mock()
+        sink.identity, sink.env = {}, self.env
+        sink.executor.secrets = []
+        sink.doc = {"endpoints": {channel()["id"]: self.server.url}}
+        answer = mock.Mock(error="fixture transport refused", timed_out=False, http_status=None, json=None)
+        for requested, expected in ((0.25, 0.25), (60, RUNNER._CHECK_SEC)):
+            with self.subTest(timeout=requested), \
+                    mock.patch.object(RUNNER.HTTPExecutor, "get", return_value=answer) as request:
+                with self.assertRaises(RUNNER.RefusedBeforeSend) as refused:
+                    RUNNER.DeliverySink.check_addressee(sink, channel(), timeout=requested)
+                self.assertIn(answer.error, refused.exception.reason)
+                self.assertEqual(request.call_args[0][2], expected)
+
 
 if __name__ == "__main__":
     unittest.main()
