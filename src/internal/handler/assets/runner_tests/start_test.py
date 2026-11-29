@@ -13,6 +13,7 @@ Standard library of Python 3.6 only.
 """
 
 import base64
+import errno
 import io
 import json
 import os
@@ -442,6 +443,26 @@ class StaleResultTest(unittest.TestCase):
         code, lines = box.start(pre["preflightId"], before_spawn=box.preflight)
         self.assert_refused_without_poll(box, code, lines, "SKEIN_MONITOR_PREFLIGHT")
         self.assertTrue(wait_until(lambda: not alive(box.pids[-1])))
+        self.assertFalse(box.lock_busy())
+
+    def test_the_child_reports_a_journal_directory_it_cannot_recreate(self):
+        box = Box(self)
+        pre = box.preflight()
+        directory = os.path.dirname(pre["journal"])
+        os.rmdir(directory)
+        makedirs = os.makedirs
+
+        def deny_journal(path, *args, **kwargs):
+            if path == directory:
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES), path)
+            return makedirs(path, *args, **kwargs)
+
+        with mock.patch.object(RUNNER, "DETACHED_CHILD", True), \
+                mock.patch.object(RUNNER, "DETACHED_CALLS", RUNNER.DetachedCalls()), \
+                mock.patch.object(os, "makedirs", side_effect=deny_journal):
+            code, lines = box.start(pre["preflightId"])
+        self.assert_refused_without_poll(box, code, lines, directory)
+        self.assertIn("XDG_STATE_HOME", lines[0]["action"])
         self.assertFalse(box.lock_busy())
 
     def test_every_case_of_the_table_is_refused_before_a_poll(self):

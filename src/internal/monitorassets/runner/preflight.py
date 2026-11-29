@@ -1020,19 +1020,20 @@ def require_journal_dir(env):
     try:
         probe_journal_dir(env)
     except JournalUnavailable as exc:
-        raise state_dir_config_error(exc.path, "the journal directory is unavailable", exc.reason, exc.refusal)
+        raise state_dir_config_error(exc, "the journal directory is unavailable")
 
 
-def state_dir_config_error(path, problem, reason, refusal):
+def state_dir_config_error(error, problem):
+    refusal = error.refusal if isinstance(error, JournalUnavailable) else error
     if isinstance(refusal, DirectoryCreateRefusal):
         variable = "LOCALAPPDATA" if actual_platform() == "windows" else "XDG_STATE_HOME"
-        return ConfigInvalid(path, "%s. Set %s to a writable absolute path"
+        return ConfigInvalid(refusal.path, "%s. Set %s to a writable absolute path"
                              % (refusal.detail(), variable))
-    return ConfigInvalid(path, "%s (%s)" % (problem, reason))
+    return ConfigInvalid(error.path, "%s (%s)" % (problem, error.reason))
 
 
 def runner_lock_config_error(refusal):
-    return state_dir_config_error(refusal.path, "the runner lock cannot be taken", refusal.reason, refusal)
+    return state_dir_config_error(refusal, "the runner lock cannot be taken")
 
 
 # --- preflight.json ------------------------------------------------------------

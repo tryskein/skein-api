@@ -529,7 +529,7 @@ def _run_detached_child(held, issue, token_file):
             try:
                 journal.lifecycle(fields.pop("event"), **fields)
             except JournalUnavailable as exc:
-                raise ConfigInvalid(exc.path, "the journal cannot be written (%s)" % exc.reason)
+                raise state_dir_config_error(exc, "the journal cannot be written")
             exclusion = Exclusion(token_file, env.get("SKEIN_EXCLUDE_SESSION", ""))
             if held.doc.get("method") == METHOD_DETACHED:
                 sink = delivery_sink(journal, token_file, held.doc, env, base, issue, held.token, executor,
