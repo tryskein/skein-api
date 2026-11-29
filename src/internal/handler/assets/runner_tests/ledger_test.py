@@ -427,6 +427,33 @@ class WindowFromTransferTest(_Series):
         merged = self.ledger("mon-both", ident([orca, codex]))
         self.assertEqual(self.window_after_one(merged, "next", "same"), 60)
 
+    def test_old_entries_without_events_keep_their_live_window_or_series(self):
+        series = self.ledger("mon-series", ident([addr("orca", "in-series")]))
+        recent = self.ledger("mon-recent", ident([addr("orca", "recent")]))
+        other = self.ledger("mon-other", ident([addr("orca", "other")]))
+        self.series(series)
+        last_delivery = self.clock.t - 10
+        self.clock.t = last_delivery + 600
+        self.assertEqual(self.deliver(recent, [ev("finished", session=None)]).published, ["finished"])
+        path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+        with open(path) as saved:
+            doc = json.load(saved)
+        for entry in doc["addressees"]:
+            entry["events"] = {}
+        doc["addressees"].append({"events": {}})
+        with open(path, "w") as saved:
+            json.dump(doc, saved)
+
+        self.assertEqual(self.deliver(other, ["different"]).published, ["different"])
+        with open(path) as saved:
+            self.assertEqual(len(json.load(saved)["addressees"]), 3)
+        waiting = recent.begin([ev("next")], "c1")
+        if waiting.attempt is not None:
+            self.addCleanup(waiting.attempt.release)
+        self.assertIsNone(waiting.attempt)
+        self.assertEqual(waiting.wait_until, self.clock.t + 10)
+        self.assertEqual(self.window_after_one(series, "continued", "same"), 60)
+
     def test_a_merged_attempt_that_sends_nothing_preserves_the_window_of_a_delivery(self):
         for case, series_active, merge_first, abandoned in (
                 ("equal windows", False, True, False),
@@ -1331,6 +1358,21 @@ class TailTest(Base):
         for path in good:
             with open(path) as journal:
                 self.assertEqual([json.loads(line)["lineId"] for line in journal], ["line-0", "line-summary"])
+
+    def test_appending_a_tail_holds_the_shared_ledger_lock(self):
+        RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
+        lock_path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.LEDGER_LOCK_NAME)
+        append = RUNNER.Journal._append
+
+        def append_while_locked(journal, data):
+            with self.assertRaises(RUNNER.LockBusy):
+                with RUNNER._FileLock(lock_path, blocking=False):
+                    pass
+            return append(journal, data)
+
+        with mock.patch.object(RUNNER.Journal, "_append", append_while_locked):
+            self.assertEqual(RUNNER.append_tails(self.env), 1)
+        self.assertEqual(self.journal_ids(), ["line-0", "line-1", "line-summary"])
 
     def test_the_start_of_a_monitor_appends_the_tails(self):
         RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
