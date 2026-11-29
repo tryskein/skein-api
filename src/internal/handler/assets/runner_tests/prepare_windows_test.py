@@ -52,6 +52,7 @@ def load_loader_client():
 
 
 LOADER = load_loader_client()
+RUNNER = harness.load_runner()
 STARTER = harness.starter(client=True)
 
 
@@ -96,7 +97,7 @@ def chain_views(overrides=None):
 
 
 def refusal(overrides=None):
-    return LOADER["chain_refusal"](chain_views(overrides), fs.ME)
+    return RUNNER.chain_refusal(chain_views(overrides), fs.ME)
 
 
 def with_ace(ace, owner=fs.ME, before=(), after=()):
@@ -108,6 +109,18 @@ class ChainPredicateTest(unittest.TestCase):
 
     def test_the_standard_profile_passes(self):
         self.assertIsNone(refusal())
+
+    def test_the_path_walk_checks_every_component_from_the_volume_root(self):
+        self.assertEqual(RUNNER.path_components(TOKEN_DIR), CHAIN)
+        self.assertEqual(RUNNER.path_components(ROOT), [ROOT])
+
+    def test_refusal_identifies_the_component_without_printing_its_path(self):
+        replaceable = with_ace((fs.ALLOW, 0, fs.DELETE, fs.OTHER))
+        for path, role in ((ROOT, "component 1"), (LOCAL, "parent"), (TOKEN_DIR, "token directory")):
+            with self.subTest(path=path):
+                reason = refusal({path: fs.View(owner=replaceable.owner, dacl=replaceable.dacl)})
+                self.assertIn(role, reason.lower())
+                self.assertNotIn(path, reason)
 
     def test_refusals(self):
         allow = lambda mask, sid=fs.OTHER: (fs.ALLOW, 0, mask, sid)  # noqa: E731
