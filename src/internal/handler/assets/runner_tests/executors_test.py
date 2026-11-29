@@ -21,6 +21,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -452,6 +453,22 @@ class ArgvExecutorTest(unittest.TestCase):
                         RUNNER.write_message_file(self.box.token, "message", directory)
                 self.assertIn(error.strerror, caught.exception.reason.lower())
                 self.assertEqual(os.listdir(directory), [])
+
+    def test_a_platform_with_binary_open_writes_the_message_without_newline_translation(self):
+        binary = 0x8000
+
+        def binary_open(path, flags, mode):
+            self.assertTrue(flags & binary, "binary mode was omitted")
+            return os.open(path, flags & ~binary, mode)
+
+        windows_io = SimpleNamespace(path=os.path, urandom=os.urandom, open=binary_open,
+                                     O_WRONLY=os.O_WRONLY, O_CREAT=os.O_CREAT, O_EXCL=os.O_EXCL,
+                                     O_BINARY=binary, write=os.write, fsync=os.fsync, close=os.close)
+        with tempfile.TemporaryDirectory(dir=self.box.root) as directory:
+            with mock.patch.object(RUNNER, "os", windows_io):
+                path = RUNNER.write_message_file(self.box.token, "first\nsecond\r\n", directory)
+            with open(path, "rb") as stored:
+                self.assertEqual(stored.read(), b"first\nsecond\r\n")
 
     def test_the_token_is_in_neither_argv_nor_environment_nor_message_file(self):
         for argv, feed in ((["chan", "--", "{text}"], "arg"), (["chan"], "stdin"),
