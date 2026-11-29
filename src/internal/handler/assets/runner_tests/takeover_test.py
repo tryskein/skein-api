@@ -235,6 +235,8 @@ class TakeoverTest(unittest.TestCase):
         loop.join(30)
         self.assertEqual(loop.results, [True])
         self.assertFalse(world.request_file())
+        start.held.failed(world.runner.Stop("stopped"), world.journal())
+        self.assertNotIn("takeover_incomplete", world.journal_events())
         # The new runner starts with its own addressee: a further preflight
         # is refused while it lives.
         self.assertEqual(getattr(world.preflight(), "reason", None), "already_running")
