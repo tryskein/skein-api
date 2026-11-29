@@ -14,6 +14,7 @@ Run on its own: python3 internal/handler/assets/runner_tests/ledger_test.py
 Standard library of Python 3.6 only.
 """
 
+import errno
 import json
 import os
 import subprocess
@@ -107,6 +108,43 @@ class AttemptLockTest(Base):
             lock.release()
             lock.release()
         close.assert_called_once_with(fd)
+
+    def test_a_lock_file_stays_private_and_a_symbolic_link_is_refused(self):
+        path = os.path.join(self.root, "owned.lock")
+        original_umask = os.umask(0)
+        try:
+            with RUNNER._FileLock(path):
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        finally:
+            os.umask(original_umask)
+        link = os.path.join(self.root, "linked.lock")
+        os.symlink(path, link)
+        with self.assertRaises(RUNNER.LedgerUnavailable):
+            with RUNNER._FileLock(link):
+                pass
+
+    def test_a_failure_taking_the_lock_closes_its_descriptor(self):
+        path = os.path.join(self.root, "fixture.lock")
+        for failure, expected, reason in (
+                (OSError(errno.EIO, "cannot lock fixture"), RUNNER.LedgerUnavailable, "cannot lock fixture"),
+                (RUNNER.PlatformRefusal("unsupported", path), RUNNER.LedgerUnavailable, "unsupported"),
+                (RUNNER.StopSignal(), RUNNER.StopSignal, None)):
+            with self.subTest(failure=type(failure).__name__):
+                opened = []
+
+                def refuse(fd, _blocking):
+                    opened.append(fd)
+                    raise failure
+
+                with mock.patch.object(RUNNER.PosixPlatform, "lock_fd", staticmethod(refuse)):
+                    with self.assertRaises(expected) as caught:
+                        RUNNER._FileLock(path)
+                if reason is not None:
+                    self.assertEqual(caught.exception.reason, reason)
+                (fd,) = opened
+                with self.assertRaises(OSError) as closed:
+                    os.fstat(fd)
+                self.assertEqual(closed.exception.errno, errno.EBADF)
 
     def test_a_save_that_fails_releases_the_attempt_lock(self):
         led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
@@ -1374,6 +1412,26 @@ class TailTest(Base):
         with mock.patch.object(RUNNER.Journal, "_append", append_while_locked):
             self.assertEqual(RUNNER.append_tails(self.env), 1)
         self.assertEqual(self.journal_ids(), ["line-0", "line-1", "line-summary"])
+
+    def test_deferring_a_tail_holds_the_lock_and_rechecks_directory_permissions(self):
+        lock_path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.LEDGER_LOCK_NAME)
+        write = RUNNER.PosixPlatform.atomic_write
+
+        def change_directory_before_write(path, data, **kwargs):
+            with self.assertRaises(RUNNER.LockBusy):
+                with RUNNER._FileLock(lock_path, blocking=False):
+                    pass
+            directory = os.path.dirname(path)
+            os.chmod(directory, 0o755)
+            try:
+                return write(path, data, **kwargs)
+            finally:
+                os.chmod(directory, 0o700)
+
+        with mock.patch.object(RUNNER.PosixPlatform, "atomic_write", staticmethod(change_directory_before_write)):
+            with self.assertRaises(RUNNER.LedgerUnavailable):
+                RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
+        self.assertEqual(self.tails(), [])
 
     def test_the_start_of_a_monitor_appends_the_tails(self):
         RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
