@@ -1212,6 +1212,7 @@ func TestValidate_EnvPatternSubset(t *testing.T) {
 		`\d+`, "^abc$", `a\z`, "[[:alpha:]]+", "a{,3}", "(?i)abc", "[a&&b]", "a{2", "(ab", "x{1001}", "é",
 		"a\x00z", `ab\`, `ab)`, `[]ab]`, `[^]ab]`, `[`, `[a-z`, "[a\x00z]", `[\d]`, `[a~~z]`,
 		`a{00001}`, `a{zero}`, `a{.}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`, `a{2}(?i:b)`,
+		`ab{2`, `ab{zero}`,
 		`a|+b`, `a({2})`, `a+{2}`, `a{2}+`, `[z-a]`,
 		`[[]`, `[a||z]`, `[a--z]`,
 		`a)b(c`, `a[a||z]`, `[]a[b]`, `[^]a[b]`,
@@ -2158,7 +2159,7 @@ func TestValidate_AcceptsEscapesBetweenURLVariables(t *testing.T) {
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a URL with an escape between placeholders was refused: %v", err)
 	}
-	r.Channels[1].Executor.HTTP.URL = "https://api.example.com" + strings.Repeat("/{env:PART}", 10)
+	r.Channels[1].Executor.HTTP.URL = "https://api.example.com" + strings.Repeat("/{env:PART}", 12)
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a URL with multiple templated segments was refused: %v", err)
 	}
@@ -2424,6 +2425,20 @@ func TestValidate_ReportsAnInvalidOutcomeAfterAnEmptyRow(t *testing.T) {
 	err := r.Validate()
 	requireReportedRule(t, err, RuleAmbiguousSign, "channels[1].outcomes[0].match")
 	requireReportedRule(t, err, RuleInvalid, "channels[1].outcomes[1].match.json")
+}
+
+func TestValidate_ReportsAnAmbiguousOutcomeOnceAtItsPath(t *testing.T) {
+	r := validRegistry()
+	row := OutcomeRow{Match: Match{ExitCode: intp(0)}, Outcome: OutcomeQueued}
+	r.Channels[0].Outcomes = []OutcomeRow{row, row, row}
+
+	err := r.Validate()
+	var violations ValidationErrors
+	if !errors.As(err, &violations) || len(violations) != 2 {
+		t.Fatalf("want two ambiguous outcome rows, got %v", err)
+	}
+	requireReportedRule(t, err, RuleAmbiguousSign, "channels[0].outcomes[1].match")
+	requireReportedRule(t, err, RuleAmbiguousSign, "channels[0].outcomes[2].match")
 }
 
 func TestValidate_ChecksAllOutcomePaths(t *testing.T) {
