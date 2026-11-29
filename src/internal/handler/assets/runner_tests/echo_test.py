@@ -127,6 +127,47 @@ class ExclusionValueTest(unittest.TestCase):
         self.world.write_exclusion(self.mon, NEW)
         self.assertEqual(self.poll_once(MINT), MINT)
 
+    def test_a_session_file_requires_private_writes(self):
+        runner = self.world.runner
+        read = runner.read_exclude_file
+        self.world.write_exclusion(self.mon, NEW, mode=0o645)
+        self.assertEqual(read(self.mon.token), NEW)
+        self.world.write_exclusion(self.mon, NEW, mode=0o664)
+        self.assertIsNone(read(self.mon.token))
+        path = self.world.write_exclusion(self.mon, NEW)
+        directory = os.path.dirname(path)
+        os.chmod(directory, 0o770)
+        self.assertIsNone(read(self.mon.token))
+
+    def test_a_legacy_session_file_is_read_with_a_binary_bound(self):
+        runner = self.world.runner
+        bound = runner.EXCLUDE_FILE_MAX
+        content = NEW.ljust(bound)
+        with mock.patch.object(runner, "_state_checked", return_value=False):
+            path = self.world.write_exclusion(self.mon, content)
+            self.assertEqual(runner.read_exclude_file(self.mon.token), NEW)
+            self.world.write_exclusion(self.mon, content + " ")
+            self.assertIsNone(runner.read_exclude_file(self.mon.token))
+
+            opened = mock.mock_open(read_data=NEW.encode("utf-8"))
+            with mock.patch.object(runner, "open", opened, create=True):
+                self.assertEqual(runner.read_exclude_file(self.mon.token), NEW)
+            opened.assert_called_once_with(path, "rb")
+            opened.return_value.read.assert_called_once_with(bound + 1)
+
+    def test_a_poll_does_not_repeat_a_successful_save_of_the_same_session(self):
+        runner = self.world.runner
+        self.world.write_exclusion(self.mon, NEW)
+        with mock.patch.object(runner, "save_exclusion", wraps=runner.save_exclusion) as saved:
+            self.assertEqual(self.poll_once(self.mon.exclusion), NEW)
+            self.assertEqual(self.poll_once(self.mon.exclusion), NEW)
+        saved.assert_called_once_with(self.mon.token, NEW)
+
+    def test_a_missing_event_or_session_is_never_own_echo(self):
+        self.assertFalse(self.mon.exclusion.own(None))
+        no_session = self.world.runner.Exclusion(None, "")
+        self.assertFalse(no_session.own({"actorSessionId": ""}))
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
 class OwnEchoDeliveryTest(unittest.TestCase):
