@@ -178,6 +178,20 @@ class CheckedReadTest(unittest.TestCase):
 
 @unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
 class OwnFileTest(unittest.TestCase):
+    def test_token_privacy_can_come_from_the_file_or_its_directory(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            path = os.path.join(directory, "token")
+            _write(path, "token\n", 0o644)
+            self.assertEqual(PLATFORM.read_token(path), b"token\n")
+
+            os.chmod(directory, 0o755)
+            with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                PLATFORM.read_token(path)
+            self.assertEqual((failure.exception.reason, failure.exception.path), ("open_to_others", path))
+
+            os.chmod(path, 0o600)
+            self.assertEqual(PLATFORM.read_token(path), b"token\n")
+
     def test_own_state_read_preserves_contents_and_refuses_group_access(self):
         with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
             path = os.path.join(directory, "state.json")
@@ -598,6 +612,36 @@ class ProcessTest(unittest.TestCase):
                 PLATFORM.process_info(123)
         self.assertEqual((unsupported.exception.reason, unsupported.exception.path), ("unsupported", "process_info"))
 
+    def test_group_kill_reports_live_and_unexpected_failures(self):
+        for error, exit_code, refusal in (
+                (None, None, False),
+                (ProcessLookupError(errno.ESRCH, "missing group"), None, False),
+                (PermissionError(errno.EPERM, "denied"), 0, False),
+                (PermissionError(errno.EPERM, "denied"), None, True),
+                (OSError(errno.EIO, "I/O failure"), 0, True)):
+            with self.subTest(error=error, exit_code=exit_code):
+                proc = mock.Mock(pid=123, poll=mock.Mock(return_value=exit_code))
+                with mock.patch.object(RUNNER.os, "killpg", side_effect=error) as killpg:
+                    reason = PLATFORM.tree_kill(proc, None)
+                killpg.assert_called_once_with(123, signal.SIGKILL)
+                if refusal:
+                    self.assertIn(str(error.errno), reason)
+                    self.assertIn(error.strerror, reason)
+                else:
+                    self.assertIsNone(reason)
+
+    def test_detached_start_closes_unheld_input_before_reading_the_receipt(self):
+        proc = mock.Mock(pid=123, stdin=io.BytesIO(), stdout=mock.Mock())
+
+        def receipt(fd, timeout):
+            self.assertTrue(proc.stdin.closed)
+            return "ready"
+
+        with mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(RUNNER.threading, "Thread"), \
+                mock.patch.object(RUNNER, "_read_line", side_effect=receipt):
+            self.assertEqual(PLATFORM.spawn_detached(["monitor"], b"body", {}, 2), (123, "ready"))
+
     def test_a_detached_receipt_reads_the_first_complete_line(self):
         fd = 123
         for chunks, ready, expected in (([b"rea", b"dy\nother\n"], [[fd], [fd]], "ready"),
@@ -628,6 +672,7 @@ class ProcessTest(unittest.TestCase):
         popen = subprocess.Popen
 
         def recording(*popen_args, **popen_kwargs):
+            self.assertIs(popen_kwargs.get("start_new_session"), True)
             proc = popen(*popen_args, **popen_kwargs)
             started.append(proc)
             return proc

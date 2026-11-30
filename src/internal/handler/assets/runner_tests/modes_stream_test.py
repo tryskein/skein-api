@@ -79,15 +79,20 @@ class Out(object):
 
 
 class FakeExecutor(object):
-    """Answers each poll with the next page; records the URLs."""
+    """Answers each poll with the next page and records its request."""
 
-    def __init__(self, answers):
+    def __init__(self, answers, strict=False):
         self.answers = list(answers)
+        self.strict = strict
         self.urls = []
+        self.tokens = []
 
     def request(self, url, token):
         self.urls.append(url)
+        self.tokens.append(token)
         if not self.answers:
+            if self.strict:
+                raise AssertionError("unexpected poll after the scripted answers")
             return {"status": 401}
         answer = self.answers.pop(0)
         if isinstance(answer, dict):
@@ -529,11 +534,12 @@ class KeptRestAnyMethodTest(unittest.TestCase):
     def test_a_journal_monitor_takes_the_kept_rest(self):
         box = Box(self)
         self.keep_rest(box)
-        executor = FakeExecutor([page([7], 7), 401])
+        executor = FakeExecutor([page([7], 7), 401], strict=True)
         stop = self.run_journal(box, executor)
         self.assertEqual(stop.reason, "token_expired")
         self.assertEqual(self.journal_ids(box), [5, 6])
         self.assertIn("since_id=6", executor.urls[1])
+        self.assertEqual(executor.tokens, ["skm_x", "skm_x"])
         self.assertIsNone(RUNNER.load_remainder(box.token, page([], 6)["cursor"]))
 
     def test_a_stream_monitor_takes_the_kept_rest(self):
@@ -549,7 +555,7 @@ class KeptRestAnyMethodTest(unittest.TestCase):
     def test_lost_access_on_the_first_poll_closes_the_kept_rest(self):
         box = Box(self)
         self.keep_rest(box)
-        stop = self.run_journal(box, FakeExecutor([401]))
+        stop = self.run_journal(box, FakeExecutor([401], strict=True))
         self.assertEqual(stop.reason, "token_expired")
         self.assertEqual(self.journal_ids(box, RUNNER.OUTCOME_ACCESS_LOST), [5, 6])
         self.assertFalse(any("bodyPreview" in l for l in box.journal_lines() if l.get("event") == "delivery"))

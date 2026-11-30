@@ -1133,6 +1133,8 @@ class SuccessfulPathsTest(unittest.TestCase):
 
             with mock.patch.object(world.crt, "open_osfhandle", side_effect=require_binary):
                 self.assertEqual(RUNNER.WindowsPlatform.read_own_file(world.token), contents)
+                posix_check = mock.Mock(side_effect=AssertionError("Windows must use the file security descriptor"))
+                self.assertEqual(RUNNER.WindowsPlatform.read_checked(world.token, posix_check), contents)
 
     def test_a_read_error_names_the_file_and_closes_its_descriptor(self):
         world = WindowsWorld(self)

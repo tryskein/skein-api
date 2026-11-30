@@ -352,7 +352,7 @@ class WithoutClientTest(unittest.TestCase):
 
     def test_the_old_runner_stops_after_the_first_page(self):
         box = ms.Box(self)
-        executor = ms.FakeExecutor([full_page(1, 1, root_closed=True), full_page(900, 2)])
+        executor = ms.FakeExecutor([full_page(1, 1, root_closed=True), full_page(900, 2)], strict=True)
         out = io.StringIO()
         with mock.patch.object(RUNNER.time, "sleep", lambda s: None), mock.patch.object(sys, "stdout", out):
             with self.assertRaises(RUNNER.Stop) as caught:
