@@ -725,6 +725,50 @@ class RequestReaderThreadTest(unittest.TestCase):
                     self.assertIs(executor.proc, process)
                     process.kill.assert_not_called()
 
+    def test_the_reader_thread_distinguishes_timeout_eof_and_garbled_answers(self):
+        for line, failure in ((queue.Empty(), "request_limit"), (None, "executor_died"),
+                              (b"[]\n", "executor_garbled"), (b"\xff\n", "executor_garbled")):
+            with self.subTest(failure=failure, line=line):
+                runner = load_runner(limit_sec=1)
+                runner.time = FakeTime()
+                executor = runner.Executor()
+                process = mock.Mock()
+                process.poll.return_value = None
+                executor.proc = process
+                reader = mock.Mock()
+                reader.get.side_effect = [line]
+                executor.lines = reader
+
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"),
+                                 {"status": 0, "error": failure})
+
+                reader.get.assert_called_once_with(timeout=1)
+                self.assertIsNone(executor.proc)
+                process.kill.assert_called_once_with()
+                process.wait.assert_called_once_with()
+                process.stdin.close.assert_called_once_with()
+                process.stdout.close.assert_called_once_with()
+
+    def test_the_reader_passes_complete_lines_and_end_of_file(self):
+        runner = load_runner()
+        payload = b'{"status":200}\n'
+        for end in (b"", OSError("pipe ended"), ValueError("pipe closed")):
+            with self.subTest(end=end):
+                stream = mock.Mock()
+                stream.readline.side_effect = [payload, end]
+                output = mock.Mock()
+                runner._read_lines(stream, output)
+                self.assertEqual(output.put.call_args_list, [mock.call(payload), mock.call(None)])
+
+    def test_pipes_require_the_reader_thread_on_older_windows(self):
+        runner = load_runner()
+        for platform, version, nonblocking in (("nt", (3, 11), False), ("nt", (3, 12), True),
+                                                ("posix", (3, 6), True)):
+            with self.subTest(platform=platform, version=version):
+                runner.os = types.SimpleNamespace(name=platform)
+                runner.sys = types.SimpleNamespace(version_info=version)
+                self.assertIs(runner.pipe_reads_without_blocking(), nonblocking)
+
 
 class RequestLimitTest(unittest.TestCase):
     """Row 39 (INV-6, decision "Single runner request limit"): a request past
