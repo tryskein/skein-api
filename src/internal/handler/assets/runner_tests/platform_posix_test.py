@@ -565,6 +565,50 @@ class ProcessTest(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertIsNone(self.facts(**kwargs))
 
+    def test_macos_process_facts_use_the_requested_pid_and_c_locale(self):
+        response = mock.Mock(returncode=0, stdout=(
+            b"7 77 88 16/3 Sat Nov 29 11:00:00 2025 /Applications/Agent Tool/my agent\n"))
+        with mock.patch.object(RUNNER, "sys", mock.Mock(platform="darwin")), \
+                mock.patch.object(RUNNER.subprocess, "run", return_value=response) as ps:
+            info = PLATFORM.process_info(123)
+            self.assertEqual((info.pid, info.ppid, info.pgid, info.tpgid), (123, 7, 77, 88))
+            self.assertEqual((info.start, info.name, info.tty),
+                             ("Sat Nov 29 11:00:00 2025", "my agent", (16 << 24) | 3))
+            self.assertFalse(info.foreground())
+            ps.assert_called_once_with(["ps", "-o", "ppid=,pgid=,tpgid=,tdev=,lstart=,comm=", "-p", "123"],
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=dict(os.environ, LC_ALL="C"))
+
+            response.returncode = 1
+            self.assertIsNone(PLATFORM.process_info(123))
+            ps.side_effect = OSError(errno.ENOENT, "ps missing")
+            self.assertIsNone(PLATFORM.process_info(123))
+
+    def test_a_platform_without_process_lookup_reports_unsupported(self):
+        with mock.patch.object(RUNNER, "sys", mock.Mock(platform="unknown")):
+            with self.assertRaises(RUNNER.PlatformRefusal) as unsupported:
+                PLATFORM.process_info(123)
+        self.assertEqual((unsupported.exception.reason, unsupported.exception.path), ("unsupported", "process_info"))
+
+    def test_a_detached_receipt_reads_the_first_complete_line(self):
+        fd = 123
+        for chunks, ready, expected in (([b"rea", b"dy\nother\n"], [[fd], [fd]], "ready"),
+                                        ([b"bad\xff\n"], [[fd]], "bad\ufffd"),
+                                        ([b"partial", b""], [[fd], [fd]], None),
+                                        ([], [[]], None)):
+            with self.subTest(chunks=chunks):
+                clock = mock.Mock(monotonic=mock.Mock(side_effect=[10.0, 10.0, 10.25, 10.5]))
+                with mock.patch.object(RUNNER, "time", clock), \
+                        mock.patch.object(RUNNER.select, "select", side_effect=[(r, [], []) for r in ready]) as select, \
+                        mock.patch.object(RUNNER.os, "read", side_effect=chunks) as read:
+                    self.assertEqual(RUNNER._read_line(fd, 0.5), expected)
+                self.assertEqual(select.call_args_list, [mock.call([fd], [], [], wait) for wait in (0.5, 0.25)[:len(ready)]])
+                self.assertTrue(all(args[0] == fd for args, _ in read.call_args_list))
+
+        clock = mock.Mock(monotonic=mock.Mock(side_effect=[10.0, 10.5]))
+        with mock.patch.object(RUNNER, "time", clock), mock.patch.object(RUNNER.select, "select") as select:
+            self.assertIsNone(RUNNER._read_line(fd, 0.5))
+        select.assert_not_called()
+
     def spawn_detached(self, *args):
         """PLATFORM.spawn_detached, whose child, if it still runs at the end
         of the test, is killed with its group and reaped then, on every way
