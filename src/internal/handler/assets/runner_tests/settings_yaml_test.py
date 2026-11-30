@@ -338,6 +338,12 @@ class _BoundedInput(str):
 
 
 class YamlScannerTerminationTest(unittest.TestCase):
+    def test_directives_and_document_markers_are_refused_before_mapping(self):
+        for marker in ("%YAML 1.1", "---", "...", "--- # start", "...\t# end"):
+            with self.subTest(marker=marker):
+                with self.assertRaises(RUNNER._NotRead):
+                    RUNNER._significant_lines("key: value\n" + marker + "\n")
+
     def test_quoted_scalars_finish_after_reading_their_escapes(self):
         for value, expected in (("'it''s here'", "it's here"), (r'"a \"quoted\" word"', 'a "quoted" word')):
             with self.subTest(value=value):

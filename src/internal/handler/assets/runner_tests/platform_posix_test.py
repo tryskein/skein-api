@@ -197,9 +197,13 @@ class PrivateDirectoryTest(unittest.TestCase):
 
     def test_a_new_directory_is_private_and_an_existing_entry_is_not_adopted(self):
         path = os.path.join(self.root, "private")
-        PLATFORM.make_private_dir(path)
+        with mock.patch.object(RUNNER.os, "mkdir", wraps=os.mkdir) as mkdir:
+            PLATFORM.make_private_dir(path)
+        mkdir.assert_called_once_with(path, 0o700)
         self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o700)
-        PLATFORM.ensure_private_dir(path)
+        with mock.patch.object(RUNNER.os, "makedirs", wraps=os.makedirs) as makedirs:
+            PLATFORM.ensure_private_dir(path)
+        makedirs.assert_called_once_with(path, 0o700)
 
         os.chmod(path, 0o750)
         with self.assertRaises(RUNNER.PlatformRefusal) as existing:
@@ -217,6 +221,11 @@ class PrivateDirectoryTest(unittest.TestCase):
             with self.assertRaises(RUNNER.PlatformRefusal) as refused:
                 PLATFORM.ensure_private_dir(path)
         self.assertEqual((refused.exception.reason, refused.exception.path), ("foreign_owner", path))
+        raced = os.path.join(self.root, "replaced")
+        with mock.patch.object(RUNNER.os, "getuid", return_value=os.getuid() + 1):
+            with self.assertRaises(RUNNER.PlatformRefusal) as replaced:
+                PLATFORM.make_private_dir(raced)
+        self.assertEqual((replaced.exception.reason, replaced.exception.path), ("foreign_owner", raced))
 
     def test_failed_directory_creation_preserves_the_component_and_parent_information(self):
         component = os.path.join(self.root, "missing")

@@ -749,6 +749,18 @@ class RequestReaderThreadTest(unittest.TestCase):
                 process.stdin.close.assert_called_once_with()
                 process.stdout.close.assert_called_once_with()
 
+    def test_the_reader_thread_only_waits_for_the_remaining_budget(self):
+        runner = load_runner()
+        runner.time = FakeTime()
+        executor = runner.Executor()
+        reader = mock.Mock()
+        reader.get.return_value = b'{"status":200}\n'
+        executor.lines = reader
+
+        self.assertEqual(executor._answer_of_thread(runner.time.now + 0.25), {"status": 200})
+
+        reader.get.assert_called_once_with(timeout=0.25)
+
     def test_the_reader_passes_complete_lines_and_end_of_file(self):
         runner = load_runner()
         payload = b'{"status":200}\n'
