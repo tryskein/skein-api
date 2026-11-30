@@ -36,6 +36,7 @@ import time
 import types
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 from urllib.parse import urlparse, parse_qs
 
 from harness import (EMPTY, ROOT, SITE_DIR, LoaderServer, PushServer,
@@ -694,6 +695,35 @@ class RetryAfterAndCeilingTest(unittest.TestCase):
                         srv.stop()
                     self.assertTrue(all(s <= 13.0 for s in ft.sleeps), ft.sleeps)
                     self.assertEqual(ft.sleeps[-3:], [want] * 3, ft.sleeps)
+
+
+class RequestReaderThreadTest(unittest.TestCase):
+    def test_an_answer_from_the_reader_thread_must_arrive_before_the_deadline(self):
+        for elapsed, expected in ((0.5, {"status": 200, "body": "{}"}),
+                                  (1.0, {"status": 0, "error": "request_limit"})):
+            with self.subTest(elapsed=elapsed):
+                runner = load_runner(limit_sec=1)
+                clock = FakeTime()
+                runner.time = clock
+                process = mock.Mock()
+                process.poll.return_value = None
+                executor = runner.Executor()
+                executor.proc = process
+
+                def read(timeout):
+                    self.assertEqual(timeout, 1)
+                    clock.now += elapsed
+                    return b'{"status":200,"body":"{}"}\n'
+
+                executor.lines = types.SimpleNamespace(get=read)
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), expected)
+                if elapsed == 1:
+                    self.assertIsNone(executor.proc)
+                    process.kill.assert_called_once_with()
+                    process.wait.assert_called_once_with()
+                else:
+                    self.assertIs(executor.proc, process)
+                    process.kill.assert_not_called()
 
 
 class RequestLimitTest(unittest.TestCase):

@@ -269,6 +269,10 @@ class Executor:
         except queue.Empty:
             self.stop()
             return {"status": 0, "error": "request_limit"}
+        # A queued line may be returned after the deadline has passed.
+        if time.monotonic() >= deadline:
+            self.stop()
+            return {"status": 0, "error": "request_limit"}
         if line is None:
             self.stop()
             return {"status": 0, "error": "executor_died"}
