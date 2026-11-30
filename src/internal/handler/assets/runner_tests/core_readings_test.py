@@ -30,6 +30,7 @@ import stat
 import sys
 import tempfile
 import unittest
+from types import SimpleNamespace
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -187,6 +188,54 @@ class ListAndAbsenceSignTest(unittest.TestCase):
         self.assertEqual(RUNNER.classify(rows, exit_code=0, doc=None)[0], "unknown")
 
 
+class ClassificationEvidenceTest(unittest.TestCase):
+    def test_an_unmatched_answer_keeps_its_transport_sign(self):
+        for name, result, sign in (
+                ("process exit", RUNNER.CallResult(7, b"{}", b"", False), {"exitCode": 7}),
+                ("http response", RUNNER.HTTPResult(429, b"{}", False), {"httpStatus": 429}),
+                ("http failure", RUNNER.HTTPResult(None, None, False, error="connection"),
+                 {"httpError": "connection"}),
+                ("http timeout", RUNNER.HTTPResult(None, None, True, error="connection"), {"timeout": True}),
+                ("detached program", RUNNER.CallResult(None, b"", b"", False, still_running=True),
+                 {"stillRunning": True})):
+            with self.subTest(answer=name):
+                self.assertEqual(RUNNER.classify_result([], result), ("unknown", sign))
+
+    def test_refusal_keeps_its_sign_and_needs_no_current_or_prior_write(self):
+        sign = {"exitCode": 3, "json": {"status": "busy"}}
+        rows = [{"match": sign, "outcome": "refused-before-send"}]
+        result = RUNNER.CallResult(3, b'{"status":"busy"}', b"", False)
+        for written, earlier_refused, outcome in (
+                (False, True, "refused-before-send"),
+                (True, True, "unknown"),
+                (False, False, "unknown")):
+            with self.subTest(written=written, earlier_refused=earlier_refused):
+                self.assertEqual(
+                    RUNNER.classify_result(rows, result, written=written, earlier_refused=earlier_refused),
+                    (outcome, sign))
+
+    def test_conflicting_rows_keep_only_the_transport_sign(self):
+        rows = [
+            {"match": {"httpStatus": 200}, "outcome": "queued"},
+            {"match": {"httpStatus": 200, "json": {"status": "busy"}}, "outcome": "unknown"},
+        ]
+        result = RUNNER.HTTPResult(200, b'{"status":"busy"}', False)
+        self.assertEqual(RUNNER.classify_result(rows, result), ("unknown", {"httpStatus": 200}))
+
+    def test_a_matching_row_can_only_name_a_registered_outcome(self):
+        sign = {"httpStatus": 200, "json": {"status": "busy"}}
+        result = RUNNER.HTTPResult(200, b'{"status":"busy"}', False)
+        for row in ({"match": sign, "outcome": "new-outcome"}, {"match": sign}):
+            with self.subTest(row=row):
+                self.assertEqual(RUNNER.classify_result([row], result), ("unknown", sign))
+
+    def test_an_unset_variable_does_not_match_an_absent_json_field(self):
+        sign = {"json": {"pane": "{env:TEST_PANE}"}}
+        rows = [{"match": sign, "outcome": "queued"}]
+        self.assertEqual(RUNNER.classify(rows, doc={"other": "ready"}, env={})[0], "unknown")
+        self.assertEqual(RUNNER.classify(rows, doc={"pane": "123"}, env={"TEST_PANE": "123"})[0], "queued")
+
+
 class StderrJsonSignTest(unittest.TestCase):
     """The JSON document a program wrote to its stderr as a sign (a CLI that
     reports its errors there): only that document carries it, not stdout."""
@@ -226,6 +275,19 @@ class StderrJsonSignTest(unittest.TestCase):
                 self.assertEqual(self.outcome(doc, err), "unknown")
 
 
+class StderrTextSignTest(unittest.TestCase):
+    def test_a_stderr_criterion_can_identify_an_outcome_on_its_own(self):
+        for sign, stderr in (
+            ({"stderrEmpty": True}, b" \t\n"),
+            ({"stderrContains": "confirmed"}, b"\xffconfirmed\n"),
+            ({"stderrLinePrefix": "session: "}, b"warning\xff\nsession: abc\r\n"),
+        ):
+            with self.subTest(sign=sign):
+                rows = [{"match": sign, "outcome": "queued"}]
+                self.assertEqual(RUNNER.classify(rows, stderr=stderr), ("queued", sign))
+                self.assertEqual(RUNNER.classify(rows, stderr=None)[0], "unknown")
+
+
 class ProgramFromVariableTest(unittest.TestCase):
     """A program of a channel named by a variable: the program it names
     when set (a path or a name PATH finds), none when unset."""
@@ -262,6 +324,47 @@ class ProgramFromVariableTest(unittest.TestCase):
     def test_an_unset_variable_is_named_in_the_cause(self):
         cause = RUNNER._missing_programs_cause("host", ["host", "{env:HOST_CLI}"], {"PATH": self.root})
         self.assertIn("HOST_CLI not set", cause)
+
+    @unittest.skipUnless(os.name == "posix", "POSIX paths")
+    def test_a_probe_honors_the_checked_programs_and_can_find_its_own_helper(self):
+        env = {"PATH": self.root}
+        channel = {"executor": {"argv": ["host-cli"]}}
+        self.assertEqual(RUNNER._probe_program(channel, ["host-cli", "status"], env,
+                                              programs={"host-cli": self.program}),
+                         [self.program, "status"])
+        with self.assertRaises(RUNNER.ProbeError) as caught:
+            RUNNER._probe_program(channel, ["host-cli", "status"], env, programs={})
+        self.assertIn("host-cli", str(caught.exception))
+        channel["executor"]["argv"] = ["agent-cli"]
+        self.assertEqual(RUNNER._probe_program(channel, ["host-cli", "status"], env, programs={}),
+                         [self.program, "status"])
+        with self.assertRaises(RUNNER.ProbeError) as caught:
+            RUNNER._probe_program(channel, ["absent-cli", "status"], env, programs={})
+        self.assertIn("absent-cli", str(caught.exception))
+
+    @unittest.skipUnless(os.name == "posix", "POSIX paths")
+    def test_a_probe_can_use_the_agent_program_outside_the_search_path(self):
+        channel = {"executor": {"argv": ["host-cli"]},
+                   "binaries": {"linux": ["host-cli"], "macos": ["host-cli"]}}
+        agent = SimpleNamespace(executable=self.program)
+        self.assertEqual(RUNNER._probe_program(channel, ["host-cli", "status"], {"PATH": ""}, agent),
+                         [self.program, "status"])
+        prober = RUNNER.SystemProbeRunner()
+        prober.agent = agent
+        probe = {"type": "argv", "argv": ["host-cli", "status"],
+                 "results": [{"match": {"exitCode": 0}, "result": "available"}]}
+        self.assertEqual(prober.run(channel, probe, {"PATH": ""}), "available")
+
+    @unittest.skipUnless(os.name == "posix", "POSIX paths")
+    def test_a_probe_can_use_a_helper_when_the_channel_has_no_argv_executor(self):
+        helper = os.path.join(self.root, "XXXX")
+        shutil.copy(self.program, helper)
+        channel = {"executor": {"type": "http"}}
+        env = {"PATH": self.root}
+        self.assertEqual(RUNNER._probe_program(channel, ["XXXX"], env), [helper])
+        probe = {"type": "argv", "argv": ["XXXX"],
+                 "results": [{"match": {"exitCode": 0}, "result": "available"}]}
+        self.assertEqual(RUNNER.SystemProbeRunner().run(channel, probe, env), "available")
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX probe executor")

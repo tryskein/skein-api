@@ -52,6 +52,7 @@ def load_loader_client():
 
 
 LOADER = load_loader_client()
+RUNNER = harness.load_runner()
 STARTER = harness.starter(client=True)
 
 
@@ -61,6 +62,7 @@ PROFILE = "C:\\Users\\me"
 LOCAL = "C:\\Users\\me\\AppData\\Local"
 TOKEN_DIR = LOCAL + "\\skein-mon-sk-1-0011223344556677"
 CHAIN = [ROOT, USERS_DIR, PROFILE, "C:\\Users\\me\\AppData", LOCAL, TOKEN_DIR]
+GENERIC_READ = 0x80000000
 
 
 def standard_views():
@@ -96,7 +98,7 @@ def chain_views(overrides=None):
 
 
 def refusal(overrides=None):
-    return LOADER["chain_refusal"](chain_views(overrides), fs.ME)
+    return RUNNER.chain_refusal(chain_views(overrides), fs.ME)
 
 
 def with_ace(ace, owner=fs.ME, before=(), after=()):
@@ -108,6 +110,18 @@ class ChainPredicateTest(unittest.TestCase):
 
     def test_the_standard_profile_passes(self):
         self.assertIsNone(refusal())
+
+    def test_the_path_walk_checks_every_component_from_the_volume_root(self):
+        self.assertEqual(RUNNER.path_components(TOKEN_DIR), CHAIN)
+        self.assertEqual(RUNNER.path_components(ROOT), [ROOT])
+
+    def test_refusal_identifies_the_component_without_printing_its_path(self):
+        replaceable = with_ace((fs.ALLOW, 0, fs.DELETE, fs.OTHER))
+        for path, role in ((ROOT, "component 1"), (LOCAL, "parent"), (TOKEN_DIR, "token directory")):
+            with self.subTest(path=path):
+                reason = refusal({path: fs.View(owner=replaceable.owner, dacl=replaceable.dacl)})
+                self.assertIn(role, reason.lower())
+                self.assertNotIn(path, reason)
 
     def test_refusals(self):
         allow = lambda mask, sid=fs.OTHER: (fs.ALLOW, 0, mask, sid)  # noqa: E731
@@ -123,7 +137,13 @@ class ChainPredicateTest(unittest.TestCase):
             ("WRITE_DAC", {USERS_DIR: with_ace(allow(fs.WRITE_DAC), owner=fs.SYSTEM)}),
             ("WRITE_OWNER", {USERS_DIR: with_ace(allow(fs.WRITE_OWNER), owner=fs.SYSTEM)}),
             ("GENERIC_ALL", {LOCAL: with_ace(allow(fs.GENERIC_ALL))}),
+            ("GENERIC_READ does not remove an explicit DELETE",
+             {LOCAL: with_ace(allow(GENERIC_READ | fs.DELETE))}),
             ("a NULL DACL on an ancestor", {USERS_DIR: fs.View(owner=fs.SYSTEM, null_dacl=True)}),
+            ("an untrusted allow after a trusted entry",
+             {LOCAL: with_ace(allow(fs.DELETE), before=[allow(fs.FILE_ALL_ACCESS, fs.SYSTEM)])}),
+            ("an unknown entry of an untrusted account",
+             {LOCAL: with_ace((2, 0, fs.FILE_GENERIC_READ, fs.OTHER))}),
             ("a deny after the allow of the same right",
              {LOCAL: with_ace(allow(fs.DELETE), after=[(fs.DENY, 0, fs.DELETE, fs.OTHER)])}),
             ("a reparse point", {"C:\\Users\\me\\AppData": fs.View(owner=fs.ME, reparse=True)}),
@@ -147,6 +167,10 @@ class ChainPredicateTest(unittest.TestCase):
             ("a deny of everyone before the allow of a group",
              {LOCAL: with_ace((fs.ALLOW, 0, fs.DELETE, fs.USERS), before=[(fs.DENY, 0, fs.DELETE, fs.EVERYONE)])}),
             ("an empty DACL on an ancestor", {USERS_DIR: fs.View(owner=fs.SYSTEM, dacl=[])}),
+            ("read rights expressed as GENERIC_READ",
+             {LOCAL: with_ace((fs.ALLOW, 0, GENERIC_READ, fs.USERS))}),
+            ("FILE_DELETE_CHILD on the final directory cannot replace any path component",
+             {TOKEN_DIR: with_ace((fs.ALLOW, 0, fs.FILE_DELETE_CHILD, fs.OTHER))}),
             ("FILE_ADD_* of other accounts in the ancestors",
              {USERS_DIR: with_ace((fs.ALLOW, 0, fs.FILE_ADD_FILE | fs.FILE_ADD_SUBDIRECTORY, fs.AUTHENTICATED),
                                   owner=fs.SYSTEM)}),
@@ -159,6 +183,18 @@ class ChainPredicateTest(unittest.TestCase):
         for name, overrides in cases:
             with self.subTest(name):
                 self.assertIsNone(refusal(overrides), name)
+
+    def test_effective_rights_keep_earlier_grants_and_only_deny_the_named_bits(self):
+        sid = fs.OTHER
+        cases = [
+            ([(fs.ALLOW, 0, fs.DELETE, sid), (fs.ALLOW, 0, fs.WRITE_DAC, sid)], fs.DELETE | fs.WRITE_DAC),
+            ([(fs.DENY, 0, fs.DELETE, sid), (fs.DENY, 0, fs.WRITE_DAC, sid),
+              (fs.ALLOW, 0, fs.DELETE | fs.WRITE_DAC | fs.WRITE_OWNER, sid)], fs.WRITE_OWNER),
+            ([(fs.ALLOW, fs.INHERIT_ONLY, fs.DELETE, sid), (fs.ALLOW, 0, fs.WRITE_DAC, sid)], fs.WRITE_DAC),
+        ]
+        for entries, expected in cases:
+            with self.subTest(entries=entries):
+                self.assertEqual(RUNNER.secdesc_effective(entries, sid), expected)
 
 
 class _Stdout(io.StringIO):

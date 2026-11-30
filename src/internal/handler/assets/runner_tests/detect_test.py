@@ -187,6 +187,20 @@ class HostDetectionTest(unittest.TestCase):
                 ctx = context(env)
                 self.assertEqual("zavod" in ctx.detector.hosts(ctx), detected)
 
+    def test_the_zavod_cli_can_be_the_agent_executable_outside_path(self):
+        with tempfile.TemporaryDirectory(prefix="skein-detect-exe-") as directory:
+            executable = os.path.join(directory, "zavod")
+            with open(executable, "w") as out:
+                out.write("#!/bin/sh\nexit 0\n")
+            os.chmod(executable, 0o700)
+            ctx = context(dict(ZAVOD_SELF, ZAVOD_AGENT_ENGINE_ID="kimi", PATH=""))
+            ctx.placement.agent.executable = executable
+            record = dict(REG.channel("zavod"), binaries={"linux": ["zavod"], "macos": ["zavod"]})
+
+            self.assertTrue(ctx.detector.zavod_holds(ctx, record))
+            del ctx.env["ZAVOD_ME"]
+            self.assertFalse(ctx.detector.zavod_holds(ctx, record))
+
     def test_a_forced_zavod_passes_the_detection_checks(self):
         # Forced Zavod whose engine does not match the client, or whose
         # address is not the agent's own: the journal, not Zavod.
@@ -202,20 +216,158 @@ class HostDetectionTest(unittest.TestCase):
                 choice = RUNNER.choose(ctx)
                 self.assertEqual((choice.method, choice.channel), want)
 
+    def test_host_messages_follow_matching_environments_and_are_reported_once(self):
+        environments = [
+            {"id": "needs-both", "name": "Missing host", "hostMessage": "cannot-wake",
+             "detect": {"env": [{"name": "HOST_ONE"}, {"name": "HOST_MISSING"}]}},
+            {"id": "one", "name": "Named host", "hostMessage": "cannot-wake",
+             "detect": {"env": [{"name": "HOST_ONE"}]}},
+            {"id": "another-alias", "name": "Named host", "hostMessage": "cannot-wake",
+             "detect": {"env": [{"name": "HOST_ALIAS"}]}},
+            {"id": "without-message", "detect": {"env": [{"name": "HOST_ONE"}]}},
+            {"id": "unsupported-host", "hostMessage": "unsupported",
+             "detect": {"env": [{"name": "HOST_ONE"}]}},
+        ]
+        ctx = context({"HOST_ONE": "one", "HOST_ALIAS": "alias"})
+        ctx.registry = RUNNER.Registry(dict(REGISTRY, environments=environments))
+
+        first, second = ctx.detector.host_messages(ctx)
+
+        self.assertEqual(first.partition(": ")[0], "host_cannot_wake")
+        self.assertIn("Named host", first)
+        self.assertIn("own method", first)
+        self.assertEqual(second.partition(": ")[0], "host_unsupported")
+        self.assertIn("unsupported-host", second)
+
     def test_order_of_hosts(self):
         ctx = context(dict(ZAVOD_SELF, HOST_A_ID="a-1", ZAVOD_AGENT_ENGINE_ID="kimi", TERM_X_HANDLE="t-1"))
+        ctx.registry = RUNNER.Registry(dict(REGISTRY, channels=list(reversed(REGISTRY["channels"]))))
         self.assertEqual(ctx.detector.hosts(ctx), ["zavod", "host-a", "term-x"])
         choice = RUNNER.choose(ctx)
         self.assertEqual(choice.channel, "zavod")
         self.assertEqual(choice.fallbacks, ["host-a", "term-x"])
+
+    def test_detection_uses_the_channel_for_the_resolved_agent_record(self):
+        ctx = context({"TERM_X_HANDLE": "t-1"})
+        base = ctx.registry.channel("term-x")
+        for record, expected in (("alpha", True), ("beta", False)):
+            with self.subTest(record=record):
+                candidate = dict(base, detect=dict(base["detect"], records=[record]))
+                self.assertEqual(ctx.detector.detected(ctx, candidate), expected)
+
+    def test_detection_uses_the_host_terminal_named_by_the_addressee(self):
+        ctx = context({"HOST_A_ID": "a-1", "TERM_X_HANDLE": "t-1", "TERM_Y_ID": "t-2"})
+        ctx.identity.terminal = "term-y"
+        self.assertEqual(ctx.detector.hosts(ctx), ["term-y"])
+
+    def test_detection_excludes_addresses_inherited_from_the_outer_agent(self):
+        ctx = context({"HOST_A_ID": "a-1", "TERM_X_HANDLE": "t-1"})
+        ctx.identity.inherited.append("host-a")
+        self.assertEqual(ctx.detector.hosts(ctx), ["term-x"])
+
+    def test_a_launcher_terminal_keeps_methods_for_the_active_record(self):
+        ctx = context({"HOST_A_ID": "a-1"})
+        host = dict(ctx.registry.channel("host-a"),
+                    launcher={"keeps": {"alpha": ["stream"], "general": ["delivery"]}})
+        ctx.registry = RUNNER.Registry(dict(REGISTRY, channels=[host]))
+        ctx.identity.terminal = "host-a"
+        for record, kept in ((RUNNER.resolve_record(REG, "alpha"), ("stream",)),
+                             (RUNNER.resolve_record(REG, "beta"), ()),
+                             (None, ("delivery",))):
+            with self.subTest(kept=kept):
+                ctx.settings.record = record
+                self.assertEqual(ctx.detector.under_host(ctx), ("host-a", kept))
+        ctx.env.clear()
+        self.assertIsNone(ctx.detector.under_host(ctx))
+
+    def test_a_launched_agent_can_keep_the_general_methods(self):
+        ctx = context({"HOST_A_ID": "a-1"})
+        host = dict(ctx.registry.channel("host-a"), launcher={"keeps": {"general": ["stream"]}})
+        ctx.registry = RUNNER.Registry(dict(REGISTRY, channels=[host]))
+        ctx.identity.addresses = [RUNNER.Address("host-a", "a-1", ())]
+        ctx.settings.record = None
+
+        self.assertEqual(ctx.detector.under_host(ctx), ("host-a", ("stream",)))
+        self.assertEqual(ctx.detector.address_specs(ctx), [])
+
+
+class AddressSpecsTest(unittest.TestCase):
+    def test_specs_keep_only_eligible_channels_and_preserve_qualifiers(self):
+        bindings = {"mux-1": (True, True, 1), "mux-2": (False, True, 2), "emu-1": (True, False, 3)}
+        ctx = context({"LOCAL_AVAILABLE": "1"}, bindings=bindings)
+        local = dict(channel("local", 3, 1), address={"env": "LOCAL_ID", "perProcess": True})
+        foreign = dict(channel("foreign", 3, 2), address={"env": "FOREIGN_ID", "perProcess": True})
+        host_address = {"env": "HOST_A_ID", "rootPidEnv": "HOST_ROOT_PID",
+                        "qualifiers": ["HOST_DIRECTORY", "HOST_PORT"],
+                        "qualifierPaths": {"HOST_DIRECTORY": "~/.agent"},
+                        "qualifierDefaults": {"HOST_PORT": "8080"}}
+        host = dict(ctx.registry.channel("host-a"), address=host_address, detect={"records": ["alpha"]})
+        wrong_record = dict(channel("wrong-record", 5, 1), detect={"records": ["beta"]},
+                            address={"env": "WRONG_ID"})
+        terminal = dict(ctx.registry.channel("term-x"), address={"env": "TERM_X_HANDLE"})
+        bound = dict(ctx.registry.channel("mux-1"), address={"env": "BOUND_PANE"})
+        unbound = dict(ctx.registry.channel("mux-2"), address={"env": "UNBOUND_PANE"})
+        emulator = dict(ctx.registry.channel("emu-1"), address={"env": "EMULATOR_PANE"})
+        methods = [{"kind": "delivery", "channel": "local", "conditions": {"env": [{"name": "LOCAL_AVAILABLE"}]}}]
+        agent = dict(REG.agents["alpha"], methods=methods)
+        channels = [unbound, terminal, host, bound, foreign, wrong_record, local, emulator, ctx.registry.channel("zavod")]
+        ctx.registry = RUNNER.Registry(dict(REGISTRY, agents=[agent], channels=channels))
+        ctx.settings.record = RUNNER.resolve_record(ctx.registry, "alpha")
+
+        specs = ctx.detector.address_specs(ctx)
+
+        self.assertEqual([spec.channel for spec in specs], ["local", "foreign", "host-a", "term-x", "mux-1", "emu-1"])
+        self.assertEqual([spec.channel for spec in specs if spec.per_process], ["local"])
+        self.assertEqual([spec.channel for spec in specs if spec.host], ["host-a", "term-x"])
+        host_spec = specs[2]
+        self.assertEqual(host_spec.env, host_address["env"])
+        self.assertEqual(host_spec.root_pid_env, host_address["rootPidEnv"])
+        self.assertEqual(host_spec.qualifiers, tuple(host_address["qualifiers"]))
+        self.assertEqual(host_spec.qualifier_paths, host_address["qualifierPaths"])
+        self.assertEqual(host_spec.qualifier_defaults, host_address["qualifierDefaults"])
+        ctx.env.clear()
+        self.assertEqual([spec.channel for spec in ctx.detector.address_specs(ctx)],
+                         ["foreign", "host-a", "term-x", "mux-1", "emu-1"])
 
 
 class BlindOrderTest(unittest.TestCase):
     """Matrix row #35: the nearest multiplexer first; other blind channels and
     step 6 skipped inside a multiplexer pane."""
 
+    def test_each_blind_channel_gets_only_its_own_confirmed_binding(self):
+        ctx = context({}, bindings={"mux-1": (True, True, 1), "mux-2": (False, True, 2)})
+        self.assertEqual(ctx.detector.binding(ctx, "mux-1").channel["id"], "mux-1")
+        self.assertIsNone(ctx.detector.binding(ctx, "mux-2"))
+        self.assertIsNone(ctx.detector.binding(ctx, "emu-1"))
+
+    def test_a_blind_binding_preserves_pane_data_and_its_reason_when_unconfirmed(self):
+        ctx = context({})
+        pane = {"id": "mux-pane-1", "pid": 321}
+
+        class Binder(object):
+            def bind(self, _ctx, channel):
+                if channel["id"] == "emu-1":
+                    return RUNNER.Binding(channel, True, pane=pane, descendant=False)
+                if channel["id"] == "mux-1":
+                    return RUNNER.Binding(channel, False, cause="pane process is missing")
+                return None
+
+        detector = RUNNER.RegistryDetector(Binder())
+        binding = detector.binding(ctx, "emu-1")
+        self.assertEqual(binding.pane, pane)
+        self.assertTrue(binding.descendant)
+        self.assertFalse(detector.in_multiplexer(ctx))
+        self.assertIn("pane process is missing", detector.blind_causes(ctx)[0])
+
+    def test_an_unconfirmed_binding_without_a_reason_still_names_its_channel(self):
+        ctx = context({}, bindings={"mux-1": (False, True, 1), "mux-2": (True, True, 2)})
+        (reason,) = ctx.detector.blind_causes(ctx)
+        channel_id, _, detail = reason.partition(": ")
+        self.assertEqual(channel_id, "mux-1")
+        self.assertIn("pane", detail.lower())
+
     def test_nearest_multiplexer_first_and_emulators_skipped(self):
-        bindings = {"mux-1": (True, True, 3), "mux-2": (True, True, 2), "emu-1": (True, False, None)}
+        bindings = {"mux-1": (True, True, 3), "mux-2": (True, True, 2), "emu-1": (True, False, 1)}
         ctx = context({}, bindings=bindings)
         self.assertEqual(ctx.detector.blind(ctx), ["mux-2"])
         self.assertEqual(RUNNER.choose(ctx).channel, "mux-2")
@@ -235,6 +387,18 @@ class BlindOrderTest(unittest.TestCase):
         ctx = context({"TERM_X_HANDLE": "t-1"}, bindings={"mux-1": (False, True, 2, False)})
         self.assertEqual(ctx.detector.hosts(ctx), ["term-x"])
 
+    def test_forced_host_choices_respect_the_multiplexer_boundary(self):
+        for forced, expected in (("term-x", None), ("host-a", "host-a")):
+            with self.subTest(forced=forced):
+                ctx = context({"TERM_X_HANDLE": "t-1", "HOST_A_ID": "a-1"},
+                              bindings={"mux-1": (True, True, 1)})
+                ctx.settings.forced = forced
+                choice = RUNNER.choose(ctx)
+                self.assertEqual(choice.channel, expected)
+                if expected is None:
+                    self.assertEqual(choice.method, "journal")
+                    self.assertTrue(any("term-x" in reason for reason in choice.reasons))
+
 
 class AmbiguousTerminalTest(unittest.TestCase):
     """Matrix row #36 (SC-002 "two terminal environments", US-6)."""
@@ -247,8 +411,10 @@ class AmbiguousTerminalTest(unittest.TestCase):
                          {"cause": "ambiguous_terminal", "variables": ["TERM_X_HANDLE", "TERM_Y_ID"]})
         warning = [w for w in ctx.detector.warnings if "ambiguous_terminal" in w]
         self.assertEqual(len(warning), 1)
-        self.assertIn("TERM_X_HANDLE", warning[0])
-        self.assertIn("TERM_Y_ID", warning[0])
+        self.assertEqual(warning[0].partition(":")[0], "ambiguous_terminal")
+        self.assertRegex(warning[0], r"\bTERM_X_HANDLE\b")
+        self.assertRegex(warning[0], r"\bTERM_Y_ID\b")
+        self.assertRegex(warning[0], r"\bSKEIN_MONITOR_CHANNEL\b")
         # No channel of the two environments and no blind channel was touched.
         self.assertEqual(ctx.prober.calls, [])
         self.assertEqual(ctx.detector.blind(ctx), [])

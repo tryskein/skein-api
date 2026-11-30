@@ -36,6 +36,7 @@ import time
 import types
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from unittest import mock
 from urllib.parse import urlparse, parse_qs
 
 from harness import (EMPTY, ROOT, SITE_DIR, LoaderServer, PushServer,
@@ -569,6 +570,79 @@ class TransientFailureTest(unittest.TestCase):
             srv.stop()
 
 
+class PollRequestTest(unittest.TestCase):
+    def setUp(self):
+        self.runner = load_runner(poll_sec=2, ceiling_sec=11)
+
+    def test_live_resume_and_client_polls_send_the_expected_query(self):
+        cursor = {"ts": "2026-01-01T00:00:00+00:00", "id": 0}
+        cases = [
+            (None, "", None, {}),
+            ({"ts": cursor["ts"]}, "", None, {}),
+            ({"id": 7}, "", None, {}),
+            (None, "first + / session", 100, {"exclude_session": ["first + / session"], "limit": ["100"]}),
+            (cursor, "", None, {"since_ts": [cursor["ts"]], "since_id": ["0"]}),
+        ]
+        for saved, exclusion, page_size, query in cases:
+            with self.subTest(cursor=saved, exclusion=exclusion, page_size=page_size):
+                requests = []
+
+                def request(url, token):
+                    requests.append((url, token))
+                    return {"status": 200, "body": "{}"}
+
+                executor = types.SimpleNamespace(request=request)
+                result = self.runner.poll_once(executor, "https://example.test/inboxX///", "test-token", saved,
+                                               exclusion, page_size)
+                self.assertEqual(result, (200, {}, None))
+                ((url, token),) = requests
+                self.assertEqual(token, "test-token")
+                parts = urlparse(url)
+                self.assertEqual((parts.scheme, parts.netloc, parts.path),
+                                 ("https", "example.test", "/inboxX/agent/v1/notifications/poll"))
+                self.assertEqual(parse_qs(parts.query, keep_blank_values=True), query)
+                if not query:
+                    self.assertNotIn("?", url)
+
+    def test_a_poll_without_an_exclusion_does_not_send_an_exclude_session_query(self):
+        urls = []
+
+        def request(url, token):
+            urls.append(url)
+            return {"status": 200, "body": "{}"}
+
+        executor = types.SimpleNamespace(request=request)
+        self.runner.poll_once(executor, "https://example.test", "test-token", None)
+        self.assertEqual(urls, ["https://example.test/agent/v1/notifications/poll"])
+
+    def test_poll_returns_decoded_success_only_and_preserves_error_retry_after(self):
+        cases = [
+            ({}, (0, None, None)),
+            ({"status": "200", "body": "{}"}, (0, None, None)),
+            ({"status": 200, "body": '[{"id": 7}]', "retryAfter": "9"}, (200, [{"id": 7}], None)),
+            ({"status": 204, "body": ""}, (204, None, None)),
+            ({"status": 299, "body": "not JSON"}, (299, None, None)),
+            ({"status": 199, "body": "{}"}, (199, None, None)),
+            ({"status": 300, "body": "{}"}, (300, None, None)),
+            ({"status": 429, "body": "{}", "retryAfter": " 8 "}, (429, None, " 8 ")),
+        ]
+        for answer, expected in cases:
+            with self.subTest(answer=answer):
+                executor = types.SimpleNamespace(request=lambda url, token: answer)
+                self.assertEqual(self.runner.poll_once(executor, "https://example.test", "test-token", None), expected)
+
+    def test_retry_after_accepts_nonnegative_delta_seconds_only(self):
+        for header, expected in ((None, 5), ("", 5), ("-1", 5), ("Wed, 21 Oct 2015 07:28:00 GMT", 5),
+                                 ("0", 0), (" 8 ", 8)):
+            with self.subTest(header=header):
+                self.assertEqual(self.runner.retry_after_seconds(header, 5), expected)
+
+    def test_failure_backoff_doubles_from_the_poll_interval_to_the_ceiling(self):
+        for delay, expected in ((0, 4), (2, 4), (4, 8), (8, 11), (11, 11)):
+            with self.subTest(delay=delay):
+                self.assertEqual(self.runner.failure_backoff(delay), expected)
+
+
 class RetryAfterAndCeilingTest(unittest.TestCase):
     """Row 38: Retry-After is honoured but capped by the substituted ceiling;
     every transient class saturates at the ceiling; jitter is kept."""
@@ -584,7 +658,7 @@ class RetryAfterAndCeilingTest(unittest.TestCase):
         try:
             mod = load_runner(poll_sec=1, ceiling_sec=ceiling, limit_sec=15, stall_sec=600)
             with runner_env(srv.url()):
-                ft = FakeTime(on_sleep=on_sleep)
+                ft = RequestLimitTime(lambda: len(srv.requests), real_time_from=1, on_sleep=on_sleep)
                 run_in_process(mod, ft, rnd=rnd)
             return ft.sleeps[0]
         finally:
@@ -621,6 +695,91 @@ class RetryAfterAndCeilingTest(unittest.TestCase):
                         srv.stop()
                     self.assertTrue(all(s <= 13.0 for s in ft.sleeps), ft.sleeps)
                     self.assertEqual(ft.sleeps[-3:], [want] * 3, ft.sleeps)
+
+
+class RequestReaderThreadTest(unittest.TestCase):
+    def test_an_answer_from_the_reader_thread_must_arrive_before_the_deadline(self):
+        for elapsed, expected in ((0.5, {"status": 200, "body": "{}"}),
+                                  (1.0, {"status": 0, "error": "request_limit"})):
+            with self.subTest(elapsed=elapsed):
+                runner = load_runner(limit_sec=1)
+                clock = FakeTime()
+                runner.time = clock
+                process = mock.Mock()
+                process.poll.return_value = None
+                executor = runner.Executor()
+                executor.proc = process
+
+                def read(timeout):
+                    self.assertEqual(timeout, 1)
+                    clock.now += elapsed
+                    return b'{"status":200,"body":"{}"}\n'
+
+                executor.lines = types.SimpleNamespace(get=read)
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), expected)
+                if elapsed == 1:
+                    self.assertIsNone(executor.proc)
+                    process.kill.assert_called_once_with()
+                    process.wait.assert_called_once_with()
+                else:
+                    self.assertIs(executor.proc, process)
+                    process.kill.assert_not_called()
+
+    def test_the_reader_thread_distinguishes_timeout_eof_and_garbled_answers(self):
+        for line, failure in ((queue.Empty(), "request_limit"), (None, "executor_died"),
+                              (b"[]\n", "executor_garbled"), (b"\xff\n", "executor_garbled")):
+            with self.subTest(failure=failure, line=line):
+                runner = load_runner(limit_sec=1)
+                runner.time = FakeTime()
+                executor = runner.Executor()
+                process = mock.Mock()
+                process.poll.return_value = None
+                executor.proc = process
+                reader = mock.Mock()
+                reader.get.side_effect = [line]
+                executor.lines = reader
+
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"),
+                                 {"status": 0, "error": failure})
+
+                reader.get.assert_called_once_with(timeout=1)
+                self.assertIsNone(executor.proc)
+                process.kill.assert_called_once_with()
+                process.wait.assert_called_once_with()
+                process.stdin.close.assert_called_once_with()
+                process.stdout.close.assert_called_once_with()
+
+    def test_the_reader_thread_only_waits_for_the_remaining_budget(self):
+        runner = load_runner()
+        runner.time = FakeTime()
+        executor = runner.Executor()
+        reader = mock.Mock()
+        reader.get.return_value = b'{"status":200}\n'
+        executor.lines = reader
+
+        self.assertEqual(executor._answer_of_thread(runner.time.now + 0.25), {"status": 200})
+
+        reader.get.assert_called_once_with(timeout=0.25)
+
+    def test_the_reader_passes_complete_lines_and_end_of_file(self):
+        runner = load_runner()
+        payload = b'{"status":200}\n'
+        for end in (b"", OSError("pipe ended"), ValueError("pipe closed")):
+            with self.subTest(end=end):
+                stream = mock.Mock()
+                stream.readline.side_effect = [payload, end]
+                output = mock.Mock()
+                runner._read_lines(stream, output)
+                self.assertEqual(output.put.call_args_list, [mock.call(payload), mock.call(None)])
+
+    def test_pipes_require_the_reader_thread_on_older_windows(self):
+        runner = load_runner()
+        for platform, version, nonblocking in (("nt", (3, 11), False), ("nt", (3, 12), True),
+                                                ("posix", (3, 6), True)):
+            with self.subTest(platform=platform, version=version):
+                runner.os = types.SimpleNamespace(name=platform)
+                runner.sys = types.SimpleNamespace(version_info=version)
+                self.assertIs(runner.pipe_reads_without_blocking(), nonblocking)
 
 
 class RequestLimitTest(unittest.TestCase):

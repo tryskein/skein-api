@@ -269,6 +269,10 @@ class Executor:
         except queue.Empty:
             self.stop()
             return {"status": 0, "error": "request_limit"}
+        # A queued line may be returned after the deadline has passed.
+        if time.monotonic() >= deadline:
+            self.stop()
+            return {"status": 0, "error": "request_limit"}
         if line is None:
             self.stop()
             return {"status": 0, "error": "executor_died"}
@@ -531,13 +535,18 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
             # help: drop to a live-start poll and say once that the
             # notifications between the last accepted cursor and now may
             # be lost. Not part of a failure run — the next poll is fresh.
+            rejected_cursor = cursor
             cursor = None
             persist(None)
-            sink.lifecycle({"event": "degraded", "cause": "cursor_reset", "issue": issue,
-                            "action": "The server rejected this monitor's poll cursor, so the monitor "
-                                      "restarted from now: notifications since its last successful poll "
-                                      "may have been missed — check issue %s with skein_show. "
-                                      "Do not restart anything; the monitor keeps running." % issue})
+            line = {"event": "degraded", "cause": "cursor_reset", "issue": issue,
+                    "action": "The server rejected this monitor's poll cursor, so the monitor "
+                              "restarted from now: notifications since its last successful poll "
+                              "may have been missed — check issue %s with skein_show. "
+                              "Do not restart anything; the monitor keeps running." % issue}
+            if hasattr(sink, "cursor_reset"):
+                sink.cursor_reset(line, rejected_cursor)
+            else:
+                sink.lifecycle(line)
             sleep_or_hand_over(jitter(float(POLL_INTERVAL_SEC)), sink)
             continue
 

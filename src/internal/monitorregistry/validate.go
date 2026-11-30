@@ -1264,15 +1264,13 @@ func (v *validator) signs(path string, rows []Match) {
 		}
 		for _, k := range slices.Sorted(maps.Keys(m.JSONType)) {
 			v.jsonPath(rpath+".jsonType", k)
-			if !jsonTypes[m.JSONType[k]] {
-				v.add(RuleInvalid, rpath+".jsonType."+k, "type %q is not one of object, list, string, number, boolean", m.JSONType[k])
+			kind := m.JSONType[k]
+			if !jsonTypes[kind] {
+				v.add(RuleInvalid, rpath+".jsonType."+k, "type %q is not one of object, list, string, number, boolean", kind)
 			}
-			if want, both := m.JSON[k]; both && m.JSONType[k] != "string" && !isEnvRef(want) {
-				// A value compared as text is a string, a number, a
-				// boolean or null: never an object or a list.
-				if m.JSONType[k] == "object" || m.JSONType[k] == "list" {
-					v.add(RuleInvalid, rpath+".jsonType."+k, "path %q is both a %s and a value", k, m.JSONType[k])
-				}
+			// Equality to either a literal or a variable compares scalar values as text.
+			if _, both := m.JSON[k]; both && (kind == "object" || kind == "list") {
+				v.add(RuleInvalid, rpath+".jsonType."+k, "path %q is both a %s and a value", k, kind)
 			}
 			if absentAt(m.JSONAbsent, k) {
 				v.add(RuleInvalid, rpath+".jsonType."+k, "path %q is both typed and absent", k)
@@ -1792,8 +1790,8 @@ const envPatternMeta = `\.^$|?*+()[]{}`
 //     operations there);
 //   - groups (...) and (?:...), alternation |;
 //   - quantifiers * + ? (each optionally followed by ? for the lazy form)
-//     and {n}, {n,}, {n,m} with n, m <= 1000 after an atom; no {,m} and no
-//     lone "{" (Go and Python disagree on both);
+//     and {n}, {n,}, {n,m} with n, m <= 1000 and no leading zeros after an
+//     atom; no {,m} and no lone "{" (Go and Python disagree on these);
 //   - no anchors ^ and $ (the whole value is matched anyway, and $ before a
 //     trailing newline differs), no flags (?i) and no other (?… group.
 func envPatternSubset(p string) error {
@@ -1915,7 +1913,7 @@ func envPatternRepeat(p string, start int) (int, error) {
 	body := p[start+1 : start+end]
 	lo, hi, comma := strings.Cut(body, ",")
 	num := func(s string) bool {
-		if s == "" || len(s) > 4 {
+		if s == "" || len(s) > 4 || (len(s) > 1 && s[0] == '0') {
 			return false
 		}
 		n := 0
@@ -1928,7 +1926,7 @@ func envPatternRepeat(p string, start int) (int, error) {
 		return n <= 1000
 	}
 	if !num(lo) || (comma && hi != "" && !num(hi)) {
-		return 0, fmt.Errorf("repetition at %d must be {n}, {n,} or {n,m} with n, m <= 1000", start)
+		return 0, fmt.Errorf("repetition at %d must be {n}, {n,} or {n,m} with n, m <= 1000 and no leading zeros", start)
 	}
 	return start + end, nil
 }

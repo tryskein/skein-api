@@ -14,12 +14,14 @@ Run on its own: python3 internal/handler/assets/runner_tests/platform_posix_test
 Standard library of Python 3.6 only.
 """
 
+import errno
 import hashlib
 import io
 import json
 import os
 import shutil
 import signal
+import stat
 import subprocess
 import sys
 import tempfile
@@ -175,6 +177,91 @@ class CheckedReadTest(unittest.TestCase):
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
+class OwnFileTest(unittest.TestCase):
+    def test_token_privacy_can_come_from_the_file_or_its_directory(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            path = os.path.join(directory, "token")
+            _write(path, "token\n", 0o644)
+            self.assertEqual(PLATFORM.read_token(path), b"token\n")
+
+            os.chmod(directory, 0o755)
+            with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                PLATFORM.read_token(path)
+            self.assertEqual((failure.exception.reason, failure.exception.path), ("open_to_others", path))
+
+            os.chmod(path, 0o600)
+            self.assertEqual(PLATFORM.read_token(path), b"token\n")
+
+    def test_own_state_read_preserves_contents_and_refuses_group_access(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            path = os.path.join(directory, "state.json")
+            _write(path, "state\n", 0o600)
+            self.assertEqual(PLATFORM.read_own_file(path), b"state\n")
+            os.chmod(path, 0o640)
+            with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                PLATFORM.read_own_file(path)
+            self.assertEqual(failure.exception.reason, "open_to_others")
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
+class PrivateDirectoryTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="skein-private-dir-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_a_new_directory_is_private_and_an_existing_entry_is_not_adopted(self):
+        path = os.path.join(self.root, "private")
+        with mock.patch.object(RUNNER.os, "mkdir", wraps=os.mkdir) as mkdir:
+            PLATFORM.make_private_dir(path)
+        mkdir.assert_called_once_with(path, 0o700)
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o700)
+        with mock.patch.object(RUNNER.os, "makedirs", wraps=os.makedirs) as makedirs:
+            PLATFORM.ensure_private_dir(path)
+        makedirs.assert_called_once_with(path, 0o700)
+
+        os.chmod(path, 0o750)
+        with self.assertRaises(RUNNER.PlatformRefusal) as existing:
+            PLATFORM.make_private_dir(path)
+        self.assertEqual((existing.exception.reason, existing.exception.path), ("exists", path))
+        with self.assertRaises(RUNNER.PlatformRefusal) as exposed:
+            PLATFORM.ensure_private_dir(path)
+        self.assertEqual((exposed.exception.reason, exposed.exception.path), ("open_to_others", path))
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o750)
+
+    def test_a_private_directory_of_another_user_is_refused(self):
+        path = os.path.join(self.root, "private")
+        PLATFORM.make_private_dir(path)
+        with mock.patch.object(RUNNER.os, "getuid", return_value=os.getuid() + 1):
+            with self.assertRaises(RUNNER.PlatformRefusal) as refused:
+                PLATFORM.ensure_private_dir(path)
+        self.assertEqual((refused.exception.reason, refused.exception.path), ("foreign_owner", path))
+        raced = os.path.join(self.root, "replaced")
+        with mock.patch.object(RUNNER.os, "getuid", return_value=os.getuid() + 1):
+            with self.assertRaises(RUNNER.PlatformRefusal) as replaced:
+                PLATFORM.make_private_dir(raced)
+        self.assertEqual((replaced.exception.reason, replaced.exception.path), ("foreign_owner", raced))
+
+    def test_failed_directory_creation_preserves_the_component_and_parent_information(self):
+        component = os.path.join(self.root, "missing")
+        target = os.path.join(component, "private")
+        error = PermissionError(errno.EACCES, "cannot create component", component)
+        with mock.patch.object(RUNNER.os, "makedirs", side_effect=error):
+            with self.assertRaises(RUNNER.DirectoryCreateRefusal) as denied:
+                PLATFORM.ensure_private_dir(target)
+        refusal = denied.exception
+        self.assertEqual((refusal.reason, refusal.path, refusal.parent), ("create_failed", component, self.root))
+        self.assertEqual((refusal.owner, refusal.mode, refusal.error), (os.getuid(), 0o700, error))
+
+        with self.assertRaises(RUNNER.DirectoryCreateRefusal) as unavailable:
+            PLATFORM.make_private_dir(target)
+        refusal = unavailable.exception
+        self.assertEqual((refusal.reason, refusal.path, refusal.parent), ("create_failed", target, component))
+        self.assertIsNone(refusal.owner)
+        self.assertIsNone(refusal.mode)
+        self.assertEqual(refusal.error.errno, errno.ENOENT)
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
 class AtomicWriteTest(unittest.TestCase):
     """Matrix row #23: a write cut before os.replace leaves no partial file."""
 
@@ -201,6 +288,84 @@ class AtomicWriteTest(unittest.TestCase):
         self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
         self.assertEqual(os.listdir(directory), ["state.json"])
 
+    def test_write_keeps_the_old_state_when_the_temporary_name_is_already_in_use(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            path = os.path.join(directory, "state.json")
+            PLATFORM.atomic_write(path, b"old")
+            original_open = os.open
+            existing = []
+
+            def open_with_collision(name, flags, mode=0o777, *, dir_fd=None):
+                if dir_fd is not None and flags & os.O_CREAT:
+                    existing.append(os.path.join(directory, name))
+                    fd = original_open(name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600, dir_fd=dir_fd)
+                    with os.fdopen(fd, "wb") as fh:
+                        fh.write(b"other writer")
+                return original_open(name, flags, mode, dir_fd=dir_fd)
+
+            with mock.patch.object(RUNNER.os, "open", open_with_collision):
+                with self.assertRaises(FileExistsError):
+                    PLATFORM.atomic_write(path, b"new")
+            (collision,) = existing
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), b"old")
+            with open(collision, "rb") as fh:
+                self.assertEqual(fh.read(), b"other writer")
+
+    def test_checked_write_refuses_a_directory_whose_mode_changed(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            path = os.path.join(directory, "state.json")
+
+            def private(info):
+                return stat.S_ISDIR(info.st_mode) and not info.st_mode & 0o077
+
+            PLATFORM.atomic_write(path, b"old", dir_check=private)
+            os.chmod(directory, 0o750)
+            with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                PLATFORM.atomic_write(path, b"new", dir_check=private)
+            self.assertEqual((failure.exception.reason, failure.exception.path), ("open_to_others", directory))
+            with open(path, "rb") as fh:
+                self.assertEqual(fh.read(), b"old")
+            self.assertEqual(os.listdir(directory), ["state.json"])
+
+    def test_write_refuses_a_parent_that_is_not_a_directory_or_is_a_symlink(self):
+        with tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+            real = os.path.join(directory, "real")
+            os.mkdir(real)
+            link = os.path.join(directory, "link")
+            os.symlink(real, link)
+            regular = os.path.join(directory, "regular")
+            _write(regular, "plain file", 0o600)
+
+            for parent, reasons in ((regular, ("not_directory",)), (link, ("not_directory", "symlink"))):
+                with self.subTest(parent=parent):
+                    with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                        PLATFORM.atomic_write(os.path.join(parent, "state.json"), b"unexpected")
+                    self.assertIn(failure.exception.reason, reasons)
+                    self.assertEqual(failure.exception.path, parent)
+            self.assertEqual(os.listdir(real), [])
+
+    def test_write_propagates_directory_sync_errors_except_unsupported_sync(self):
+        fsync = os.fsync
+        for error in (errno.EINVAL, errno.EIO):
+            with self.subTest(error=error), tempfile.TemporaryDirectory(prefix="skein-plat-") as directory:
+                path = os.path.join(directory, "state.json")
+
+                def sync(fd):
+                    if stat.S_ISDIR(os.fstat(fd).st_mode):
+                        raise OSError(error, os.strerror(error))
+                    fsync(fd)
+
+                with mock.patch.object(RUNNER.os, "fsync", sync):
+                    if error == errno.EINVAL:
+                        PLATFORM.atomic_write(path, b"state")
+                    else:
+                        with self.assertRaises(OSError) as failure:
+                            PLATFORM.atomic_write(path, b"state")
+                        self.assertEqual(failure.exception.errno, error)
+                with open(path, "rb") as fh:
+                    self.assertEqual(fh.read(), b"state")
+
 
 class _FakeClock(object):
     """time.monotonic and time.sleep of the runner: sleep advances the clock;
@@ -221,7 +386,7 @@ class _FakeClock(object):
             self.on_sleep()
 
     def patch(self):
-        return mock.patch.multiple(RUNNER.time, monotonic=self.monotonic, sleep=self.sleep)
+        return mock.patch.object(RUNNER, "time", self)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
@@ -264,6 +429,16 @@ class RunnerLockTest(unittest.TestCase):
     def test_waiting_acquire_gives_up_after_the_wait(self):
         self.acquire()
         clock = _FakeClock()
+        deadline = clock.now + 3
+        last_wake = clock.now
+
+        def check_sleep():
+            nonlocal last_wake
+            self.assertGreater(clock.now, last_wake, "the lock retried without waiting")
+            self.assertLessEqual(clock.now, deadline, "the lock slept past its deadline")
+            last_wake = clock.now
+
+        clock.on_sleep = check_sleep
         with clock.patch():
             with self.assertRaises(RUNNER.LockBusy):
                 PLATFORM.acquire_runner_lock(self.token, wait_sec=3, env=self.env)
@@ -323,6 +498,62 @@ class RunnerLockTest(unittest.TestCase):
         self.assertNotEqual(first.path, second.path)
         self.assertEqual(os.path.dirname(first.path), os.path.dirname(second.path))
 
+    def test_a_busy_file_lock_uses_the_nonblocking_system_call(self):
+        holder = self.acquire()
+        fd = os.open(holder.path, os.O_RDWR)
+        self.addCleanup(os.close, fd)
+        flock = RUNNER.fcntl.flock
+
+        def try_lock(descriptor, flags):
+            self.assertTrue(flags & RUNNER.fcntl.LOCK_NB, "a busy file must fail without waiting")
+            return flock(descriptor, flags)
+
+        with mock.patch.object(RUNNER.fcntl, "flock", try_lock):
+            with self.assertRaises(BlockingIOError):
+                PLATFORM.lock_fd(fd, blocking=False)
+
+    def test_stale_lock_cleanup_preserves_recent_held_and_linked_files(self):
+        holder = self.acquire()
+        old = os.path.join(self.root, "old.lock")
+        recent = os.path.join(self.root, "recent.lock")
+        link = os.path.join(self.root, "link.lock")
+        pipe = os.path.join(self.root, "pipe.lock")
+        renamed = os.path.join(self.root, "replaced.lock")
+        replacement = os.path.join(self.root, "replacement.lock")
+        for path in (old, recent, renamed, replacement):
+            _write(path, "", 0o600)
+        os.symlink(old, link)
+        os.mkfifo(pipe, 0o600)
+        for path in (pipe, holder.path, renamed):
+            os.utime(path, (100, 100))
+        os.utime(old, (110, 110))
+        os.utime(recent, (140, 140))
+        before = os.lstat(renamed)
+        flock = RUNNER.fcntl.flock
+        original_open = os.open
+
+        def replace_then_lock(fd, operation):
+            os.replace(replacement, renamed)
+            return flock(fd, operation)
+
+        def open_without_waiting_or_following(path, flags):
+            self.assertTrue(flags & os.O_NONBLOCK, "opening a FIFO could wait for a writer")
+            self.assertTrue(flags & os.O_NOFOLLOW, "cleanup must only open the lock it names")
+            return original_open(path, flags)
+
+        with mock.patch.object(RUNNER, "time", mock.Mock(time=lambda: 150)), \
+                mock.patch.object(RUNNER.os, "open", open_without_waiting_or_following):
+            with mock.patch.object(RUNNER.fcntl, "flock", replace_then_lock):
+                PLATFORM.remove_stale_lock(renamed, 40)
+            for path in (link, pipe, holder.path, recent, old):
+                PLATFORM.remove_stale_lock(path, 40)
+        self.assertTrue(os.path.islink(link))
+        self.assertTrue(stat.S_ISFIFO(os.lstat(pipe).st_mode))
+        self.assertTrue(os.path.isfile(holder.path))
+        self.assertTrue(os.path.isfile(recent))
+        self.assertFalse(os.path.lexists(old))
+        self.assertNotEqual((before.st_dev, before.st_ino), (os.lstat(renamed).st_dev, os.lstat(renamed).st_ino))
+
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "reads /proc of Linux")
 class ProcessTest(unittest.TestCase):
@@ -357,6 +588,80 @@ class ProcessTest(unittest.TestCase):
             with self.subTest(case=case):
                 self.assertIsNone(self.facts(**kwargs))
 
+    def test_macos_process_facts_use_the_requested_pid_and_c_locale(self):
+        response = mock.Mock(returncode=0, stdout=(
+            b"7 77 88 16/3 Sat Nov 29 11:00:00 2025 /Applications/Agent Tool/my agent\n"))
+        with mock.patch.object(RUNNER, "sys", mock.Mock(platform="darwin")), \
+                mock.patch.object(RUNNER.subprocess, "run", return_value=response) as ps:
+            info = PLATFORM.process_info(123)
+            self.assertEqual((info.pid, info.ppid, info.pgid, info.tpgid), (123, 7, 77, 88))
+            self.assertEqual((info.start, info.name, info.tty),
+                             ("Sat Nov 29 11:00:00 2025", "my agent", (16 << 24) | 3))
+            self.assertFalse(info.foreground())
+            ps.assert_called_once_with(["ps", "-o", "ppid=,pgid=,tpgid=,tdev=,lstart=,comm=", "-p", "123"],
+                                       stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=dict(os.environ, LC_ALL="C"))
+
+            response.returncode = 1
+            self.assertIsNone(PLATFORM.process_info(123))
+            ps.side_effect = OSError(errno.ENOENT, "ps missing")
+            self.assertIsNone(PLATFORM.process_info(123))
+
+    def test_a_platform_without_process_lookup_reports_unsupported(self):
+        with mock.patch.object(RUNNER, "sys", mock.Mock(platform="unknown")):
+            with self.assertRaises(RUNNER.PlatformRefusal) as unsupported:
+                PLATFORM.process_info(123)
+        self.assertEqual((unsupported.exception.reason, unsupported.exception.path), ("unsupported", "process_info"))
+
+    def test_group_kill_reports_live_and_unexpected_failures(self):
+        for error, exit_code, refusal in (
+                (None, None, False),
+                (ProcessLookupError(errno.ESRCH, "missing group"), None, False),
+                (PermissionError(errno.EPERM, "denied"), 0, False),
+                (PermissionError(errno.EPERM, "denied"), None, True),
+                (OSError(errno.EIO, "I/O failure"), 0, True)):
+            with self.subTest(error=error, exit_code=exit_code):
+                proc = mock.Mock(pid=123, poll=mock.Mock(return_value=exit_code))
+                with mock.patch.object(RUNNER.os, "killpg", side_effect=error) as killpg:
+                    reason = PLATFORM.tree_kill(proc, None)
+                killpg.assert_called_once_with(123, signal.SIGKILL)
+                if refusal:
+                    self.assertIn(str(error.errno), reason)
+                    self.assertIn(error.strerror, reason)
+                else:
+                    self.assertIsNone(reason)
+
+    def test_detached_start_closes_unheld_input_before_reading_the_receipt(self):
+        proc = mock.Mock(pid=123, stdin=io.BytesIO(), stdout=mock.Mock())
+
+        def receipt(fd, timeout):
+            self.assertTrue(proc.stdin.closed)
+            return "ready"
+
+        with mock.patch.object(RUNNER.subprocess, "Popen", return_value=proc), \
+                mock.patch.object(RUNNER.threading, "Thread"), \
+                mock.patch.object(RUNNER, "_read_line", side_effect=receipt):
+            self.assertEqual(PLATFORM.spawn_detached(["monitor"], b"body", {}, 2), (123, "ready"))
+
+    def test_a_detached_receipt_reads_the_first_complete_line(self):
+        fd = 123
+        for chunks, ready, expected in (([b"rea", b"dy\nother\n"], [[fd], [fd]], "ready"),
+                                        ([b"bad\xff\n"], [[fd]], "bad\ufffd"),
+                                        ([b"partial", b""], [[fd], [fd]], None),
+                                        ([], [[]], None)):
+            with self.subTest(chunks=chunks):
+                clock = mock.Mock(monotonic=mock.Mock(side_effect=[10.0, 10.0, 10.25, 10.5]))
+                with mock.patch.object(RUNNER, "time", clock), \
+                        mock.patch.object(RUNNER.select, "select", side_effect=[(r, [], []) for r in ready]) as select, \
+                        mock.patch.object(RUNNER.os, "read", side_effect=chunks) as read:
+                    self.assertEqual(RUNNER._read_line(fd, 0.5), expected)
+                self.assertEqual(select.call_args_list, [mock.call([fd], [], [], wait) for wait in (0.5, 0.25)[:len(ready)]])
+                self.assertTrue(all(args[0] == fd for args, _ in read.call_args_list))
+
+        clock = mock.Mock(monotonic=mock.Mock(side_effect=[10.0, 10.5]))
+        with mock.patch.object(RUNNER, "time", clock), mock.patch.object(RUNNER.select, "select") as select:
+            self.assertIsNone(RUNNER._read_line(fd, 0.5))
+        select.assert_not_called()
+
     def spawn_detached(self, *args):
         """PLATFORM.spawn_detached, whose child, if it still runs at the end
         of the test, is killed with its group and reaped then, on every way
@@ -367,6 +672,7 @@ class ProcessTest(unittest.TestCase):
         popen = subprocess.Popen
 
         def recording(*popen_args, **popen_kwargs):
+            self.assertIs(popen_kwargs.get("start_new_session"), True)
             proc = popen(*popen_args, **popen_kwargs)
             started.append(proc)
             return proc

@@ -7,12 +7,15 @@ Run on its own: python3 internal/handler/assets/runner_tests/journal_test.py
 Standard library of Python 3.6 only.
 """
 
+import errno
+import hashlib
 import json
 import os
 import shutil
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -127,6 +130,26 @@ class JournalTest(unittest.TestCase):
         self.assertEqual(os.stat(self.journal.path).st_mode & 0o777, 0o600)
         self.assertEqual(os.stat(os.path.dirname(self.journal.path)).st_mode & 0o777, 0o700)
 
+    def test_a_restarted_monitor_keeps_using_its_existing_journal_name(self):
+        token_dir = os.path.join(self.root, os.fsdecode(b"Mix ed-\xff-" + b"a" * 100))
+        token_file = os.path.join(token_dir, "token")
+        directory = RUNNER.probe_journal_dir(self.env)
+        old_key = hashlib.sha256(os.fsencode(token_dir)).hexdigest()[:16]
+        old_file = os.path.join(directory, "Mix_ed-_-" + "a" * 71 + "-" + old_key + ".jsonl")
+        with open(old_file, "w", encoding="utf-8") as fh:
+            fh.write('{"event":"monitor_started"}\n')
+        os.chmod(old_file, 0o600)
+
+        journal = RUNNER.Journal(token_file, "zz-77", env=self.env)
+        journal.lifecycle("degraded", cause="channel_failing")
+        self.assertEqual(os.listdir(directory), [os.path.basename(old_file)])
+        self.assertEqual([line["event"] for line in self.lines(old_file)], ["monitor_started", "degraded"])
+
+    def test_a_token_in_the_filesystem_root_has_a_usable_journal_name(self):
+        path = RUNNER.journal_path(os.path.join(os.path.sep, "token"), self.env)
+        key = hashlib.sha256(os.fsencode(os.path.sep)).hexdigest()[:16]
+        self.assertEqual(path, os.path.join(RUNNER.journal_dir(self.env), "monitor-" + key + ".jsonl"))
+
     def test_rotation_keeps_five_files_of_at_most_one_mib(self):
         filler = "x" * (100 * 1024)
         written = 0
@@ -157,9 +180,12 @@ class JournalTest(unittest.TestCase):
         self.assertEqual([line["event"] for line in self.lines()], ["monitor_started"])
 
     def test_start_probe(self):
+        directory = RUNNER.journal_dir(self.env)
         with self.subTest(case="directory made when absent"):
             path = RUNNER.probe_journal_dir(self.env)
+            self.assertEqual(path, directory)
             self.assertEqual(os.stat(path).st_mode & 0o777, 0o700)
+            self.assertEqual(os.listdir(directory), [])
         with self.subTest(case="an existing private directory is not refused"):
             self.assertEqual(RUNNER.probe_journal_dir(self.env), path)
         with self.subTest(case="a directory open to others is config_invalid"):
@@ -168,6 +194,57 @@ class JournalTest(unittest.TestCase):
                 RUNNER.probe_journal_dir(self.env)
             self.assertEqual(ctx.exception.stop_reason, "config_invalid")
             self.assertEqual(ctx.exception.reason, "open_to_others")
+            self.assertEqual(ctx.exception.path, directory)
+            self.assertEqual((ctx.exception.refusal.reason, ctx.exception.refusal.path), ("open_to_others", directory))
+
+    def test_start_probe_keeps_the_private_path_and_reason_when_creation_is_refused(self):
+        directory = RUNNER.journal_dir(self.env)
+        refusal = RUNNER.PlatformRefusal("foreign_owner", directory)
+        with mock.patch.object(RUNNER, "journal_dir", side_effect=refusal):
+            with self.assertRaises(RUNNER.JournalUnavailable) as failure:
+                RUNNER.probe_journal_dir(self.env)
+        self.assertEqual((failure.exception.reason, failure.exception.path), ("foreign_owner", directory))
+        self.assertIs(failure.exception.refusal, refusal)
+
+    def test_the_start_probe_works_without_a_nofollow_open_flag(self):
+        directory = RUNNER.probe_journal_dir(self.env)
+
+        class OSWithoutNoFollow(object):
+            def __getattr__(self, name):
+                if name == "O_NOFOLLOW":
+                    raise AttributeError(name)
+                return getattr(os, name)
+
+        # The platform already prepared the private directory. Exercise the
+        # write probe with the flags available on Windows.
+        with mock.patch.object(RUNNER, "ensure_journal_dir") as ensure, \
+                mock.patch.object(RUNNER, "os", OSWithoutNoFollow()):
+            self.assertEqual(RUNNER.probe_journal_dir(self.env), directory)
+        ensure.assert_called_once_with(directory)
+        self.assertEqual(os.listdir(directory), [])
+
+    def test_the_probe_reports_a_write_failure_and_closes_its_file(self):
+        directory = RUNNER.journal_dir(self.env)
+        real_open = os.open
+        probes = []
+
+        def capture_probe(path, flags, mode=0o777, *, dir_fd=None):
+            fd = real_open(path, flags, mode, dir_fd=dir_fd)
+            if flags & os.O_CREAT and os.path.dirname(path) == directory:
+                probes.append(fd)
+                self.assertEqual(os.fstat(fd).st_mode & 0o777, 0o600)
+                self.assertTrue(flags & os.O_EXCL)
+            return fd
+
+        with mock.patch.object(RUNNER.os, "open", capture_probe), \
+                mock.patch.object(RUNNER.os, "write", side_effect=OSError(errno.ENOSPC, "test write refused")):
+            with self.assertRaises(RUNNER.JournalUnavailable) as failure:
+                RUNNER.probe_journal_dir(self.env)
+        self.assertEqual((failure.exception.reason, failure.exception.path), ("write_failed", directory))
+        (fd,) = probes
+        with self.assertRaises(OSError) as closed:
+            os.fstat(fd)
+        self.assertEqual(closed.exception.errno, errno.EBADF)
 
 
 if __name__ == "__main__":

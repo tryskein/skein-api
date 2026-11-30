@@ -62,6 +62,137 @@ FULL_KEYS = {"event", "issue", "pollIntervalSec", "preflightId", "method", "chan
 DAY = 24 * 3600
 
 
+class StartModeDispatchTest(unittest.TestCase):
+    def test_client_start_dispatches_the_requested_mode_and_legacy_ignores_it(self):
+        cases = (("client", "preflight", 11), ("client", "run", 17),
+                 ("legacy", "preflight", 17), ("legacy", "invalid", 17))
+        for loader, requested, expected in cases:
+            with self.subTest(loader=loader, requested=requested), \
+                    mock.patch.object(RUNNER, "LOADER_MODE", loader), \
+                    mock.patch.object(RUNNER, "os", mock.Mock(environ={"SKEIN_MONITOR_MODE": requested})), \
+                    mock.patch.object(RUNNER, "run_preflight", return_value=11) as preflight, \
+                    mock.patch.object(RUNNER, "run", return_value=17) as work:
+                self.assertEqual(RUNNER.start(), expected)
+                self.assertEqual((preflight.call_count, work.call_count), (1, 0) if expected == 11 else (0, 1))
+
+    def test_client_start_with_an_invalid_mode_finishes_with_issue_token_and_hint(self):
+        for requested in (None, "PREFLIGHT", "unknown"):
+            env = {}
+            if requested is not None:
+                env.update(SKEIN_MONITOR_MODE=requested, SKEIN_ISSUE="sk-37", SKEIN_TOKEN_FILE="/fixture/token")
+            with self.subTest(requested=requested), \
+                    mock.patch.object(RUNNER, "LOADER_MODE", "client"), \
+                    mock.patch.object(RUNNER, "_stopping", False), \
+                    mock.patch.object(RUNNER, "os", mock.Mock(environ=env)), \
+                    mock.patch.object(RUNNER, "finish", return_value=23) as finish, \
+                    mock.patch.object(RUNNER, "run_preflight") as preflight, \
+                    mock.patch.object(RUNNER, "run") as work:
+                self.assertEqual(RUNNER.start(), 23)
+                preflight.assert_not_called()
+                work.assert_not_called()
+            (outcome, issue, token), kwargs = finish.call_args
+            self.assertEqual(kwargs, {})
+            self.assertEqual(outcome.reason, "config_invalid")
+            self.assertEqual(issue, env.get("SKEIN_ISSUE", ""))
+            if requested is not None:
+                self.assertEqual(token, "/fixture/token")
+            for hint in ("SKEIN_MONITOR_MODE", "preflight", "run"):
+                self.assertIn(hint, outcome.detail)
+
+    def test_invalid_mode_identifies_the_environment_variable(self):
+        with mock.patch.object(RUNNER, "LOADER_MODE", "client"):
+            with self.assertRaises(RUNNER.ConfigInvalid) as failure:
+                RUNNER.monitor_mode({"SKEIN_MONITOR_MODE": "unknown"})
+        self.assertEqual(failure.exception.variable, "SKEIN_MONITOR_MODE")
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX journal")
+class WorkingStartFailureTest(unittest.TestCase):
+    def test_an_incomplete_takeover_journals_a_redacted_failure_in_its_own_state(self):
+        with tempfile.TemporaryDirectory(prefix="skein-start-failed-") as root:
+            held = RUNNER.WorkingStart()
+            held.env = {"HOME": root, "XDG_STATE_HOME": os.path.join(root, "state")}
+            held.token_file = os.path.join(root, "token")
+            held.token = "skm_" + "F" * 43
+            held.issue = ISSUE + " " + held.token
+            held.doc = {"record": "streamer"}
+            request = object()
+            held.takeover = request
+            with mock.patch.object(RUNNER, "_stopping", False), \
+                    mock.patch.object(RUNNER, "load_registry", return_value=REG), \
+                    mock.patch.object(RUNNER, "monitor_secrets", wraps=RUNNER.monitor_secrets) as secrets, \
+                    mock.patch.object(RUNNER, "withdraw_takeover") as withdraw:
+                held.failed(RUNNER.Stop("config_invalid"))
+            secrets.assert_called_once_with(held.token, held.env, REG, "streamer")
+            withdraw.assert_called_once_with(held.token_file, request)
+            self.assertIsNone(held.takeover)
+            path = RUNNER.journal_path(held.token_file, held.env)
+            with open(path, encoding="utf-8") as fh:
+                (line,) = [json.loads(text) for text in fh]
+            self.assertEqual((line["event"], line["reason"]), ("takeover_incomplete", "config_invalid"))
+            self.assertEqual(line["issue"], ISSUE + " [redacted]")
+
+    def test_a_runner_does_not_wait_to_retake_a_lock_held_by_its_successor(self):
+        held = RUNNER.WorkingStart()
+        held.token_file = "/fixture/token"
+        env = {"HOME": "/fixture"}
+        platform = mock.Mock()
+        platform.acquire_runner_lock.side_effect = RUNNER.LockBusy(held.token_file)
+        with mock.patch.object(RUNNER, "current_platform", return_value=platform):
+            self.assertFalse(held.retake(env))
+        platform.acquire_runner_lock.assert_called_once_with(held.token_file, 0, env)
+        self.assertIsNone(held.lock)
+
+    def test_foreground_keeps_the_issue_and_state_directory_through_start_and_stop(self):
+        with tempfile.TemporaryDirectory(prefix="skein-foreground-") as root:
+            token_file = os.path.join(root, "token")
+            env = {"HOME": root, "XDG_STATE_HOME": os.path.join(root, "foreground-state")}
+            doc = {"preflightId": 7, "method": "exit-on-event", "record": "exiter"}
+            held = mock.Mock(token="skm_" + "S" * 43, doc=doc, full=False, lock=object(),
+                             line={"event": "monitor_started", "preflightId": 7})
+            with mock.patch.dict(os.environ, HOME=root, XDG_STATE_HOME=os.path.join(root, "other-state")), \
+                    mock.patch.object(RUNNER, "_stopping", False), \
+                    mock.patch.object(RUNNER, "Executor"), mock.patch.object(RUNNER, "DETACHED_CALLS"), \
+                    mock.patch.object(RUNNER, "write_stdout"), \
+                    mock.patch.object(RUNNER, "cycle_stop_lines", wraps=RUNNER.cycle_stop_lines) as stop_lines, \
+                    mock.patch.object(RUNNER, "finish_client", return_value=23) as finish:
+                stopped = RUNNER.Stop("token_expired")
+                with mock.patch.object(RUNNER, "run_stream_loop", side_effect=stopped) as stream:
+                    self.assertEqual(RUNNER._run_foreground(held, token_file, ISSUE, env, {}, doc), 23)
+
+            (_, _, _, issue, _, token, used_doc, output), options = stream.call_args
+            self.assertEqual((issue, token, used_doc, options), (ISSUE, token_file, doc, {"env": env}))
+            self.assertEqual(output.issue, ISSUE)
+            self.assertEqual(output.journal.path, RUNNER.journal_path(token_file, env))
+            stop_lines.assert_called_once_with(ISSUE, 7)
+            held.started.assert_called_once_with(output.journal)
+            held.failed.assert_called_once_with(stopped, output.journal)
+            finish.assert_called_once_with(stopped, ISSUE, token_file, write=output.stop_line, preflight=7)
+
+    def test_foreground_refusal_before_start_has_no_journal_and_keeps_the_issue(self):
+        held = mock.Mock(lock=None, doc=None)
+        held.begin.side_effect = RUNNER.ConfigInvalid("fixture", "choose a usable setting")
+        token_file = "/fixture/token"
+        with mock.patch.object(RUNNER, "_stopping", False), \
+                mock.patch.object(RUNNER, "Executor"), mock.patch.object(RUNNER, "DETACHED_CALLS"), \
+                mock.patch.object(RUNNER, "finish", return_value=23) as finish:
+            self.assertEqual(RUNNER._run_foreground(held, token_file, ISSUE, {}, {}, {}), 23)
+        (outcome, issue, token), _ = finish.call_args
+        self.assertEqual((outcome.reason, issue, token), ("config_invalid", ISSUE, token_file))
+        self.assertIn("fixture", outcome.detail)
+        held.started.assert_not_called()
+        held.failed.assert_called_once_with(outcome, None)
+
+    def test_a_misconfigured_client_with_no_environment_has_empty_stop_context(self):
+        with mock.patch.dict(os.environ, {}, clear=True), \
+                mock.patch.object(RUNNER, "_stopping", False), \
+                mock.patch.object(RUNNER, "unowned_lock", return_value=None), \
+                mock.patch.object(RUNNER, "finish", return_value=23) as finish:
+            self.assertEqual(RUNNER.run_client(), 23)
+        (outcome, issue, token_file), _ = finish.call_args
+        self.assertEqual((outcome.reason, issue, token_file), ("misconfigured", "", ""))
+
+
 def wait_until(pred, sec=30):
     deadline = time.monotonic() + sec
     while time.monotonic() < deadline:
@@ -416,7 +547,7 @@ class AnnouncedTest(unittest.TestCase):
             code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
         self.assertEqual((code, lines[-1]["reason"]), (0, "delivered"))
         self.assertEqual(set(lines[0]), FULL_KEYS)
-        self.assertTrue(err.getvalue().strip())
+        self.assertIn(result_path, err.getvalue())
         code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
         self.assertEqual(code, 0)
         self.assertEqual(set(lines[0]), FULL_KEYS)
@@ -433,6 +564,19 @@ class StaleResultTest(unittest.TestCase):
         self.assertEqual(box.server.requests, [], "polled before the result was checked")
         self.assertEqual(box.journal_lines(), [], "the journal got lines of a refused start")
         self.assertTrue(os.path.exists(box.token), "the token was not kept")
+
+    def test_a_windows_journal_refusal_names_the_state_directory_setting(self):
+        parent = r"C:\Users\fixture\AppData\Local"
+        path = parent + r"\skein-monitor"
+        refusal = RUNNER.DirectoryCreateRefusal(path, OSError(5, "fixture access denied"), parent)
+        unavailable = RUNNER.JournalUnavailable(refusal.reason, refusal.path, refusal)
+        with mock.patch.object(RUNNER, "actual_platform", return_value="windows"), \
+                mock.patch.object(RUNNER, "probe_journal_dir", side_effect=unavailable):
+            with self.assertRaises(RUNNER.ConfigInvalid) as config:
+                RUNNER.require_journal_dir({})
+        self.assertEqual(config.exception.variable, path)
+        self.assertIn("fixture access denied", config.exception.detail)
+        self.assertRegex(config.exception.detail, r"(?i)\bLOCALAPPDATA\b")
 
     @harness.subprocess_runner
     def test_a_result_replaced_before_the_child_holds_the_lock(self):
@@ -462,7 +606,7 @@ class StaleResultTest(unittest.TestCase):
                 mock.patch.object(os, "makedirs", side_effect=deny_journal):
             code, lines = box.start(pre["preflightId"])
         self.assert_refused_without_poll(box, code, lines, directory)
-        self.assertIn("XDG_STATE_HOME", lines[0]["action"])
+        self.assertRegex(lines[0]["action"], r"\bXDG_STATE_HOME\b")
         self.assertFalse(box.lock_busy())
 
     def test_every_case_of_the_table_is_refused_before_a_poll(self):
@@ -492,6 +636,7 @@ class StaleResultTest(unittest.TestCase):
         def old_python(box, pre):
             with mock.patch.object(sys, "version_info", (3, 5)):
                 code, lines = box.start(pre["preflightId"])
+            self.assertRegex(lines[0]["action"], r"\bpython3\b")
             self.assertIn("3.6", lines[0]["action"])
             return code, lines
 
@@ -643,6 +788,15 @@ class ForegroundStopLineTest(unittest.TestCase):
         (text,) = box.text_lines
         self.assertLessEqual(len(text), 300)
 
+    def test_a_missing_token_path_does_not_limit_the_stop_to_an_unrelated_result(self):
+        box = Box(self)
+        unrelated = {"method": "stream", "limits": {"line": {"max": 80, "unit": "chars"}}}
+        with mock.patch.object(RUNNER, "load_preflight", return_value=unrelated):
+            code, lines = box.start(1, SKEIN_CLIENT="streamer", SKEIN_TOKEN_FILE=None)
+        one_stop(self, code, lines, "misconfigured", 1)
+        self.assertIn("server address", lines[0]["action"])
+        self.assertIn("token file path", lines[0]["action"])
+
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX flock")
 class ForegroundStartTest(unittest.TestCase):
@@ -662,6 +816,56 @@ class ForegroundStartTest(unittest.TestCase):
                 raise RUNNER.StopSignal()
             return real(*args, **kwargs)
         return mock.patch.object(RUNNER, "poll_once", poll)
+
+    def signal_during_error_reporting(self):
+        log = RUNNER.log_stderr
+
+        def report(text):
+            RUNNER._on_signal(signal.SIGTERM, None)
+            log(text)
+
+        return mock.patch.object(RUNNER, "log_stderr", report)
+
+    def test_the_foreground_poll_uses_the_configured_endpoint_and_token(self):
+        box = Box(self)
+        extra = {"SKEIN_CLIENT": "streamer", "SKEIN_EXCLUDE_SESSION": None}
+        pre = box.preflight(**extra)
+        with open(box.token) as stream:
+            token = stream.read()
+        requests = []
+
+        def expire(_executor, url, key):
+            requests.append((url, key == token))
+            return {"status": 401}
+
+        with mock.patch.object(RUNNER.Executor, "request", expire):
+            code, lines = box.start(pre["preflightId"], **extra)
+        self.assertEqual(code, 0)
+        stopped = lines[-1]
+        self.assertEqual((stopped["event"], stopped["reason"], stopped["status"]), ("closed", "token_expired", 401))
+        self.assertIn('id="%s"' % ISSUE, stopped["action"])
+        self.assertFalse(os.path.exists(box.token))
+        self.assertEqual(requests, [(box.server.url() + "/agent/v1/notifications/poll?limit=50", True)])
+
+    def test_the_foreground_stream_redacts_its_token_from_event_data(self):
+        page = event_page(1)
+        box = Box(self, lambda handler, _: handler.send_json(200, page))
+        pre = box.preflight(SKEIN_CLIENT="streamer")
+        with open(box.token) as stream:
+            token = stream.read().strip()
+        self.assertTrue(token)
+        page["notifications"][0]["bodyPreview"] = "before " + token + " after"
+
+        with self.stop_on_poll(2):
+            code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
+
+        self.assertEqual(code, 0)
+        (event,) = [line for line in lines if line["event"] == "notification"]
+        preview = event["notification"]["bodyPreview"]
+        self.assertIn("before ", preview)
+        self.assertIn(" after", preview)
+        self.assertNotIn(token, preview)
+        self.assertNotIn(token, json.dumps(box.journal_lines()))
 
     def test_a_stream_result_runs_in_the_foreground_within_its_limits(self):
         def long_preview(handler, qs):
@@ -759,12 +963,15 @@ class ForegroundStartTest(unittest.TestCase):
         box = Box(self)
         pre = box.preflight(SKEIN_CLIENT="streamer")
         with mock.patch.object(RUNNER, "poll_once", side_effect=RuntimeError("poll fault")), \
+                mock.patch.object(RUNNER, "_stopping", False), \
+                self.signal_during_error_reporting(), \
                 mock.patch("sys.stderr", io.StringIO()) as err:
             code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="streamer")
         self.assertEqual(lines[0]["event"], "monitor_started")
         one_stop(self, code, lines[1:], "internal_error", 1)
+        self.assertIn(ISSUE, lines[-1]["action"])
         self.assertRegex(lines[-1]["action"], r"\b%d\b" % pre["preflightId"])
-        self.assertTrue(err.getvalue().strip())
+        self.assertIn("poll fault", err.getvalue())
         self.assertFalse(box.lock_busy())
         self.assertTrue(os.path.exists(box.token))
 
@@ -779,8 +986,11 @@ class ForegroundStartTest(unittest.TestCase):
         mark.assert_not_called()
         self.assertEqual(lines[0]["reason"], "token_expired")
         self.assertEqual(lines[0]["status"], 401)
-        (started,) = [line for line in box.journal_lines() if line["event"] == "monitor_started"]
+        journal = box.journal_lines()
+        (started,) = [line for line in journal if line["event"] == "monitor_started"]
+        (closed,) = [line for line in journal if line["event"] == "closed"]
         self.assertEqual(started["preflightId"], pre["preflightId"])
+        self.assertEqual((closed["reason"], closed["status"]), ("token_expired", 401))
 
     def test_a_refusal_during_the_early_start_produces_one_stop(self):
         for failure, reason, exit_code in ((RUNNER.StopSignal(), "stopped", 0),
@@ -789,6 +999,8 @@ class ForegroundStartTest(unittest.TestCase):
                 box = Box(self)
                 pre = box.preflight(SKEIN_CLIENT="exiter")
                 with mock.patch.object(RUNNER, "probe_journal_dir", side_effect=failure), \
+                        mock.patch.object(RUNNER, "_stopping", False), \
+                        self.signal_during_error_reporting(), \
                         mock.patch("sys.stderr", io.StringIO()) as err:
                     code, lines = box.start(pre["preflightId"], SKEIN_CLIENT="exiter")
                 one_stop(self, code, lines, reason, exit_code)
@@ -797,6 +1009,19 @@ class ForegroundStartTest(unittest.TestCase):
                 self.assertEqual(box.pids, [])
                 self.assertTrue(os.path.exists(box.token))
                 self.assertFalse(box.lock_busy())
+
+    def test_a_start_reports_the_refused_runner_lock_and_its_cause(self):
+        box = Box(self)
+        preflight = box.preflight(SKEIN_CLIENT="streamer")
+        path = os.path.join(box.root, "runner.lock")
+        refusal = RUNNER.PlatformRefusal("foreign_owner", path)
+        with mock.patch.object(RUNNER, "take_runner_lock", side_effect=refusal):
+            code, lines = box.start(preflight["preflightId"], SKEIN_CLIENT="streamer")
+        one_stop(self, code, lines, "config_invalid", 1)
+        self.assertIn(path, lines[0]["action"])
+        self.assertIn("foreign_owner", lines[0]["action"])
+        self.assertEqual(box.server.requests, [])
+        self.assertTrue(os.path.exists(box.token))
 
     def test_the_holder_checks_the_result_again(self):
         box = Box(self)

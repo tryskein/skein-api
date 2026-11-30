@@ -25,6 +25,7 @@ Standard library of Python 3.6 only.
 import io
 import json
 import os
+import re
 import sys
 import unittest
 from unittest import mock
@@ -53,7 +54,7 @@ def cycle(box, executor, output, method, exclusion=""):
     with mock.patch.object(RUNNER.time, "sleep", lambda s: None):
         try:
             RUNNER.run_stream_loop(executor, "http://poll.test", "skm_x", ISSUE, exclusion, box.token, doc,
-                                   output)
+                                   output, env=box.env)
         except RUNNER.Stop as stop:
             RUNNER.finish(stop, ISSUE, box.token, write=output.stop_line)
             return stop
@@ -83,6 +84,10 @@ class BudgetTest(unittest.TestCase):
         self.assertEqual(len(printed_ids(box)), FULL * BUDGET_PAGES)
         summaries = [l for l in box.journal_lines() if l.get("summary") == "read_limited"]
         self.assertEqual(len(summaries), 1)
+        self.assertEqual(summaries[0]["pages"], BUDGET_PAGES)
+        action = RUNNER.summary_text(stop.detail)
+        self.assertIn("skein_show", action)
+        self.assertEqual(re.findall(r"\d+", action), ["0", "0", "0", "0"])
 
     def test_an_answer_at_the_same_cursor_spends_nothing(self):
         box = ms.Box(self)
@@ -108,7 +113,7 @@ class BudgetTest(unittest.TestCase):
                                             full_page(52, 3, size=3), full_page(900, 4)])
                 stop = cycle(box, executor, box.output(None, "stream"), "stream")
                 self.assertEqual(stop.reason, "root_closed")
-                self.assertFalse(stop.detail["readLimited"])
+                self.assertIs(stop.detail["readLimited"], False)
                 self.assertEqual(len(executor.urls), 3)
                 self.assertEqual(printed_ids(box), list(range(1, 55)))
 
@@ -130,6 +135,20 @@ class BudgetTest(unittest.TestCase):
         stop = cycle(box, executor, box.output(limits, "stream"), "stream")
         self.assertEqual(stop.reason, "root_closed")
         self.assertEqual(stop.detail["doesNotFit"], 1)
+
+    def test_the_summary_keeps_each_delivery_outcome_in_its_own_count(self):
+        box = ms.Box(self)
+        close = RUNNER.RootClosed(box.token)
+        close.tally(["unknown", "does-not-fit"])
+        close.received(None, [], True)
+        close.tally(["refused-before-send", "unknown", "unknown",
+                     "input-without-receipt", "input-without-receipt", "input-without-receipt",
+                     "does-not-fit", "does-not-fit", "unfit", "unfit", "queued", "own-echo"])
+
+        summary = close.summary()
+        self.assertEqual(summary, {"undelivered": 1, "unknown": 2, "inputWithoutReceipt": 3,
+                                   "doesNotFit": 4, "readLimited": False})
+        self.assertEqual(re.findall(r"\d+", RUNNER.summary_text(summary)), ["1", "2", "3", "4"])
 
     def test_the_budget_survives_a_rearm(self):
         box = ms.Box(self)
@@ -223,6 +242,76 @@ class ExitOnEventTest(unittest.TestCase):
 class KeptRestTest(unittest.TestCase):
     """Row #67 (OST-2-5)."""
 
+    def test_a_journal_failure_during_access_loss_defers_the_remaining_outcomes(self):
+        for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
+            with self.subTest(status=status):
+                box = ms.Box(self)
+                page = ms.page([5, 6, 7], 7, root_closed=True)
+                for event in page["notifications"]:
+                    event["bodyPreview"] = "preview before access was lost"
+                events = [None, {"id": None}] + page["notifications"]
+                RUNNER.save_remainder(box.token, None, events, page["cursor"], True)
+                write_delivery = box.journal.delivery
+
+                def deliver(notification, *args, **kwargs):
+                    if notification["id"] == 6:
+                        raise RUNNER.JournalUnavailable("write_failed", box.journal.path)
+                    return write_delivery(notification, *args, **kwargs)
+
+                with mock.patch.object(box.journal, "delivery", side_effect=deliver):
+                    stop = cycle(box, ms.FakeExecutor([status]), box.output(None, "exit-on-event"), "exit-on-event")
+                self.assertEqual(stop.reason, reason)
+                self.assertEqual(outcome_lines(box), [(5, "access-lost")])
+                self.assertFalse(os.path.exists(box.token))
+
+                RUNNER.ledger_tails_at_start(box.env)
+                lines = box.journal_lines()
+                lost = [line for line in lines if line.get("event") == "delivery"]
+                self.assertEqual([(line["notificationId"], line["status"]) for line in lost],
+                                 [(5, "access-lost"), (6, "access-lost"), (7, "access-lost")])
+                for line in lost:
+                    self.assertEqual(line["reason"], reason)
+                    self.assertEqual(line["method"], "exit-on-event")
+                    for field in ("channel", "addressee", "channelAnswer"):
+                        self.assertIsNone(line[field])
+                    self.assertNotIn("bodyPreview", line)
+                summary, = [line for line in lines if line.get("summary") == "stopped_journal_unavailable"]
+                self.assertEqual(summary["event"], "summary")
+                self.assertTrue(summary.get("lineId"))
+                self.assertEqual((summary["reason"], summary["events"]), (reason, 2))
+
+    def test_access_loss_with_a_writable_journal_needs_no_deferred_summary(self):
+        box = ms.Box(self)
+        page = ms.page([5, 6], 6, root_closed=True)
+        RUNNER.save_remainder(box.token, None, page["notifications"], page["cursor"], True)
+        stop = cycle(box, ms.FakeExecutor([403]), box.output(None, "exit-on-event"), "exit-on-event")
+        self.assertEqual(stop.reason, "visibility_lost")
+        RUNNER.ledger_tails_at_start(box.env)
+        self.assertEqual(outcome_lines(box), [(5, "access-lost"), (6, "access-lost")])
+        self.assertFalse(any(line.get("summary") == "stopped_journal_unavailable" for line in box.journal_lines()))
+
+    def test_a_kept_full_page_at_a_saved_cursor_is_followed_by_the_next_page(self):
+        box = ms.Box(self)
+        saved = ms.page([], 7)["cursor"]
+        RUNNER.save_cursor(box.token, saved)
+        page = full_page(100, 149, root_closed=True)
+        limits = {"batch": {"max": 30, "unit": "lines"}}
+
+        first = cycle(box, ms.FakeExecutor([page]), box.output(limits, "exit-on-event"), "exit-on-event")
+        self.assertEqual(first.reason, "delivered")
+        self.assertEqual(RUNNER.load_cursor(box.token), saved)
+
+        second = cycle(box, ms.FakeExecutor([ms.page([], 149)]),
+                       box.output(limits, "exit-on-event"), "exit-on-event")
+        self.assertEqual(second.reason, "delivered")
+        self.assertEqual(RUNNER.load_cursor(box.token), page["cursor"])
+
+        executor = ms.FakeExecutor([ms.page([150], 150)])
+        last = cycle(box, executor, box.output(limits, "exit-on-event"), "exit-on-event")
+        self.assertEqual(last.reason, "root_closed")
+        self.assertIn("since_id=149&", executor.urls[0])
+        self.assertEqual(printed_ids(box), list(range(100, 151)))
+
     def test_a_rest_after_delivered_gets_the_changed_exclusion_and_spends_no_page(self):
         box = ms.Box(self)
         notes = full_page(1, 1, root_closed=True)
@@ -263,7 +352,7 @@ class WithoutClientTest(unittest.TestCase):
 
     def test_the_old_runner_stops_after_the_first_page(self):
         box = ms.Box(self)
-        executor = ms.FakeExecutor([full_page(1, 1, root_closed=True), full_page(900, 2)])
+        executor = ms.FakeExecutor([full_page(1, 1, root_closed=True), full_page(900, 2)], strict=True)
         out = io.StringIO()
         with mock.patch.object(RUNNER.time, "sleep", lambda s: None), mock.patch.object(sys, "stdout", out):
             with self.assertRaises(RUNNER.Stop) as caught:

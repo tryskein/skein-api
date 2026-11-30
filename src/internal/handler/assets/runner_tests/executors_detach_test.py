@@ -166,9 +166,9 @@ class DetachedCallTest(unittest.TestCase):
         self.release()
         self.assertTrue(self.wait_for(self.mark + ".done"), "the detached program was killed")
 
-    def detached(self, mode, calls, key="channel"):
+    def detached(self, mode, calls, key="channel", wait_sec=0.2):
         spec_argv = [sys.executable, self.script, mode]
-        return RUNNER.run_detached(spec_argv, self.env, b"event text", 0.2, key=key, calls=calls)
+        return RUNNER.run_detached(spec_argv, self.env, b"event text", wait_sec, key=key, calls=calls)
 
     def pids(self):
         self.assertTrue(self.wait_for(self.mark + ".pids"))
@@ -314,7 +314,7 @@ class DetachedCallTest(unittest.TestCase):
         # the channel once the kill works.
         with self.failing_kill(), mock.patch.object(RUNNER, "_DETACHED_WATCH_STEP_SEC", 0.02):
             calls = self.calls(lambda: 0.0)
-            early = self.detached("orphan", calls)
+            early = self.detached("orphan", calls, wait_sec=30)
             self.assertEqual(early.exit_code, 0)
             self.assertEqual(RUNNER.classify_result(ROWS, early), ("unknown", {"treeKill": FAILURE}))
             program, child = self.pids()
@@ -325,7 +325,7 @@ class DetachedCallTest(unittest.TestCase):
             self.kill_works = True
             self.assertTrue(wait_until(lambda: calls.running() == []), "the watcher did not kill the tree again")
             self.assertTrue(gone(child), "the tree outlived its kill")
-            self.assertEqual(self.detached("ok", calls).exit_code, 0)
+            self.assertEqual(self.detached("ok", calls, wait_sec=30).exit_code, 0)
 
     def test_a_closing_monitor_keeps_a_tree_it_could_not_kill(self):
         with self.failing_kill():
@@ -406,7 +406,7 @@ class DetachedCallTest(unittest.TestCase):
             # Its watcher reaps it.
             self.assertTrue(wait_until(lambda: calls.running() == []), "the ended program was not reaped")
         # The channel takes a call again.
-        self.assertFalse(self.detached("ok", calls).still_running)
+        self.assertFalse(self.detached("ok", calls, wait_sec=30).still_running)
 
 
 def wait_until(pred):
@@ -484,6 +484,23 @@ class StillRunningSignTest(unittest.TestCase):
     def test_a_table_without_the_row_leaves_a_call_still_running_unknown(self):
         rows = [r for r in ROWS if "stillRunning" not in r["match"]]
         self.assertEqual(RUNNER.classify(rows, still_running=True), ("unknown", {"stillRunning": True}))
+
+class DetachedCallLifecycleTest(unittest.TestCase):
+    def test_a_busy_channel_refuses_with_a_reason(self):
+        calls = RUNNER.DetachedCalls(clock=lambda: 0)
+        calls.reserve("channel")
+        with self.assertRaises(RUNNER.ExecutorRefusal) as refused:
+            calls.reserve("channel")
+        self.assertIsInstance(refused.exception.reason, str)
+        self.assertTrue(refused.exception.reason)
+
+    def test_the_monitor_cannot_leave_a_call_running_after_close(self):
+        calls = RUNNER.DetachedCalls(clock=lambda: 0)
+        calls.reserve("channel")
+        calls.close()
+        with mock.patch.object(calls, "_watch_call") as watch:
+            self.assertFalse(calls.leave("channel", 10))
+        watch.assert_not_called()
 
 
 if __name__ == "__main__":

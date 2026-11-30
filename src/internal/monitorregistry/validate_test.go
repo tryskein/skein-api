@@ -100,11 +100,47 @@ func requireViolation(t *testing.T, err error, rule Rule, path string) *Validati
 	return violations[0]
 }
 
+func requireReportedRule(t *testing.T, err error, rule Rule, path string) {
+	t.Helper()
+	var violations ValidationErrors
+	if !errors.As(err, &violations) || !slices.ContainsFunc(violations, func(v *ValidationError) bool {
+		return v.Rule == rule && v.Path == path
+	}) {
+		t.Fatalf("got %v, want %s at %s", err, rule, path)
+	}
+}
+
 // TestValidate_FixtureIsValid makes the rule cases below meaningful: the
 // document they start from passes.
 func TestValidate_FixtureIsValid(t *testing.T) {
 	if err := validRegistry().Validate(); err != nil {
 		t.Fatalf("fixture registry is invalid: %v", err)
+	}
+}
+
+func TestValidate_AcceptsOneAtThePositiveLimitsAndTimeoutBoundaries(t *testing.T) {
+	r := validRegistry()
+	channel := &r.Channels[0]
+	channel.Limits = &Limits{
+		Rate:   &Rate{Burst: 1, IntervalSec: 1},
+		Window: &Window{LengthMs: 1, Lines: 1, Budget: 1, RefillSec: 1},
+	}
+	channel.Executor.TimeoutSec = 1
+	channel.Idle = Idle{Type: IdleArgv, Argv: []string{"alpha"}, TimeoutSec: 1}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("positive limits and timeouts of one were refused: %v", err)
+	}
+}
+
+func TestValidate_AcceptsAnAbsoluteQualifierPath(t *testing.T) {
+	r := validRegistry()
+	r.Channels[0].Address = &AddressSpec{
+		Env:            "ALPHA_THREAD",
+		Qualifiers:     []string{"ALPHA_HOME"},
+		QualifierPaths: map[string]string{"ALPHA_HOME": t.TempDir()},
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("absolute qualifier path was refused: %v", err)
 	}
 }
 
@@ -135,6 +171,7 @@ func TestValidate_RejectsEachRule(t *testing.T) {
 		{"agent without source", func(r *Registry) { r.Agents[0].Source = "" }, RuleMissingSource},
 		{"probe without source", func(r *Registry) { r.Channels[0].Probes[0].Source = " " }, RuleMissingSource},
 		{"channel without about", func(r *Registry) { r.Channels[1].About = "" }, RuleMissingAbout},
+		{"channel without source", func(r *Registry) { r.Channels[1].Source = " " }, RuleMissingSource},
 		{"blind channel outside step 7", func(r *Registry) { r.Channels[2].Step = StepTerminal }, RuleBlindStep},
 		{"engine map to a missing record", func(r *Registry) { r.ZavodEngines["beta-engine"] = "beta" }, RuleUnknownEngineTarget},
 		{"unknown schema version", func(r *Registry) { r.SchemaVersion = 2 }, RuleSchemaVersion},
@@ -153,12 +190,15 @@ func TestValidate_RejectsEachRule(t *testing.T) {
 			r.Channels[1].Outcomes[0].Match.HTTPStatus = intp(200)
 		}, RuleInvalid},
 		{"exit code in the table of an http channel", func(r *Registry) {
-			r.Channels[1].Executor = Executor{Type: ExecutorHTTP, TimeoutSec: 30,
-				HTTP: &HTTPRequest{Method: "POST", URL: "{env:HOST_URL}", BodyField: "text"}}
+			httpHost(r)
+			r.Channels[1].Outcomes[0].Match.ExitCode = intp(0)
 		}, RuleInvalid},
 		{"Windows shell outside the closed set", func(r *Registry) { r.Agents[0].WindowsShell = "gitbash" }, RuleInvalid},
 		{"records on a method of an agent", func(r *Registry) {
 			r.Agents[0].Methods[1].Conditions.Records = []string{"alpha"}
+		}, RuleInvalid},
+		{"excluded records on a method of an agent", func(r *Registry) {
+			r.Agents[0].Methods[1].Conditions.RecordsAbsent = []string{"alpha"}
 		}, RuleInvalid},
 		{"records and recordsAbsent together", func(r *Registry) {
 			r.Channels[1].Detect.Records = []string{"alpha"}
@@ -170,6 +210,10 @@ func TestValidate_RejectsEachRule(t *testing.T) {
 		{"stderr phrase in the table of an http channel", func(r *Registry) {
 			httpHost(r)
 			r.Channels[1].Outcomes[0].Match.StderrContains = strp("busy")
+		}, RuleInvalid},
+		{"empty stderr in the table of an http channel", func(r *Registry) {
+			httpHost(r)
+			r.Channels[1].Outcomes[0].Match.StderrEmpty = boolp(true)
 		}, RuleInvalid},
 		{"stderr phrase of two lines", func(r *Registry) {
 			r.Channels[1].Outcomes[1].Match.StderrContains = strp("nothing\nwas sent")
@@ -456,7 +500,11 @@ func TestValidate_RejectsEachRule(t *testing.T) {
 			r.Channels[0].Outcomes[0].Shorten = true
 		}, RuleInvalid},
 		{"empty text note", func(r *Registry) { r.Channels[1].TextNotes = []string{" "} }, RuleInvalid},
+		{"multiline text note", func(r *Registry) { r.Channels[1].TextNotes = []string{"first\nsecond"} }, RuleInvalid},
 		{"address read from a variable of a bad name", func(r *Registry) {
+			r.Channels[0].Address = &AddressSpec{Env: "ALPHA THREAD"}
+		}, RuleInvalid},
+		{"address qualifier with a bad variable name", func(r *Registry) {
 			r.Channels[0].Address = &AddressSpec{Env: "ALPHA_THREAD", Qualifiers: []string{"ALPHA HOME"}}
 		}, RuleInvalid},
 		{"root process variable outside the qualifiers", func(r *Registry) {
@@ -547,9 +595,8 @@ func TestValidate_RejectsEachRule(t *testing.T) {
 				Keeps: map[string][]string{"alpha": {"poll"}}}
 		}, RuleUnknownMethod},
 		{"stderr JSON in the table of an http channel", func(r *Registry) {
-			r.Channels[1].Executor = Executor{Type: ExecutorHTTP, TimeoutSec: 30,
-				HTTP: &HTTPRequest{Method: "POST", URL: "{env:HOST_URL}", BodyField: "text"}}
-			r.Channels[1].Outcomes = []OutcomeRow{{Match: Match{HTTPStatus: intp(200), StderrJSON: map[string]string{"error.code": "x"}}, Outcome: OutcomeQueued}}
+			httpHost(r)
+			r.Channels[1].Outcomes[0].Match.StderrJSON = map[string]string{"error.code": "BUSY"}
 		}, RuleInvalid},
 		{"two rows of one stderr code", func(r *Registry) {
 			r.Channels[1].Outcomes = append(r.Channels[1].Outcomes,
@@ -606,10 +653,26 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"invalid engine id pointing at a known record", func(r *Registry) {
 			r.ZavodEngines = map[string]string{"Upper": "alpha"}
 		}, RuleInvalid, "zavodEngines.Upper"},
+		{"an agent id outside the id form", func(r *Registry) {
+			r.Agents[0].ID = "Upper"
+			r.ZavodEngines = nil
+		}, RuleBadID, "agents[0].id"},
 		{"agent without a process sign", func(r *Registry) { r.Agents[0].Process = ProcessSign{} }, RuleInvalid, "agents[0].process"},
+		{"an agent executable given as a path", func(r *Registry) {
+			r.Agents[0].Process.Executables = []string{"bin/alpha"}
+		}, RuleInvalid, "agents[0].process.executables[0]"},
+		{"an agent argument basename given as a path", func(r *Registry) {
+			r.Agents[0].Process.ArgvBaseNames = []string{"app/alpha.js"}
+		}, RuleInvalid, "agents[0].process.argvBaseNames[0]"},
 		{"empty argument after a valid process sign", func(r *Registry) {
 			r.Agents[0].Process.Argv = []string{"--quiet", " "}
 		}, RuleInvalid, "agents[0].process.argv[1]"},
+		{"an agent with a blank warning", func(r *Registry) {
+			r.Agents[0].Warnings = []string{" "}
+		}, RuleInvalid, "agents[0].warnings[0]"},
+		{"an agent method with a blank instruction", func(r *Registry) {
+			r.Agents[0].Methods[0].Instruction = " "
+		}, RuleInvalid, "agents[0].methods[0].instruction"},
 		{"delivery to a missing channel", func(r *Registry) { r.Agents[0].Methods[1].Channel = "missing" }, RuleInvalid, "agents[0].methods[1].channel"},
 		{"delivery to a host channel", func(r *Registry) { r.Agents[0].Methods[1].Channel = "host" }, RuleInvalid, "agents[0].methods[1].channel"},
 		{"process path with an empty element", func(r *Registry) {
@@ -617,6 +680,9 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		}, RuleInvalid, "agents[0].process.scripts[0].pathTail"},
 		{"variable fold without a comparison", func(r *Registry) {
 			r.Channels[0].Detect.Env[0] = EnvCondition{Name: "ALPHA_THREAD", Fold: FoldStripLower}
+		}, RuleInvalid, "channels[0].detect.env[0].fold"},
+		{"variable fold with only an empty comparison", func(r *Registry) {
+			r.Channels[0].Detect.Env[0] = EnvCondition{Name: "ALPHA_THREAD", Equals: strp(""), Fold: FoldStripLower}
 		}, RuleInvalid, "channels[0].detect.env[0].fold"},
 		{"a negative launch option inside an alternative", func(r *Registry) {
 			r.Agents[0].Methods[0].Conditions.AnyOf = []Conditions{
@@ -630,6 +696,11 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"setting path with an invalid home variable", func(r *Registry) {
 			r.Agents[0].Methods[0].Conditions.Settings = []SettingCondition{{Path: "{env:9HOME}/settings.json", Format: SettingJSON, Key: "x", Equals: json.RawMessage(`true`)}}
 		}, RuleInvalid, "agents[0].methods[0].conditions.settings[0].path"},
+		{"a setting without a key", func(r *Registry) {
+			r.Agents[0].Methods[0].Conditions.Settings = []SettingCondition{
+				{Path: "~/.alpha/settings.json", Format: SettingJSON, Key: " ", Equals: json.RawMessage(`true`)},
+			}
+		}, RuleInvalid, "agents[0].methods[0].conditions.settings[0].key"},
 		{"a zero line limit", func(r *Registry) {
 			r.Channels[0].Limits = &Limits{Line: &Limit{Max: 0, Unit: "chars"}}
 		}, RuleInvalid, "channels[0].limits.line.max"},
@@ -658,6 +729,34 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"a binary with a partial variable", func(r *Registry) {
 			r.Channels[0].Binaries[PlatformLinux] = []string{"{env:BIN}/alpha"}
 		}, RuleInvalid, "channels[0].binaries.linux[0]"},
+		{"a binary with a literal prefix before its variable", func(r *Registry) {
+			r.Channels[0].Binaries[PlatformLinux] = []string{"alpha-{env:BIN}"}
+		}, RuleInvalid, "channels[0].binaries.linux[0]"},
+		{"a channel with a blank warning", func(r *Registry) {
+			r.Channels[1].Warnings = []string{" "}
+		}, RuleInvalid, "channels[1].warnings[0]"},
+		{"a launcher with an invalid script sign", func(r *Registry) {
+			c := &r.Channels[1]
+			c.Address = &AddressSpec{Env: "HOST_ID"}
+			c.Launcher = &Launcher{Process: ProcessSign{Scripts: []ScriptSign{
+				{Interpreters: []string{"node"}, PathTail: "app//host.js"},
+			}}}
+		}, RuleInvalid, "channels[1].launcher.process.scripts[0].pathTail"},
+		{"a launcher executable given as a path", func(r *Registry) {
+			c := &r.Channels[1]
+			c.Address = &AddressSpec{Env: "HOST_ID"}
+			c.Launcher = &Launcher{Process: ProcessSign{Executables: []string{"app/host"}}}
+		}, RuleInvalid, "channels[1].launcher.process.executables[0]"},
+		{"a launcher argument basename given as a path", func(r *Registry) {
+			c := &r.Channels[1]
+			c.Address = &AddressSpec{Env: "HOST_ID"}
+			c.Launcher = &Launcher{Process: ProcessSign{ArgvBaseNames: []string{"app/host.js"}}}
+		}, RuleInvalid, "channels[1].launcher.process.argvBaseNames[0]"},
+		{"a blank launcher argument after a valid argument", func(r *Registry) {
+			c := &r.Channels[1]
+			c.Address = &AddressSpec{Env: "HOST_ID"}
+			c.Launcher = &Launcher{Process: ProcessSign{Argv: []string{"host.js", " "}}}
+		}, RuleInvalid, "channels[1].launcher.process.argv[1]"},
 		{"an argv executor with no timeout", func(r *Registry) { r.Channels[0].Executor.TimeoutSec = 0 }, RuleInvalid, "channels[0].executor.timeoutSec"},
 		{"an HTTP request mixed into an argv executor", func(r *Registry) {
 			r.Channels[0].Executor.HTTP = &HTTPRequest{}
@@ -673,6 +772,12 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"a variable as the argv program", func(r *Registry) {
 			r.Channels[0].Executor.Argv[0] = "{env:PROGRAM}"
 		}, RuleInvalid, "channels[0].executor.argv[0]"},
+		{"a blank argv program", func(r *Registry) {
+			r.Channels[0].Executor.Argv[0] = " "
+		}, RuleInvalid, "channels[0].executor.argv[0]"},
+		{"an invalid argv placeholder after a valid argument", func(r *Registry) {
+			r.Channels[0].Executor.Argv = []string{"alpha", "queue", "{env:ALPHA THREAD}"}
+		}, RuleInvalid, "channels[0].executor.argv[2]"},
 		{"a variable as a pane probe program", func(r *Registry) {
 			r.Channels[2].PanePID.Argv[0] = "{env:PROGRAM}"
 		}, RuleInvalid, "channels[2].panePid.argv[0]"},
@@ -680,13 +785,22 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 			r.Channels[2].PanePID.Argv[0] = " "
 		}, RuleInvalid, "channels[2].panePid.argv[0]"},
 		{"a pane probe without arguments", func(r *Registry) { r.Channels[2].PanePID.Argv = nil }, RuleInvalid, "channels[2].panePid.argv"},
+		{"an invalid pane probe placeholder after a valid argument", func(r *Registry) {
+			r.Channels[2].PanePID.Argv = []string{"mux", "pid", "{env:BAD PANE}"}
+		}, RuleInvalid, "channels[2].panePid.argv[2]"},
+		{"an empty argument in a pane probe", func(r *Registry) {
+			r.Channels[2].PanePID.Argv = []string{"mux", "pid", ""}
+		}, RuleInvalid, "channels[2].panePid.argv[2]"},
 		{"an unknown idle mode", func(r *Registry) { r.Channels[0].Idle.Type = "until-ready" }, RuleInvalid, "channels[0].idle.type"},
 		{"an idle command without a positive timeout", func(r *Registry) {
 			r.Channels[0].Idle = Idle{Type: IdleArgv, Argv: []string{"alpha", "status"}}
 		}, RuleInvalid, "channels[0].idle.timeoutSec"},
 		{"a command in a builtin idle check", func(r *Registry) {
-			r.Channels[1].Idle.Argv = []string{"host", "status"}
+			r.Channels[1].Idle.Argv = []string{"host"}
 		}, RuleInvalid, "channels[1].idle.argv"},
+		{"an idle command with an event text", func(r *Registry) {
+			r.Channels[0].Idle = Idle{Type: IdleArgv, Argv: []string{"alpha", "{text}"}, TimeoutSec: 1}
+		}, RuleProbeFeedsText, "channels[0].idle.argv[1]"},
 		{"a command in a directory probe", func(r *Registry) {
 			r.Channels[0].Probes[0].Argv = []string{"alpha"}
 		}, RuleInvalid, "channels[0].probes[0].argv"},
@@ -700,6 +814,15 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 			r.Channels[0].Probes[0].Paths = []string{"{env:HOME}/{env:DIR}"}
 			r.Channels[0].Probes[0].Path = ""
 		}, RuleInvalid, "channels[0].probes[0].paths[0]"},
+		{"a probe path with a home prefix alone", func(r *Registry) {
+			r.Channels[0].Probes[0].Path = "~/"
+		}, RuleInvalid, "channels[0].probes[0].path"},
+		{"a probe path with an invalid variable", func(r *Registry) {
+			r.Channels[0].Probes[0].Path = "{env:BAD NAME}/queue"
+		}, RuleInvalid, "channels[0].probes[0].path"},
+		{"a probe path with an unfinished variable", func(r *Registry) {
+			r.Channels[0].Probes[0].Path = "{env:ALPHA_HOME/queue"
+		}, RuleInvalid, "channels[0].probes[0].path"},
 		{"an argv probe without results", func(r *Registry) { r.Channels[2].Probes[0].Results = nil }, RuleInvalid, "channels[2].probes[0].results"},
 		{"a path in an argv probe", func(r *Registry) {
 			r.Channels[2].Probes[0].Path = "/opt/pane.sock"
@@ -713,6 +836,20 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"an unknown result of an argv probe", func(r *Registry) {
 			r.Channels[2].Probes[0].Results[0].Result = "running"
 		}, RuleUnknownOutcome, "channels[2].probes[0].results[0].result"},
+		{"an HTTP status on an argv probe", func(r *Registry) {
+			r.Channels[2].Probes[0].Results[0].Match = Match{HTTPStatus: intp(200)}
+		}, RuleInvalid, "channels[2].probes[0].results[0].match.httpStatus"},
+		{"a command on a TCP reachability probe", func(r *Registry) {
+			r.Channels[0].Probes[0] = Probe{Type: ProbeTCPReach, Source: "fixture",
+				Address: "localhost:8080", Argv: []string{"helper"}}
+		}, RuleProbeSends, "channels[0].probes[0].argv"},
+		{"a single path on a TCP reachability probe", func(r *Registry) {
+			r.Channels[0].Probes[0] = Probe{Type: ProbeTCPReach, Source: "fixture",
+				Address: "localhost:8080", Path: "/run/service.sock"}
+		}, RuleInvalid, "channels[0].probes[0].path"},
+		{"an invalid variable for a TCP reachability probe", func(r *Registry) {
+			r.Channels[0].Probes[0] = Probe{Type: ProbeTCPReach, Source: "fixture", Address: "{env:INVALID NAME}"}
+		}, RuleInvalid, "channels[0].probes[0].address"},
 		{"an unknown addressee process check", func(r *Registry) {
 			r.Channels[0].Addressee.Process = "busy"
 		}, RuleInvalid, "channels[0].addressee.process"},
@@ -725,6 +862,18 @@ func TestValidate_RejectsMalformedRecords(t *testing.T) {
 		{"an addressee command without results", func(r *Registry) {
 			r.Channels[1].Addressee.Command = &AddresseeCommand{Argv: []string{"host", "check"}}
 		}, RuleInvalid, "channels[1].addressee.command.results"},
+		{"an invalid argument in an addressee command", func(r *Registry) {
+			r.Channels[1].Addressee.Command = &AddresseeCommand{
+				Argv:    []string{"host", "check", "{env:INVALID NAME}"},
+				Results: []AddresseeResultRow{{Match: Match{ExitCode: intp(0)}, Result: AddresseeSame}},
+			}
+		}, RuleInvalid, "channels[1].addressee.command.argv[2]"},
+		{"an addressee result without a criterion", func(r *Registry) {
+			r.Channels[1].Addressee.Command = &AddresseeCommand{
+				Argv:    []string{"host", "check"},
+				Results: []AddresseeResultRow{{Result: AddresseeSame}},
+			}
+		}, RuleAmbiguousSign, "channels[1].addressee.command.results[0].match"},
 		{"root boot id outside the address qualifiers", func(r *Registry) {
 			c := &r.Channels[1]
 			c.Address = &AddressSpec{Env: "HOST_ID", Qualifiers: []string{"ROOT_PID", "ROOT_START"}}
@@ -761,6 +910,34 @@ func TestValidate_ReportsConflictingBlindChannelFields(t *testing.T) {
 	}
 }
 
+func TestValidate_ReportsTextInEveryArgumentOfAConnectOnlyProbe(t *testing.T) {
+	r := validRegistry()
+	r.Channels[0].Probes[0] = Probe{
+		Type:    ProbeTCPReach,
+		Source:  "fixture",
+		Address: "localhost:8080",
+		Argv:    []string{"helper", "{text}", "{textFile}"},
+	}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleProbeSends, "channels[0].probes[0].argv")
+	requireReportedRule(t, err, RuleProbeFeedsText, "channels[0].probes[0].argv[1]")
+	requireReportedRule(t, err, RuleProbeFeedsText, "channels[0].probes[0].argv[2]")
+}
+
+func TestValidate_ReportsInvalidRootVariableNames(t *testing.T) {
+	r := validRegistry()
+	c := &r.Channels[1]
+	c.Address = &AddressSpec{
+		Env:        "HOST_ID",
+		Qualifiers: []string{"BAD PID", "ROOT_START", "ROOT_BOOT"},
+		RootPIDEnv: "BAD PID",
+	}
+	c.Addressee.RootLife = &RootLife{PIDEnv: "BAD PID", StartEnv: "ROOT_START", BootIDEnv: "ROOT_BOOT"}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleInvalid, "channels[1].address.rootPidEnv")
+	requireReportedRule(t, err, RuleInvalid, "channels[1].addressee.rootLife.pidEnv")
+}
+
 func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
 	cases := []struct {
 		name   string
@@ -774,6 +951,12 @@ func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
 		{"empty name for a fixed field", func(c *Channel) {
 			c.Executor.HTTP.BodyFixed = map[string]string{"": "value"}
 		}, RuleInvalid, "executor.http.bodyFixed"},
+		{"missing request text field", func(c *Channel) {
+			c.Executor.HTTP.BodyField = ""
+		}, RuleInvalid, "executor.http.bodyField"},
+		{"missing endpoint URL field", func(c *Channel) {
+			c.Executor.HTTP.EndpointFile.URLField = ""
+		}, RuleInvalid, "executor.http.endpointFile.urlField"},
 		{"bad second endpoint path", func(c *Channel) {
 			c.Executor.HTTP.EndpointFile.Paths[1] = "~/{env:HOST_DIR}/service.json"
 		}, RuleInvalid, "executor.http.endpointFile.paths[1]"},
@@ -790,12 +973,24 @@ func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
 		{"unknown result of a GET probe", func(c *Channel) {
 			c.Probes[0].Results[0].Result = "queued"
 		}, RuleUnknownOutcome, "probes[0].results[0].result"},
+		{"GET probe result without a criterion", func(c *Channel) {
+			c.Probes[0].Results[0].Match = Match{}
+		}, RuleAmbiguousSign, "probes[0].results[0].match"},
+		{"GET probe result with an exit code", func(c *Channel) {
+			c.Probes[0].Results[0].Match = Match{ExitCode: intp(0)}
+		}, RuleInvalid, "probes[0].results[0].match.exitCode"},
 		{"GET probe ignores the endpoint file", func(c *Channel) {
 			c.Probes[0].URL = "https://api.example.com/ready"
+		}, RuleInvalid, "probes[0].url"},
+		{"GET probe gives the endpoint path without its base", func(c *Channel) {
+			c.Probes[0].URL = "/ready"
 		}, RuleInvalid, "probes[0].url"},
 		{"GET check ignores the endpoint file", func(c *Channel) {
 			c.Addressee.Command.HTTPGet = "https://api.example.com/ready"
 		}, RuleInvalid, "addressee.command.httpGet"},
+		{"one argument in a GET check", func(c *Channel) {
+			c.Addressee.Command.Argv = []string{"host"}
+		}, RuleInvalid, "addressee.command"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -810,6 +1005,22 @@ func TestValidate_RejectsMalformedHTTPChannel(t *testing.T) {
 		httpHost(r)
 		r.Channels[1].Executor.HTTP = nil
 		requireViolation(t, r.Validate(), RuleInvalid, "channels[1].executor.http")
+	})
+	t.Run("GET probe when the request is missing", func(t *testing.T) {
+		r := validRegistry()
+		endpointChannel(r)
+		channel := &r.Channels[1]
+		channel.Executor.HTTP = nil
+		channel.Addressee.Command = nil
+		var violations ValidationErrors
+		if err := r.Validate(); !errors.As(err, &violations) || len(violations) != 2 {
+			t.Fatalf("expected invalid request and GET probe, got %v", err)
+		}
+		for _, path := range []string{"channels[1].executor.http", "channels[1].probes[0].url"} {
+			if !slices.ContainsFunc(violations, func(v *ValidationError) bool { return v.Rule == RuleInvalid && v.Path == path }) {
+				t.Fatalf("expected invalid field %s, got %v", path, violations)
+			}
+		}
 	})
 }
 
@@ -848,6 +1059,8 @@ func TestLoad(t *testing.T) {
 			{"invalid object field", `{"agents":[{}, {"id":}]}`},
 			{"invalid scalar", `{"schemaVersion":truth}`},
 			{"wrong scalar type", `{"schemaVersion":"1"}`},
+			{"array in a scalar field", `{"schemaVersion":[1]}`},
+			{"object in a scalar field", `{"schemaVersion":{"value":1}}`},
 			{"trailing document", `{} {}`},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
@@ -862,6 +1075,10 @@ func TestLoad(t *testing.T) {
 	t.Run("case and repeated keys", func(t *testing.T) {
 		r := validRegistry()
 		httpHost(r)
+		r.Agents[0].Methods[0].Conditions.Settings = []SettingCondition{{
+			Path: "~/.alpha/settings.json", Format: SettingJSON, Key: "delivery",
+			Equals: json.RawMessage(`{"mode":"queue","Mode":"literal"}`),
+		}}
 		doc, err := json.Marshal(r)
 		if err != nil {
 			t.Fatal(err)
@@ -875,6 +1092,8 @@ func TestLoad(t *testing.T) {
 			{"repeated top-level key", `"schemaVersion":1`, `"schemaVersion":1,"schemaVersion":1`, "$.schemaVersion"},
 			{"repeated key in a schema object", `"method":"POST"`, `"method":"POST","method":"POST"`, "$.channels[1].executor.http.method"},
 			{"repeated key of a map", `"alpha-engine":"alpha"`, `"alpha-engine":"alpha","alpha-engine":"alpha"`, "$.zavodEngines.alpha-engine"},
+			{"repeated key in a raw setting value", `"mode":"queue"`, `"mode":"queue","mode":"stream"`,
+				"$.agents[0].methods[0].conditions.settings[0].equals.mode"},
 		} {
 			t.Run(tc.name, func(t *testing.T) {
 				if count := strings.Count(valid, tc.before); count != 1 {
@@ -984,15 +1203,20 @@ func TestValidate_EnvPatternSubset(t *testing.T) {
 		`(alpha|beta).+?`,
 		`[\[\]\-\^\\]{2,10}?`,
 		`[a-z]{1000}`,
+		`(?:a+b?|c[ab]{9})`,
 		`r{3,}?`,
 		`\-{1,2}`,
 		`x [ ~]~\]\}`,
 	}
 	refused := []string{
 		`\d+`, "^abc$", `a\z`, "[[:alpha:]]+", "a{,3}", "(?i)abc", "[a&&b]", "a{2", "(ab", "x{1001}", "é",
-		"a\x00z", `ab\`, `ab)`, `[]ab]`, `[^]ab]`, `[a-z`, "[a\x00z]", `[\d]`, `[a~~z]`,
-		`a{00001}`, `a{zero}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`,
+		"a\x00z", `ab\`, `ab)`, `[]ab]`, `[^]ab]`, `[`, `[a-z`, "[a\x00z]", `[\d]`, `[a~~z]`,
+		`a{00001}`, `a{zero}`, `a{.}`, `a{2,x}`, `a{3,1001}`, `a{3,2}`, `a{2}(?i:b)`,
+		`ab{2`, `ab{zero}`,
 		`a|+b`, `a({2})`, `a+{2}`, `a{2}+`, `[z-a]`,
+		`[[]`, `[a||z]`, `[a--z]`,
+		`a)b(c`, `a[a||z]`, `[]a[b]`, `[^]a[b]`,
+		`a|{01}`, `(?:{01})`, `a({01})`, `a+{01}`, `a{2}{01}`,
 		"x\x1fy", "x\x7fy", "[x\x1f]", "[x\x7f]", `a]`, `a}`,
 	}
 	for _, p := range accepted {
@@ -1007,6 +1231,25 @@ func TestValidate_EnvPatternSubset(t *testing.T) {
 			r := validRegistry()
 			r.Channels[0].Detect.Env[0].Pattern = p
 			requireViolation(t, r.Validate(), RuleInvalid, "channels[0].detect.env[0].pattern")
+		})
+	}
+}
+
+func TestValidate_EnvPatternRejectsZeroPaddedRepeatCounts(t *testing.T) {
+	for _, pattern := range []string{`x{01}`, `x{00,}`, `x{01,2}`, `x{0,02}`} {
+		t.Run(pattern, func(t *testing.T) {
+			r := validRegistry()
+			r.Channels[0].Detect.Env[0].Pattern = pattern
+			requireViolation(t, r.Validate(), RuleInvalid, "channels[0].detect.env[0].pattern")
+		})
+	}
+	for _, pattern := range []string{`x{0}`, `x{0,}`, `x{0,2}`} {
+		t.Run(pattern, func(t *testing.T) {
+			r := validRegistry()
+			r.Channels[0].Detect.Env[0].Pattern = pattern
+			if err := r.Validate(); err != nil {
+				t.Fatalf("pattern %q with a zero count was refused: %v", pattern, err)
+			}
 		})
 	}
 }
@@ -1306,6 +1549,12 @@ func TestValidate_AcceptsTheOpenCodeReadings(t *testing.T) {
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a correct record with the OpenCode readings was refused: %v", err)
 	}
+	channel := &r.Channels[1]
+	channel.Executor.HTTP.URL = "{endpoint}"
+	channel.Probes[0].URL = "{endpoint}"
+	if err := r.Validate(); err != nil {
+		t.Fatalf("the endpoint's base alone was refused: %v", err)
+	}
 }
 
 // TestValidate_AcceptsAPrefixedVariable — a selector of a literal prefix and
@@ -1378,9 +1627,15 @@ func httpHost(r *Registry) {
 // of variables, no programs) passes, and so does a literal URL of a local
 // test server.
 func TestValidate_AcceptsAnHTTPChannel(t *testing.T) {
-	for _, url := range []string{"{env:HOST_URL}/v0/sessions/{env:HOST_ID}/messages",
+	for _, url := range []string{
+		"{env:HOST_URL}",
+		"{env:HOST_URL}/v0/sessions/{env:HOST_ID}/messages",
+		"{env:HOST_URL}/accounts/{env:ACCOUNT}/sessions/{env:HOST_ID}/messages",
 		"https://api.example.com/v0/sessions/{env:HOST_ID}/messages",
-		"http://127.0.0.1:8080/sessions/{env:HOST_ID}", "http://localhost/sessions/{env:HOST_ID}"} {
+		"https://api.example.com:65535/v0/sessions/{env:HOST_ID}/messages",
+		"http://127.0.0.1:8080/sessions/{env:HOST_ID}",
+		"http://localhost/sessions/{env:HOST_ID}",
+	} {
 		r := validRegistry()
 		httpHost(r)
 		r.Channels[1].Executor.HTTP.URL = url
@@ -1390,11 +1645,45 @@ func TestValidate_AcceptsAnHTTPChannel(t *testing.T) {
 	}
 }
 
+func TestValidate_HTTPGetProbeChecksTheRequestURL(t *testing.T) {
+	tests := []struct {
+		name    string
+		http    bool
+		url     string
+		invalid bool
+	}{
+		{"literal URL of the HTTP channel", true, "https://api.example.com/ready", false},
+		{"malformed path in a GET URL", true, "https://api.example.com/ready/%zz", true},
+		{"GET needs an HTTP channel", false, "https://api.example.com/ready", true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			r := validRegistry()
+			if tc.http {
+				httpHost(r)
+			}
+			channel := &r.Channels[1]
+			channel.ProbeUndefined = false
+			channel.Probes = []Probe{{
+				Type: ProbeHTTPGet, Source: "fixture", URL: tc.url,
+				Results: []ProbeResultRow{{Match: Match{HTTPStatus: intp(200)}, Result: ProbeAvailable}},
+			}}
+			err := r.Validate()
+			if tc.invalid {
+				requireViolation(t, err, RuleInvalid, "channels[1].probes[0].url")
+			} else if err != nil {
+				t.Fatalf("a valid probe URL was refused: %v", err)
+			}
+		})
+	}
+}
+
 // TestValidate_AcceptsRecordsAndStderrPhrases — two channels of one
 // environment split by the agent record (records, recordsAbsent), and rows
 // told apart by a literal phrase on stderr, pass.
 func TestValidate_AcceptsRecordsAndStderrPhrases(t *testing.T) {
 	r := validRegistry()
+	r.Channels[1].Detect = Conditions{Programs: []string{"host"}}
 	r.Channels[1].Detect.Records = []string{"alpha"}
 	r.Channels[0].Detect.RecordsAbsent = []string{"alpha"}
 	r.Channels[0].Outcomes = append(r.Channels[0].Outcomes,
@@ -1438,6 +1727,27 @@ func TestValidate_AnEmptyStderrIsApartFromAStderrJSON(t *testing.T) {
 			Outcome: OutcomeRefused})
 	if err := r.Validate(); err != nil {
 		t.Fatalf("rows apart by an empty stderr were refused: %v", err)
+	}
+}
+
+func TestValidate_AcceptsNonemptyStderrWithAnOutputCriterion(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		match Match
+	}{
+		{"JSON", Match{StderrJSON: map[string]string{"error.code": "BUSY"}}},
+		{"phrase", Match{StderrContains: strp("session busy")}},
+		{"line prefix", Match{StderrLinePrefix: strp("status: ")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := validRegistry()
+			tc.match.ExitCode = intp(3)
+			tc.match.StderrEmpty = boolp(false)
+			r.Channels[0].Outcomes[1].Match = tc.match
+			if err := r.Validate(); err != nil {
+				t.Fatalf("nonempty stderr with an output criterion was refused: %v", err)
+			}
+		})
 	}
 }
 
@@ -1515,6 +1825,13 @@ func TestValidate_AcceptsABlindTwoStepChannel(t *testing.T) {
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a submit with a literal text on stdin was refused: %v", err)
 	}
+	c.Submit.Executor.Argv = append(c.Submit.Executor.Argv, "{text}")
+	c.Submit.Executor.Feed = FeedArg
+	if err := r.Validate(); err != nil {
+		t.Fatalf("a submit with a literal text argument was refused: %v", err)
+	}
+	c.Submit.Outcomes[0].Match = Match{}
+	requireViolation(t, r.Validate(), RuleAmbiguousSign, "channels[2].submit.outcomes[0].match")
 }
 
 // TestValidate_RejectsABlindCallOutOfItsPlace — the calls of a blind
@@ -1526,6 +1843,8 @@ func TestValidate_RejectsABlindCallOutOfItsPlace(t *testing.T) {
 		mutate func(r *Registry)
 	}{
 		{"a multiplexer mark on a host", func(r *Registry) { r.Channels[1].Multiplexer = true }},
+		{"a stage on a host", func(r *Registry) { r.Channels[1].Stage = blindTwoStep(validRegistry()).Stage }},
+		{"an unstage on a host", func(r *Registry) { r.Channels[1].Unstage = blindTwoStep(validRegistry()).Unstage }},
 		{"a submit on a host", func(r *Registry) { r.Channels[1].Submit = blindTwoStep(validRegistry()).Submit }},
 		{"{delivery} in a host's call", func(r *Registry) {
 			r.Channels[1].Executor.Argv = []string{"host", "send", "{delivery}", "--file", "{textFile}"}
@@ -1534,6 +1853,9 @@ func TestValidate_RejectsABlindCallOutOfItsPlace(t *testing.T) {
 			blindTwoStep(r).Probes[0].Argv = []string{"mux", "list", "{delivery}"}
 		}},
 		{"an unstage without a stage", func(r *Registry) { blindTwoStep(r).Stage = nil }},
+		{"an unstage with an invalid placeholder", func(r *Registry) {
+			blindTwoStep(r).Unstage.Argv = []string{"mux", "drop", "{unknown}"}
+		}},
 		{"a stage with an insert that takes the text", func(r *Registry) {
 			blindTwoStep(r).Executor = Executor{Type: ExecutorArgv, Argv: []string{"mux", "paste", "{text}"}, Feed: FeedArg, TimeoutSec: 5}
 		}},
@@ -1547,12 +1869,28 @@ func TestValidate_RejectsABlindCallOutOfItsPlace(t *testing.T) {
 			blindTwoStep(r).Submit.Outcomes[0].Outcome = "entered"
 		}},
 		{"a submit without a table", func(r *Registry) { blindTwoStep(r).Submit.Outcomes = nil }},
+		{"a submit fed by a message file", func(r *Registry) {
+			submit := blindTwoStep(r).Submit
+			submit.Executor.Feed = FeedFile
+			submit.Executor.Argv = []string{"mux", "send", "{textFile}"}
+		}},
+		{"a submit that shortens the delivered text", func(r *Registry) {
+			blindTwoStep(r).Submit.Outcomes[0].Shorten = true
+		}},
+		{"a submit read by an HTTP status", func(r *Registry) {
+			blindTwoStep(r).Submit.Outcomes[0].Match = Match{HTTPStatus: intp(200)}
+		}},
+		{"a submit that compares an unrelated variable", func(r *Registry) {
+			blindTwoStep(r).Submit.Outcomes[0].Match.JSON = map[string]string{"pane": "{env:OTHER_PANE}"}
+		}},
 		{"a submit by an argument without its text", func(r *Registry) {
 			blindTwoStep(r).Submit.Executor = Executor{Type: ExecutorArgv, Argv: []string{"mux", "keys", "{text}"}, Feed: FeedArg, TimeoutSec: 5}
 		}},
 		{"a submit that is a request", func(r *Registry) {
-			blindTwoStep(r).Submit.Executor = Executor{Type: ExecutorHTTP, TimeoutSec: 5,
+			submit := blindTwoStep(r).Submit
+			submit.Executor = Executor{Type: ExecutorHTTP, TimeoutSec: 5,
 				HTTP: &HTTPRequest{Method: "POST", URL: "{env:PANE_URL}", BodyField: "text"}}
+			submit.Outcomes[0].Match = Match{HTTPStatus: intp(200)}
 		}},
 		{"a pane PID element shaped as an unknown placeholder", func(r *Registry) {
 			blindTwoStep(r).PanePID.Argv = []string{"mux", "show", "{pane_pid}"}
@@ -1625,6 +1963,9 @@ func TestValidate_RejectsAnEnvironmentOutOfShape(t *testing.T) {
 		{"an unknown message", func(e *Environment, _ *Registry) { e.HostMessage = "wakes" }, RuleInvalid},
 		{"no name", func(e *Environment, _ *Registry) { e.Name = "" }, RuleInvalid},
 		{"no source", func(e *Environment, _ *Registry) { e.Source = "" }, RuleMissingSource},
+		{"no description", func(e *Environment, _ *Registry) { e.About = "" }, RuleMissingAbout},
+		{"an invalid id", func(e *Environment, _ *Registry) { e.ID = "env x" }, RuleBadID},
+		{"an invalid variable name", func(e *Environment, _ *Registry) { e.Detect.Env[0].Name = "ENV X" }, RuleInvalid},
 		{"the id of a channel", func(e *Environment, _ *Registry) { e.ID = "host" }, RuleDuplicateID},
 		{"the id of another environment", func(_ *Environment, r *Registry) { withEnvironment(r) }, RuleDuplicateID},
 	}
@@ -1643,6 +1984,14 @@ func TestValidate_RejectsAnEnvironmentOutOfShape(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestValidate_EnvironmentDetectionRejectsAgentArguments(t *testing.T) {
+	r := validRegistry()
+	withEnvironment(r).Detect.AgentOptionsAbsent = []string{"--local"}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleInvalid, "environments[0].detect")
+	requireReportedRule(t, err, RuleInvalid, "environments[0].detect.agentOptionsAbsent")
 }
 
 // TestValidate_AVariableIsComparedOnlyByAChecks — a JSON criterion
@@ -1718,6 +2067,9 @@ func TestValidate_EachConditionCanMakeAnAlternativeNonempty(t *testing.T) {
 		{"negated environment variable", Conditions{EnvNot: []EnvCondition{{Name: "ALPHA_THREAD", Equals: strp("off")}}}},
 		{"absent environment variable", Conditions{EnvAbsent: []string{"ALPHA_THREAD"}}},
 		{"setting", Conditions{Settings: []SettingCondition{setting}}},
+		{"setting at an absolute path", Conditions{Settings: []SettingCondition{
+			{Path: "/etc/alpha/settings.json", Format: SettingJSON, Key: "enabled", Equals: json.RawMessage("true")},
+		}}},
 		{"negated setting", Conditions{SettingsNot: []SettingCondition{setting}}},
 		{"program", Conditions{Programs: []string{"alpha"}}},
 		{"platform", Conditions{Platform: PlatformPosix}},
@@ -1737,6 +2089,26 @@ func TestValidate_ConditionProgramsMustBeLiteralNames(t *testing.T) {
 	r := validRegistry()
 	r.Agents[0].Methods[0].Conditions.Programs = []string{"alpha", "dir/helper"}
 	requireViolation(t, r.Validate(), RuleInvalid, "agents[0].methods[0].conditions.programs[1]")
+}
+
+func TestValidate_RejectsConditionsOutsideAnAlternative(t *testing.T) {
+	base := Conditions{Env: []EnvCondition{{Name: "ALPHA_THREAD"}}}
+	for _, tc := range []struct {
+		name string
+		alt  Conditions
+	}{
+		{"nested alternatives", Conditions{AnyOf: []Conditions{base}}},
+		{"required record", Conditions{Records: []string{"alpha"}}},
+		{"excluded record", Conditions{RecordsAbsent: []string{"alpha"}}},
+		{"agent option", Conditions{AgentOptionsAbsent: []string{"--local"}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := validRegistry()
+			tc.alt.Env = base.Env
+			r.Agents[0].Methods[0].Conditions.AnyOf = []Conditions{base, tc.alt}
+			requireReportedRule(t, r.Validate(), RuleInvalid, "agents[0].methods[0].conditions.anyOf[1]")
+		})
+	}
 }
 
 // TestValidate_RejectsAURLOutOfItsRules — the authority is read by the
@@ -1762,8 +2134,11 @@ func TestValidate_RejectsAURLOutOfItsRules(t *testing.T) {
 		"https://api.example.com/v0/{env:HOST_ID}%2",
 		"{env:HOST_URL}/v0/%zz",
 		"https://{env:HOST_ID}.example.com/v0",
+		"https://node-{env:HOST_ID}.example.com/v0",
+		"//[::1{env:HOST_ID}]/v0",
 		"https://api.example.com/v0?session={env:HOST_ID}",
 		"https://api.example.com/v0#{env:HOST_ID}",
+		"{env:HOST_URL}/accounts/{env:ACCOUNT}/sessions/{env:HOST_ID}?format={env:FORMAT}",
 		"{env:HOST_URL}?{env:HOST_ID}",
 		"{env:HOST_URL}api",
 		"{env:HOST_URL}{env:HOST_ID}",
@@ -1775,6 +2150,32 @@ func TestValidate_RejectsAURLOutOfItsRules(t *testing.T) {
 			requireViolation(t, r.Validate(), RuleInvalid, "channels[1].executor.http.url")
 		})
 	}
+}
+
+func TestValidate_AcceptsEscapesBetweenURLVariables(t *testing.T) {
+	r := validRegistry()
+	httpHost(r)
+	r.Channels[1].Executor.HTTP.URL = "https://api.example.com/{env:ACCOUNT}/%2F{env:HOST_ID}"
+	if err := r.Validate(); err != nil {
+		t.Fatalf("a URL with an escape between placeholders was refused: %v", err)
+	}
+	r.Channels[1].Executor.HTTP.URL = "https://api.example.com" + strings.Repeat("/{env:PART}", 12)
+	if err := r.Validate(); err != nil {
+		t.Fatalf("a URL with multiple templated segments was refused: %v", err)
+	}
+}
+
+func TestValidate_HTTPGetNeedsAnHTTPExecutor(t *testing.T) {
+	r := validRegistry()
+	c := &r.Channels[0]
+	c.Executor.HTTP = &HTTPRequest{Method: "POST", URL: "https://api.example.com/send"}
+	c.Probes[0] = Probe{
+		Type: ProbeHTTPGet, Source: "fixture", URL: "https://api.example.com/ready",
+		Results: []ProbeResultRow{{Match: Match{HTTPStatus: intp(200)}, Result: ProbeAvailable}},
+	}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleInvalid, "channels[0].executor.http")
+	requireReportedRule(t, err, RuleInvalid, "channels[0].probes[0].url")
 }
 
 // TestValidate_APhraseInsideAnotherOverlapsIt — one stderr that holds a
@@ -1847,7 +2248,7 @@ func TestValidate_ATypedPath(t *testing.T) {
 func TestValidate_AKeyMayBeAnyPrintableText(t *testing.T) {
 	r := validRegistry()
 	r.Channels[1].Outcomes[0].Match.JSON = map[string]string{"result.agent name": "a", "result.сессия": "b",
-		"stages.\u00b2": "c"}
+		"stages.\u00b2": "c", "stages.0name": "d", "stages.10": "e", "stages.1": "f"}
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a path with printable Unicode keys was refused: %v", err)
 	}
@@ -1864,6 +2265,9 @@ func TestValidate_PhrasesThatRunOnOverlap(t *testing.T) {
 		{"session busy", "busy now", true},
 		{"busy now", "session busy", true},
 		{"not found", "found it", true},
+		{"beta", "apple", true},
+		{"session is busy now", "busy", true},
+		{"busy", "session is busy now", true},
 		{"busy", "gone", false},
 	} {
 		r := validRegistry()
@@ -1890,7 +2294,9 @@ func TestValidate_ATypeAndALiteralOnOnePath(t *testing.T) {
 		{"list", "{env:ALPHA_ID}", false},
 		{"boolean", "yes", false},
 		{"boolean", "false", true},
+		{"boolean", "{env:ALPHA_ID}", true},
 		{"number", "abc", false},
+		{"number", "{env:ALPHA_ID}", true},
 		{"number", " 3 ", false},
 		{"number", "-3.5e2", true},
 		{"string", "x", true},
@@ -1955,6 +2361,152 @@ func TestValidate_DistinguishesOutcomeRows(t *testing.T) {
 				if err := r.Validate(); err != nil {
 					t.Fatalf("rows match different answers: %v", err)
 				}
+			}
+		})
+	}
+}
+
+func TestValidate_RejectsOutcomeRowsThatCanMatchOneAnswer(t *testing.T) {
+	tests := []struct {
+		name string
+		a, b Match
+		http bool
+	}{
+		{"same exit code", Match{ExitCode: intp(0)}, Match{ExitCode: intp(0)}, false},
+		{"same HTTP status", Match{HTTPStatus: intp(202)}, Match{HTTPStatus: intp(202)}, true},
+		{"exit code and JSON", Match{ExitCode: intp(0)}, Match{JSON: map[string]string{"state": "sent"}}, false},
+		{"HTTP status and JSON", Match{HTTPStatus: intp(202)}, Match{JSON: map[string]string{"state": "sent"}}, true},
+		{"same JSON field and value", Match{JSON: map[string]string{"state": "sent"}},
+			Match{JSON: map[string]string{"state": "sent"}}, false},
+		{"empty stderr and exit code", Match{StderrEmpty: boolp(true)}, Match{ExitCode: intp(0)}, false},
+		{"both require empty stderr", Match{StderrEmpty: boolp(true)}, Match{StderrEmpty: boolp(true)}, false},
+		{"stderr JSON fields on separate paths", Match{StderrJSON: map[string]string{"report.state": "busy"}},
+			Match{StderrJSON: map[string]string{"report.retry": "true"}}, false},
+		{"same stderr JSON field and value", Match{StderrJSON: map[string]string{"state": "busy"}},
+			Match{StderrJSON: map[string]string{"state": "busy"}}, false},
+		{"overlapping JSON prefixes", Match{JSONPrefix: map[string]string{"state": "ready"}},
+			Match{JSONPrefix: map[string]string{"state": "ready:"}}, false},
+		{"JSON prefixes on separate paths", Match{JSONPrefix: map[string]string{"state": "ready"}},
+			Match{JSONPrefix: map[string]string{"detail": "queued"}}, false},
+		{"JSON prefix and type on separate paths", Match{JSONPrefix: map[string]string{"state": "ready"}},
+			Match{JSONType: map[string]string{"attempt": "number"}}, false},
+		{"JSON prefix and string on the same path", Match{JSONPrefix: map[string]string{"state": "ready"}},
+			Match{JSONType: map[string]string{"state": "string"}}, false},
+		{"JSON exclusion and value on separate paths", Match{JSONNot: map[string]string{"state": ""}},
+			Match{JSON: map[string]string{"detail": "queued"}}, false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, order := range [][2]Match{{tc.a, tc.b}, {tc.b, tc.a}} {
+				r := validRegistry()
+				if tc.http {
+					httpHost(r)
+				}
+				r.Channels[1].Outcomes = []OutcomeRow{
+					{Match: order[0], Outcome: OutcomeQueued},
+					{Match: order[1], Outcome: OutcomeRefused},
+				}
+				requireViolation(t, r.Validate(), RuleAmbiguousSign, "channels[1].outcomes[1].match")
+			}
+		})
+	}
+}
+
+func TestValidate_ReportsAnEmptyOutcomeRowAtItsOwnPath(t *testing.T) {
+	r := validRegistry()
+	r.Channels[1].Outcomes[0].Match = Match{}
+	requireViolation(t, r.Validate(), RuleAmbiguousSign, "channels[1].outcomes[0].match")
+}
+
+func TestValidate_ReportsAnInvalidOutcomeAfterAnEmptyRow(t *testing.T) {
+	r := validRegistry()
+	r.Channels[1].Outcomes[0].Match = Match{}
+	r.Channels[1].Outcomes[1].Match.JSON = map[string]string{"state..name": "ready"}
+	err := r.Validate()
+	requireReportedRule(t, err, RuleAmbiguousSign, "channels[1].outcomes[0].match")
+	requireReportedRule(t, err, RuleInvalid, "channels[1].outcomes[1].match.json")
+}
+
+func TestValidate_ReportsAnAmbiguousOutcomeOnceAtItsPath(t *testing.T) {
+	r := validRegistry()
+	row := OutcomeRow{Match: Match{ExitCode: intp(0)}, Outcome: OutcomeQueued}
+	r.Channels[0].Outcomes = []OutcomeRow{row, row, row}
+
+	err := r.Validate()
+	var violations ValidationErrors
+	if !errors.As(err, &violations) || len(violations) != 2 {
+		t.Fatalf("want two ambiguous outcome rows, got %v", err)
+	}
+	requireReportedRule(t, err, RuleAmbiguousSign, "channels[0].outcomes[1].match")
+	requireReportedRule(t, err, RuleAmbiguousSign, "channels[0].outcomes[2].match")
+}
+
+func TestValidate_ChecksAllOutcomePaths(t *testing.T) {
+	tests := []struct {
+		field string
+		match Match
+	}{
+		{"jsonNot", Match{JSONNot: map[string]string{"state..phase": "idle"}}},
+		{"jsonPrefix", Match{JSONPrefix: map[string]string{"state..phase": "idle:"}}},
+		{"jsonType", Match{JSONType: map[string]string{"state..phase": "string"}}},
+		{"stderrJson", Match{StderrJSON: map[string]string{"state..phase": "idle"}}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.field, func(t *testing.T) {
+			r := validRegistry()
+			tc.match.ExitCode = intp(1)
+			r.Channels[1].Outcomes[1].Match = tc.match
+			requireViolation(t, r.Validate(), RuleInvalid, "channels[1].outcomes[1].match."+tc.field)
+		})
+	}
+}
+
+func TestValidate_RejectsComparingAJSONContainerAsText(t *testing.T) {
+	for _, kind := range []string{"object", "list"} {
+		for _, tc := range []struct{ name, value string }{
+			{"literal", "ready"},
+			{"variable", "{env:PANE}"},
+		} {
+			t.Run(kind+"/"+tc.name, func(t *testing.T) {
+				r := validRegistry()
+				r.Channels[2].Probes[0].Results[0].Match = Match{
+					JSON:     map[string]string{"pane": tc.value},
+					JSONType: map[string]string{"pane": kind},
+				}
+				requireViolation(t, r.Validate(), RuleInvalid, "channels[2].probes[0].results[0].match.jsonType.pane")
+			})
+		}
+	}
+}
+
+func TestValidate_ChecksJSONExclusionsInProbeResults(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		match Match
+		valid bool
+	}{
+		{"invalid variable", Match{JSONNot: map[string]string{"state": "{env:BAD NAME}"}}, false},
+		{"equality and exclusion of the same value", Match{
+			JSON: map[string]string{"state": "ready"}, JSONNot: map[string]string{"state": "ready"},
+		}, false},
+		{"object and exclusion of a scalar", Match{
+			JSONType: map[string]string{"state": "object"}, JSONNot: map[string]string{"state": "ready"},
+		}, false},
+		{"list and exclusion of a scalar", Match{
+			JSONType: map[string]string{"state": "list"}, JSONNot: map[string]string{"state": "ready"},
+		}, false},
+		{"equality and exclusion of a different value", Match{
+			JSON: map[string]string{"state": "ready"}, JSONNot: map[string]string{"state": "stopped"},
+		}, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := validRegistry()
+			r.Channels[2].Probes[0].Results[0].Match = tc.match
+			err := r.Validate()
+			if !tc.valid {
+				requireViolation(t, err, RuleInvalid, "channels[2].probes[0].results[0].match.jsonNot.state")
+			} else if err != nil {
+				t.Fatalf("compatible equality and exclusion were refused: %v", err)
 			}
 		})
 	}
@@ -2072,6 +2624,7 @@ func TestValidate_APrefixedPath(t *testing.T) {
 	r := validRegistry()
 	r.Channels[1].Outcomes[0].Match.JSONPrefix = map[string]string{"messageId": "msg_"}
 	r.Channels[1].Outcomes[0].Match.JSONType = map[string]string{"messageId": "string"}
+	r.Channels[1].Outcomes[0].Match.JSON["messageId"] = "msg_52"
 	if err := r.Validate(); err != nil {
 		t.Fatalf("a prefixed string path was refused: %v", err)
 	}
@@ -2152,6 +2705,17 @@ func TestValidate_AnOutcomeRowComparesOnlyTheAddress(t *testing.T) {
 	r.Channels[1].Outcomes[0].Match.JSONNot = map[string]string{"session": "{env:HOST_ID}"}
 	if err := r.Validate(); err != nil {
 		t.Fatalf("an outcome row comparing the address in jsonNot was refused: %v", err)
+	}
+}
+
+func TestValidate_LiteralOutcomeValuesMayContainAPlaceholderFragment(t *testing.T) {
+	r := validRegistry()
+	r.Channels[1].Outcomes[0].Match.JSON = map[string]string{
+		"status":  "done}",
+		"receipt": "{env:HOST_ID",
+	}
+	if err := r.Validate(); err != nil {
+		t.Fatalf("literal outcome values were refused: %v", err)
 	}
 }
 

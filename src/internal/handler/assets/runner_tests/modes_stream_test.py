@@ -79,15 +79,20 @@ class Out(object):
 
 
 class FakeExecutor(object):
-    """Answers each poll with the next page; records the URLs."""
+    """Answers each poll with the next page and records its request."""
 
-    def __init__(self, answers):
+    def __init__(self, answers, strict=False):
         self.answers = list(answers)
+        self.strict = strict
         self.urls = []
+        self.tokens = []
 
     def request(self, url, token):
         self.urls.append(url)
+        self.tokens.append(token)
         if not self.answers:
+            if self.strict:
+                raise AssertionError("unexpected poll after the scripted answers")
             return {"status": 401}
         answer = self.answers.pop(0)
         if isinstance(answer, dict):
@@ -155,7 +160,7 @@ class LimitsTest(unittest.TestCase):
     def test_service_lines_keep_to_the_line_limit(self):
         box = Box(self)
         bare = {"event": "degraded", "cause": "poll_failing"}
-        line = dict(bare, preflightId=17, issue=ISSUE, action="Привет 😀")
+        line = dict(bare, preflightId=17, issue=ISSUE, action="Привет 😀", details="retry later")
         shortened = dict(line, action=SEE_JOURNAL)
         shapes = ((line, line["action"]), (shortened, SEE_JOURNAL), (bare, None))
         for shape, action in shapes:
@@ -172,6 +177,7 @@ class LimitsTest(unittest.TestCase):
                 self.assertEqual(emitted.get("action"), action)
                 self.assertEqual(emitted.get("preflightId"), shape.get("preflightId"))
                 self.assertEqual(emitted.get("issue"), shape.get("issue"))
+                self.assertEqual(emitted.get("details"), shape.get("details"))
         journal_size = len(box.journal_lines())
         too_small = size(json.dumps(bare, separators=(",", ":")), "bytes") - 1
         out = Out()
@@ -332,6 +338,38 @@ class JournalUnavailableTest(unittest.TestCase):
         events = [l["event"] for l in out.lines()]
         self.assertEqual(events, ["notification", "degraded"])
 
+    def test_a_failed_lifecycle_write_reports_the_outage_and_then_its_duration(self):
+        box = Box(self)
+        clock = FakeClock()
+        out = Out(clock)
+        output = box.output(None, "stream", clock=clock, out=out)
+        line = {"event": "degraded", "cause": "poll_failing", "issue": ISSUE, "lastStatus": 503}
+        failure = RUNNER.JournalUnavailable("write_failed", box.journal.path)
+        self.assertFalse(output.journal_down())
+        with mock.patch.object(box.journal, "lifecycle", side_effect=failure), \
+                mock.patch("sys.stderr", io.StringIO()) as errors:
+            output.lifecycle(line)
+            output.lifecycle(line)
+        self.assertTrue(output.journal_down())
+        self.assertEqual(errors.getvalue().count("write_failed"), 1)
+        (outage,) = [row for row in out.lines() if row.get("cause") == "journal_unavailable"]
+        self.assertEqual((outage["event"], outage["issue"]), ("degraded", ISSUE))
+        self.assertIn(ISSUE, outage["action"])
+        self.assertIn("preflight", outage["action"].lower())
+
+        clock.sleep(13.5)
+        output.lifecycle(line)
+
+        self.assertFalse(output.journal_down())
+        (recovered,) = [row for row in out.lines() if row["event"] == "recovered"]
+        self.assertEqual(recovered, {"event": "recovered", "cause": "journal_unavailable",
+                                     "issue": ISSUE, "failedForSec": 13})
+        original, recovery = box.journal_lines()
+        for key, value in line.items():
+            self.assertEqual(original[key], value)
+        for key, value in recovered.items():
+            self.assertEqual(recovery[key], value)
+
 
 class StateUnavailableTest(unittest.TestCase):
     """Review finding C2 of wave 6: a state that cannot be written holds the
@@ -383,6 +421,59 @@ class StateUnavailableTest(unittest.TestCase):
             stop, _ = box.cycle(executor, box.output(None, "exit-on-event", out=out), "exit-on-event")
         self.assertEqual(stop.reason, "visibility_lost")
         self.assertNotIn("delivered", [l.get("reason") for l in out.lines()])
+
+    def test_an_access_refusal_during_the_hold_stops_without_a_second_poll(self):
+        for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
+            with self.subTest(status=status):
+                save = mock.Mock(side_effect=OSError("state unavailable"))
+                output = mock.Mock()
+                report_lost = mock.Mock()
+                poll = mock.Mock(side_effect=[(status, None, None), AssertionError("polled after access was lost")])
+                with mock.patch.object(RUNNER, "poll_once", poll), mock.patch.object(RUNNER.time, "sleep"):
+                    with self.assertRaises(RUNNER.Stop) as stopped:
+                        RUNNER._save_or_hold(save, "token-file", (), output, None, "https://poll.test",
+                                             "skm_test", None, "", ISSUE, on_access_lost=report_lost)
+                self.assertEqual((stopped.exception.status, stopped.exception.reason), (status, reason))
+                self.assertTrue(stopped.exception.delete_token)
+                self.assertEqual(poll.call_count, 1)
+                report_lost.assert_called_once_with(reason)
+
+
+class LimitedStopWriterTest(unittest.TestCase):
+    def test_an_early_stop_uses_the_stream_line_budget(self):
+        required = {"event": "paused", "reason": "stopped"}
+        line = dict(required, action="проверь журнал " * 20)
+        max_bytes = size(RUNNER.lifecycle_line(required), "bytes")
+        for method in (RUNNER.METHOD_STREAM, RUNNER.METHOD_EXIT_ON_EVENT):
+            with self.subTest(method=method):
+                limits = {"line": {"max": max_bytes, "unit": "bytes"}}
+                writer = RUNNER.limited_write({"method": method, "limits": limits})
+                output = Out()
+                with mock.patch.object(RUNNER.sys, "stdout", output):
+                    writer(line)
+                self.assertEqual(output.lines(), [required])
+                self.assertEqual(size(output.writes[0][1].rstrip("\n"), "bytes"), max_bytes)
+
+        tiny = {"line": {"max": max_bytes - 1, "unit": "bytes"}}
+        writer = RUNNER.limited_write({"method": RUNNER.METHOD_STREAM, "limits": tiny})
+        output = Out()
+        with mock.patch.object(RUNNER.sys, "stdout", output):
+            writer(line)
+        self.assertEqual(output.writes, [])
+        for doc in (None, {}, {"method": RUNNER.METHOD_DETACHED}):
+            self.assertIsNone(RUNNER.limited_write(doc))
+
+    def test_the_budget_counts_utf8_bytes(self):
+        line = {"event": "paused", "reason": "stopped", "action": "ж" * 40}
+        complete = RUNNER.lifecycle_line(line)
+        cap = len(complete)
+        self.assertGreater(size(complete, "bytes"), cap)
+        limits = {"line": {"max": cap, "unit": "bytes"}}
+        writer = RUNNER.limited_write({"method": RUNNER.METHOD_STREAM, "limits": limits})
+        output = Out()
+        with mock.patch.object(RUNNER.sys, "stdout", output):
+            writer(line)
+        self.assertEqual(output.lines(), [dict(line, action=SEE_JOURNAL)])
 
 
 class AccessLostInTheHoldTest(unittest.TestCase):
@@ -443,11 +534,12 @@ class KeptRestAnyMethodTest(unittest.TestCase):
     def test_a_journal_monitor_takes_the_kept_rest(self):
         box = Box(self)
         self.keep_rest(box)
-        executor = FakeExecutor([page([7], 7), 401])
+        executor = FakeExecutor([page([7], 7), 401], strict=True)
         stop = self.run_journal(box, executor)
         self.assertEqual(stop.reason, "token_expired")
         self.assertEqual(self.journal_ids(box), [5, 6])
         self.assertIn("since_id=6", executor.urls[1])
+        self.assertEqual(executor.tokens, ["skm_x", "skm_x"])
         self.assertIsNone(RUNNER.load_remainder(box.token, page([], 6)["cursor"]))
 
     def test_a_stream_monitor_takes_the_kept_rest(self):
@@ -463,7 +555,7 @@ class KeptRestAnyMethodTest(unittest.TestCase):
     def test_lost_access_on_the_first_poll_closes_the_kept_rest(self):
         box = Box(self)
         self.keep_rest(box)
-        stop = self.run_journal(box, FakeExecutor([401]))
+        stop = self.run_journal(box, FakeExecutor([401], strict=True))
         self.assertEqual(stop.reason, "token_expired")
         self.assertEqual(self.journal_ids(box, RUNNER.OUTCOME_ACCESS_LOST), [5, 6])
         self.assertFalse(any("bodyPreview" in l for l in box.journal_lines() if l.get("event") == "delivery"))
@@ -500,6 +592,18 @@ class BoundaryAfterThePaceTest(unittest.TestCase):
         stop, _ = box.cycle(executor, box.output(self.LIMITS, "stream", clock=clock, out=out), "stream")
         self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"], ["c-1", "c-2"])
         self.assertEqual(stop.reason, "token_expired")
+
+    def test_an_access_refusal_stops_the_stream_before_another_poll(self):
+        for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
+            with self.subTest(status=status):
+                box = Box(self)
+                out = Out()
+                executor = FakeExecutor([])
+                executor.request = mock.Mock(side_effect=[{"status": status}, AssertionError("polled after access loss")])
+                stop, code = box.cycle(executor, box.output(None, "stream", out=out), "stream")
+                self.assertEqual((stop.status, stop.reason, code), (status, reason, 0))
+                self.assertEqual(executor.request.call_count, 1)
+                self.assertEqual([(line["event"], line.get("reason")) for line in out.lines()], [("closed", reason)])
 
 
 class ExitOnEventTest(unittest.TestCase):
@@ -612,6 +716,22 @@ class ReservedSlotTest(unittest.TestCase):
         self.assertEqual(len(self.groups(out)), 2)
         self.assertGreaterEqual(out.writes[1][0] - out.writes[0][0], 5 - 1e-6)
 
+    def test_a_batch_takes_the_longest_prefix_that_leaves_room_for_the_stop(self):
+        box = Box(self)
+        events = ["first", "second", "third"]
+        for limit, expected in ((4, 3), (3, 2), (1, 0)):
+            with self.subTest(limit=limit):
+                output = box.output({"batch": {"max": limit, "unit": "lines"}}, "exit-on-event")
+                fits = output.fits
+                checks = iter(range(len(events) + 1))
+
+                def bounded_fit(lines):
+                    self.assertIsNotNone(next(checks, None), "the batch prefix did not advance")
+                    return fits(lines)
+
+                with mock.patch.object(output, "fits", bounded_fit):
+                    self.assertEqual(output.take(events, "stop"), expected)
+
 
 class PageRestTest(unittest.TestCase):
     """Review finding 6 of wave 6: a page printed in part goes on from the
@@ -723,6 +843,37 @@ class CycleOutputTest(unittest.TestCase):
         output.stop_line({"event": "paused", "reason": "delivered"})
         self.assertEqual(output.pacer.closed_at, closed)
 
+    def test_the_stop_uses_the_room_kept_for_it_in_a_cycle(self):
+        box = Box(self)
+        out = Out()
+        output = box.output({"batch": {"max": 260, "unit": "chars"}}, "exit-on-event", out=out)
+        stop = {"event": "paused", "reason": "delivered", "action": "s" * 100}
+        service = {"event": "degraded", "cause": "poll_failing", "action": "d" * 100}
+        output.keep_room([stop])
+
+        self.assertFalse(output.lifecycle(service))
+        output.stop_line(stop)
+
+        self.assertEqual(out.lines(), [stop])
+        self.assertEqual([line["event"] for line in box.journal_lines()], ["degraded", "paused"])
+
+    def test_service_lines_apply_the_stdout_redaction_and_byte_limit(self):
+        box = Box(self)
+        secret = "private-diagnostic-value"
+        full = box.output(None, "stream")
+        full.secrets = [secret]
+        line = {"event": "degraded", "cause": "poll_failing", "action": "read " + secret}
+        rendered = full.line(line)
+        self.assertNotIn(secret, rendered)
+        self.assertEqual(json.loads(rendered)["cause"], "poll_failing")
+
+        line["action"] = "ж" * 40
+        limit = len(json.dumps(line, ensure_ascii=False, separators=(",", ":")))
+        limited = box.output({"line": {"max": limit, "unit": "bytes"}}, "stream")
+        rendered = limited.line(line)
+        self.assertLessEqual(len(rendered.encode("utf-8")), limit)
+        self.assertEqual(json.loads(rendered)["cause"], "poll_failing")
+
 
 class RateAndUnitsTest(unittest.TestCase):
     """Review finding 10 of wave 6: the rate bucket {burst, intervalSec}
@@ -737,6 +888,47 @@ class RateAndUnitsTest(unittest.TestCase):
         for i in range(4):
             output.batch(["{\"n\":%d}" % i])
         self.assertEqual([round(t - start, 6) for t, _ in out.writes], [0, 0, 5, 10])
+
+    def test_the_next_batch_waits_only_for_the_unfilled_part_of_its_rate_token(self):
+        clock = FakeClock()
+        waits = []
+
+        def sleep(seconds):
+            self.assertEqual(len(waits), 0, "a batch with a token waited instead of being written")
+            self.assertEqual(seconds, 3)
+            waits.append(seconds)
+            clock.sleep(seconds)
+
+        with mock.patch.object(RUNNER.time, "sleep", side_effect=AssertionError("used the real clock")):
+            pacer = RUNNER.Pacer(RUNNER.StreamLimits({"rate": {"burst": 1, "intervalSec": 5}}),
+                                 clock=clock, sleep=sleep)
+            pacer.wait_turn()
+            self.assertEqual(waits, [])
+            clock.sleep(2)
+            pacer.wait_turn()
+        self.assertEqual(waits, [3])
+
+    def test_a_pacer_without_limits_allows_batches_immediately(self):
+        clock = FakeClock()
+        sleep = mock.Mock(side_effect=AssertionError("a batch without limits waited"))
+        pacer = RUNNER.Pacer(RUNNER.StreamLimits(), clock=clock, sleep=sleep)
+        pacer.wait_turn()
+        pacer.wait_turn()
+        sleep.assert_not_called()
+
+    def test_a_batch_can_use_the_whole_limit_in_its_configured_unit(self):
+        texts = ["é", "𐐀"]
+        for unit, full in (("chars", 4), ("utf16", 5), ("bytes", 8), ("lines", 2), ("events", 2)):
+            with self.subTest(unit=unit):
+                limits = RUNNER.StreamLimits({"batch": {"max": full, "unit": unit}})
+                shorter = RUNNER.StreamLimits({"batch": {"max": full - 1, "unit": unit}})
+                self.assertEqual(limits.batch_size(texts), full)
+                self.assertEqual(limits.lines_cap(), full if unit in ("lines", "events") else None)
+                self.assertTrue(limits.fits(texts))
+                self.assertFalse(shorter.fits(texts))
+        unlimited = RUNNER.StreamLimits(None)
+        self.assertTrue(unlimited.fits(texts))
+        self.assertEqual(unlimited.batch_size(texts), 2)
 
     def test_a_batch_limit_in_characters_counts_characters_not_bytes(self):
         box = Box(self)
@@ -757,6 +949,32 @@ class WindowModelTest(unittest.TestCase):
 
     LIMITS = {"line": {"max": 400, "unit": "chars"},
               "window": {"lengthMs": 200, "lines": 3, "budget": 4, "refillSec": 20}}
+
+    def test_the_window_remains_open_until_its_configured_duration(self):
+        clock = FakeClock()
+        pacer = RUNNER.Pacer(RUNNER.StreamLimits(self.LIMITS), clock=clock, sleep=clock.sleep)
+        pacer.wait_turn()
+        clock.sleep(0.1999)
+        self.assertTrue(pacer.window_open())
+        clock.sleep(0.0002)
+        self.assertFalse(pacer.window_open())
+
+    def test_the_next_window_waits_only_until_the_previous_window_and_margin_end(self):
+        clock = FakeClock()
+        waits = []
+
+        def sleep(seconds):
+            self.assertEqual(len(waits), 0, "the next window waited twice")
+            self.assertAlmostEqual(seconds, 0.2 + RUNNER.WINDOW_MARGIN_SEC, places=8)
+            waits.append(seconds)
+            clock.sleep(seconds)
+
+        with mock.patch.object(RUNNER.time, "sleep", side_effect=AssertionError("used the real clock")):
+            pacer = RUNNER.Pacer(RUNNER.StreamLimits(self.LIMITS), clock=clock, sleep=sleep)
+            pacer.wait_turn()
+            self.assertEqual(waits, [])
+            pacer.wait_turn()
+        self.assertEqual(len(waits), 1)
 
     def test_batches_keep_to_the_windows_and_their_budget(self):
         box = Box(self)

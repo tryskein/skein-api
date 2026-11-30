@@ -14,6 +14,8 @@ Run on its own: python3 internal/handler/assets/runner_tests/ledger_test.py
 Standard library of Python 3.6 only.
 """
 
+import errno
+import hashlib
 import json
 import os
 import subprocess
@@ -23,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -98,6 +101,87 @@ class AttemptLockTest(Base):
     def open_fds(self):
         return set(os.listdir("/proc/self/fd")) if os.path.isdir("/proc/self/fd") else None
 
+    def test_a_ledger_change_holds_the_lock_in_the_user_state_directory(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        lock_path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.LEDGER_LOCK_NAME)
+        save = ledger._save
+
+        def save_while_locked(doc):
+            with self.assertRaises(RUNNER.LockBusy):
+                with RUNNER._FileLock(lock_path, blocking=False):
+                    pass
+            return save(doc)
+
+        with mock.patch.object(ledger, "_save", side_effect=save_while_locked):
+            self.assertEqual(self.deliver(ledger, ["locked"]).published, ["locked"])
+        self.assertEqual(ledger.outcome_of("locked")[0], QUEUED)
+
+    def test_releasing_a_lock_closes_its_descriptor_once(self):
+        lock = RUNNER._FileLock(os.path.join(self.root, "fixture.lock"))
+        fd = lock.fd
+        self.addCleanup(os.close, fd)
+        close = mock.Mock()
+        with mock.patch.object(RUNNER, "os", mock.Mock(wraps=os, close=close)):
+            lock.release()
+            lock.release()
+        close.assert_called_once_with(fd)
+
+    def test_a_lock_file_stays_private_and_a_symbolic_link_is_refused(self):
+        path = os.path.join(self.root, "owned.lock")
+        original_umask = os.umask(0)
+        try:
+            with RUNNER._FileLock(path):
+                self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+        finally:
+            os.umask(original_umask)
+        link = os.path.join(self.root, "linked.lock")
+        os.symlink(path, link)
+        with self.assertRaises(RUNNER.LedgerUnavailable):
+            with RUNNER._FileLock(link):
+                pass
+
+    def test_a_lock_without_a_nofollow_flag_still_respects_create_and_supports_io(self):
+        path = os.path.join(self.root, "fixture.lock")
+
+        class PortableOS(object):
+            def __getattr__(self, name):
+                if name == "O_NOFOLLOW":
+                    raise AttributeError(name)
+                return getattr(os, name)
+
+        with mock.patch.object(RUNNER, "os", PortableOS()):
+            with self.assertRaises(FileNotFoundError):
+                with RUNNER._FileLock(path, create=False):
+                    pass
+            self.assertFalse(os.path.exists(path))
+            with RUNNER._FileLock(path) as lock:
+                os.write(lock.fd, b"kept")
+                os.lseek(lock.fd, 0, os.SEEK_SET)
+                self.assertEqual(os.read(lock.fd, 4), b"kept")
+
+    def test_a_failure_taking_the_lock_closes_its_descriptor(self):
+        path = os.path.join(self.root, "fixture.lock")
+        for failure, expected, reason in (
+                (OSError(errno.EIO, "cannot lock fixture"), RUNNER.LedgerUnavailable, "cannot lock fixture"),
+                (RUNNER.PlatformRefusal("unsupported", path), RUNNER.LedgerUnavailable, "unsupported"),
+                (RUNNER.StopSignal(), RUNNER.StopSignal, None)):
+            with self.subTest(failure=type(failure).__name__):
+                opened = []
+
+                def refuse(fd, _blocking):
+                    opened.append(fd)
+                    raise failure
+
+                with mock.patch.object(RUNNER.PosixPlatform, "lock_fd", staticmethod(refuse)):
+                    with self.assertRaises(expected) as caught:
+                        RUNNER._FileLock(path)
+                if reason is not None:
+                    self.assertEqual(caught.exception.reason, reason)
+                (fd,) = opened
+                with self.assertRaises(OSError) as closed:
+                    os.fstat(fd)
+                self.assertEqual(closed.exception.errno, errno.EBADF)
+
     def test_a_save_that_fails_releases_the_attempt_lock(self):
         led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
         led.begin([ev("warm")], "c1").attempt.release()
@@ -116,6 +200,22 @@ class AttemptLockTest(Base):
             with self.assertRaises(RUNNER.LedgerFull):
                 led.begin([ev("e1")], "c1")
         self.assertEqual(self.attempt_files(), [])
+
+    def test_abandoning_a_new_event_frees_its_ledger_slot(self):
+        led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        with mock.patch.object(RUNNER, "LEDGER_MAX", 1):
+            first = led.begin([ev("not-sent")], "c1").attempt
+            self.assertIsNotNone(first)
+            self.addCleanup(first.release)
+            first.abandon()
+            self.assertTrue(first.settled)
+            first.release()
+
+            next_attempt = led.begin([ev("next")], "c1")
+            self.assertIsNotNone(next_attempt.attempt)
+            self.addCleanup(next_attempt.attempt.release)
+            self.assertEqual(next_attempt.published, ["next"])
+            next_attempt.attempt.abandon()
 
     def test_a_signal_at_owner_handover_preserves_only_the_claimed_attempt(self):
         identity = ident([addr("orca", "t-1")])
@@ -163,6 +263,33 @@ class AttemptFileRaceTest(Base):
     visible without its attempt lock held): an attempt file removed by the
     sweep before it was locked is not the one an attempt publishes."""
 
+    def test_recovery_does_not_wait_for_a_live_attempt(self):
+        identity = ident([addr("orca", "task")])
+        owner = self.ledger("mon-owner", identity)
+        live = owner.begin([ev("held")], "c1").attempt
+        self.assertIsNotNone(live)
+        self.addCleanup(live.release)
+        live_path = os.path.realpath(os.path.join(self.attempts_dir(), live.key))
+        real = RUNNER.fcntl.flock
+
+        def flock(fd, operation):
+            path = os.readlink("/proc/self/fd/%d" % fd)
+            if path == live_path and operation == RUNNER.fcntl.LOCK_EX:
+                raise AssertionError("recover would wait for a live attempt while holding the ledger lock")
+            return real(fd, operation)
+
+        other = self.ledger("mon-other", identity)
+        with mock.patch.object(RUNNER.fcntl, "flock", flock):
+            decision = other.begin([ev("held")], "c2")
+            self.clock.t += 11
+            competing = other.begin([ev("new")], "c2")
+        self.assertIsNone(decision.attempt)
+        self.assertEqual(decision.pending, ["held"])
+        if competing.attempt is not None:
+            self.addCleanup(competing.attempt.release)
+        self.assertIsNone(competing.attempt)
+        self.assertEqual(competing.pending, ["new"])
+
     def test_an_attempt_file_removed_before_its_lock(self):
         led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
         warm = led.begin([ev("warm")], "c1").attempt
@@ -186,6 +313,64 @@ class AttemptFileRaceTest(Base):
         d.attempt.abandon()
         d.attempt.release()
 
+    def test_recovery_does_not_create_a_file_for_a_missing_attempt(self):
+        identity = ident([addr("orca", "task")])
+        owner = self.ledger("mon-owner", identity)
+        attempt = owner.begin([ev("orphan")], "c1").attempt
+        path = os.path.join(self.attempts_dir(), attempt.key)
+        attempt.release()
+        self.assertFalse(os.path.exists(path))
+        real_open = os.open
+
+        def open_without_recreating(name, flags, *args, **kwargs):
+            if name == path:
+                self.assertFalse(flags & os.O_CREAT, "recovery tried to recreate the missing attempt")
+            return real_open(name, flags, *args, **kwargs)
+
+        other = self.ledger("mon-other", identity)
+        with mock.patch.object(os, "open", open_without_recreating):
+            decision = other.begin([ev("orphan")], "c2")
+        self.assertEqual(decision.closed, {"orphan": UNKNOWN})
+
+    def test_recovery_closes_an_orphan_whose_saved_attempt_key_is_missing(self):
+        identity = ident([addr("orca", "task")])
+        owner = self.ledger("mon-owner", identity)
+        attempt = owner.begin([ev("orphan")], "c1").attempt
+        attempt.release()
+
+        def forget_attempt_key(entry):
+            del entry["events"]["orphan"]["delivering"]["attempt"]
+
+        owner._change(forget_attempt_key)
+        other = self.ledger("mon-other", identity)
+        self.assertEqual(other.begin([ev("orphan")], "c2").closed, {"orphan": UNKNOWN})
+
+    def test_a_withdrawn_reservation_recovers_the_confirmed_window_after_a_merge(self):
+        first_addr, other_addr = addr("orca", "first"), addr("orca", "other")
+        first = self.ledger("mon-first", ident([first_addr]))
+        self.deliver(first, ["delivered"])
+        confirmed = first.begin([ev("blocked")], "c1")
+        self.assertIsNotNone(confirmed.wait_until)
+        self.clock.t += 1
+        other = self.ledger("mon-other", ident([other_addr]))
+        attempt = other.begin([ev("withdrawn")], "c2").attempt
+        self.addCleanup(attempt.release)
+        bridge = self.ledger("mon-bridge", ident([first_addr, other_addr]))
+        bridge.record(["bridge"], "own-echo")
+
+        with mock.patch.object(other, "_change", side_effect=RUNNER.LedgerUnavailable("write_failed")):
+            with self.assertRaises(RUNNER.LedgerUnavailable):
+                attempt.abandon()
+        attempt.release()
+
+        recovered = bridge.begin([ev("withdrawn")], "c2")
+        if recovered.attempt is not None:
+            self.addCleanup(recovered.attempt.release)
+        self.assertEqual(recovered.recovered, ["withdrawn"])
+        self.assertEqual(recovered.closed, {})
+        self.assertIsNone(recovered.attempt)
+        self.assertEqual(recovered.wait_until, confirmed.wait_until)
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class RecordLimitTest(Base):
@@ -204,6 +389,46 @@ class RecordLimitTest(Base):
         self.assertEqual(led.outcome_of("u1"), (None, None), "a record older than 24 h was kept")
         self.assertEqual(led.outcome_of("u4")[0], "does-not-fit")
 
+    def test_only_distinct_new_events_count_against_the_remaining_capacity(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        with mock.patch.object(RUNNER, "LEDGER_MAX", 2):
+            with self.assertRaises(RUNNER.LedgerFull):
+                ledger.record(["u1", "u2", "u3"], "own-echo")
+            ledger.record(["u1", "u2", "u2"], "own-echo")
+            ledger.record(["u1"], "does-not-fit")
+        self.assertEqual(ledger.outcome_of("u1")[0], "does-not-fit")
+        self.assertEqual(ledger.outcome_of("u2")[0], "own-echo")
+        self.assertEqual(ledger.outcome_of("u3"), (None, None))
+
+    def test_an_attempt_at_the_retention_boundary_does_not_count_as_a_young_record(self):
+        identity = ident([addr("orca", "t-1")])
+        owner = self.ledger("mon-owner", identity)
+        attempt = owner.begin([ev("held")], "c1").attempt
+        self.addCleanup(attempt.release)
+        self.clock.t += 24 * 3600
+
+        other = self.ledger("mon-other", identity)
+        with mock.patch.object(RUNNER, "LEDGER_MAX", 1):
+            other.record(["fresh"], "own-echo")
+        self.assertEqual(other.outcome_of("fresh")[0], "own-echo")
+        self.assertEqual(other.begin([ev("held")], "c2").pending, ["held"])
+
+    def test_a_saved_live_attempt_without_a_timestamp_leaves_room_for_a_new_record(self):
+        identity = ident([addr("orca", "t-1")])
+        owner = self.ledger("mon-owner", identity)
+        attempt = owner.begin([ev("held")], "c1").attempt
+        self.addCleanup(attempt.release)
+
+        def forget_timestamp(entry):
+            del entry["events"]["held"]["at"]
+
+        owner._change(forget_timestamp)
+        other = self.ledger("mon-other", identity)
+        with mock.patch.object(RUNNER, "LEDGER_MAX", 1):
+            other.record(["fresh"], "own-echo")
+        self.assertEqual(other.outcome_of("fresh")[0], "own-echo")
+        self.assertEqual(other.begin([ev("held")], "c2").pending, ["held"])
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class WholeLedgerBoundTest(Base):
@@ -213,9 +438,12 @@ class WholeLedgerBoundTest(Base):
 
     def test_old_records_of_other_addressees_go(self):
         old = self.ledger("mon-old", ident([addr("orca", "t-old")]))
-        self.deliver(old, ["x1", "x2"])
-        self.clock.t += 24 * 3600 + 1
         now = self.ledger("mon-new", ident([addr("orca", "t-new")]))
+        self.deliver(old, ["x1", "x2"])
+        self.clock.t += 601
+        self.deliver(now, ["y0"])
+        self.assertEqual(old.outcome_of("x1")[0], QUEUED)
+        self.clock.t += 24 * 3600 + 1
         self.deliver(now, ["y1"])
         with open(os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")) as fh:
             doc = json.load(fh)
@@ -243,6 +471,54 @@ class ChannelBudgetTest(Base):
         self.assertEqual(d.attempt.calls, 4)
         d.attempt.abandon()
         d.attempt.release()
+
+    def test_a_restart_preserves_a_legacy_channel_budget(self):
+        identity = ident([addr("orca", "t-1")])
+        original = self.ledger("mon-a", identity)
+        refused_early = original.begin([ev("e0")], "c1").attempt
+        self.assertIsNotNone(refused_early)
+        self.addCleanup(refused_early.release)
+        refused_early.finish(REFUSED)
+        refused_early.release()
+        first = self.clock.t
+        self.deliver(original, ["e1"], outcome=REFUSED)
+        self.clock.t += 121
+        last = self.clock.t
+        self.deliver(original, ["e1"], outcome=REFUSED)
+        path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+        with open(path) as saved:
+            doc = json.load(saved)
+        (entry,) = doc["addressees"]
+        for record in entry["events"].values():
+            del record["monitors"]["mon-a"]["budgets"]
+        with open(path, "w") as saved:
+            json.dump(doc, saved)
+
+        restarted = self.ledger("mon-a", identity)
+        self.clock.t += 121
+        other = restarted.begin([ev("e1")], "c2").attempt
+        self.assertIsNotNone(other)
+        self.addCleanup(other.release)
+        self.assertEqual((other.calls, other.last_call, other.first_call), (0, None, None))
+        other.note_call()
+        other.finish(REFUSED)
+        other.release()
+
+        retry = restarted.begin([ev("e1")], "c1").attempt
+        self.assertIsNotNone(retry)
+        self.addCleanup(retry.release)
+        self.assertEqual((retry.calls, retry.last_call, retry.first_call), (2, last, first))
+        retry.note_call()
+        self.assertEqual((retry.calls, retry.last_call, retry.first_call), (3, self.clock.t, first))
+        retry.finish(REFUSED)
+        retry.release()
+
+        unused = restarted.begin([ev("e0")], "c1").attempt
+        self.assertIsNotNone(unused)
+        self.addCleanup(unused.release)
+        self.assertEqual((unused.calls, unused.last_call, unused.first_call), (0, None, None))
+        unused.abandon()
+        unused.release()
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
@@ -284,6 +560,27 @@ class SeriesEndTest(_Series):
         self.clock.t += 601
         self.assertEqual(self.window_after_one(led, "after-pause", "same"), 10)
 
+    def test_a_series_starts_at_the_inclusive_boundary_and_is_reported_once(self):
+        now = self.clock.t
+        entry = {"series": {"session": "same", "times": [now] * 29, "long": False}}
+        self.assertTrue(RUNNER._note_series(entry, {"same"}, now + 600))
+        self.assertFalse(RUNNER._note_series(entry, {"same"}, now + 601))
+        self.assertTrue(entry["series"]["long"])
+
+    def test_a_series_window_includes_both_the_oldest_and_newest_delivery(self):
+        now = self.clock.t
+        entry = {"series": {"session": "same", "times": [now] + [now + 2] * 28, "long": False}}
+        self.assertFalse(RUNNER._note_series(entry, {"same"}, now + 601))
+        self.assertFalse(entry["series"]["long"])
+
+    def test_a_batch_without_one_known_session_resets_the_series(self):
+        now = self.clock.t
+        for sessions in (set(), {None}, {"same", "other"}):
+            with self.subTest(sessions=sessions):
+                entry = {"series": {"session": "same", "times": [now] * 30, "long": True}}
+                self.assertFalse(RUNNER._note_series(entry, sessions, now + 60))
+                self.assertEqual(entry["series"], {})
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class WindowFromTransferTest(_Series):
@@ -318,11 +615,51 @@ class WindowFromTransferTest(_Series):
         self.clock.t += 50
         self.assertEqual(self.window_after_one(led, "other", "another"), 10)
 
-    def test_a_refused_merged_attempt_preserves_the_window_of_a_successful_delivery(self):
-        for case, series_active, merge_first in (
-                ("equal windows", False, True),
-                ("longer reservation", True, True),
-                ("delivery before merge", False, False)):
+    def test_a_merge_keeps_a_long_series_over_a_newer_short_series(self):
+        orca, codex = addr("orca", "task"), addr("codex", "thread")
+        a = self.ledger("mon-a", ident([orca]))
+        b = self.ledger("mon-b", ident([codex]))
+        self.series(a)
+        self.assertEqual(self.deliver(b, [ev("newer", "same")]).published, ["newer"])
+        self.clock.t += 50
+
+        merged = self.ledger("mon-both", ident([orca, codex]))
+        self.assertEqual(self.window_after_one(merged, "next", "same"), 60)
+
+    def test_old_entries_without_events_keep_their_live_window_or_series(self):
+        series = self.ledger("mon-series", ident([addr("orca", "in-series")]))
+        recent = self.ledger("mon-recent", ident([addr("orca", "recent")]))
+        other = self.ledger("mon-other", ident([addr("orca", "other")]))
+        self.series(series)
+        last_delivery = self.clock.t - 10
+        self.clock.t = last_delivery + 600
+        self.assertEqual(self.deliver(recent, [ev("finished", session=None)]).published, ["finished"])
+        path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+        with open(path) as saved:
+            doc = json.load(saved)
+        for entry in doc["addressees"]:
+            entry["events"] = {}
+        doc["addressees"].append({"events": {}})
+        doc["addressees"].append({"events": {}, "window": {"until": self.clock.t}})
+        with open(path, "w") as saved:
+            json.dump(doc, saved)
+
+        self.assertEqual(self.deliver(other, ["different"]).published, ["different"])
+        with open(path) as saved:
+            self.assertEqual(len(json.load(saved)["addressees"]), 3)
+        waiting = recent.begin([ev("next")], "c1")
+        if waiting.attempt is not None:
+            self.addCleanup(waiting.attempt.release)
+        self.assertIsNone(waiting.attempt)
+        self.assertEqual(waiting.wait_until, self.clock.t + 10)
+        self.assertEqual(self.window_after_one(series, "continued", "same"), 60)
+
+    def test_a_merged_attempt_that_sends_nothing_preserves_the_window_of_a_delivery(self):
+        for case, series_active, merge_first, abandoned in (
+                ("equal windows", False, True, False),
+                ("longer reservation", True, True, False),
+                ("delivery before merge", False, False, False),
+                ("abandoned reservation", False, True, True)):
             with self.subTest(case=case):
                 orca = addr("orca", "task-" + case)
                 codex = addr("codex", "thread-" + case)
@@ -339,7 +676,9 @@ class WindowFromTransferTest(_Series):
                 for attempt in (reserved, delivered):
                     self.assertIsNotNone(attempt)
                     self.addCleanup(attempt.release)
-                    attempt.note_call()
+                if not abandoned:
+                    reserved.note_call()
+                delivered.note_call()
                 if merge_first:
                     self.assertIsNone(merged.begin([ev("next")], "c1").attempt)
 
@@ -347,7 +686,10 @@ class WindowFromTransferTest(_Series):
                 delivered.release()
                 if not merge_first:
                     self.assertIsNone(merged.begin([ev("next")], "c1").attempt)
-                reserved.finish(REFUSED)
+                if abandoned:
+                    reserved.abandon()
+                else:
+                    reserved.finish(REFUSED)
                 reserved.release()
 
                 blocked = merged.begin([ev("next")], "c1")
@@ -449,6 +791,11 @@ class BatchHistoryTest(Base):
         d.attempt.abandon()
         d.attempt.release()
 
+    def test_comparable_call_history_keeps_count_and_both_times(self):
+        self.assertEqual(RUNNER._history(None), (0, None, None))
+        self.assertEqual(RUNNER._history({"calls": 2, "lastCall": 140, "firstCall": 120}),
+                         (2, 140, 120))
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class MergedAttemptsTest(Base):
@@ -464,6 +811,8 @@ class MergedAttemptsTest(Base):
         db = b.begin([ev("e1")], "c2")
         self.assertIsNotNone(da.attempt)
         self.assertIsNotNone(db.attempt)
+        for d in (da, db):
+            self.addCleanup(d.attempt.release)
         # A third monitor serves both: the two entries are one addressee now.
         c = self.ledger("mon-c", ident([addr("orca", "t-1"), addr("codex", "th-9")]))
         self.clock.t += 11   # past the rate window of 10 s
@@ -471,16 +820,25 @@ class MergedAttemptsTest(Base):
         # flight it publishes none of its own (the window they hold).
         dc = c.begin([ev("e2")], "c1")
         self.assertIsNone(dc.attempt)
-        called = []
+        kept, displaced = [], []
         for d in (da, db):
             try:
-                d.attempt.note_call()
-                called.append(d.attempt.ledger.monitor)
+                d.attempt.confirm()
             except RUNNER.AttemptLost:
-                d.attempt.abandon()
-            finally:
-                d.attempt.release()
-        self.assertEqual(len(called), 1, called)
+                displaced.append(d.attempt)
+            else:
+                kept.append(d.attempt)
+        self.assertEqual((len(kept), len(displaced)), (1, 1))
+        (loser,) = displaced
+        (winner,) = kept
+        with self.assertRaises(RUNNER.AttemptLost):
+            loser.note_call()
+        loser.abandon()
+        loser.release()
+        winner.note_call()
+        winner.finish(QUEUED)
+        winner.release()
+        self.assertEqual(c.outcome_of("e1")[0], QUEUED)
 
     def test_an_outcome_from_a_displaced_attempt_does_not_close_the_event(self):
         orca = addr("orca", "t-1")
@@ -681,6 +1039,7 @@ class DeadOwnerTest(Base):
                 self.addCleanup(shutil.rmtree, self.root, True)
                 self.env = {"HOME": self.root, "XDG_STATE_HOME": os.path.join(self.root, "state")}
                 self.owner_dies_at(step, identity)
+                self.clock.t += 1
                 other = self.ledger("mon-live", identity)
                 first = other.begin([ev("e1")], "codex")
                 second = other.begin([ev("e1")], "codex")
@@ -689,6 +1048,14 @@ class DeadOwnerTest(Base):
                 if step < 3:
                     self.assertEqual(first.recovered, ["e1"])
                     self.assertEqual(first.closed, {"e1": UNKNOWN})
+                    status, recovered = other.outcome_of("e1")
+                    self.assertEqual(status, UNKNOWN)
+                    self.assertEqual((recovered["monitor"], recovered["channel"]), ("mon-live", "orca"))
+                    self.assertIs(recovered["recovered"], True)
+                    self.assertEqual(recovered["at"], self.clock.t)
+                    self.clock.t += 24 * 3600 - 0.5
+                    other.record(["later"], "own-echo")
+                    self.assertEqual(other.outcome_of("e1")[0], UNKNOWN)
                 else:
                     self.assertEqual(first.recovered, [])
                     self.assertEqual(first.closed, {"e1": QUEUED})
@@ -755,6 +1122,121 @@ class AddresseeTest(Base):
         same = ident([addr("orca", "x")])
         self.assertEqual(self.both_publish(same, same, server_b="https://other.example"), (True, True))
 
+    def test_a_monitor_without_an_address_or_process_has_its_own_outcomes(self):
+        a = self.ledger("mon-a", ident())
+        b = self.ledger("mon-b", ident())
+        self.assertEqual(self.deliver(a, ["done"], outcome=QUEUED).published, ["done"])
+        self.assertEqual(b.outcome_of("done"), (None, None))
+        self.assertEqual(self.deliver(b, ["done"], outcome=UNKNOWN).published, ["done"])
+        for monitor, ledger, outcome in (("mon-a", a, QUEUED), ("mon-b", b, UNKNOWN)):
+            with self.subTest(monitor=monitor):
+                actual, record = ledger.outcome_of("done")
+                self.assertEqual(actual, outcome)
+                self.assertEqual(record["monitor"], monitor)
+
+    def test_a_merge_keeps_both_processes_and_the_first_delivery(self):
+        for reorder in (False, True):
+            with self.subTest(reordered=reorder):
+                self.setUp()
+                orca, codex = addr("orca", "task"), addr("codex", "thread")
+                first, second = (41, "s41"), (52, "s52")
+                a = self.ledger("mon-a", ident([orca], process=first))
+                b = self.ledger("mon-b", ident([codex], process=second))
+                started = self.clock.t
+                self.assertEqual(self.deliver(a, ["shared"]).published, ["shared"])
+                self.clock.t += 11
+                self.assertEqual(self.deliver(b, ["shared"], outcome=UNKNOWN).published, ["shared"])
+                self.clock.t += 11
+                if reorder:
+                    a.record(["reordered"], "own-echo")
+
+                bridge = self.ledger("mon-bridge", ident([orca, codex]))
+                self.assertEqual(self.deliver(bridge, ["bridge"]).published, ["bridge"])
+                path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+                with open(path) as saved:
+                    (entry,) = json.load(saved)["addressees"]
+                self.assertCountEqual(entry["processes"], [list(first), list(second)])
+                self.clock.t = started + 24 * 3600 + 1
+                bridge.record(["later"], "own-echo")
+                for process in (first, second):
+                    reader = self.ledger("mon-reader", ident(process=process))
+                    self.assertEqual(reader.outcome_of("shared")[0], QUEUED)
+                    self.assertEqual(reader.outcome_of("bridge")[0], QUEUED)
+
+    def test_a_merge_preserves_local_outcomes_for_both_monitors(self):
+        orca, codex = addr("orca", "task"), addr("codex", "thread")
+        a = self.ledger("mon-a", ident([orca]))
+        b = self.ledger("mon-b", ident([codex]))
+        a.record(["shared"], "does-not-fit")
+        b.record(["shared"], "own-echo")
+
+        bridge = self.ledger("mon-bridge", ident([orca, codex]))
+        self.assertEqual(self.deliver(bridge, ["new"]).published, ["new"])
+        self.assertEqual(a.outcome_of("shared")[0], "does-not-fit")
+        self.assertEqual(b.outcome_of("shared")[0], "own-echo")
+
+    def test_a_legacy_identity_may_omit_one_identity_list(self):
+        for missing in ("processes", "addresses"):
+            with self.subTest(missing=missing):
+                self.setUp()
+                identity = ident([addr("orca", "task")], process=(41, "s41"))
+                original = self.ledger("mon-original", identity)
+                self.assertEqual(self.deliver(original, ["done"]).published, ["done"])
+                path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+                with open(path) as saved:
+                    ledger = json.load(saved)
+                (entry,) = ledger["addressees"]
+                del entry[missing]
+                with open(path, "w") as saved:
+                    json.dump(ledger, saved)
+
+                other = self.ledger("mon-other", ident([addr("orca", "different")], process=(99, "s99")))
+                self.assertEqual(other.outcome_of("done"), (None, None))
+                self.assertEqual(self.deliver(other, ["different"]).published, ["different"])
+                reopened = self.ledger("mon-reopened", identity)
+                decision = reopened.begin([ev("done")], "c1")
+                self.assertIsNone(decision.attempt)
+                self.assertEqual(decision.closed, {"done": QUEUED})
+
+
+class RecordMergeTest(unittest.TestCase):
+
+    def test_a_final_outcome_survives_a_merge_with_a_delivery_reservation(self):
+        final = {"addressee": {"outcome": QUEUED, "at": 10}, "at": 10}
+        reserved = {"delivering": {"attempt": "other-attempt"}, "at": 20}
+        for left, right in ((final, reserved), (reserved, final)):
+            with self.subTest(left=left):
+                merged = RUNNER._merge_record(left, right)
+                self.assertEqual(merged, {"addressee": final["addressee"], "at": 20})
+
+    def test_a_live_reservation_survives_a_merge_with_a_monitor_only_outcome(self):
+        reserved = {"delivering": {"attempt": "live"}, "at": 10}
+        local = {"monitors": {"mon-other": {"outcome": "own-echo"}}, "at": 20}
+        for left, right in ((reserved, local), (local, reserved)):
+            with self.subTest(left=left):
+                self.assertEqual(RUNNER._merge_record(left, right), {
+                    "delivering": reserved["delivering"], "monitors": local["monitors"], "at": 20,
+                })
+
+    def test_equal_outcome_times_keep_the_first_record(self):
+        first = {"addressee": {"outcome": QUEUED, "at": 20}, "at": 20}
+        second = {"addressee": {"outcome": UNKNOWN, "at": 20}, "at": 30}
+        self.assertEqual(RUNNER._merge_record(first, second), {"addressee": first["addressee"], "at": 30})
+
+    def test_an_old_result_with_no_timestamp_can_still_be_merged(self):
+        legacy = {"addressee": {"outcome": UNKNOWN}}
+        newer = {"addressee": {"outcome": QUEUED, "at": 1}, "at": 30}
+        for left, right in ((legacy, newer), (newer, legacy)):
+            with self.subTest(left=left):
+                self.assertEqual(RUNNER._merge_record(left, right), {"addressee": legacy["addressee"], "at": 30})
+
+    def test_missing_and_zero_timestamps_are_tied(self):
+        unknown_time = {"addressee": {"outcome": UNKNOWN}}
+        zero_time = {"addressee": {"outcome": QUEUED, "at": 0}, "at": 0}
+        for left, right in ((unknown_time, zero_time), (zero_time, unknown_time)):
+            with self.subTest(left=left):
+                self.assertEqual(RUNNER._merge_record(left, right), {"addressee": left["addressee"], "at": 0})
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class OutcomeClassTest(Base):
@@ -797,6 +1279,58 @@ class OutcomeClassTest(Base):
                     own = self.a.begin([ev(eid)], "c1")
                     self.assertIsNone(own.attempt)
                     self.assertEqual(own.own[eid]["outcome"], outcome)
+
+    def test_record_keeps_final_and_reserved_events_while_saving_a_new_outcome(self):
+        self.deliver(self.a, ["finished"])
+        self.clock.t += 61
+        decision = self.a.begin([ev("held")], "c1")
+        self.assertIsNotNone(decision.attempt)
+        self.addCleanup(decision.attempt.release)
+
+        self.b.record(["held", "finished", "new"], "addressee-gone", "c2")
+
+        self.assertEqual(self.b.outcome_of("finished")[0], QUEUED)
+        self.assertEqual(self.b.outcome_of("held"), (None, None))
+        self.assertEqual(self.b.begin([ev("held")], "c2").pending, ["held"])
+        self.assertEqual(self.a.outcome_of("new"), ("addressee-gone", {
+            "outcome": "addressee-gone", "monitor": "mon-b", "channel": "c2", "at": self.clock.t,
+        }))
+
+    def test_record_keeps_local_outcome_details_without_reporting_a_call(self):
+        self.a.record(["mine"], "does-not-fit", "c1")
+        self.assertEqual(self.a.outcome_of("mine"), ("does-not-fit", {
+            "outcome": "does-not-fit", "channel": "c1", "calls": 0, "lastCall": None, "at": self.clock.t,
+        }))
+        self.assertEqual(self.b.outcome_of("mine"), (None, None))
+
+    def test_a_refused_attempt_without_a_call_keeps_a_zero_retry_budget(self):
+        attempt = self.a.begin([ev("mine")], "c1").attempt
+        self.assertIsNotNone(attempt)
+        self.addCleanup(attempt.release)
+        self.clock.t += 1
+
+        self.assertIs(attempt.finish(REFUSED), False)
+        self.assertTrue(attempt.settled)
+        attempt.release()
+
+        outcome, record = self.a.outcome_of("mine")
+        self.assertEqual(outcome, REFUSED)
+        self.assertEqual((record["channel"], record["calls"], record["at"]), ("c1", 0, self.clock.t))
+        self.assertEqual(record["budgets"]["c1"], {"calls": 0, "lastCall": None, "firstCall": None})
+
+    def test_finishing_a_reservation_renews_the_outcome_retention(self):
+        attempt = self.a.begin([ev("delivered")], "c1").attempt
+        self.assertIsNotNone(attempt)
+        self.addCleanup(attempt.release)
+        attempt.note_call()
+        self.clock.t += RUNNER.RETAIN_SEC
+
+        attempt.finish(QUEUED)
+        attempt.release()
+
+        self.assertEqual(self.b.outcome_of("delivered"), (QUEUED, {
+            "outcome": QUEUED, "monitor": "mon-a", "channel": "c1", "at": self.clock.t,
+        }))
 
     def test_a_restart_reads_its_own_refusal_and_calls_from_the_ledger(self):
         d = self.a.begin([ev("e1")], "c1")
@@ -973,6 +1507,25 @@ class TailTest(Base):
         self.assertEqual(self.journal_ids(), ["line-0", "line-1", "line-summary"])
         self.assertEqual(self.tails(), [])
 
+    def test_a_new_tail_appends_to_storage_from_an_earlier_monitor(self):
+        journal = os.path.join(os.path.dirname(self.journal.path), os.fsdecode(b"journal-\xff.jsonl"))
+        lines = self.lines()
+        directory = os.path.join(RUNNER._ledger_root(self.env), RUNNER.TAILS_DIR_NAME)
+        os.mkdir(directory, 0o700)
+        earlier_key = hashlib.sha256(os.fsencode(journal)).hexdigest()[:32] + ".json"
+        prior = os.path.join(directory, earlier_key)
+        data = json.dumps({"journal": journal, "lines": lines[:1]}).encode("utf-8")
+        fd = os.open(prior, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(data)
+
+        RUNNER.defer_lines(journal, lines[1:], self.env)
+        self.assertEqual(self.tails(), [earlier_key])
+        self.assertEqual(RUNNER.append_tails(self.env), 1)
+        self.assertEqual(self.tails(), [])
+        with open(journal, encoding="utf-8") as fh:
+            self.assertEqual([json.loads(line)["lineId"] for line in fh], ["line-0", "line-1", "line-summary"])
+
     def test_a_repeat_after_a_crash_writes_no_line_twice_and_restores_a_cut_line(self):
         lines = self.lines()
         RUNNER.defer_lines(self.journal.path, lines, self.env)
@@ -984,19 +1537,44 @@ class TailTest(Base):
         self.assertEqual(self.journal_ids(), ["line-0", "line-1", "line-summary"])
         self.assertEqual(self.tails(), [])
 
-    def test_a_repeat_after_two_rotations_writes_no_line_twice(self):
+    def test_a_repeat_skips_missing_rotations_and_ignores_files_outside_retention(self):
         # Review finding 18 of wave 7: the journal keeps 5 files (P-12, the
         # journal); an earlier append may have rotated it more than once.
         lines = self.lines()
         RUNNER.defer_lines(self.journal.path, lines, self.env)
         os.makedirs(os.path.dirname(self.journal.path), 0o700, exist_ok=True)
-        for suffix, text in ((".2", lines[0]), (".1", lines[1]), ("", "")):
+        for suffix, text in ((".4", lines[0]), (".2", lines[1]), (".0", lines[2]), ("", "")):
             # Private, as the journal keeps its files.
             fd = os.open(self.journal.path + suffix, os.O_WRONLY | os.O_CREAT, 0o600)
             os.write(fd, (text + "\n" if text else "").encode("utf-8"))
             os.close(fd)
         RUNNER.append_tails(self.env)
         self.assertEqual(self.journal_ids(), ["line-summary"])
+
+    def test_a_corrupt_deferred_tail_is_retained_without_writing_a_journal(self):
+        RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
+        (name,) = self.tails()
+        path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.TAILS_DIR_NAME, name)
+        for doc in ([], {"journal": None, "lines": self.lines()},
+                    {"journal": self.journal.path, "lines": "not a list"}):
+            with self.subTest(document=doc):
+                with open(path, "w", encoding="utf-8") as fh:
+                    json.dump(doc, fh)
+                self.assertEqual(RUNNER.append_tails(self.env), 0)
+                self.assertFalse(os.path.exists(self.journal.path))
+                self.assertEqual(self.tails(), [name])
+
+    def test_a_windows_journal_uses_the_checked_platform_read(self):
+        platform = mock.Mock()
+        refusal = RUNNER.PlatformRefusal("foreign_owner", self.journal.path)
+        platform.read_own_file.side_effect = (b"checked journal", refusal)
+        with mock.patch.object(RUNNER, "os", types.SimpleNamespace(name="nt")), \
+                mock.patch.object(RUNNER, "current_platform", return_value=platform):
+            self.assertEqual(RUNNER._read_journal_file(self.journal.path), b"checked journal")
+            with self.assertRaises(RUNNER.PlatformRefusal) as failure:
+                RUNNER._read_journal_file(self.journal.path)
+        self.assertIs(failure.exception, refusal)
+        self.assertEqual(platform.read_own_file.call_args_list, [mock.call(self.journal.path)] * 2)
 
     def test_a_tail_line_over_the_line_limit_is_not_written(self):
         # Review finding 38 of wave 7: the journal's limit of one line holds
@@ -1039,22 +1617,89 @@ class TailTest(Base):
         # Review finding 37 of wave 7: the sweep of attempt files no
         # process holds does not depend on a tail existing.
         led = RUNNER.Ledger(SERVER, "mon-a", ident([addr("orca", "t-1")]), env=self.env, clock=self.clock)
-        led.begin([ev("warm")], "c1").attempt.release()
-        stale = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.ATTEMPTS_DIR_NAME, "0" * 32)
+        pending = led.begin([ev("warm")], "c1").attempt
+        self.assertIsNotNone(pending)
+        pending.release()
+        named = os.path.join(self.attempts_dir(), pending.key)
+        with open(named, "w"):
+            pass  # An owner that died leaves its attempt file unlocked.
+        root = RUNNER.ledger_dir(self.env)
+        stale = os.path.join(self.attempts_dir(), "0" * 32)
         with open(stale, "w"):
             pass
         self.assertEqual(self.tails(), [])
-        RUNNER.append_tails(self.env)
+        real_listdir = os.listdir
+
+        def listdir(path):
+            if path == root:
+                return [RUNNER.ATTEMPTS_DIR_NAME, RUNNER._server_key(SERVER) + ".json"]
+            return real_listdir(path)
+
+        with mock.patch.object(RUNNER.os, "listdir", side_effect=listdir):
+            RUNNER.append_tails(self.env)
         self.assertFalse(os.path.exists(stale), "an unheld attempt file was kept")
+        self.assertTrue(os.path.exists(named), "the ledger still names this attempt")
+
+    def test_sweeping_keeps_attempt_files_if_a_ledger_cannot_be_read(self):
+        led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        pending = led.begin([ev("warm")], "c1").attempt
+        self.assertIsNotNone(pending)
+        pending.release()
+        named = os.path.join(self.attempts_dir(), pending.key)
+        with open(named, "w"):
+            pass
+        root = RUNNER.ledger_dir(self.env)
+        path = os.path.join(root, RUNNER._server_key(SERVER) + ".json")
+        for content in ("{", "[]", '{"addressees": [null]}'):
+            with self.subTest(content=content):
+                with open(path, "w") as saved:
+                    saved.write(content)
+                RUNNER.append_tails(self.env)
+                self.assertTrue(os.path.exists(named), "an unreadable ledger may name the attempt")
+
+        real_listdir = os.listdir
+
+        def listdir(path):
+            if path == root:
+                raise PermissionError("ledger files cannot be listed")
+            return real_listdir(path)
+
+        with mock.patch.object(RUNNER.os, "listdir", side_effect=listdir):
+            RUNNER.append_tails(self.env)
+        self.assertTrue(os.path.exists(named), "a ledger we cannot list may name the attempt")
 
     def test_a_ledger_directory_that_takes_nothing_keeps_neither_lines_nor_summary(self):
         state = self.env["XDG_STATE_HOME"]
         os.makedirs(os.path.join(state, RUNNER.USER_DIR_NAME), 0o700)
         with open(RUNNER.ledger_dir(self.env), "w") as fh:
             fh.write("not a directory")
-        with self.assertRaises(RUNNER.LedgerUnavailable):
+        with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
             RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
+        self.assertIsInstance(refused.exception.reason, str)
+        self.assertTrue(refused.exception.reason)
         self.assertFalse(os.path.exists(self.journal.path))
+
+    def test_the_tail_timer_uses_its_given_interval(self):
+        timer = RUNNER.TailTimer(self.env, every=3, clock=self.clock)
+        with mock.patch.object(RUNNER, "append_tails") as append:
+            timer.maybe()
+            self.clock.t += 2
+            timer.maybe()
+            append.assert_called_once_with(self.env)
+            self.clock.t += 1
+            timer.maybe()
+        self.assertEqual(append.call_args_list, [mock.call(self.env), mock.call(self.env)])
+
+    def test_the_default_tail_interval_blocks_early_retries_after_a_refusal(self):
+        timer = RUNNER.TailTimer(self.env, clock=self.clock)
+        with mock.patch.object(RUNNER, "append_tails", side_effect=[RUNNER.LedgerUnavailable("refused"), 1]) as append:
+            timer.maybe()
+            self.clock.t += RUNNER.TAILS_EVERY_SEC - 1
+            timer.maybe()
+            append.assert_called_once_with(self.env)
+            self.clock.t += 1
+            timer.maybe()
+        self.assertEqual(append.call_args_list, [mock.call(self.env), mock.call(self.env)])
 
     def test_a_tail_whose_journal_refuses_does_not_stop_another_start(self):
         RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
@@ -1063,6 +1708,61 @@ class TailTest(Base):
             fh.write("not a directory")
         RUNNER.ledger_tails_at_start(self.env)  # returns, the start goes on
         self.assertEqual(len(self.tails()), 1)
+
+    def test_a_sweep_counts_valid_tails_after_unreadable_ones(self):
+        root = RUNNER.ledger_dir(self.env)
+        tails = os.path.join(root, RUNNER.TAILS_DIR_NAME)
+        blocked = self.journal.path
+        good = [os.path.join(self.root, name, "journal.jsonl") for name in ("first", "second")]
+        lines = self.lines(n=1)
+        for name, journal in zip(("1-blocked", "2-first", "3-second"), [blocked] + good):
+            RUNNER.defer_lines(journal, lines, self.env)
+            os.rename(RUNNER._tail_path(root, journal), os.path.join(tails, name))
+        with open(os.path.join(tails, "0-unreadable"), "w") as saved:
+            saved.write("{")
+        with open(os.path.dirname(blocked), "w") as saved:
+            saved.write("not a directory")
+
+        self.assertEqual(RUNNER.append_tails(self.env), 2)
+        self.assertCountEqual(self.tails(), ["0-unreadable", "1-blocked"])
+        for path in good:
+            with open(path) as journal:
+                self.assertEqual([json.loads(line)["lineId"] for line in journal], ["line-0", "line-summary"])
+
+    def test_appending_a_tail_holds_the_shared_ledger_lock(self):
+        RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
+        lock_path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.LEDGER_LOCK_NAME)
+        append = RUNNER.Journal._append
+
+        def append_while_locked(journal, data):
+            with self.assertRaises(RUNNER.LockBusy):
+                with RUNNER._FileLock(lock_path, blocking=False):
+                    pass
+            return append(journal, data)
+
+        with mock.patch.object(RUNNER.Journal, "_append", append_while_locked):
+            self.assertEqual(RUNNER.append_tails(self.env), 1)
+        self.assertEqual(self.journal_ids(), ["line-0", "line-1", "line-summary"])
+
+    def test_deferring_a_tail_holds_the_lock_and_rechecks_directory_permissions(self):
+        lock_path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER.LEDGER_LOCK_NAME)
+        write = RUNNER.PosixPlatform.atomic_write
+
+        def change_directory_before_write(path, data, **kwargs):
+            with self.assertRaises(RUNNER.LockBusy):
+                with RUNNER._FileLock(lock_path, blocking=False):
+                    pass
+            directory = os.path.dirname(path)
+            os.chmod(directory, 0o755)
+            try:
+                return write(path, data, **kwargs)
+            finally:
+                os.chmod(directory, 0o700)
+
+        with mock.patch.object(RUNNER.PosixPlatform, "atomic_write", staticmethod(change_directory_before_write)):
+            with self.assertRaises(RUNNER.LedgerUnavailable):
+                RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
+        self.assertEqual(self.tails(), [])
 
     def test_the_start_of_a_monitor_appends_the_tails(self):
         RUNNER.defer_lines(self.journal.path, self.lines(), self.env)
@@ -1146,6 +1846,79 @@ class WindowInFlightTest(Base):
         self.assertIsNone(dc.attempt, "a third attempt started while the first one is in flight")
         da.attempt.release()
 
+    def test_a_merged_window_stays_reserved_after_its_event_has_a_delivered_outcome(self):
+        orca = addr("orca", "t-1")
+        codex = addr("codex", "th-9")
+        first = self.ledger("mon-a", ident([orca]))
+        second = self.ledger("mon-b", ident([codex]))
+        merged = self.ledger("mon-merged", ident([orca, codex]))
+        self.assertEqual(self.deliver(first, ["shared"]).published, ["shared"])
+        self.clock.t += 20
+        held = second.begin([ev("shared")], "c2").attempt
+        self.assertIsNotNone(held)
+        self.addCleanup(held.release)
+
+        self.clock.t += 120
+        waiting = merged.begin([ev("next")], "c1")
+        if waiting.attempt is not None:
+            self.addCleanup(waiting.attempt.release)
+        self.assertIsNone(waiting.attempt)
+        self.assertEqual(waiting.pending, ["next"])
+        self.assertEqual(merged.outcome_of("shared")[0], QUEUED)
+        with self.assertRaises(RUNNER.AttemptLost):
+            held.confirm()
+        held.abandon()
+        held.release()
+        self.assertEqual(self.deliver(merged, ["next"]).published, ["next"])
+
+    def test_a_batch_examines_events_after_pending_closed_and_locally_closed_entries(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.assertEqual(self.deliver(ledger, ["closed"]).published, ["closed"])
+        self.clock.t += 20
+        ledger.record(["local"], "does-not-fit", "c1")
+        held = ledger.begin([ev("in-flight")], "c1").attempt
+        self.assertIsNotNone(held)
+        self.addCleanup(held.release)
+
+        self.clock.t += 120
+        batch = [ev(eid) for eid in ("in-flight", "closed", "local", "next")]
+        waiting = ledger.begin(batch, "c1")
+        if waiting.attempt is not None:
+            self.addCleanup(waiting.attempt.release)
+        self.assertIsNone(waiting.attempt)
+        self.assertEqual(waiting.pending, ["in-flight", "next"])
+        self.assertEqual(waiting.closed, {"closed": QUEUED})
+        self.assertEqual(waiting.own["local"]["outcome"], "does-not-fit")
+
+    def test_a_retry_of_an_existing_event_does_not_take_a_second_ledger_slot(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        with mock.patch.object(RUNNER, "LEDGER_MAX", 1):
+            self.assertEqual(self.deliver(ledger, ["retry"], outcome=REFUSED).published, ["retry"])
+            retry = ledger.begin([ev("retry")], "c1")
+        self.assertIsNotNone(retry.attempt)
+        self.addCleanup(retry.attempt.release)
+        self.assertEqual(retry.published, ["retry"])
+
+    def test_finishing_a_batch_skips_a_displaced_event_and_records_the_remaining_one(self):
+        orca = addr("orca", "t-1")
+        codex = addr("codex", "th-9")
+        first = self.ledger("mon-a", ident([orca]))
+        second = self.ledger("mon-b", ident([codex]))
+        merged = self.ledger("mon-merged", ident([orca, codex]))
+        self.assertEqual(self.deliver(first, ["shared"], channel="c1").published, ["shared"])
+        self.clock.t += 20
+        batch = second.begin([ev("shared"), ev("unique")], "c2").attempt
+        self.assertIsNotNone(batch)
+        self.addCleanup(batch.release)
+        batch.note_call()
+
+        self.assertEqual(merged.begin([ev("shared")], "c1").closed, {"shared": QUEUED})
+        batch.finish(QUEUED)
+        batch.release()
+        self.assertEqual(merged.outcome_of("shared")[1]["channel"], "c1")
+        outcome, saved = merged.outcome_of("unique")
+        self.assertEqual((outcome, saved["channel"]), (QUEUED, "c2"))
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class UnusableLedgerTest(Base):
@@ -1172,8 +1945,76 @@ class UnusableLedgerTest(Base):
                     version = json.load(fh)["version"]
                 with open(path, "w") as fh:
                     json.dump(dict(doc, version=version), fh)
-                with self.assertRaises(RUNNER.LedgerUnavailable):
+                with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
                     led.begin([ev("2")], "c1")
+                self.assertEqual(refused.exception.reason, "corrupt")
+
+    def test_damaged_ledger_bytes_are_refused_and_left_untouched(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.deliver(ledger, ["first"])
+        path = ledger._path()
+        for raw in (b"\xff", b"{", b"[]"):
+            with self.subTest(raw=raw):
+                with open(path, "wb") as handle:
+                    handle.write(raw)
+                with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
+                    ledger.begin([ev("next")], "c1")
+                self.assertEqual(refused.exception.reason, "corrupt")
+                with open(path, "rb") as saved:
+                    self.assertEqual(saved.read(), raw)
+                self.assertEqual(self.attempt_files(), [])
+
+    def test_ledger_io_refusals_preserve_the_cause_and_the_saved_outcome(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.deliver(ledger, ["first"])
+        for method, fallback in (("read_own_file", "read_failed"), ("atomic_write", "write_failed")):
+            ownership = RUNNER.PlatformRefusal("foreign_owner", ledger._path())
+            for failure, reason in ((ownership, "foreign_owner"),
+                                    (OSError(errno.EIO, "fixture I/O refused"), "fixture I/O refused"),
+                                    (OSError(), fallback)):
+                with self.subTest(method=method, reason=reason):
+                    with mock.patch.object(RUNNER.PosixPlatform, method, side_effect=failure):
+                        with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
+                            ledger.record(["next"], "does-not-fit")
+                    self.assertEqual(refused.exception.reason, reason)
+                    self.assertEqual(ledger.outcome_of("first")[0], QUEUED)
+                    self.assertEqual(ledger.outcome_of("next"), (None, None))
+
+    def test_a_document_with_an_unknown_version_is_left_untouched(self):
+        led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.deliver(led, ["first"])
+        path = os.path.join(RUNNER.ledger_dir(self.env), RUNNER._server_key(SERVER) + ".json")
+        with open(path) as saved:
+            doc = json.load(saved)
+        doc["version"] += 1
+        with open(path, "w") as saved:
+            json.dump(doc, saved)
+
+        with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
+            led.begin([ev("next")], "c1")
+        self.assertEqual(refused.exception.reason, "corrupt")
+        with open(path) as saved:
+            self.assertEqual(json.load(saved), doc)
+        self.assertEqual(self.attempt_files(), [])
+
+    def test_a_save_rechecks_ledger_permissions_before_replacing_the_document(self):
+        led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.deliver(led, ["first"])
+        write = RUNNER.PosixPlatform.atomic_write
+
+        def atomic_write(path, data, **kwargs):
+            directory = os.path.dirname(path)
+            os.chmod(directory, 0o755)
+            try:
+                return write(path, data, **kwargs)
+            finally:
+                os.chmod(directory, 0o700)
+
+        with mock.patch.object(RUNNER.PosixPlatform, "atomic_write", staticmethod(atomic_write)):
+            with self.assertRaises(RUNNER.LedgerUnavailable):
+                led.record(["next"], "does-not-fit")
+        self.assertEqual(led.outcome_of("first")[0], QUEUED)
+        self.assertEqual(led.outcome_of("next"), (None, None))
 
     def test_a_lock_whose_directory_vanished(self):
         with self.assertRaises(RUNNER.LedgerUnavailable):

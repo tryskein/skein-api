@@ -19,6 +19,7 @@ Standard library of Python 3.6 only.
 import os
 import sys
 import unittest
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
@@ -143,6 +144,114 @@ class AddressQualifierTest(unittest.TestCase):
                 _, sink, _, _, _ = self.sink(record, var, value, qualifier, a, b)
                 with self.assertRaises(RUNNER.AddresseeChanged):
                     sink.check_addressee(REG.channel(record))
+
+    def test_an_unset_delivery_address_is_a_changed_addressee(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "XXXX", None, None, None)
+        sink.identity["addresses"].insert(0, {"channel": "t3code", "env": "T3CODE_THREAD_ID", "value": "thr-1"})
+        del sink.env[variable]
+
+        with self.assertRaises(RUNNER.AddresseeChanged):
+            sink.check_addressee(REG.channel(record))
+
+    def test_a_directory_qualifier_uses_the_same_default_and_normalization_at_delivery(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "inst-1", None, None, None)
+        channel = dict(REG.channel(record))
+        qualifier = "TEST_AGENT_DIRECTORY"
+        channel["address"] = dict(channel["address"], qualifierPaths={qualifier: "~/.agent"})
+        saved = os.path.join(sink.env["HOME"], ".agent")
+        sink.identity["addresses"][0]["qualifiers"].append([qualifier, saved])
+
+        sink.check_addressee(channel)
+        sink.env[qualifier] = "~/.agent/../.agent"
+        sink.check_addressee(channel)
+        sink.env[qualifier] = "~/.other-agent"
+        with self.assertRaises(RUNNER.AddresseeChanged):
+            sink.check_addressee(channel)
+
+    def test_the_command_check_drops_credentials_from_its_environment(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "inst-1", None, None, None)
+        private = "fixture-private-value"
+        sink.executor.secrets = [private]
+        sink.executor.drop = ("TEST_KEY",)
+        sink.env.update({"TEST_SECRET": private, "TEST_KEY": "fixture-key", "TEST_LABEL": "kept"})
+        run = RUNNER.run_program
+
+        def check(argv, env, *args, **kwargs):
+            self.assertNotIn("TEST_SECRET", env)
+            self.assertNotIn("TEST_KEY", env)
+            self.assertEqual(env.get("TEST_LABEL"), "kept")
+            return run(argv, env, *args, **kwargs)
+
+        with mock.patch.object(RUNNER, "run_program", side_effect=check):
+            sink.check_addressee(REG.channel(record))
+
+    def test_the_command_check_refuses_an_argument_that_contains_a_secret(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "inst-1", None, None, None)
+        private = "fixture-private-value"
+        sink.executor.secrets = [private]
+        channel = dict(REG.channel(record))
+        check = dict(channel["addressee"])
+        command = dict(check["command"])
+        command["argv"] = list(command["argv"]) + [private]
+        channel["addressee"] = dict(check, command=command)
+
+        with mock.patch.object(RUNNER.subprocess, "Popen", side_effect=AssertionError("the command started")):
+            with self.assertRaises(RUNNER.RefusedBeforeSend) as refused:
+                sink.check_addressee(channel)
+        self.assertIsInstance(refused.exception.reason, str)
+        self.assertTrue(refused.exception.reason.strip())
+        self.assertNotIn(private, refused.exception.reason)
+
+    def test_the_command_check_combines_stderr_and_the_configured_address(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "inst-1", None, None, None)
+        channel = dict(REG.channel(record))
+        check = dict(channel["addressee"])
+        command = dict(check["command"], capture=[], results=[{
+            "match": {"json": {"id": "{env:AGENTDECK_INSTANCE_ID}"}, "stderrContains": "check accepted"},
+            "result": "same",
+        }])
+        channel["addressee"] = dict(check, command=command)
+        valid = RUNNER.CallResult(0, b'{"id":"inst-1"}', b"check accepted", False)
+        with mock.patch.object(RUNNER, "run_program", return_value=valid):
+            sink.check_addressee(channel)
+        for invalid in (RUNNER.CallResult(0, b'{"id":"other"}', b"check accepted", False),
+                        RUNNER.CallResult(0, b'{"id":"inst-1"}', b"check refused", False)):
+            with mock.patch.object(RUNNER, "run_program", return_value=invalid):
+                with self.assertRaises(RUNNER.RefusedBeforeSend) as refused:
+                    sink.check_addressee(channel)
+            self.assertIsInstance(refused.exception.reason, str)
+            self.assertTrue(refused.exception.reason.strip())
+
+    def test_the_command_check_compares_saved_captures_after_a_matching_result(self):
+        record, variable = "agent-deck", "AGENTDECK_INSTANCE_ID"
+        _, sink, _, _, _ = self.sink(record, variable, "inst-1", None, None, None)
+        channel = dict(REG.channel(record))
+        check = dict(channel["addressee"])
+        command = dict(check["command"], capture=["title"],
+                       results=[{"match": {"exitCode": 0}, "result": "same"}])
+        channel["addressee"] = dict(check, command=command)
+
+        for captures, output in (([["title", "first"]], b'{"title":"first"}'),
+                                 ([["title", None]], b"{}")):
+            sink.identity["captures"] = {record: captures}
+            result = RUNNER.CallResult(0, output, b"", False)
+            with mock.patch.object(RUNNER, "run_program", return_value=result):
+                sink.check_addressee(channel)
+
+        for captures, output in (([], b'{"title":"first"}'),
+                                 ([["title", "first"]], b'{"title":"changed"}'),
+                                 ([["title", None]], b"")):
+            with self.subTest(captures=captures, output=output):
+                sink.identity["captures"] = {record: captures}
+                result = RUNNER.CallResult(0, output, b"", False)
+                with mock.patch.object(RUNNER, "run_program", return_value=result):
+                    with self.assertRaises(RUNNER.AddresseeChanged):
+                        sink.check_addressee(channel)
 
     def test_another_id_in_the_check_s_answer_is_another_addressee(self):
         for record, var, value in CHECKED:

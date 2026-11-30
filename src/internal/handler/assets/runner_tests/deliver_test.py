@@ -243,6 +243,18 @@ class ClassificationAndBudgetTest(unittest.TestCase):
     window; then the next non-blind channel of the preflight, a forced one
     only the journal."""
 
+    def bound_attempts(self, mon):
+        begin = mon.sink.ledger.begin
+        attempts = 0
+
+        def bounded_begin(*args, **kwargs):
+            nonlocal attempts
+            attempts += 1
+            self.assertLessEqual(attempts, 12, "the retry did not advance when it became due")
+            return begin(*args, **kwargs)
+
+        return mock.patch.object(mon.sink.ledger, "begin", bounded_begin)
+
     def test_each_sign_gives_one_outcome(self):
         cases = [("queued", QUEUED, "queued"),
                  ("input written", {"exit": 0, "stdout": {"state": "written"}}, "input-written"),
@@ -260,24 +272,180 @@ class ClassificationAndBudgetTest(unittest.TestCase):
                 self.assertEqual(world.prog("chan-b").calls(), [])
                 self.assertEqual([d[:3] for d in mon.deliveries()], [(1, outcome, "A")])
 
+    def test_a_successful_delivery_keeps_its_sign_preview_and_page_cursor(self):
+        world = World(self, two_channels())
+        mon = world.monitor()
+
+        mon.page([note(1, preview="the queued comment")])
+
+        (delivery,) = [line for line in mon.lines() if line["event"] == "delivery"]
+        self.assertEqual(delivery["channelAnswer"], {"exitCode": 0, "json": {"state": "queued"}})
+        self.assertEqual(delivery["bodyPreview"], "the queued comment")
+        self.assertEqual(world.runner.load_page_outcomes(mon.token, CURSOR), ({"1": "queued"}, {"1"}))
+
+    def test_invalid_notifications_do_not_stop_or_join_the_delivery(self):
+        world = World(self, two_channels())
+        mon = world.monitor(fallbacks=())
+        missing = note(3, preview="missing id")
+        del missing["id"]
+        with self.bound_attempts(mon):
+            mon.page(["not an event", missing, dict(note(4), id=None), note(1)])
+
+        (call,) = world.prog("chan-a").calls()
+        self.assertIn('"c1"', call["stdin"])
+        self.assertNotIn("missing id", call["stdin"])
+        self.assertEqual([entry[:3] for entry in mon.deliveries()], [(1, "queued", "A")])
+
     def test_refusals_follow_the_schedule_then_the_next_channel(self):
         world = World(self, two_channels())
         world.prog("chan-a").respond([REFUSE])
         mon = world.monitor()
         t0 = world.clock.now()
-        mon.page([note(1)])
+        with self.bound_attempts(mon):
+            mon.page([note(1)])
         self.assertEqual(mon.spy.times("chan-a"), [t0, t0 + 5, t0 + 35, t0 + 155])
+        self.assertTrue(all("hello there" in call["stdin"] for call in world.prog("chan-a").calls()))
         self.assertEqual(len(world.prog("chan-b").calls()), 1)
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B")])
+        self.assertEqual([line["channel"] for line in mon.degraded("channel_failing")], ["A"])
 
     def test_the_budget_ends_with_the_idle_window(self):
+        for idle in (60, 140, 155):
+            with self.subTest(idle=idle):
+                world = World(self, two_channels())
+                world.prog("chan-a").respond([REFUSE])
+                mon = world.monitor(idle=idle)
+                t0 = world.clock.now()
+                with self.bound_attempts(mon):
+                    mon.page([note(1)])
+                self.assertEqual(mon.spy.times("chan-a"), [t0, t0 + 5, t0 + 35])
+                self.assertEqual(mon.spy.times("chan-b"), [t0 + 35])
+                self.assertEqual([line["channel"] for line in mon.degraded("channel_failing")], ["A"])
+
+    def test_the_last_refusal_stands_when_the_idle_window_has_just_expired(self):
         world = World(self, two_channels())
         world.prog("chan-a").respond([REFUSE])
         mon = world.monitor(idle=60)
         t0 = world.clock.now()
-        mon.page([note(1)])
-        self.assertEqual(mon.spy.times("chan-a"), [t0, t0 + 5, t0 + 35])
-        self.assertEqual(len(world.prog("chan-b").calls()), 1)
+
+        def finish_at_expiry(program):
+            if program == "chan-a":
+                world.clock.t = t0 + 60
+
+        mon.spy.after = finish_at_expiry
+        with self.bound_attempts(mon):
+            mon.page([note(1)])
+        self.assertEqual(mon.spy.times("chan-a"), [t0])
+        self.assertEqual(mon.spy.times("chan-b"), [t0 + 60])
+        (failing,) = mon.degraded("channel_failing")
+        self.assertEqual(failing["lastAnswer"], {"exitCode": 3})
+
+    def test_a_partial_text_never_closes_the_unrendered_event(self):
+        world = World(self, two_channels())
+        mon = world.monitor()
+        render = mon.sink._text
+        renders = 0
+
+        def briefly_short(channel, batch, limit, unit, minimal):
+            nonlocal renders
+            renders += 1
+            if renders == 2:
+                batch = batch[:1]
+            return render(channel, batch, limit, unit, minimal)
+
+        with mock.patch.object(mon.sink, "_text", briefly_short), self.bound_attempts(mon):
+            mon.page([note(1), note(2)])
+        (call,) = world.prog("chan-a").calls()
+        self.assertIn('"c1"', call["stdin"])
+        self.assertIn('"c2"', call["stdin"])
+        self.assertCountEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A"), (2, "queued", "A")])
+
+    def test_a_batch_that_no_longer_fits_reports_why_no_call_was_sent(self):
+        world = World(self, two_channels())
+        world.prog("chan-a").respond([REFUSE])
+        mon = world.monitor(idle=25, fallbacks=())
+        deliver = mon.sink._deliver
+
+        def no_longer_fits(*_args, **_kwargs):
+            world.clock.sleep(25)
+            return None, 0
+
+        def deliver_after_the_text_stops_fitting(*args, **kwargs):
+            if not mon.spy.calls:
+                return deliver(*args, **kwargs)
+            with mock.patch.object(mon.sink, "_text", side_effect=no_longer_fits):
+                return deliver(*args, **kwargs)
+
+        with self.bound_attempts(mon), \
+                mock.patch.object(mon.sink, "_deliver", side_effect=deliver_after_the_text_stops_fitting):
+            mon.page([note(1)])
+        self.assertEqual(len(world.prog("chan-a").calls()), 1)
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "refused-before-send")])
+        (failure,) = mon.degraded("channel_failing")
+        reason = failure["lastAnswer"]["notSent"]
+        self.assertIsInstance(reason, str)
+        self.assertTrue(reason.strip())
+
+    def test_the_call_keeps_to_the_remaining_idle_window_with_or_without_a_timeout(self):
+        for configured, outcome in ((False, "queued"), (True, "refused-before-send")):
+            with self.subTest(configured=configured):
+                channel = chan("A", "chan-a")
+                if configured:
+                    channel["executor"]["timeoutSec"] = 30
+                else:
+                    del channel["executor"]["timeoutSec"]
+                world = World(self, [channel])
+                mon = world.monitor(idle=12, fallbacks=())
+                call = mon.spy.call
+                timeouts = []
+
+                def send(spec, text, timeout):
+                    timeouts.append(timeout)
+                    return call(spec, text, timeout)
+
+                with mock.patch.object(mon.spy, "call", side_effect=send), self.bound_attempts(mon):
+                    mon.page([note(1)])
+                self.assertEqual([d[:2] for d in mon.deliveries()], [(1, outcome)])
+                if configured:
+                    self.assertEqual(timeouts, [])
+                else:
+                    (timeout,) = timeouts
+                    self.assertGreater(timeout, 0)
+                    self.assertLessEqual(timeout, 12)
+
+    def test_a_length_refusal_uses_the_minimum_form_inside_the_byte_limit(self):
+        table = [{"match": {"exitCode": 6}, "outcome": "refused-before-send", "shorten": True}] + TABLE
+        channel = chan("A", "chan-a", table=table)
+        channel["limits"] = {"line": {"max": 180, "unit": "bytes"}}
+        world = World(self, [channel])
+        world.prog("chan-a").respond([{"exit": 6}, QUEUED])
+        mon = world.monitor(fallbacks=())
+
+        with self.bound_attempts(mon):
+            mon.page([note(1, preview="фрагмент " + "ж" * 150)])
+        first, retry = [entry[2] for entry in mon.spy.calls]
+        self.assertIn("фрагмент", first)
+        self.assertNotIn("фрагмент", retry)
+        for text in (first, retry):
+            self.assertIn('"c1"', text)
+            self.assertLessEqual(len(text.encode("utf-8")), 180)
+        self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A")])
+
+    def test_a_single_session_burst_names_the_issue_and_session_once(self):
+        world = World(self, two_channels())
+        mon = world.monitor(fallbacks=())
+        accepted = world.runner.CallResult(0, b'{"state":"queued"}', b"", False)
+
+        with mock.patch.object(mon.spy.inner, "call", return_value=accepted):
+            for i in range(1, 31):
+                with self.bound_attempts(mon):
+                    mon.page([note(i, session="source-session")], cursor=dict(CURSOR, id=i))
+                world.clock.sleep(10)
+
+        self.assertEqual([entry[:2] for entry in mon.deliveries()], [(i, "queued") for i in range(1, 31)])
+        (burst,) = mon.degraded("single_session_burst")
+        self.assertEqual(set(burst), {"event", "cause", "issue", "actorSessionId", "monitor", "ts"})
+        self.assertEqual((burst["issue"], burst["actorSessionId"]), (ISSUE, "source-session"))
 
     def test_a_forced_channel_has_only_the_journal_after_its_budget(self):
         world = World(self, two_channels())
@@ -466,16 +634,20 @@ class UnknownTest(unittest.TestCase):
     def test_unknown_is_final_for_every_monitor_of_the_addressee(self):
         world = World(self, two_channels())
         world.prog("chan-a").respond([{"exit": 9}])
+        notifications = [note(1), note(2)]
         first = world.monitor("tok-a")
-        first.page([note(1)])
+        first.page(notifications)
         second = world.monitor("tok-b")
         world.clock.t += 60
-        second.page([note(1)])
+        second.page(notifications)
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
         self.assertEqual(world.prog("chan-b").calls(), [])
-        self.assertEqual([d[:2] for d in first.deliveries()], [(1, "unknown")])
-        self.assertEqual([d[:2] for d in second.deliveries()], [(1, "unknown")])
-        self.assertEqual(len(first.degraded("delivery_unknown")), 1)
+        expected = [(1, "unknown"), (2, "unknown")]
+        self.assertEqual([d[:2] for d in first.deliveries()], expected)
+        self.assertEqual([d[:2] for d in second.deliveries()], expected)
+        (degraded,) = first.degraded("delivery_unknown")
+        self.assertEqual((degraded["issue"], degraded["channel"], degraded["notificationIds"]), (ISSUE, "A", [1, 2]))
+        self.assertEqual(set(degraded), {"event", "cause", "issue", "channel", "notificationIds", "ts", "monitor"})
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
@@ -600,6 +772,35 @@ class AddresseeCheckTest(unittest.TestCase):
         mon.page([note(1)])
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A")])
 
+    def test_a_blind_channel_requires_its_own_terminal_and_the_foreground(self):
+        channel = chan("A", "chan-a", kind="terminal", process="foreground", blind=True)
+        world = World(self, [channel])
+        identity = dict(ADDRESS, process=[42, "start-1"])
+        mon = world.monitor(identity=identity, fallbacks=())
+        mon.sink.doc["binding"] = {"pane": {"tty": 100}}
+        r = world.runner
+        info = r.ProcessInfo(42, 1, "start-1", 42, 42, "agent", tty=100)
+
+        with mock.patch.object(r.PosixPlatform, "process_info", return_value=info):
+            mon.sink.check_addressee(channel)
+            for tty, foreground in ((101, 42), (None, 42), (100, 43)):
+                with self.subTest(tty=tty, foreground=foreground):
+                    info.tty, info.tpgid = tty, foreground
+                    with self.assertRaises(r.RefusedBeforeSend) as refused:
+                        mon.sink.check_addressee(channel)
+                    self.assertIsInstance(refused.exception.reason, str)
+                    self.assertTrue(refused.exception.reason.strip())
+
+            info.tty, info.tpgid = 100, 42
+            mon.sink.doc["binding"]["pane"] = {}
+            with self.assertRaises(r.RefusedBeforeSend):
+                mon.sink.check_addressee(channel)
+
+        read_failed = r.PlatformRefusal("unreadable", "/proc/42/stat")
+        with mock.patch.object(r.PosixPlatform, "process_info", side_effect=read_failed):
+            with self.assertRaises(r.AddresseeChanged):
+                mon.sink.check_addressee(channel)
+
     def test_a_root_process_requires_a_complete_saved_life(self):
         channel = chan("A", "chan-a")
         channel["addressee"]["rootLife"] = {"pidEnv": "ROOT_PID", "startEnv": "ROOT_START", "bootIdEnv": "ROOT_BOOT"}
@@ -652,13 +853,59 @@ class AddresseeCheckTest(unittest.TestCase):
         self.assertEqual(world.prog("chan-a").calls(), [])
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B")])
 
+    def deliver_with_bounded_passes(self, mon, events, passes):
+        own_echo = mon.sink._own_echo
+        remaining_passes = iter(range(passes))
+
+        def check_for_echoes(*args):
+            self.assertIsNotNone(next(remaining_passes, None), "the page did not finish within its pass limit")
+            return own_echo(*args)
+
+        with mock.patch.object(mon.sink, "_own_echo", check_for_echoes):
+            mon.page(events)
+
     def test_over_every_limit_the_event_does_not_fit(self):
         world = World(self, two_channels({"limit": 30}, {"limit": 30}))
         mon = world.monitor()
-        mon.page([note(1)])
+        self.deliver_with_bounded_passes(mon, [note(1)], 2)
         self.assertEqual(world.prog("chan-a").calls(), [])
         self.assertEqual(world.prog("chan-b").calls(), [])
         self.assertEqual(mon.deliveries(), [(1, "does-not-fit", "B", True)])
+        outcome, record = mon.sink.ledger.outcome_of("1")
+        self.assertEqual(outcome, "does-not-fit")
+        self.assertEqual(record["channel"], "B")
+        self.assertEqual(world.runner.load_page_outcomes(mon.token, CURSOR), ({"1": "does-not-fit"}, {"1"}))
+
+    def test_the_first_channel_measures_bytes_and_the_fallback_keeps_the_preview(self):
+        channels = two_channels()
+        channels[0]["textNotes"] = ["é" * 100]
+        channels[0]["limits"] = {"line": {"max": 199, "unit": "bytes"}}
+        world = World(self, channels)
+        mon = world.monitor()
+        preview = "the first successful delivery retains this preview"
+        self.deliver_with_bounded_passes(mon, [note(1, preview=preview)], 2)
+        self.assertEqual(world.prog("chan-a").calls(), [])
+        (text,) = [text for program, _, text in mon.spy.calls if program == "chan-b"]
+        self.assertIn(preview, text)
+        self.assertEqual(mon.deliveries(), [(1, "queued", "B", True)])
+
+    def test_a_batch_is_reserved_for_the_full_form_the_channel_will_receive(self):
+        runner = harness.load_runner()
+        events = [note(1, preview="alpha " * 30), note(2, preview="bravo " * 30)]
+        full_first = runner.plain_text(events[0])[0]
+        short_pair = runner.plain_batch(events, minimal=True)[0]
+        limit = max(len(full_first), len(short_pair))
+        world = World(self, [chan("A", "chan-a", limit=limit)])
+        mon = world.monitor(fallbacks=())
+
+        self.deliver_with_bounded_passes(mon, events, 8)
+
+        first, second = [call["stdin"] for call in world.prog("chan-a").calls()]
+        self.assertIn('"c1"', first)
+        self.assertIn('"c2"', second)
+        self.assertIn("alpha " * 29, first)
+        self.assertIn("bravo " * 29, second)
+        self.assertCountEqual(mon.deliveries(), [(1, "queued", "A", True), (2, "queued", "A", True)])
 
 
 def harness_info(pid):
@@ -701,6 +948,117 @@ class TwoStepAddressTest(unittest.TestCase):
                 self.assertEqual(driver.send("text", guard)[0], outcome)
 
 
+class DeliveryWaitTest(unittest.TestCase):
+    def test_the_wait_ends_at_the_deadline(self):
+        world = World(self, two_channels())
+        sink = world.monitor().sink
+        deadline = world.clock.now() + 0.5
+        sleep = world.clock.sleep
+
+        def bounded_sleep(delay):
+            self.assertGreater(delay, 0)
+            self.assertLessEqual(world.clock.now() + delay, deadline)
+            sleep(delay)
+
+        with mock.patch.object(world.clock, "sleep", side_effect=bounded_sleep):
+            sink._wait(deadline)
+        self.assertEqual(world.clock.now(), deadline)
+
+    def test_a_stop_during_the_wait_preserves_its_reason(self):
+        world = World(self, two_channels())
+        sink = world.monitor().sink
+        sink.cancel = FakeCancel(["access lost"])
+
+        with mock.patch.object(world.clock, "sleep", side_effect=AssertionError("waited after the stop")):
+            with self.assertRaises(world.runner.DeliveryCancelled) as caught:
+                sink._wait(world.clock.now() + 1)
+        self.assertEqual(caught.exception.reason, "access lost")
+        self.assertEqual(str(caught.exception), "access lost")
+
+    @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
+    def test_a_monitor_without_a_cancellation_source_can_deliver(self):
+        world = World(self, two_channels())
+        monitor = world.monitor(cancel=world.runner.NoCancel())
+        self.assertTrue(monitor.sink.cancel.may_send())
+        monitor.page([note(1)])
+        self.assertEqual([delivery[:3] for delivery in monitor.deliveries()], [(1, "queued", "A")])
+
+    def test_system_clock_sleeps_only_for_positive_time(self):
+        runner = harness.load_runner()
+        clock = runner.SystemClock()
+        with mock.patch.object(runner.time, "sleep") as sleep:
+            clock.sleep(-0.25)
+            clock.sleep(0)
+            clock.sleep(0.25)
+        sleep.assert_called_once_with(0.25)
+
+
+class TwoStepReceiptTest(unittest.TestCase):
+    def test_a_stop_receipt_checks_the_addressee_before_enter(self):
+        world = World(self, two_channels())
+        runner = world.runner
+        channel = world.reg.channel("A")
+        insert = {"executor": {"argv": ["insert"]},
+                  "outcomes": [{"match": {"exitCode": 0}, "outcome": "input-written"}]}
+        commit = {"executor": {"argv": ["enter"], "timeoutSec": 2},
+                  "outcomes": [{"match": {"exitCode": 0}, "outcome": "turn-started"}]}
+        refused = runner.RefusedBeforeSend("pane unavailable")
+        for final_check, expected in ((None, ["insert", "enter"]), (refused, ["insert"])):
+            with self.subTest(final_check=final_check):
+                executor = mock.Mock(env={})
+                executor.call.return_value = runner.CallResult(0, b"", b"", False)
+                driver = runner.TwoStepDriver(channel, executor, insert, commit)
+                sink = world.monitor(drivers={"A": driver}).sink
+                with mock.patch.object(sink, "check_addressee", side_effect=[None, None, final_check]) as check:
+                    sink.receipt("monitor stopped")
+
+                self.assertEqual(check.call_count, 3)
+                self.assertEqual([args[0]["argv"][0] for args, _ in executor.call.call_args_list], expected)
+
+
+class TwoStepUnstageTest(unittest.TestCase):
+    def setUp(self):
+        self.runner = harness.load_runner()
+        self.executor = mock.Mock(env={})
+        self.guard = mock.Mock()
+        self.guard.remaining.return_value = 30
+        self.guard.final.side_effect = self.runner.RefusedBeforeSend("pane unavailable")
+        stage = {"argv": ["stage", "{delivery}"], "timeoutSec": 3}
+        insert = {"executor": {"argv": ["insert", "{delivery}"]}}
+        unstage = {"argv": ["unstage", "{delivery}"], "timeoutSec": 7}
+        self.driver = self.runner.TwoStepDriver({"id": "mux"}, self.executor, insert, None, stage, unstage)
+
+    def test_a_refusal_before_staging_makes_no_cleanup_call(self):
+        self.guard.prepare.side_effect = self.runner.RefusedBeforeSend("pane unavailable")
+        with self.assertRaises(self.runner.RefusedBeforeSend):
+            self.driver.send("text", self.guard)
+        self.executor.call.assert_not_called()
+
+    def test_the_cleanup_of_staged_text_preserves_the_refusal(self):
+        ok = self.runner.CallResult(0, b"", b"", False)
+        timeout = self.runner.CallResult(None, b"", b"", True)
+        tree_failure = self.runner.CallResult(0, b"", b"", False, tree_failure="could not stop the child")
+        for result, failed in ((ok, False), (timeout, True), (tree_failure, True),
+                               (self.runner.ExecutorRefusal("cleanup program unavailable"), True),
+                               (OSError("cleanup program failed"), True)):
+            with self.subTest(result=result):
+                self.guard.final.side_effect = self.runner.RefusedBeforeSend("pane unavailable")
+                self.executor.call.reset_mock()
+                self.executor.call.side_effect = [ok, result]
+                with self.assertRaises(self.runner.RefusedBeforeSend) as caught:
+                    self.driver.send("text", self.guard)
+                reason = caught.exception.reason
+                self.assertIn("pane unavailable", reason)
+                self.assertEqual("staged text" in reason.lower(), failed)
+                self.assertEqual("not removed" in reason.lower(), failed)
+                self.assertEqual(str(caught.exception), reason)
+                (stage, _), (unstage, _) = self.executor.call.call_args_list
+                name = stage[0]["argv"][1]
+                self.assertNotEqual(name, "{delivery}")
+                self.assertEqual((stage[0]["argv"][0], stage[1], stage[2]), ("stage", "text", 3))
+                self.assertEqual((unstage[0]["argv"], unstage[1], unstage[2]), (["unstage", name], "", 7))
+
+
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
 class TwoStepCancelTest(unittest.TestCase):
     """Row #55: a cancel signal after a confirmed insert of a two-step
@@ -740,6 +1098,8 @@ class TwoStepCancelTest(unittest.TestCase):
         self.assertEqual(enter.calls(), [])
         self.assertEqual(world.prog("chan-b").calls(), [])
         self.assertEqual(first.deliveries(), [(1, "unknown", "A", False)])
+        (delivery,) = [line for line in first.lines() if line["event"] == "delivery"]
+        self.assertEqual(delivery["channelAnswer"], {"commit": "withheld"})
         self.assertEqual(r.load_page_redacted(first.token, CURSOR), {"1"})
         second = world.monitor("tok-b")
         world.clock.t += 60
@@ -826,6 +1186,7 @@ class AccessBoundaryAtHandOverTest(unittest.TestCase):
         cancel = FlagCancel()
         mon = world.monitor(cancel=cancel)
         waits = []
+        started = world.clock.now()
 
         def idle(sink, channel, timeout):
             waits.append(1)
@@ -837,8 +1198,31 @@ class AccessBoundaryAtHandOverTest(unittest.TestCase):
             mon.page([note(1)])
         # The first attempt sent nothing; the send came after the fresh poll.
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
+        self.assertEqual(mon.spy.times("chan-a"), [started + world.runner.WAIT_STEP_SEC])
         self.assertEqual(len(waits), 2)
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "queued")])
+
+    def test_a_lost_reservation_is_withdrawn_before_delivery_is_retried(self):
+        world = World(self, two_channels())
+        mon = world.monitor()
+        runner = world.runner
+        confirm = runner.Attempt.confirm
+        reservations = []
+
+        def reject_first(attempt):
+            reservations.append(attempt.key)
+            self.assertLessEqual(len(reservations), 2)
+            if len(reservations) == 1:
+                raise runner.AttemptLost()
+            return confirm(attempt)
+
+        with mock.patch.object(runner.Attempt, "confirm", reject_first):
+            mon.page([note(1)])
+
+        self.assertEqual(len(set(reservations)), 2)
+        self.assertEqual(len(world.prog("chan-a").calls()), 1)
+        self.assertEqual(world.prog("chan-b").calls(), [])
+        self.assertEqual([entry[:2] for entry in mon.deliveries()], [(1, "queued")])
 
     def test_the_steps_of_an_attempt_share_one_deadline(self):
         # Review finding 20 of wave 7 (INV-8: every call within the idle
@@ -881,6 +1265,28 @@ class AccessBoundaryAtHandOverTest(unittest.TestCase):
         self.assertEqual(enter.calls(), [], "Enter after the last successful poll went stale")
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "unknown")])
 
+    def test_an_addressee_change_after_the_insert_routes_later_events_to_the_journal(self):
+        world = World(self, two_channels())
+        world.env.update({"A_ADDR": "addr-1", "A_HOME": "/h"})
+        mon = world.monitor(identity=AddressAgainTest.IDENTITY)
+        insert, enter = fake_channel.two_step(world.bin)
+        step, commit = self.step_and_commit()
+        mon.sink.drivers["A"] = world.runner.TwoStepDriver(world.reg.channel("A"), mon.spy, step, commit)
+
+        def after(program):
+            if program == "insert":
+                world.env["A_ADDR"] = "addr-2"
+
+        mon.spy.after = after
+        mon.page([note(1)])
+        mon.page([note(2)], cursor={"ts": "2026-01-01T00:00:01Z", "id": 8})
+
+        self.assertEqual(len(insert.calls()), 1)
+        self.assertEqual(enter.calls(), [])
+        self.assertEqual(world.prog("chan-b").calls(), [])
+        self.assertEqual([delivery[:2] for delivery in mon.deliveries()], [(1, "unknown"), (2, "journal")])
+        self.assertEqual(len(mon.degraded("addressee_changed")), 1)
+
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
 class AddressAgainTest(unittest.TestCase):
@@ -906,6 +1312,8 @@ class AddressAgainTest(unittest.TestCase):
                 self.assertEqual(world.prog("chan-b").calls(), [])
                 self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "unknown"), (2, "journal")])
                 self.assertEqual(len(mon.degraded("addressee_changed")), 1)
+                (unknown,) = [line for line in mon.lines() if line.get("status") == "unknown"]
+                self.assertTrue(unknown["channelAnswer"]["notSent"])
 
     def test_the_same_address_is_delivered(self):
         world = World(self, two_channels())
@@ -938,6 +1346,8 @@ class StopDuringCallTest(unittest.TestCase):
         outcomes, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
         self.assertEqual(outcomes, {"1": "unknown"})
         self.assertEqual(journaled, {"1"})
+        other = world.monitor("tok-b")
+        self.assertEqual(other.sink.ledger.outcome_of("1")[0], "unknown")
         # The next start of the token sends nothing again.
         again = world.monitor()
         again.page([note(1)])
@@ -1049,11 +1459,12 @@ class CursorResetTest(unittest.TestCase):
     def test_cursor_reset_in_a_detached_monitor(self):
         world = World(self, two_channels())
         mon = world.monitor()
+        rejected_cursor = {"ts": "2026-01-01T00:00:05Z", "id": 5}
 
         def respond(h, qs):
             n = len(h.server.requests)
             if n == 1:
-                h.send_json(200, {"notifications": [], "cursor": {"ts": "2026-01-01T00:00:05Z", "id": 5}})
+                h.send_json(200, {"notifications": [], "cursor": rejected_cursor})
             elif n == 2:
                 h.send_json(400, {"error": "invalid_cursor"})
             else:
@@ -1068,6 +1479,7 @@ class CursorResetTest(unittest.TestCase):
         self.assertEqual(len(mon.degraded("cursor_reset")), 1)
         summaries = [l for l in mon.lines() if l.get("event") == "summary"]
         self.assertEqual([s["summary"] for s in summaries], ["cursor_reset"])
+        self.assertEqual(summaries[0]["cursor"], rejected_cursor)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
@@ -1088,10 +1500,13 @@ class ChannelFailingTest(unittest.TestCase):
         self.assertEqual(failing[0]["lastAnswer"], {"exitCode": 3})
         self.assertEqual(mon.recovered(), [])
         mon.page([note(2)], cursor={"ts": "2026-01-01T00:00:01Z", "id": 8})
-        self.assertEqual(len(world.prog("chan-a").calls()), 5)
+        mon.page([note(3)], cursor={"ts": "2026-01-01T00:00:02Z", "id": 9})
+        self.assertEqual(len(world.prog("chan-a").calls()), 6)
         self.assertEqual(len(mon.degraded("channel_failing")), 1)
-        self.assertEqual([l["channel"] for l in mon.recovered()], ["A"])
-        self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B"), (2, "queued", "A")])
+        (recovered,) = mon.recovered()
+        self.assertEqual((recovered["issue"], recovered["channel"]), (ISSUE, "A"))
+        self.assertEqual(set(recovered), {"event", "issue", "channel", "ts", "monitor"})
+        self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B"), (2, "queued", "A"), (3, "queued", "A")])
 
     def test_a_forced_channel_is_tried_again_on_the_next_event(self):
         world = World(self, two_channels())
@@ -1138,6 +1553,12 @@ class RealExecutorFailureTest(unittest.TestCase):
         self.assertEqual(len(world.prog("chan-a").calls()), 1)
         self.assertEqual(world.prog("chan-b").calls(), [])
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "unknown"), (2, "journal")])
+        with open(world.runner.state_file_path(mon.token)) as fh:
+            self.assertEqual(json.load(fh)["addresseeChanged"], {"preflightId": 1})
+        (degraded,) = mon.degraded("addressee_changed")
+        self.assertIn(ISSUE, degraded["action"])
+        self.assertIn("preflight", degraded["action"].lower())
+        self.assertIn("command", degraded["action"].lower())
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
@@ -1590,6 +2011,78 @@ class BatchOutcomeAndReceiptTest(unittest.TestCase):
                 setattr(mon.sink, flag, True)
                 mon.sink.receipt("receipt text", "short")
         self.assertEqual(world.prog("chan-a").calls(), [])
+
+    def test_receipt_sizes_both_forms_in_bytes_and_keeps_the_channel_notes(self):
+        channel = chan("A", "chan-a")
+        channel["textNotes"] = ["é"]
+        channel["limits"] = {"line": {"max": len("short é".encode("utf-8")), "unit": "bytes"}}
+        world = World(self, [channel])
+        mon = world.monitor(fallbacks=())
+        driver = mock.Mock()
+        driver.send.return_value = ("queued", None)
+        mon.sink.drivers["A"] = driver
+
+        mon.sink.receipt("short")
+        mon.sink.receipt("é" * 5, "short")
+        mon.sink.receipt("an oversized full receipt", "é" * 5)
+
+        self.assertEqual([args[0] for args, _ in driver.send.call_args_list], ["short é", "short é"])
+
+    def test_a_receipt_retry_uses_the_last_second_of_the_window(self):
+        channel = chan("A", "chan-a")
+        del channel["executor"]["timeoutSec"]
+        world = World(self, [channel])
+        mon = world.monitor(fallbacks=(), idle=6)
+        start = world.clock.now()
+        calls = []
+        sleep = world.clock.sleep
+
+        def send(text, guard):
+            calls.append((world.clock.now() - start, guard.remaining()))
+            if len(calls) == 1:
+                raise world.runner.RefusedBeforeSend("busy")
+            return "queued", None
+
+        def bounded_sleep(delay):
+            self.assertGreater(delay, 0)
+            self.assertLessEqual(world.clock.now() + delay, start + 5)
+            sleep(delay)
+
+        mon.sink.drivers["A"] = mock.Mock(send=send)
+        with mock.patch.object(world.runner, "WAIT_STEP_SEC", 0.6), \
+                mock.patch.object(world.clock, "sleep", bounded_sleep):
+            mon.sink.receipt("receipt")
+        self.assertEqual(calls, [(0, 6), (5, 1)])
+
+    def test_a_receipt_never_waits_for_a_retry_due_at_the_end_of_the_window(self):
+        world = World(self, [chan("A", "chan-a")])
+        mon = world.monitor(fallbacks=(), idle=5)
+        driver = mock.Mock()
+        driver.send.return_value = ("refused-before-send", None)
+        mon.sink.drivers["A"] = driver
+        start = world.clock.now()
+
+        mon.sink.receipt("receipt")
+
+        self.assertEqual(driver.send.call_count, 1)
+        self.assertEqual(world.clock.now(), start)
+
+    def test_a_receipt_does_not_retry_when_a_wait_used_all_its_time(self):
+        world = World(self, [chan("A", "chan-a")])
+        mon = world.monitor(fallbacks=(), idle=6)
+        driver = mock.Mock()
+        driver.send.return_value = ("refused-before-send", None)
+        mon.sink.drivers["A"] = driver
+        end = world.clock.now() + 6
+
+        def wake_at_the_deadline(delay):
+            world.clock.t = end
+
+        with mock.patch.object(world.clock, "sleep", wake_at_the_deadline):
+            mon.sink.receipt("receipt")
+
+        self.assertEqual(driver.send.call_count, 1)
+        self.assertEqual(world.clock.now(), end)
 
 
 if __name__ == "__main__":

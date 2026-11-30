@@ -237,6 +237,20 @@ class WindowsHomeTest(unittest.TestCase):
         self.assertFalse(self.holds({}, "posix"))
 
 
+class _ScanningPath(str):
+    def __new__(cls, text, budget=None):
+        path = str.__new__(cls, text)
+        path.budget = [8 * len(text) + 32] if budget is None else budget
+        return path
+
+    def __getitem__(self, key):
+        self.budget[0] -= 1
+        if self.budget[0] < 0:
+            raise AssertionError("path expansion did not advance")
+        value = str.__getitem__(self, key)
+        return _ScanningPath(value, self.budget) if isinstance(key, slice) else value
+
+
 class PathExpansionTest(unittest.TestCase):
     """Review round 2 of wave 14, row 17 and info row 23: the expansion of a
     setting path is Python's (os.path.expandvars, os.path.expanduser,
@@ -248,7 +262,18 @@ class PathExpansionTest(unittest.TestCase):
 
     def test_variables_on_posix(self):
         env = {"A": "a", "B": "b"}
-        self.assertEqual(RUNNER.expand_vars("$A/${B}/$C/${D}/x", env), "a/b/$C/${D}/x")
+        search = RUNNER._POSIX_VAR.search
+        checked = 0
+
+        def bounded_search(*args):
+            nonlocal checked
+            checked += 1
+            self.assertLessEqual(checked, 12, "variable expansion did not advance")
+            return search(*args)
+
+        pattern = unittest.mock.Mock(search=bounded_search)
+        with unittest.mock.patch.object(RUNNER, "_POSIX_VAR", pattern):
+            self.assertEqual(RUNNER.expand_vars("$A/${B}/$C/${D}/x", env), "a/b/$C/${D}/x")
         self.assertEqual(RUNNER.expand_vars("no variable", env), "no variable")
 
     def test_variables_on_windows(self):
@@ -256,10 +281,11 @@ class PathExpansionTest(unittest.TestCase):
         with self.nt():
             # %NAME%, ${NAME}, $NAME; names of any case; an unknown one, a
             # quoted part, %% and $$ stay.
-            self.assertEqual(RUNNER.expand_vars("%LOCALAPPDATA%\\h", env), "C:\\L\\h")
-            self.assertEqual(RUNNER.expand_vars("${a}/$A/%Z%/'%A%'/%%/$$", env), "a/a/%Z%/'%A%'/%/$")
+            self.assertEqual(RUNNER.expand_vars(_ScanningPath("%LOCALAPPDATA%\\h"), env), "C:\\L\\h")
+            mixed = _ScanningPath("${a}/$A/%Z%/'%A%'/%%/$$")
+            self.assertEqual(RUNNER.expand_vars(mixed, env), "a/a/%Z%/'%A%'/%/$")
             # A hyphen is part of a $NAME there.
-            self.assertEqual(RUNNER.expand_vars("$A-x", env), "$A-x")
+            self.assertEqual(RUNNER.expand_vars(_ScanningPath("$A-x"), env), "$A-x")
 
     def test_the_home_on_posix(self):
         env = {"HOME": "/home/u", "USERPROFILE": "/elsewhere"}
@@ -267,7 +293,7 @@ class PathExpansionTest(unittest.TestCase):
         self.assertEqual(RUNNER.expand_user("~", env), "/home/u")
         self.assertEqual(RUNNER.expand_user("/abs/h", env), "/abs/h")
         # The home of another account is no setting of this agent.
-        self.assertIsNone(RUNNER.expand_user("~other/h", env))
+        self.assertIsNone(RUNNER.expand_user(_ScanningPath("~other/h"), env))
         self.assertIsNone(RUNNER.expand_user("~/h", {}))
 
     def test_the_home_on_windows(self):

@@ -15,6 +15,7 @@ Standard library of Python 3.6 only.
 """
 
 import base64
+import io
 import json
 import os
 import shutil
@@ -24,6 +25,7 @@ import tempfile
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -184,6 +186,51 @@ class RequestFromTheRecordTest(unittest.TestCase):
         mon.page([note(1)])
         self.assertEqual(world.server.requests()[0]["headers"].get("Authorization"), "Bearer " + TOKEN_KEY)
 
+    def test_the_executor_defaults_to_a_text_field_and_get_has_no_payload(self):
+        world = World(self)
+        executor = world.runner.HTTPExecutor(world.env, [])
+        spec = {"keyEnv": ["HOST_KEY"], "bodyFixed": {"source": "fixture"}}
+        url = world.server.url + "/available"
+        executor.request(spec, url, "POST", None, 2)
+        executor.get(spec, url, 2)
+        post, get = world.server.requests()
+
+        post_headers = {name.lower(): value for name, value in post["headers"].items()}
+        get_headers = {name.lower(): value for name, value in get["headers"].items()}
+        self.assertEqual(post_headers["accept"].lower(), "application/json")
+        self.assertEqual(post_headers["content-type"].lower(), "application/json")
+        self.assertEqual(json.loads(post["body"]), {"source": "fixture", "text": ""})
+        self.assertEqual(get["method"], "GET")
+        self.assertFalse(get["body"])
+        self.assertNotIn("content-type", get_headers)
+        self.assertEqual(get_headers["authorization"], "Bearer " + KEY)
+
+    def test_key_validation_refuses_before_the_request_with_a_reason(self):
+        world = World(self)
+        spec = {"keyEnv": ["HOST_KEY", "HOST_TOKEN"]}
+        for env, missing in (({}, True), ({"HOST_KEY": "first\rsecond"}, False)):
+            with self.subTest(missing=missing):
+                executor = world.runner.HTTPExecutor(env, [])
+                with self.assertRaises(world.runner.ExecutorRefusal) as caught:
+                    executor.get(spec, world.server.url + "/available", 2)
+                reason = caught.exception.reason
+                self.assertIsInstance(reason, str)
+                self.assertTrue(reason.strip())
+                if missing:
+                    self.assertIn("HOST_KEY", reason)
+                    self.assertIn("HOST_TOKEN", reason)
+        self.assertEqual(world.server.requests(), [])
+
+    def test_a_key_used_by_the_executor_is_removed_from_the_body(self):
+        world = World(self)
+        executor = world.runner.HTTPExecutor(world.env, [])
+        spec = {"keyEnv": ["HOST_KEY"]}
+        executor.request(spec, world.server.url + "/messages", "POST", "send around " + KEY, 2)
+        (sent,) = world.server.requests()
+        text = json.loads(sent["body"])["text"]
+        self.assertIn("send around ", text)
+        self.assertNotIn(KEY, text)
+
     def test_each_answer_gives_one_outcome(self):
         cases = [("201 queued", {"status": 201, "json": {"state": "queued"}}, "queued"),
                  ("201 sent", {"status": 201, "json": {"state": "sent"}}, "input-written"),
@@ -261,6 +308,21 @@ class KeyIsASecretTest(unittest.TestCase):
         self.assertNotIn(TOKEN_KEY, marker)
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "P")])
 
+    def test_key_redaction_keeps_the_selected_short_key_and_all_distinct_long_keys(self):
+        runner = harness.load_runner()
+        first = http_channel(key_env=("PRIMARY", "LONG", "REPEATED", "MISSING", "SHORT"))
+        second = dict(http_channel(key_env=("REPEATED", "OTHER")), id="second-http")
+        unset = dict(http_channel(key_env=("MISSING",)), id="unset-http")
+        registry = runner.Registry({"channels": [argv_channel(), first, second, unset]})
+        long_key = "A" * runner.MIN_SECRET_CHARS
+        other_key = "B" * (runner.MIN_SECRET_CHARS + 1)
+        env = {"PRIMARY": "short", "LONG": long_key, "REPEATED": other_key,
+               "SHORT": "C" * (runner.MIN_SECRET_CHARS - 1), "OTHER": other_key}
+
+        self.assertCountEqual(runner.http_key_secrets(registry, env), ["short", long_key, other_key])
+        self.assertEqual(runner.http_key_secrets(registry, None), [])
+        self.assertEqual(runner.http_key_secrets(None, env), [])
+
 
 def workers_after(runner, wait):
     """The request threads still alive after joining each for at most wait
@@ -315,6 +377,51 @@ class BudgetTest(unittest.TestCase):
     could not reach the server is a refusal before send, repeated within the
     budget of INV-8 like any refusal; unknown is never repeated and never
     moves to another channel."""
+
+    def test_a_worker_still_connecting_cannot_extend_the_caller_deadline(self):
+        world = World(self)
+        runner = world.runner
+        executor = runner.HTTPExecutor(world.env, [])
+        worker = mock.Mock()
+        worker.is_alive.return_value = True
+        threads = SimpleNamespace(Thread=mock.Mock(return_value=worker), Lock=threading.Lock)
+        clock = SimpleNamespace(monotonic=lambda: 100)
+        with mock.patch.object(runner, "threading", threads), mock.patch.object(runner, "time", clock):
+            with self.assertRaises(runner.ExecutorRefusal) as caught:
+                executor.get({}, world.server.url + "/available", 0.25)
+        self.assertIsInstance(caught.exception.reason, str)
+        self.assertTrue(caught.exception.reason.strip())
+        self.assertIs(worker.daemon, True)
+        worker.join.assert_called_once_with(0.25)
+        self.assertEqual(world.server.requests(), [])
+
+    def test_a_worker_cannot_begin_transmission_after_its_deadline(self):
+        runner = harness.load_runner()
+        transfer = runner._Transfer(10.0)
+        with mock.patch.object(runner, "time", mock.Mock(monotonic=lambda: 10.0)):
+            self.assertFalse(transfer.begin_send())
+        self.assertFalse(transfer.cancel())
+
+    def test_a_socket_arriving_after_cancellation_is_closed(self):
+        runner = harness.load_runner()
+        transfer = runner._Transfer(10.0)
+        self.assertFalse(transfer.cancel())
+        late_socket = mock.Mock(spec=socket.socket)
+        self.assertFalse(transfer.hold(late_socket))
+        late_socket.shutdown.assert_called_once_with(socket.SHUT_RDWR)
+        late_socket.close.assert_called_once_with()
+
+    def test_a_failed_connection_hands_a_refusal_reason_back_to_the_caller(self):
+        runner = harness.load_runner()
+        transfer = runner._Transfer(10.0)
+        executor = runner.HTTPExecutor({}, [])
+        failure = runner._NotReached("connection failed")
+        with mock.patch.object(runner, "time", mock.Mock(monotonic=lambda: 0.0)), \
+                mock.patch.object(runner, "_connect_within", side_effect=failure):
+            executor._send(transfer, "http://127.0.0.1", "GET", None, {})
+        self.assertFalse(transfer.sent)
+        self.assertIsInstance(transfer.answer["refused"], str)
+        self.assertTrue(transfer.answer["refused"])
 
     def test_a_request_past_its_timeout_is_unknown_and_its_thread_ends(self):
         world = World(self, [http_channel(timeout=1)])
@@ -541,6 +648,144 @@ class OutcomeBranchesTest(unittest.TestCase):
         world.server.respond([{"status": 201, "json": {"state": "queued", "pad": "x" * (70 * 1024)}}])
         self.assertEqual(self.outcome(world), ([(1, "unknown")], 1))
 
+    def test_the_executor_preserves_distinct_transport_outcomes(self):
+        world = World(self)
+        executor = world.runner.HTTPExecutor(world.env, [])
+        url = world.server.url + "/message"
+        for answer, status, body, timed_out, error, truncated in (
+            ({"timeout": True}, None, None, True, None, False),
+            ({"error": "ConnectionResetError"}, None, None, False, "ConnectionResetError", False),
+            ({"status": 201, "body": b'{"partial":true}', "truncated": True},
+             201, b'{"partial":true}', False, None, True),
+        ):
+            with self.subTest(answer=answer):
+                def send(transfer, *_):
+                    transfer.answer.update(answer)
+
+                with mock.patch.object(executor, "_send", side_effect=send):
+                    result = executor.request({}, url, "POST", "", 2)
+                self.assertEqual(result.http_status, status)
+                self.assertEqual(result.stdout, body)
+                self.assertIs(result.timed_out, timed_out)
+                self.assertEqual(result.error, error)
+                self.assertIs(result.truncated, truncated)
+                self.assertIsNone(result.json)
+
+        def refuse(transfer, *_):
+            transfer.answer["refused"] = "ConnectionRefusedError"
+
+        with mock.patch.object(executor, "_send", side_effect=refuse):
+            with self.assertRaises(world.runner.ExecutorRefusal) as caught:
+                executor.request({}, url, "POST", "", 2)
+        self.assertIn("ConnectionRefusedError", caught.exception.reason)
+        self.assertEqual(world.server.requests(), [])
+
+
+class ResponseBoundaryTest(unittest.TestCase):
+    def setUp(self):
+        self.runner = harness.load_runner()
+        self.executor = self.runner.HTTPExecutor({}, [])
+        self.url = "http://127.0.0.1/message"
+        self.socket = mock.Mock()
+        self.response = mock.Mock(status=201)
+        self.now = 10.0
+        patches = (
+            mock.patch.object(self.runner, "_connect_within", return_value=self.socket),
+            mock.patch.object(self.runner.http.client, "HTTPResponse", return_value=self.response),
+            mock.patch.object(self.runner, "time", SimpleNamespace(monotonic=lambda: self.now)),
+        )
+        for patch in patches:
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_the_response_reads_at_most_one_byte_past_the_output_cap(self):
+        cap = self.runner.OUTPUT_CAP_BYTES
+        for size in (cap - 1, cap, cap + 4):
+            with self.subTest(size=size):
+                raw = (b"a" * (cap - 1) + b"bcdef")[:size]
+                source = io.BytesIO(raw)
+                self.response.read.side_effect = source.read
+                result = self.executor.request({}, self.url, "POST", "", 0.5)
+                self.assertEqual((result.http_status, result.stdout), (201, raw[:cap]))
+                self.assertIs(result.truncated, size > cap)
+                self.assertEqual(source.tell(), min(size, cap + 1))
+
+    def test_the_request_and_body_use_the_remaining_deadline(self):
+        for elapsed in (0.25, 0.5):
+            with self.subTest(elapsed=elapsed):
+                self.now = 10.0
+                self.socket.settimeout.reset_mock()
+                send_timeouts = []
+                self.socket.sendall.side_effect = lambda _: send_timeouts.append(self.socket.settimeout.call_args)
+                self.response.read.reset_mock()
+                self.response.read.return_value = b""
+                self.response.begin.side_effect = lambda: setattr(self, "now", 10.0 + elapsed)
+                transfer = self.runner._Transfer(self.now + 0.5)
+                self.executor._send(transfer, self.url, "POST", b"{}", {})
+                self.assertTrue(transfer.sent)
+                self.assertTrue(send_timeouts)
+                self.assertEqual(send_timeouts, [mock.call(0.5)] * len(send_timeouts))
+                if elapsed == 0.5:
+                    self.assertIn("timeout", transfer.answer)
+                    self.response.read.assert_not_called()
+                else:
+                    self.assertEqual(transfer.answer["status"], 201)
+                    self.socket.settimeout.assert_called_with(0.25)
+
+    def test_a_broken_body_read_after_cancel_is_a_timeout(self):
+        for cancelled in (False, True):
+            with self.subTest(cancelled=cancelled):
+                transfer = self.runner._Transfer(self.now + 0.5)
+
+                def interrupted(_):
+                    if cancelled:
+                        self.assertTrue(transfer.cancel())
+                    raise ConnectionResetError()
+
+                self.response.read.side_effect = interrupted
+                self.executor._send(transfer, self.url, "POST", b"{}", {})
+                if cancelled:
+                    self.assertIn("timeout", transfer.answer)
+                    self.assertNotIn("error", transfer.answer)
+                else:
+                    self.assertEqual(transfer.answer["error"], "ConnectionResetError")
+                    self.assertNotIn("timeout", transfer.answer)
+
+    def test_tls_refusal_preserves_the_phase_and_cause_before_sending(self):
+        for outcome, expected in (("cancelled", "cancelled"), ("expired", "TLS handshake"),
+                                  ("broken", "ConnectionResetError")):
+            with self.subTest(outcome=outcome):
+                self.now = 10.0
+                self.socket.sendall.reset_mock()
+                transfer = self.runner._Transfer(self.now + 0.5)
+                tls = mock.Mock()
+
+                def wrap(_, **kwargs):
+                    if outcome == "cancelled":
+                        transfer.cancel()
+                    elif outcome == "expired":
+                        self.now = transfer.deadline
+                    else:
+                        raise ConnectionResetError()
+                    return tls
+
+                context = mock.Mock(wrap_socket=wrap)
+                with mock.patch.object(self.runner.ssl, "create_default_context", return_value=context):
+                    self.executor._send(transfer, "https://example.test/", "POST", b"{}", {})
+
+                self.assertIn(expected.lower(), transfer.answer["refused"].lower())
+                self.assertFalse(transfer.sent)
+                tls.do_handshake.assert_not_called()
+                tls.sendall.assert_not_called()
+                self.socket.sendall.assert_not_called()
+
+    def test_an_expired_request_is_refused_before_the_first_byte(self):
+        transfer = self.runner._Transfer(self.now)
+        self.executor._send(transfer, self.url, "POST", b"{}", {})
+        self.assertRegex(transfer.answer["refused"], r"\b(?:time|timeout|deadline)\b")
+        self.assertFalse(transfer.sent)
+        self.socket.sendall.assert_not_called()
+
 
 class OneDeadlineTest(unittest.TestCase):
     """Warnings 4-6 of the wave 12 review, round 2: one deadline bounds the
@@ -657,6 +902,75 @@ class ProxyTest(unittest.TestCase):
         self.assertIn("Proxy-Authorization: Basic " + base64.b64encode(b"u@x:p").decode(), head)
         self.assertNotIn(KEY, head)
 
+    def test_a_successful_tunnel_hands_the_request_and_its_key_to_tls(self):
+        runner = harness.load_runner()
+        env = {"HTTPS_PROXY": "http://user:pass@proxy.example:3128", "HOST_KEY": KEY}
+        transport = mock.Mock()
+        transport.recv.return_value = b"HTTP/1.1 200 Connection established\r\n\r\n"
+        tls = mock.Mock()
+        tls.makefile.return_value = io.BytesIO(
+            b"HTTP/1.1 201 Created\r\nContent-Length: 18\r\n\r\n" b'{"state":"queued"}')
+        context = mock.Mock()
+        context.wrap_socket.return_value = tls
+        spec = http_channel()["executor"]["http"]
+        url = "https://api.example:8443/messages?delivery=queued"
+        with mock.patch.object(runner, "_connect_within", return_value=transport) as connect, \
+                mock.patch.object(runner.ssl, "create_default_context", return_value=context):
+            result = runner.HTTPExecutor(env, []).request(spec, url, "POST", "hello", 5)
+
+        self.assertEqual(connect.call_count, 1)
+        self.assertEqual(connect.call_args[0][1:], ("proxy.example", 3128))
+        self.assertIs(connect.call_args[0][0].sock, tls)
+        (proxy_write,) = [args[0] for args, _ in transport.sendall.call_args_list]
+        self.assertTrue(proxy_write.startswith(b"CONNECT api.example:8443 HTTP/1.1\r\n"))
+        self.assertNotIn(KEY.encode("ascii"), proxy_write)
+        context.wrap_socket.assert_called_once_with(transport, server_hostname="api.example",
+                                                   do_handshake_on_connect=False)
+        writes = [args[0] for args, _ in tls.sendall.call_args_list]
+        head, body = b"".join(writes).split(b"\r\n\r\n", 1)
+        self.assertTrue(head.startswith(b"POST /messages?delivery=queued HTTP/1.1\r\n"))
+        self.assertIn(b"\r\nHost: api.example:8443\r\n", head + b"\r\n")
+        self.assertIn(KEY.encode("ascii"), head)
+        self.assertIn(b"hello", body)
+        self.assertLess(tls.mock_calls.index(mock.call.do_handshake()),
+                        tls.mock_calls.index(mock.call.sendall(writes[0])))
+        self.assertEqual((result.http_status, result.json, result.truncated), (201, {"state": "queued"}, False))
+        tls.close.assert_called_once_with()
+
+    def test_the_origin_and_proxy_use_their_default_ports(self):
+        runner = harness.load_runner()
+        cases = (
+            ("http://127.0.0.1", True, ("127.0.0.1", 80), b"127.0.0.1", False),
+            ("https://api.example", False, ("api.example", 443), b"api.example", True),
+            ("https://api.example", True, ("proxy.example", 80), b"api.example", True),
+        )
+        for url, with_proxy, destination, authority, secure in cases:
+            with self.subTest(url=url, proxy=with_proxy):
+                env = {"HTTPS_PROXY": "http://proxy.example"} if with_proxy else {}
+                transport = mock.Mock()
+                transport.recv.return_value = b"HTTP/1.1 200 Connection established\r\n\r\n"
+                tls = mock.Mock()
+                context = mock.Mock()
+                context.wrap_socket.return_value = tls
+                target = tls if secure else transport
+                target.makefile.return_value = io.BytesIO(b"HTTP/1.1 204 No Content\r\n\r\n")
+                with mock.patch.object(runner, "_connect_within", return_value=transport) as connect, \
+                        mock.patch.object(runner.ssl, "create_default_context", return_value=context):
+                    result = runner.HTTPExecutor(env, []).request({}, url, "POST", "hello", 0.5)
+
+                self.assertEqual(connect.call_args[0][1:], destination)
+                self.assertEqual(result.http_status, 204)
+                head = target.sendall.call_args_list[0][0][0]
+                self.assertTrue(head.startswith(b"POST / HTTP/1.1\r\n"))
+                self.assertIn(b"\r\nHost: " + authority + b"\r\n", head)
+                if secure:
+                    (handshake_timeout,), _ = tls.settimeout.call_args_list[0]
+                    self.assertGreater(handshake_timeout, 0)
+                    self.assertLessEqual(handshake_timeout, 0.5)
+                if with_proxy and secure:
+                    connect_line = transport.sendall.call_args_list[0][0][0].split(b"\r\n", 1)[0]
+                    self.assertEqual(connect_line, b"CONNECT api.example:443 HTTP/1.1")
+
     def test_no_proxy_and_a_local_server_go_direct(self):
         r = World(self).runner
         for host, no_proxy, bypassed in (("api.host.test", "host.test", True), ("api.host.test", ".host.test", True),
@@ -669,6 +983,33 @@ class ProxyTest(unittest.TestCase):
         del env["no_proxy"]
         result = world.runner.HTTPExecutor(env, []).call(http_channel()["executor"], "hello", 2)
         self.assertEqual(result.http_status, 201)
+
+    def test_the_bypass_matches_the_request_port_and_accepts_uppercase_names(self):
+        runner = harness.load_runner()
+        env = {"HTTPS_PROXY": "proxy.example:3128", "NO_PROXY": "api.host.test:443, api.host.test:8443"}
+        for url, bypassed in (("https://api.host.test", True), ("https://api.host.test:8443", True),
+                              ("https://api.host.test:9443", False), ("https://other.host.test", False)):
+            with self.subTest(url=url):
+                proxy = runner._proxy_for(runner.urllib.parse.urlsplit(url), env)
+                if bypassed:
+                    self.assertIsNone(proxy)
+                else:
+                    self.assertEqual((proxy.scheme, proxy.hostname, proxy.port), ("http", "proxy.example", 3128))
+
+    def test_an_empty_alias_keeps_the_proxy_and_an_unlisted_host_uses_it(self):
+        runner = harness.load_runner()
+        target = runner.urllib.parse.urlsplit("https://xxxx")
+        proxy = runner._proxy_for(target, {"HTTPS_PROXY": "proxy.example:3128", "https_proxy": ""})
+        self.assertEqual((proxy.hostname, proxy.port), ("proxy.example", 3128))
+
+    def test_an_unsupported_proxy_is_refused_with_its_scheme_in_the_reason(self):
+        runner = harness.load_runner()
+        target = runner.urllib.parse.urlsplit("https://api.host.test")
+        for proxy, hint in (("socks5://proxy.example", "socks5"), ("http:///no-host", "http")):
+            with self.subTest(proxy=proxy):
+                with self.assertRaises(runner._NotReached) as caught:
+                    runner._proxy_for(target, {"https_proxy": proxy})
+                self.assertIn(hint, str(caught.exception).lower())
 
 
 if __name__ == "__main__":

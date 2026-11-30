@@ -35,8 +35,8 @@ func walkStrict(dec *json.Decoder, t reflect.Type, path string) error {
 		t = t.Elem()
 	}
 	if t == reflect.TypeOf(json.RawMessage(nil)) {
-		var skip json.RawMessage
-		return dec.Decode(&skip)
+		// Raw literals have free-form keys, but duplicates are still invalid.
+		t = reflect.TypeFor[any]()
 	}
 	tok, err := dec.Token()
 	if err != nil {

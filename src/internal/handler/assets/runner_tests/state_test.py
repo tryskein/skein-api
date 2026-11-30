@@ -31,6 +31,7 @@ import threading
 import time
 import unittest
 from http.server import BaseHTTPRequestHandler
+from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -483,12 +484,133 @@ class StateDirectoryTest(unittest.TestCase):
         self.runner = harness.load_runner()
 
     def test_state_in_a_directory_others_can_write_is_not_read(self):
-        for mode, want in ((0o700, 7), (0o770, None), (0o757, None)):
+        for mode, want in ((0o700, 7), (0o701, 7), (0o770, None), (0o757, None)):
             with self.subTest(mode=oct(mode)):
                 tok = TokenDir(self, cursor_id=7)
                 os.chmod(tok.dir, mode)
                 cursor = self.runner.load_cursor(tok.token)
                 self.assertEqual(cursor and cursor["id"], want)
+
+    def test_state_file_readable_by_others_is_refused_in_a_private_directory(self):
+        tok = TokenDir(self, cursor_id=7)
+        self.assertEqual(self.runner.load_cursor(tok.token)["id"], 7)
+        for mode in (0o640, 0o604):
+            with self.subTest(mode=oct(mode)):
+                os.chmod(tok.state, mode)
+                self.assertIsNone(self.runner.load_cursor(tok.token))
+
+    def test_windows_legacy_reads_the_cursor_and_ignores_invalid_saved_state(self):
+        tok = TokenDir(self, cursor_id=7)
+        bad = {"version": self.runner.STATE_VERSION + 1,
+               "cursor": {"ts": "2026-01-01T00:00:00Z", "id": 8}}
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(self.runner, "LOADER_MODE", "legacy"), \
+                mock.patch.object(self.runner, "current_platform", side_effect=AssertionError("Windows ACL check")):
+            self.assertEqual(self.runner.load_cursor(tok.token)["id"], 7)
+            for value in ([], bad):
+                with self.subTest(value=value):
+                    with open(tok.state, "w", encoding="utf-8") as stored:
+                        json.dump(value, stored)
+                    self.assertIsNone(self.runner.load_cursor(tok.token))
+
+    def test_windows_client_does_not_use_a_cursor_refused_by_its_platform(self):
+        tok = TokenDir(self, cursor_id=7)
+        platform = mock.Mock()
+        platform.read_checked.side_effect = self.runner.PlatformRefusal("open_to_others", tok.state)
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(self.runner, "LOADER_MODE", "client"), \
+                mock.patch.object(self.runner, "current_platform", return_value=platform):
+            self.assertIsNone(self.runner.load_cursor(tok.token))
+
+    def test_a_retained_page_keeps_its_events_next_cursor_and_closed_root(self):
+        token = TokenDir(self, cursor_id=7)
+        cursor = self.runner.load_cursor(token.token)
+        next_cursor = dict(cursor, id=9)
+        events = [{"id": 8}, {"id": 9}]
+
+        self.runner.save_remainder(token.token, cursor, events, next_cursor, True)
+
+        self.assertEqual(self.runner.load_remainder(token.token, cursor), (events, next_cursor, True))
+        self.assertIsNone(self.runner.load_remainder(token.token, next_cursor))
+
+    def test_a_saved_remainder_requires_events_and_tolerates_an_invalid_next_cursor(self):
+        token = TokenDir(self, cursor_id=7)
+        cursor = self.runner.load_cursor(token.token)
+        for events, want in (([], None), ("invalid", None), ([{"id": 8}], ([{"id": 8}], None, False))):
+            with self.subTest(events=events):
+                with open(token.state, "w", encoding="utf-8") as stored:
+                    json.dump({"version": self.runner.STATE_VERSION, "cursor": cursor,
+                               "remainder": {"events": events, "next": "invalid", "rootClosed": 1}}, stored)
+                self.assertEqual(self.runner.load_remainder(token.token, cursor), want)
+
+    def test_malformed_saved_outcomes_and_journal_ids_are_ignored(self):
+        token = TokenDir(self, cursor_id=7)
+        cursor = self.runner.load_cursor(token.token)
+        with open(token.state, "w", encoding="utf-8") as stored:
+            json.dump({"version": self.runner.STATE_VERSION, "cursor": cursor,
+                       "outcomes": [["8", "queued"]], "journaled": {"8": True}}, stored)
+        self.assertEqual(self.runner.load_page_outcomes(token.token, cursor), ({}, set()))
+
+    def test_redactions_only_apply_to_the_saved_page_cursor(self):
+        token = TokenDir(self, cursor_id=7)
+        cursor = self.runner.load_cursor(token.token)
+        self.runner.save_page_outcomes(token.token, cursor, {"8": "unknown"}, set(), {"8"})
+        self.assertEqual(self.runner.load_page_redacted(token.token, cursor), {"8"})
+        self.assertEqual(self.runner.load_page_redacted(token.token, dict(cursor, id=8)), set())
+
+    def test_a_cursor_save_keeps_both_in_memory_and_stored_state(self):
+        tok = TokenDir(self)
+        self.runner.save_exclusion(tok.token, "session-a")
+        with open(tok.state, encoding="utf-8") as stored:
+            self.assertIsNone(json.load(stored)["cursor"])
+        self.runner.mark_addressee_changed(tok.token, 7)
+        self.runner.set_state_part(tok.token, "exclude", "session-b")
+        self.runner.set_state_part(tok.token, "rootClosed", {"pages": 2})
+        cursor = {"ts": "2026-01-01T00:00:00Z", "id": 8}
+
+        self.runner.save_cursor(tok.token, cursor)
+
+        self.assertEqual(self.runner.load_cursor(tok.token), cursor)
+        self.assertEqual(self.runner.load_exclusion(tok.token), "session-b")
+        self.assertEqual(self.runner.load_root_closed(tok.token), {"pages": 2})
+        self.assertTrue(self.runner.addressee_changed(tok.token))
+
+    def test_an_addressee_change_mark_names_the_preflight_and_can_be_cleared(self):
+        tok = TokenDir(self)
+        self.runner.mark_addressee_changed(tok.token, 7)
+        with open(tok.state, encoding="utf-8") as stored:
+            doc = json.load(stored)
+        self.assertIsNone(doc["cursor"])
+        self.assertEqual(doc["addresseeChanged"], {"preflightId": 7})
+        self.runner.mark_addressee_changed(tok.token, 7, changed=False)
+        self.assertFalse(self.runner.addressee_changed(tok.token))
+
+    def test_a_saved_exclusion_must_be_a_nonempty_session(self):
+        tok = TokenDir(self, cursor_id=7)
+        for invalid in ("", 42):
+            with self.subTest(value=invalid):
+                self.runner.save_exclusion(tok.token, invalid)
+                self.assertIsNone(self.runner.load_exclusion(tok.token))
+
+    def test_windows_legacy_leaves_the_old_cursor_if_replacement_fails(self):
+        tok = TokenDir(self, cursor_id=7)
+        cursor = {"ts": "2026-01-01T00:00:00Z", "id": 8}
+        with mock.patch.object(os, "name", "nt"), mock.patch.object(self.runner, "LOADER_MODE", "legacy"), \
+                mock.patch.object(self.runner, "current_platform", side_effect=AssertionError("Windows ACL check")):
+            self.runner.save_cursor(tok.token, cursor)
+            with mock.patch.object(os, "replace", side_effect=OSError("replacement failed")):
+                with self.assertRaises(OSError):
+                    self.runner.save_cursor(tok.token, dict(cursor, id=9))
+            self.assertEqual(self.runner.load_cursor(tok.token), cursor)
+        self.assertEqual(sorted(os.listdir(tok.dir)), sorted(["token", os.path.basename(tok.state)]))
+
+    def test_removal_preserves_a_state_owned_by_someone_else(self):
+        tok = TokenDir(self, cursor_id=7)
+        platform = mock.Mock()
+        platform.owns.return_value = False
+        with mock.patch.object(self.runner, "current_platform", return_value=platform):
+            self.runner.remove_state_file(tok.token)
+        self.assertTrue(os.path.exists(tok.state))
+        self.runner.remove_state_file(tok.token)
+        self.assertFalse(os.path.exists(tok.state))
 
     def test_state_is_not_written_through_a_linked_directory(self):
         tok = TokenDir(self)
