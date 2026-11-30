@@ -751,6 +751,41 @@ class ResponseBoundaryTest(unittest.TestCase):
                     self.assertEqual(transfer.answer["error"], "ConnectionResetError")
                     self.assertNotIn("timeout", transfer.answer)
 
+    def test_tls_refusal_preserves_the_phase_and_cause_before_sending(self):
+        for outcome, expected in (("cancelled", "cancelled"), ("expired", "TLS handshake"),
+                                  ("broken", "ConnectionResetError")):
+            with self.subTest(outcome=outcome):
+                self.now = 10.0
+                self.socket.sendall.reset_mock()
+                transfer = self.runner._Transfer(self.now + 0.5)
+                tls = mock.Mock()
+
+                def wrap(_, **kwargs):
+                    if outcome == "cancelled":
+                        transfer.cancel()
+                    elif outcome == "expired":
+                        self.now = transfer.deadline
+                    else:
+                        raise ConnectionResetError()
+                    return tls
+
+                context = mock.Mock(wrap_socket=wrap)
+                with mock.patch.object(self.runner.ssl, "create_default_context", return_value=context):
+                    self.executor._send(transfer, "https://example.test/", "POST", b"{}", {})
+
+                self.assertIn(expected.lower(), transfer.answer["refused"].lower())
+                self.assertFalse(transfer.sent)
+                tls.do_handshake.assert_not_called()
+                tls.sendall.assert_not_called()
+                self.socket.sendall.assert_not_called()
+
+    def test_an_expired_request_is_refused_before_the_first_byte(self):
+        transfer = self.runner._Transfer(self.now)
+        self.executor._send(transfer, self.url, "POST", b"{}", {})
+        self.assertRegex(transfer.answer["refused"], r"\b(?:time|timeout|deadline)\b")
+        self.assertFalse(transfer.sent)
+        self.socket.sendall.assert_not_called()
+
 
 class OneDeadlineTest(unittest.TestCase):
     """Warnings 4-6 of the wave 12 review, round 2: one deadline bounds the
