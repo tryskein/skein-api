@@ -587,6 +587,18 @@ class BoundaryAfterThePaceTest(unittest.TestCase):
         self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"], ["c-1", "c-2"])
         self.assertEqual(stop.reason, "token_expired")
 
+    def test_an_access_refusal_stops_the_stream_before_another_poll(self):
+        for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
+            with self.subTest(status=status):
+                box = Box(self)
+                out = Out()
+                executor = FakeExecutor([])
+                executor.request = mock.Mock(side_effect=[{"status": status}, AssertionError("polled after access loss")])
+                stop, code = box.cycle(executor, box.output(None, "stream", out=out), "stream")
+                self.assertEqual((stop.status, stop.reason, code), (status, reason, 0))
+                self.assertEqual(executor.request.call_count, 1)
+                self.assertEqual([(line["event"], line.get("reason")) for line in out.lines()], [("closed", reason)])
+
 
 class ExitOnEventTest(unittest.TestCase):
     """Matrix row #41 (US-3 "the stdout guarantee", INV-11)."""
