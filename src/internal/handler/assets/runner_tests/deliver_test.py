@@ -979,6 +979,7 @@ class DeliveryWaitTest(unittest.TestCase):
     def test_a_monitor_without_a_cancellation_source_can_deliver(self):
         world = World(self, two_channels())
         monitor = world.monitor(cancel=world.runner.NoCancel())
+        self.assertTrue(monitor.sink.cancel.may_send())
         monitor.page([note(1)])
         self.assertEqual([delivery[:3] for delivery in monitor.deliveries()], [(1, "queued", "A")])
 
