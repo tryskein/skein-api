@@ -484,6 +484,228 @@ class JobObjectTest(unittest.TestCase):
         self.assertEqual(RUNNER.classify_result(rows, RUNNER.CallResult(0, b"", b"", False))[0], "queued")
 
 
+class NativeWinSecurityTest(unittest.TestCase):
+    def setUp(self):
+        self.kern = mock.Mock()
+        self.advapi = mock.Mock()
+        self.error = mock.Mock(return_value=5)
+        patch = mock.patch.object(RUNNER.ctypes, "get_last_error", self.error, create=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        with mock.patch.object(RUNNER.ctypes, "WinDLL", side_effect=[self.kern, self.advapi], create=True) as dll:
+            self.security = RUNNER.WinSecurity()
+        self.assertEqual(dll.call_args_list, [mock.call("kernel32", use_last_error=True),
+                                             mock.call("advapi32", use_last_error=True)])
+
+    def test_handles_open_with_the_access_and_sharing_for_the_requested_read(self):
+        path = "C:\\private\\token"
+        handle = 0x100000031
+        self.kern.CreateFileW.return_value = handle
+        self.assertIs(self.kern.CreateFileW.restype, RUNNER.ctypes.c_void_p)
+        for data, access, share in ((False, 0x20080, 0x3), (True, 0x80020080, 0x7)):
+            with self.subTest(data=data):
+                self.assertEqual(self.security.open(path, data=data), handle)
+                self.kern.CreateFileW.assert_called_with(path, access, share, None, 3, 0x02200000, None)
+        self.security.close(handle)
+        self.kern.CloseHandle.assert_called_once_with(handle)
+
+        for invalid in (None, RUNNER.ctypes.c_void_p(-1).value):
+            with self.subTest(invalid=invalid):
+                self.kern.CreateFileW.return_value = invalid
+                with self.assertRaises(OSError) as failed:
+                    self.security.open(path)
+                self.assertEqual(failed.exception.errno, 5)
+                self.assertIn("CreateFileW", str(failed.exception))
+
+    def test_the_user_sid_is_read_and_both_native_resources_are_released(self):
+        ctypes = RUNNER.ctypes
+        process = 0x100000025
+        token = 0x100000041
+        sid = 0x100000013
+        converted = ctypes.create_unicode_buffer(ME)
+        self.kern.GetCurrentProcess.return_value = process
+
+        def open_token(handle, access, out):
+            self.assertEqual((handle, access), (process, 0x0008))
+            out._obj.value = token
+            return True
+
+        def token_user(handle, kind, buffer, size, required):
+            self.assertEqual((handle.value, kind), (token, 1))
+            if buffer is None:
+                self.assertEqual(size, 0)
+                required._obj.value = ctypes.sizeof(ctypes.c_void_p)
+                return False
+            self.assertEqual(size.value, ctypes.sizeof(ctypes.c_void_p))
+            ctypes.c_void_p.from_buffer(buffer).value = sid
+            return True
+
+        def convert(handle, out):
+            self.assertEqual(handle, sid)
+            out._obj.value = ctypes.addressof(converted)
+            return True
+
+        self.advapi.OpenProcessToken.side_effect = open_token
+        self.advapi.GetTokenInformation.side_effect = token_user
+        self.advapi.ConvertSidToStringSidW.side_effect = convert
+        self.assertEqual(self.security.me(), ME)
+        self.assertEqual(self.advapi.GetTokenInformation.call_count, 2)
+        self.assertEqual(self.kern.CloseHandle.call_args[0][0].value, token)
+        self.assertEqual(self.kern.LocalFree.call_args[0][0].value, ctypes.addressof(converted))
+
+    def test_directory_creation_uses_a_private_noninheritable_descriptor(self):
+        ctypes = RUNNER.ctypes
+        path = "C:\\private\\new"
+        descriptor = 0x100000052
+
+        def convert(sddl, version, out, size):
+            self.assertTrue(sddl.startswith("D:P"))
+            self.assertEqual(sddl.count("(A;OICI;FA;;;"), 3)
+            for sid in (ME, "SY", "BA"):
+                self.assertIn(";;;" + sid + ")", sddl)
+            self.assertEqual((version, size), (1, None))
+            out._obj.value = descriptor
+            return True
+
+        def create(actual, ref):
+            attrs = ref._obj
+            self.assertEqual((attrs.descriptor, attrs.inherit), (descriptor, 0))
+            self.assertEqual(attrs.length, ctypes.sizeof(RUNNER._SecurityAttributes))
+            self.assertEqual(actual, path)
+            return True
+
+        with mock.patch.object(self.security, "me", return_value=ME):
+            self.advapi.ConvertStringSecurityDescriptorToSecurityDescriptorW.side_effect = convert
+            self.kern.CreateDirectoryW.side_effect = create
+            self.security.make_private_dir(path)
+
+            self.kern.CreateDirectoryW.side_effect = None
+            self.kern.CreateDirectoryW.return_value = False
+            self.error.return_value = 183
+            with self.assertRaises(FileExistsError):
+                self.security.make_private_dir(path)
+        self.assertEqual([call[0][0].value for call in self.kern.LocalFree.call_args_list], [descriptor, descriptor])
+
+    def test_the_native_view_preserves_owner_acl_attributes_and_final_path(self):
+        ctypes = RUNNER.ctypes
+        handle = 0x100000035
+        owner_sid = 0x100000045
+        final = "\\\\?\\C:\\private\\entry"
+        descriptor = ctypes.create_string_buffer(8)
+        ctypes.c_uint16.from_buffer(descriptor, 2).value = 0x1000
+        acl = ctypes.create_string_buffer(8)
+        ctypes.c_uint16.from_buffer(acl, 4).value = 2
+        allow = ctypes.create_string_buffer(12)
+        ctypes.c_uint8.from_buffer(allow).value = fs.ALLOW
+        ctypes.c_uint8.from_buffer(allow, 1).value = fs.OBJECT_INHERIT
+        ctypes.c_uint32.from_buffer(allow, 4).value = fs.FILE_GENERIC_READ
+        unknown = ctypes.create_string_buffer(12)
+        ctypes.c_uint8.from_buffer(unknown).value = 2
+
+        def information(actual, buf):
+            self.assertEqual(actual, handle)
+            ctypes.c_uint32.from_buffer(buf).value = 0x410
+            return True
+
+        def final_path(actual, buf, size, flags):
+            self.assertEqual((actual, flags), (handle, 0))
+            self.assertEqual(size, len(buf))
+            buf.value = final
+            return len(final)
+
+        def security_info(actual, kind, bits, owner, group, dacl, sacl, sd):
+            self.assertEqual((actual, kind, bits, group, sacl), (handle, 1, 0x5, None, None))
+            owner._obj.value = owner_sid
+            dacl._obj.value = ctypes.addressof(acl)
+            sd._obj.value = ctypes.addressof(descriptor)
+            return 0
+
+        def ace(actual, index, out):
+            self.assertEqual(actual, ctypes.addressof(acl))
+            out._obj.value = ctypes.addressof((allow, unknown)[index])
+            return True
+
+        def sid(pointer):
+            if isinstance(pointer, ctypes.c_void_p):
+                self.assertEqual(pointer.value, owner_sid)
+                return ME
+            self.assertEqual(pointer, ctypes.addressof(allow) + 8)
+            return fs.USERS
+
+        self.kern.GetFileInformationByHandle.side_effect = information
+        self.kern.GetFinalPathNameByHandleW.side_effect = final_path
+        self.advapi.GetSecurityInfo.side_effect = security_info
+        self.advapi.GetAce.side_effect = ace
+        with mock.patch.object(self.security, "_sid", sid):
+            view = self.security.view(handle)
+
+        self.assertEqual((view.reparse, view.owner, view.final, view.protected, view.attributes),
+                         (True, ME, final, True, 0x410))
+        self.assertEqual(view.dacl, [(fs.ALLOW, fs.OBJECT_INHERIT, fs.FILE_GENERIC_READ, fs.USERS), (2, 0, 0, None)])
+        self.kern.LocalFree.assert_called_once()
+        self.assertEqual(self.kern.LocalFree.call_args[0][0].value, ctypes.addressof(descriptor))
+
+
+class WindowsDetachedStartTest(unittest.TestCase):
+    def test_the_receipt_holds_the_input_until_the_decision(self):
+        argv = ["python.exe", "runner.py"]
+        env = {"LOCALAPPDATA": "C:\\AppData"}
+        for accept in (None, True, False):
+            with self.subTest(accept=accept):
+                child = mock.Mock(pid=123)
+                child.poll.return_value = None
+                reaper = mock.Mock()
+
+                def receipt(stream, timeout):
+                    self.assertIs(stream, child.stdout)
+                    self.assertEqual(timeout, 0.25)
+                    self.assertEqual(child.stdin.close.called, accept is None)
+                    return "ready"
+
+                def decide(line):
+                    self.assertEqual(line, "ready")
+                    child.stdin.close.assert_not_called()
+                    return accept
+
+                with mock.patch.object(RUNNER.subprocess, "Popen", return_value=child) as spawn, \
+                        mock.patch.object(RUNNER, "_win_read_line", receipt), \
+                        mock.patch.object(RUNNER, "threading", types.SimpleNamespace(Thread=reaper)):
+                    callback = None if accept is None else decide
+                    result = RUNNER.WindowsPlatform.spawn_detached(argv, b"payload\n", env, 0.25, callback)
+
+                self.assertEqual(result, (child.pid, "ready"))
+                spawn.assert_called_once_with(argv, stdin=RUNNER.subprocess.PIPE, stdout=RUNNER.subprocess.PIPE,
+                                              stderr=RUNNER.subprocess.DEVNULL, env=env, close_fds=True,
+                                              creationflags=RUNNER._DETACHED_FLAGS)
+                reaper.assert_called_once_with(target=child.wait, daemon=True)
+                reaper.return_value.start.assert_called_once_with()
+                child.stdin.write.assert_called_once_with(b"payload\n")
+                child.stdin.flush.assert_called_once_with()
+                self.assertTrue(child.stdin.close.called)
+                child.stdout.close.assert_called_once_with()
+                self.assertEqual(child.kill.call_count, int(accept is False))
+
+    def test_receipt_reading_returns_only_a_complete_line_before_the_wait_ends(self):
+        for raw, deliver, expected in ((b"ready\n", True, "ready"), (b"partial", True, None),
+                                       (b"", True, None), (b"ready\n", False, None),
+                                       (b"m\xff\n", True, "m\ufffd")):
+            with self.subTest(raw=raw, deliver=deliver):
+                stream = mock.Mock()
+                stream.readline.return_value = raw
+                thread = mock.Mock()
+
+                def make_thread(target, daemon):
+                    self.assertTrue(daemon)
+                    if deliver:
+                        thread.start.side_effect = target
+                    return thread
+
+                with mock.patch.object(RUNNER, "threading", types.SimpleNamespace(Thread=make_thread)):
+                    self.assertEqual(RUNNER._win_read_line(stream, 0.25), expected)
+                thread.start.assert_called_once_with()
+                thread.join.assert_called_once_with(0.25)
+
+
 class WindowsProcessInfoTest(unittest.TestCase):
     def setUp(self):
         self.pid = 123
