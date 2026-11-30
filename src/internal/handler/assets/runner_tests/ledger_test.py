@@ -1968,7 +1968,9 @@ class UnusableLedgerTest(Base):
         ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
         self.deliver(ledger, ["first"])
         for method, fallback in (("read_own_file", "read_failed"), ("atomic_write", "write_failed")):
-            for failure, reason in ((OSError(errno.EIO, "fixture I/O refused"), "fixture I/O refused"),
+            ownership = RUNNER.PlatformRefusal("foreign_owner", ledger._path())
+            for failure, reason in ((ownership, "foreign_owner"),
+                                    (OSError(errno.EIO, "fixture I/O refused"), "fixture I/O refused"),
                                     (OSError(), fallback)):
                 with self.subTest(method=method, reason=reason):
                     with mock.patch.object(RUNNER.PosixPlatform, method, side_effect=failure):
