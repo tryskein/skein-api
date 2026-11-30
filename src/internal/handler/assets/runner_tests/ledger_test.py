@@ -1945,8 +1945,38 @@ class UnusableLedgerTest(Base):
                     version = json.load(fh)["version"]
                 with open(path, "w") as fh:
                     json.dump(dict(doc, version=version), fh)
-                with self.assertRaises(RUNNER.LedgerUnavailable):
+                with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
                     led.begin([ev("2")], "c1")
+                self.assertEqual(refused.exception.reason, "corrupt")
+
+    def test_damaged_ledger_bytes_are_refused_and_left_untouched(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.deliver(ledger, ["first"])
+        path = ledger._path()
+        for raw in (b"\xff", b"{", b"[]"):
+            with self.subTest(raw=raw):
+                with open(path, "wb") as handle:
+                    handle.write(raw)
+                with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
+                    ledger.begin([ev("next")], "c1")
+                self.assertEqual(refused.exception.reason, "corrupt")
+                with open(path, "rb") as saved:
+                    self.assertEqual(saved.read(), raw)
+                self.assertEqual(self.attempt_files(), [])
+
+    def test_ledger_io_refusals_preserve_the_cause_and_the_saved_outcome(self):
+        ledger = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        self.deliver(ledger, ["first"])
+        for method, fallback in (("read_own_file", "read_failed"), ("atomic_write", "write_failed")):
+            for failure, reason in ((OSError(errno.EIO, "fixture I/O refused"), "fixture I/O refused"),
+                                    (OSError(), fallback)):
+                with self.subTest(method=method, reason=reason):
+                    with mock.patch.object(RUNNER.PosixPlatform, method, side_effect=failure):
+                        with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
+                            ledger.record(["next"], "does-not-fit")
+                    self.assertEqual(refused.exception.reason, reason)
+                    self.assertEqual(ledger.outcome_of("first")[0], QUEUED)
+                    self.assertEqual(ledger.outcome_of("next"), (None, None))
 
     def test_a_document_with_an_unknown_version_is_left_untouched(self):
         led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
@@ -1958,8 +1988,9 @@ class UnusableLedgerTest(Base):
         with open(path, "w") as saved:
             json.dump(doc, saved)
 
-        with self.assertRaises(RUNNER.LedgerUnavailable):
+        with self.assertRaises(RUNNER.LedgerUnavailable) as refused:
             led.begin([ev("next")], "c1")
+        self.assertEqual(refused.exception.reason, "corrupt")
         with open(path) as saved:
             self.assertEqual(json.load(saved), doc)
         self.assertEqual(self.attempt_files(), [])
