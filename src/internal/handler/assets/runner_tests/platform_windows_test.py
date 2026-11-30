@@ -483,6 +483,64 @@ class JobObjectTest(unittest.TestCase):
         self.assertEqual(RUNNER.classify_result(rows, result), ("unknown", {"treeKill": "CloseHandle error 5"}))
         self.assertEqual(RUNNER.classify_result(rows, RUNNER.CallResult(0, b"", b"", False))[0], "queued")
 
+    def test_the_native_job_api_keeps_pointer_width_and_reuses_the_libraries(self):
+        from ctypes import wintypes
+
+        kernel, nt = mock.Mock(), mock.Mock()
+        with mock.patch.object(RUNNER.ctypes, "WinDLL", side_effect=[kernel, nt], create=True) as dll:
+            jobs = RUNNER._WindowsJobs()
+            self.assertEqual(jobs._api(), (kernel, nt))
+            self.assertEqual(jobs._api(), (kernel, nt))
+        self.assertEqual(dll.call_args_list, [mock.call("kernel32", use_last_error=True), mock.call("ntdll")])
+        for function, arguments, result in (
+                (kernel.CreateJobObjectW, (wintypes.LPVOID, wintypes.LPCWSTR), wintypes.HANDLE),
+                (kernel.AssignProcessToJobObject, (wintypes.HANDLE, wintypes.HANDLE), wintypes.BOOL),
+                (kernel.TerminateJobObject, (wintypes.HANDLE, wintypes.UINT), wintypes.BOOL),
+                (kernel.CloseHandle, (wintypes.HANDLE,), wintypes.BOOL),
+                (kernel.SetInformationJobObject,
+                 (wintypes.HANDLE, RUNNER.ctypes.c_int, wintypes.LPVOID, wintypes.DWORD), wintypes.BOOL),
+                (nt.NtResumeProcess, (wintypes.HANDLE,), wintypes.LONG)):
+            self.assertEqual(function.argtypes, arguments)
+            self.assertIs(function.restype, result)
+
+    def test_a_resume_refusal_names_the_windows_status(self):
+        jobs = RUNNER._WindowsJobs()
+        nt = mock.Mock()
+        nt.NtResumeProcess.side_effect = [0, 0xC0000022 - (1 << 32), OSError("resume unavailable")]
+        jobs._k32, jobs._nt = mock.Mock(), nt
+        proc = types.SimpleNamespace(_handle=0x100000041)
+        jobs.resume(77, proc)
+        for hint in ("0xc0000022", "resume unavailable"):
+            with self.subTest(hint=hint):
+                with self.assertRaises(RUNNER.ExecutorRefusal) as refused:
+                    jobs.resume(77, proc)
+                self.assertIn(hint, refused.exception.reason)
+        self.assertEqual(nt.NtResumeProcess.call_args_list, [mock.call(proc._handle)] * 3)
+
+    def test_the_platform_resumes_only_after_the_process_joins_its_job(self):
+        platform = RUNNER.WindowsPlatform
+        jobs = mock.Mock()
+        jobs.make.return_value = 77
+        jobs.close.return_value = "could not close the job"
+        child = mock.Mock()
+        self.assertEqual(platform.tree_popen_options(), {"creationflags": 0x08000004})
+        self.assertEqual(platform.child_popen_options(), {"creationflags": 0x08000000})
+        with mock.patch.object(RUNNER, "_WINDOWS_JOBS", jobs):
+            job = platform.tree_make(child)
+            platform.tree_start(child, job)
+            child.kill.assert_not_called()
+            self.assertEqual(platform.tree_kill(child, job), "could not close the job")
+            self.assertEqual(jobs.method_calls, [mock.call.make(child), mock.call.resume(77, child), mock.call.close(77)])
+            child.kill.assert_called_once_with()
+
+            jobs.make.side_effect = RUNNER.ExecutorRefusal("the job could not be made")
+            with self.assertRaises(RUNNER.ExecutorRefusal):
+                platform.tree_make(child)
+            self.assertEqual(child.kill.call_count, 2)
+            self.assertIsNone(platform.tree_kill(child, None))
+            self.assertEqual(jobs.close.call_count, 1)
+            self.assertEqual(child.kill.call_count, 3)
+
 
 class NativeWinSecurityTest(unittest.TestCase):
     def setUp(self):
@@ -548,7 +606,14 @@ class NativeWinSecurityTest(unittest.TestCase):
         self.advapi.OpenProcessToken.side_effect = open_token
         self.advapi.GetTokenInformation.side_effect = token_user
         self.advapi.ConvertSidToStringSidW.side_effect = convert
-        self.assertEqual(self.security.me(), ME)
+        read_sid = ctypes.wstring_at
+
+        def read_returned_sid(address):
+            self.assertEqual(address, ctypes.addressof(converted))
+            return read_sid(address)
+
+        with mock.patch.object(ctypes, "wstring_at", read_returned_sid):
+            self.assertEqual(self.security.me(), ME)
         self.assertEqual(self.advapi.GetTokenInformation.call_count, 2)
         self.assertEqual(self.kern.CloseHandle.call_args[0][0].value, token)
         self.assertEqual(self.kern.LocalFree.call_args[0][0].value, ctypes.addressof(converted))
@@ -716,6 +781,7 @@ class WindowsProcessInfoTest(unittest.TestCase):
         self.kernel.OpenProcess.return_value = self.process
         self.kernel.Process32FirstW.side_effect = lambda _, ref: self.entry(ref, 11, "unrelated.exe")
         self.kernel.Process32NextW.side_effect = [True, False]
+        self.native_kernel = RUNNER._win_kernel32
         patch = mock.patch.object(RUNNER, "_win_kernel32", return_value=self.kernel)
         patch.start()
         self.addCleanup(patch.stop)
@@ -734,6 +800,23 @@ class WindowsProcessInfoTest(unittest.TestCase):
         kernel._obj.value = 2
         user._obj.value = 3
         return True
+
+    def test_process_lookup_uses_pointer_sized_handles(self):
+        ctypes = RUNNER.ctypes
+        with mock.patch.object(RUNNER, "_WIN_KERNEL32", []), \
+                mock.patch.object(ctypes, "WinDLL", return_value=self.kernel, create=True) as dll:
+            self.assertIs(self.native_kernel(), self.kernel)
+            self.assertIs(self.native_kernel(), self.kernel)
+        dll.assert_called_once_with("kernel32", use_last_error=True)
+        self.assertIs(self.kernel.CreateToolhelp32Snapshot.restype, ctypes.c_void_p)
+        self.assertIs(self.kernel.OpenProcess.restype, ctypes.c_void_p)
+        entry_pointer = ctypes.POINTER(RUNNER._ProcessEntry32W)
+        for function in (self.kernel.Process32FirstW, self.kernel.Process32NextW):
+            self.assertEqual(function.argtypes, (ctypes.c_void_p, entry_pointer))
+            self.assertIs(function.restype, ctypes.c_int)
+        self.assertEqual(self.kernel.GetProcessTimes.argtypes,
+                         (ctypes.c_void_p,) + (ctypes.POINTER(ctypes.c_uint64),) * 4)
+        self.assertEqual(self.kernel.CloseHandle.argtypes, (ctypes.c_void_p,))
 
     def test_process_info_reads_the_matching_entry_and_start(self):
         for executable, name in (("agent.EXE", "agent"), ("agent-worker", "agent-worker")):
