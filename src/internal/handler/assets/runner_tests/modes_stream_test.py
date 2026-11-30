@@ -417,6 +417,59 @@ class StateUnavailableTest(unittest.TestCase):
         self.assertEqual(stop.reason, "visibility_lost")
         self.assertNotIn("delivered", [l.get("reason") for l in out.lines()])
 
+    def test_an_access_refusal_during_the_hold_stops_without_a_second_poll(self):
+        for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
+            with self.subTest(status=status):
+                save = mock.Mock(side_effect=OSError("state unavailable"))
+                output = mock.Mock()
+                report_lost = mock.Mock()
+                poll = mock.Mock(side_effect=[(status, None, None), AssertionError("polled after access was lost")])
+                with mock.patch.object(RUNNER, "poll_once", poll), mock.patch.object(RUNNER.time, "sleep"):
+                    with self.assertRaises(RUNNER.Stop) as stopped:
+                        RUNNER._save_or_hold(save, "token-file", (), output, None, "https://poll.test",
+                                             "skm_test", None, "", ISSUE, on_access_lost=report_lost)
+                self.assertEqual((stopped.exception.status, stopped.exception.reason), (status, reason))
+                self.assertTrue(stopped.exception.delete_token)
+                self.assertEqual(poll.call_count, 1)
+                report_lost.assert_called_once_with(reason)
+
+
+class LimitedStopWriterTest(unittest.TestCase):
+    def test_an_early_stop_uses_the_stream_line_budget(self):
+        required = {"event": "paused", "reason": "stopped"}
+        line = dict(required, action="проверь журнал " * 20)
+        max_bytes = size(RUNNER.lifecycle_line(required), "bytes")
+        for method in (RUNNER.METHOD_STREAM, RUNNER.METHOD_EXIT_ON_EVENT):
+            with self.subTest(method=method):
+                limits = {"line": {"max": max_bytes, "unit": "bytes"}}
+                writer = RUNNER.limited_write({"method": method, "limits": limits})
+                output = Out()
+                with mock.patch.object(RUNNER.sys, "stdout", output):
+                    writer(line)
+                self.assertEqual(output.lines(), [required])
+                self.assertEqual(size(output.writes[0][1].rstrip("\n"), "bytes"), max_bytes)
+
+        tiny = {"line": {"max": max_bytes - 1, "unit": "bytes"}}
+        writer = RUNNER.limited_write({"method": RUNNER.METHOD_STREAM, "limits": tiny})
+        output = Out()
+        with mock.patch.object(RUNNER.sys, "stdout", output):
+            writer(line)
+        self.assertEqual(output.writes, [])
+        for doc in (None, {}, {"method": RUNNER.METHOD_DETACHED}):
+            self.assertIsNone(RUNNER.limited_write(doc))
+
+    def test_the_budget_counts_utf8_bytes(self):
+        line = {"event": "paused", "reason": "stopped", "action": "ж" * 40}
+        complete = RUNNER.lifecycle_line(line)
+        cap = len(complete)
+        self.assertGreater(size(complete, "bytes"), cap)
+        limits = {"line": {"max": cap, "unit": "bytes"}}
+        writer = RUNNER.limited_write({"method": RUNNER.METHOD_STREAM, "limits": limits})
+        output = Out()
+        with mock.patch.object(RUNNER.sys, "stdout", output):
+            writer(line)
+        self.assertEqual(output.lines(), [dict(line, action=SEE_JOURNAL)])
+
 
 class AccessLostInTheHoldTest(unittest.TestCase):
     """Review of wave 8, row 9: lost access while the rest of a page cannot
