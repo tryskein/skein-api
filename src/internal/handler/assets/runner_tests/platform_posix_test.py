@@ -190,6 +190,55 @@ class OwnFileTest(unittest.TestCase):
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
+class PrivateDirectoryTest(unittest.TestCase):
+    def setUp(self):
+        self.root = tempfile.mkdtemp(prefix="skein-private-dir-")
+        self.addCleanup(shutil.rmtree, self.root, True)
+
+    def test_a_new_directory_is_private_and_an_existing_entry_is_not_adopted(self):
+        path = os.path.join(self.root, "private")
+        PLATFORM.make_private_dir(path)
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o700)
+        PLATFORM.ensure_private_dir(path)
+
+        os.chmod(path, 0o750)
+        with self.assertRaises(RUNNER.PlatformRefusal) as existing:
+            PLATFORM.make_private_dir(path)
+        self.assertEqual((existing.exception.reason, existing.exception.path), ("exists", path))
+        with self.assertRaises(RUNNER.PlatformRefusal) as exposed:
+            PLATFORM.ensure_private_dir(path)
+        self.assertEqual((exposed.exception.reason, exposed.exception.path), ("open_to_others", path))
+        self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o750)
+
+    def test_a_private_directory_of_another_user_is_refused(self):
+        path = os.path.join(self.root, "private")
+        PLATFORM.make_private_dir(path)
+        with mock.patch.object(RUNNER.os, "getuid", return_value=os.getuid() + 1):
+            with self.assertRaises(RUNNER.PlatformRefusal) as refused:
+                PLATFORM.ensure_private_dir(path)
+        self.assertEqual((refused.exception.reason, refused.exception.path), ("foreign_owner", path))
+
+    def test_failed_directory_creation_preserves_the_component_and_parent_information(self):
+        component = os.path.join(self.root, "missing")
+        target = os.path.join(component, "private")
+        error = PermissionError(errno.EACCES, "cannot create component", component)
+        with mock.patch.object(RUNNER.os, "makedirs", side_effect=error):
+            with self.assertRaises(RUNNER.DirectoryCreateRefusal) as denied:
+                PLATFORM.ensure_private_dir(target)
+        refusal = denied.exception
+        self.assertEqual((refusal.reason, refusal.path, refusal.parent), ("create_failed", component, self.root))
+        self.assertEqual((refusal.owner, refusal.mode, refusal.error), (os.getuid(), 0o700, error))
+
+        with self.assertRaises(RUNNER.DirectoryCreateRefusal) as unavailable:
+            PLATFORM.make_private_dir(target)
+        refusal = unavailable.exception
+        self.assertEqual((refusal.reason, refusal.path, refusal.parent), ("create_failed", target, component))
+        self.assertIsNone(refusal.owner)
+        self.assertIsNone(refusal.mode)
+        self.assertEqual(refusal.error.errno, errno.ENOENT)
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX platform layer")
 class AtomicWriteTest(unittest.TestCase):
     """Matrix row #23: a write cut before os.replace leaves no partial file."""
 
