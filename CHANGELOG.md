@@ -2,6 +2,13 @@
 
 All notable changes to **skein-api** (Go REST + MCP backend).
 
+## [2.3.1] - 2026-12-01
+
+- The monitor journal records the cursor the server actually refused, not the one sent before it (sk-1117.11).
+- A settings key that starts with `...` is read as a key, not as the end of a YAML document (sk-1117.15).
+- On Windows with an older Python, a poll answer that arrives at the request deadline is refused as late (sk-1117.15).
+- Registry and settings checks refuse a duplicate key inside a raw JSON value, a comparison of a plain value with a JSON object or list, and a regex repeat count with a leading zero (sk-1117.16).
+
 ## [2.3.0] - 2026-11-29
 
 - The task monitor wakes agents other than Claude Code: `skein_get_monitor_script`
