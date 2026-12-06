@@ -1,9 +1,11 @@
 package auth
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/base64"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -13,6 +15,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"skein-api/internal/logging"
 	"skein-api/internal/monitorcreds"
 	"skein-api/internal/testsupport"
 )
@@ -490,5 +493,78 @@ func TestRequireMonitorTokenDBError(t *testing.T) {
 	}
 	if reached {
 		t.Fatalf("DB error reached next handler")
+	}
+}
+
+// TestRequireMonitorTokenRepeatedHeader — matrix row 5 (US-5, SC-008,
+// SC-010). Reference — the spec: several non-empty X-Skein-Api-Key values,
+// in separate fields or a comma list, are refused with 401 even when one of
+// them is a token of the right shape; no value is chosen, the token store is
+// not asked, and exactly one Warn line is written, carrying neither the
+// values nor a mask. The store sits on a closed pool: asking it would be 500.
+func TestRequireMonitorTokenRepeatedHeader(t *testing.T) {
+	pool, err := pgxpool.New(context.Background(),
+		"postgres://closed-pool-test:closed-pool-test@127.0.0.1:1/closed-pool-test?sslmode=disable")
+	if err != nil {
+		t.Fatalf("pgxpool.New: %v", err)
+	}
+	pool.Close()
+	store := monitorcreds.New(pool, 6*time.Hour)
+
+	tokenA := MonitorTokenTag + strings.Repeat("a", monitorTokenRandomChars)
+	tokenB := MonitorTokenTag + strings.Repeat("b", monitorTokenRandomChars)
+	cases := []struct {
+		name   string
+		fields []string
+	}{
+		{"two fields, both tokens", []string{tokenA, tokenB}},
+		{"two fields, the same token", []string{tokenA, tokenA}},
+		{"a token and garbage", []string{tokenA, "garbage"}},
+		{"garbage and a token", []string{"garbage", tokenA}},
+		{"comma list with a token", []string{tokenA + ", " + tokenB}},
+		{"comma list, the same token", []string{tokenA + "," + tokenA}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			var buf bytes.Buffer
+			previous := slog.Default()
+			slog.SetDefault(slog.New(logging.NewDualHandler(&buf, slog.LevelDebug)))
+			t.Cleanup(func() { slog.SetDefault(previous) })
+
+			var captured monitorcreds.Claims
+			var reached bool
+			h := RequireMonitorToken(store, monitorTestAudience)(claimsCapture(&captured, &reached))
+			req := httptest.NewRequest(http.MethodGet, "/agent/v1/notifications/poll", nil)
+			for _, f := range c.fields {
+				req.Header.Add(HeaderAPIKey, f)
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401 (body %q)", rec.Code, rec.Body.String())
+			}
+			if reached {
+				t.Fatalf("a repeated header reached the next handler")
+			}
+			var lines []string
+			for _, l := range strings.Split(buf.String(), "\n") {
+				if strings.TrimSpace(l) != "" {
+					lines = append(lines, l)
+				}
+			}
+			if len(lines) != 1 {
+				t.Fatalf("log lines = %d, want exactly one:\n%s", len(lines), buf.String())
+			}
+			line := lines[0]
+			if !strings.Contains(line, "level=WARN") {
+				t.Errorf("line is not Warn: %s", line)
+			}
+			for _, banned := range []string{MonitorTokenTag, "masked", "garbage", "***"} {
+				if strings.Contains(line, banned) {
+					t.Errorf("line carries %q: %s", banned, line)
+				}
+			}
+		})
 	}
 }
