@@ -184,11 +184,13 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  the loader checks, covers the timings, the window and the
 // @Description  registry.
 // @Description  The runner never gives up on transient failures while its
-// @Description  token lives: it backs off within the ceiling, aborts any single
-// @Description  request past the limit, and prints one `degraded` line on a
-// @Description  failing run longer than the stall threshold and one
-// @Description  `recovered` line on the first success after it (both
-// @Description  non-terminal; `degraded` names its cause in `cause`). A 403
+// @Description  token lives and aborts any single request past the limit. Its
+// @Description  two working cycles (the polling loop, and the cycle of
+// @Description  `stream` and exit-on-event) back off within the ceiling and
+// @Description  print one `degraded` line on a failing series longer than
+// @Description  the stall threshold and one `recovered` line on the first
+// @Description  successful poll of that series (both non-terminal; `degraded`
+// @Description  names its cause in `cause`). A 403
 // @Description  of the poll is such a transient failure unless its body is
 // @Description  the visibility-lost sign (the whole body, read within the
 // @Description  request's deadline and at most 32 KiB, strict UTF-8, a JSON
@@ -196,13 +198,18 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  is the string `visibility_lost`, other members allowed; the
 // @Description  full rule is in the description of
 // @Description  /agent/v1/notifications/poll): the
-// @Description  token and the cursor stay, and the `degraded` `poll_failing`
-// @Description  line carries `lastStatus` 403. Only the two working cycles
-// @Description  (the polling loop, and the cycle of `stream` and
-// @Description  exit-on-event) publish `poll_failing` and its `recovered`;
-// @Description  the polls nested in them (the access check before a stream
-// @Description  batch, the hold on an unwritable state, the wait of a
-// @Description  detached delivery) have no line of their own. Every request
+// @Description  token and the cursor stay. The `lastStatus` of the
+// @Description  `degraded` `poll_failing` line is the status of the poll that
+// @Description  crossed the threshold: 403 only when that poll was such a 403.
+// @Description  In exit-on-event that line goes to the journal only when it
+// @Description  does not fit the output budget the cycle keeps for its stop
+// @Description  line. The polls nested in the working cycles keep their own
+// @Description  outcomes and have no `poll_failing` or `recovered` line: the
+// @Description  access check before a stream batch holds the batch for the
+// @Description  next round, the hold on an unwritable state saves and polls
+// @Description  again after a poll interval, the wait of a detached delivery
+// @Description  polls again no sooner than a poll interval later and does
+// @Description  not renew the freshness of the last successful poll. Every request
 // @Description  of the runner and of the loader carries
 // @Description  `User-Agent: skein-monitor/1`.
 // @Description  The poll cursor is saved next to the token file (state.json)

@@ -143,12 +143,36 @@ type agentPollResponse struct {
 // @Description  page of an edge in front of the instance, an empty, cut,
 // @Description  oversized, too deeply nested or non-UTF-8 body, a body not
 // @Description  read in time. Such a 403 is a transient failure of the poll.
-// @Description  The runner then keeps its token and cursor, retries with
-// @Description  backoff and, past the stall threshold, prints one `degraded`
-// @Description  line with `cause` `poll_failing` and `lastStatus` 403 (only
-// @Description  its two working cycles publish that line; the checks nested
-// @Description  in them have no line of their own), then `recovered` after
-// @Description  the first successful poll.
+// @Description
+// @Description  A transient failure (that 403 as much as a network failure,
+// @Description  a timeout, a 5xx or a 429) never moves the cursor, never
+// @Description  deletes the token and is never an outcome "access lost". What
+// @Description  follows it depends on where the runner polled:
+// @Description  - the two working cycles (the polling loop of the legacy,
+// @Description    journal and detached modes, and the cycle of `stream` and
+// @Description    exit-on-event) poll again from the same cursor with a
+// @Description    growing pause up to the backoff ceiling (a 429 waits its
+// @Description    Retry-After instead); once a series of failures outlasts
+// @Description    the stall threshold they publish one `degraded` line with
+// @Description    `cause` `poll_failing`, whose `lastStatus` is the status of
+// @Description    the poll that crossed the threshold (403 only when that
+// @Description    poll was such a 403), and after the first successful poll
+// @Description    of that series one `recovered` line; the polling loop also
+// @Description    writes the status of each failure to stderr. In
+// @Description    exit-on-event a service line that does not fit the output
+// @Description    budget of the cycle, whose rest is kept for its stop line,
+// @Description    goes to the journal only;
+// @Description  - the access check before a `stream` batch does not write the
+// @Description    batch: its events wait for the next round;
+// @Description  - the hold on a state that cannot be written goes on: it tries
+// @Description    to save again and polls again after a poll interval;
+// @Description  - the wait of a detached delivery polls again no sooner than a
+// @Description    poll interval (or its Retry-After) later and does not renew
+// @Description    the freshness of the last successful poll, so a send is
+// @Description    allowed only while that one is at most two poll intervals
+// @Description    old.
+// @Description  These nested polls have no `poll_failing` or `recovered` line
+// @Description  of their own.
 // @Description
 // @Description  Every request of the monitor (starter, loader, runner)
 // @Description  carries `User-Agent: skein-monitor/1`, the protocol version
