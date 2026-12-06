@@ -210,7 +210,9 @@ func bearerOf(key string) func(http.Header) {
 // assembled listener, with the key in X-Skein-Api-Key and separately in
 // Authorization: Bearer, initialize → tools/list → a tool call → the GET
 // stream → DELETE all work; the session id is issued and accepted, and
-// initialize answers with the protocol revision Setup offers.
+// initialize answers with the protocol revision Setup offers. After DELETE
+// the same well-formed id is served again (D7: the id is not revoked) and a
+// malformed id is 404.
 func TestMCPListener_SessionLifecycle(t *testing.T) {
 	s := newListenerStack(t)
 	srv := httptest.NewServer(s.mcpRouter)
@@ -315,6 +317,19 @@ func TestMCPListener_SessionLifecycle(t *testing.T) {
 			_ = deleted.Body.Close()
 			if deleted.StatusCode != http.StatusOK {
 				t.Errorf("DELETE /mcp = %d, want 200", deleted.StatusCode)
+			}
+			// DELETE releases the replica's state but revokes nothing (D7: only
+			// the id's format is checked), so the same id is served again; a
+			// malformed id is the 404 case.
+			again := decode(do(http.MethodPost, sid, jsonRPC(t, "tools/list", map[string]any{}), accept, cred.set),
+				"tools/list with the id after DELETE")
+			if tools, _ := again["tools"].([]any); len(tools) == 0 {
+				t.Errorf("tools/list with the id after DELETE lists no tools: %v", again)
+			}
+			malformed := do(http.MethodPost, "not-a-session-id", jsonRPC(t, "tools/list", map[string]any{}), accept, cred.set)
+			_ = malformed.Body.Close()
+			if malformed.StatusCode != http.StatusNotFound {
+				t.Errorf("tools/list with a malformed Mcp-Session-Id = %d, want 404", malformed.StatusCode)
 			}
 		})
 	}

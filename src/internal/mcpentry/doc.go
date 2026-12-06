@@ -39,9 +39,12 @@ package mcpentry
 // @Description  Answers come from three layers: the listener (503 while it
 // @Description  stops), the key check (400, 401, 500) and the SDK transport
 // @Description  (everything else).
-// @Description  A well-formed session id this replica does not hold is
-// @Description  served (sessions are not bound to a replica); 404 is only for
-// @Description  a malformed id or a session that was ended.
+// @Description  Only the format of Mcp-Session-Id is checked: a well-formed
+// @Description  id is served whether or not this replica holds its session,
+// @Description  an id already passed to DELETE included (sessions are not
+// @Description  bound to a replica and an id is never revoked). 404 is only
+// @Description  for a request other than initialize whose Mcp-Session-Id is
+// @Description  missing or malformed.
 // @Tags         mcp-transport
 // @Accept       json
 // @Produce      json,text/event-stream
@@ -52,7 +55,7 @@ package mcpentry
 // @Success      202  "a notification or a response to a server request: accepted, no body"
 // @Failure      400  {object}  map[string]any  "invalid_request before the SDK: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key (header WWW-Authenticate: Bearer error=\"invalid_request\"); or from the SDK: a Content-Type other than application/json, a body that is not a JSON-RPC message, an unsupported MCP-Protocol-Version"
 // @Failure      401  {object}  map[string]any  "unauthenticated: no key, or a key that is unknown, revoked, expired or whose owner is deactivated. Header WWW-Authenticate with the RFC 9728 challenge when OAuth discovery is configured"
-// @Failure      404  {object}  map[string]any  "the Mcp-Session-Id is malformed or names a session that was ended"
+// @Failure      404  {object}  map[string]any  "a request other than initialize with a missing or malformed Mcp-Session-Id"
 // @Failure      500  {object}  map[string]any  "internal_error: the key could not be looked up"
 // @Failure      503  {object}  map[string]any  "service_unavailable: the listener is stopping and admits no new request (header Connection: close); retry against another replica"
 // @Router       /mcp [post]
@@ -87,9 +90,13 @@ func mcpTransportStream() {}
 
 // mcpTransportEnd documents DELETE on the MCP endpoint; see mcpTransportPost.
 //
-// @Summary      MCP Streamable HTTP: end the session
-// @Description  Ends the session named by Mcp-Session-Id
+// @Summary      MCP Streamable HTTP: release the session's state
+// @Description  Releases the state this replica keeps for the session named
+// @Description  by Mcp-Session-Id
 // @Description  (https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#session-management).
+// @Description  The id is not revoked: sessions are not bound to a replica,
+// @Description  so a later request with the same well-formed id is served,
+// @Description  under a new session state.
 // @Description  The API key is taken from X-Skein-Api-Key or from
 // @Description  Authorization: Bearer; it is checked before the MCP SDK sees
 // @Description  the request. Every other method on /mcp, standard or not,
@@ -102,10 +109,10 @@ func mcpTransportStream() {}
 // @Security     NativeKeyAuth
 // @Security     BearerKeyAuth
 // @Param        Mcp-Session-Id  header  string  true  "Session id the server returned on initialize"
-// @Success      200  "the session is ended; a later request with its id is 404"
+// @Success      200  "the replica's state of the session is released"
 // @Failure      400  {object}  map[string]any  "invalid_request before the SDK: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key (header WWW-Authenticate: Bearer error=\"invalid_request\"); or from the SDK: an unsupported MCP-Protocol-Version"
 // @Failure      401  {object}  map[string]any  "unauthenticated: no key, or a key that is unknown, revoked, expired or whose owner is deactivated. Header WWW-Authenticate with the RFC 9728 challenge when OAuth discovery is configured"
-// @Failure      500  {object}  map[string]any  "internal_error: the key could not be looked up, or the SDK could not end the session"
+// @Failure      500  {object}  map[string]any  "internal_error: the key could not be looked up"
 // @Failure      503  {object}  map[string]any  "service_unavailable: the listener is stopping and admits no new request (header Connection: close); retry against another replica"
 // @Router       /mcp [delete]
 // @Router       /mcp/ [delete]

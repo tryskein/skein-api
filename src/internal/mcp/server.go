@@ -95,12 +95,19 @@ func CorrelationIDFrom(ctx context.Context) string {
 // what does the client see? Read against v1.5.0's transport
 // (server/streamable_http.go):
 //
-//   - POST (a tool call) against a dead/unknown Mcp-Session-Id already got a
-//     404 from mcp-go itself (handlePost, "Invalid session ID" / "Session
-//     terminated") — but as a bare text/plain http.Error body, which an
-//     MCP-JSON-RPC client parses as a transport failure, not as an answer to
-//     its call. jsonRPCSessionErrors (session_errors.go) fixes exactly this:
-//     same 404, but a JSON-RPC 2.0 error object for a body.
+//   - POST (a tool call) checks only the FORMAT of Mcp-Session-Id. The
+//     transport keeps mcp-go's default session id manager
+//     (StatelessGeneratingSessionIdManager): its Validate accepts any
+//     well-formed id and never reports one as terminated, and its Terminate
+//     (DELETE) records nothing. A well-formed id this replica does not hold
+//     — another replica's, one from before a restart, one already passed to
+//     DELETE — is served under a new session state (spec D7: sessions are
+//     not bound to a replica). Only a missing or malformed id on a request
+//     other than initialize gets mcp-go's 404 (handlePost, "Invalid session
+//     ID") — as a bare text/plain http.Error body, which an MCP-JSON-RPC
+//     client parses as a transport failure, not as an answer to its call.
+//     jsonRPCSessionErrors (session_errors.go) fixes exactly this: same
+//     404, but a JSON-RPC 2.0 error object for a body.
 //
 //   - GET (the standalone notification stream) does NOT validate the
 //     session id at all — mcp-go's own comment says so (handleGet: "The MCP
@@ -127,8 +134,8 @@ func CorrelationIDFrom(ctx context.Context) string {
 //     practice. GET is the NOTIFICATION stream — supplementary per the MCP
 //     spec, not the path an agent calls tools through. The consequence of a
 //     stale GET reconnect is a silently-empty notification channel, not a
-//     failed tool call; the tool-call path (POST) already gets a real error
-//     from the jsonRPCSessionErrors fix above. And per the pod-restart
+//     failed tool call; the tool-call path (POST) is served the same way
+//     (see above). And per the pod-restart
 //     finding below, GET-side validation would only help for a session
 //     that died WITHIN one pod's lifetime (e.g. hitting a configured
 //     WithSessionIdleTTL) — sk-303's deployment does not currently set one
@@ -138,7 +145,7 @@ func CorrelationIDFrom(ctx context.Context) string {
 // # Client/server boundary (sk-303.10 AC)
 //
 // What the server can fix ends at "the wire response is unambiguous":
-// jsonRPCSessionErrors makes a dead-session POST a real, parseable JSON-RPC
+// jsonRPCSessionErrors makes a POST with a malformed session id a real, parseable JSON-RPC
 // error instead of a bare 404 body. What a specific MCP client library then
 // DOES with that — retry silently, surface "session expired, reconnect",
 // or (as observed 2026-08-27 with a non-interactive grok run reporting
