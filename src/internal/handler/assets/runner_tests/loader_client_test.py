@@ -12,9 +12,10 @@ its parts, to stop it at a named point of the end sequence.
 
 Expected values are those of the spec (US-12 "stop in detached", "restart
 and the starter", "file fate", "reissue commands"; R-9; the table of stops):
-401 is token_expired and 403 visibility_lost with different actions, the
-events the state keeps get their journal lines without the preview, then
-the files go; 5xx or a timeout is server_unreachable and keeps everything;
+401 is token_expired: the events the state keeps get their journal lines
+without the preview, then the files go; a 403 of any body (the sign of a
+lost access included), 5xx or a timeout is server_unreachable and keeps
+everything, the lock untaken;
 a live owner of the lock leaves the files alone; runner_mismatch, an empty
 or insecure token of ours and misconfigured delete the token with its files;
 a missing token stays missing and an unreadable one is left alone.
@@ -153,6 +154,12 @@ def status(code):
     return lambda h: h.send_body(code, b"")
 
 
+def skein_403(h):
+    """403 with the body by which Skein says the access is lost: the loader
+    ends it as server_unreachable all the same (D-6)."""
+    h.send_body(403, harness.SKEIN_403_BODY.encode("ascii"))
+
+
 def hold_lock(test, box):
     """The one-runner lock of the token held as a live owner holds it."""
     runner = harness.load_runner()
@@ -179,34 +186,47 @@ class LostAccessTest(unittest.TestCase):
 
     @harness.subprocess_runner
     def test_401_and_403_have_their_reasons_and_finish_the_kept_rest(self):
-        actions = {}
-        for code, reason in ((401, "token_expired"), (403, "visibility_lost")):
-            with self.subTest(status=code):
-                box = Box(self)
-                srv = server(self, status(code))
-                rc, lines, err = box.run(srv.url())
-                self.assertEqual((rc, len(lines)), (0, 1), err)
-                self.assertEqual((lines[0]["event"], lines[0]["reason"], lines[0]["status"]), ("closed", reason, code))
-                actions[reason] = lines[0]["action"]
-                self.assertIsNone(box.files(), "the token directory was kept")
-                kept = [l for l in box.deliveries() if l["notificationId"] == 8]
-                self.assertEqual([l["status"] for l in kept], ["access-lost"])
-                self.assertNotIn("bodyPreview", kept[0])
-        self.assertNotEqual(actions["token_expired"], actions["visibility_lost"])
+        with self.subTest(status=401):
+            box = Box(self)
+            rc, lines, err = box.run(server(self, status(401)).url())
+            self.assertEqual((rc, len(lines)), (0, 1), err)
+            self.assertEqual((lines[0]["event"], lines[0]["reason"], lines[0]["status"]),
+                             ("closed", "token_expired", 401))
+            self.assertIsNone(box.files(), "the token directory was kept")
+            kept = [l for l in box.deliveries() if l["notificationId"] == 8]
+            self.assertEqual([l["status"] for l in kept], ["access-lost"])
+            self.assertNotIn("bodyPreview", kept[0])
+        with self.subTest(status=403):
+            # US-4: the kept rest is not finished; it stays for the next run.
+            box = Box(self)
+            before = box.snapshot()
+            rc, lines, err = box.run(server(self, skein_403).url())
+            self.assertEqual((rc, len(lines)), (1, 1), err)
+            self.assertEqual((lines[0]["event"], lines[0]["reason"]), ("paused", "server_unreachable"))
+            self.assertEqual(box.snapshot(), before)
+            self.assertEqual(box.journal(), [])
 
     @harness.subprocess_runner
     def test_the_journal_ends_with_the_stop_line_without_a_kept_tail(self):
         # Review of wave 8, row 21: with nothing waiting, the monitor the
         # loader ends still has its stop line in the journal.
-        for code, reason in ((401, "token_expired"), (403, "visibility_lost")):
-            with self.subTest(status=code):
-                box = Box(self, state={"version": 1, "cursor": CURSOR})
-                rc, lines, err = box.run(server(self, status(code)).url())
-                self.assertEqual(lines[0]["reason"], reason, err)
-                self.assertIsNone(box.files())
-                last = box.journal()[-1]
-                self.assertEqual((last["event"], last["reason"], last.get("status")), ("closed", reason, code))
-                self.assertEqual(last["action"], lines[0]["action"])
+        with self.subTest(status=401):
+            box = Box(self, state={"version": 1, "cursor": CURSOR})
+            rc, lines, err = box.run(server(self, status(401)).url())
+            self.assertEqual(lines[0]["reason"], "token_expired", err)
+            self.assertIsNone(box.files())
+            last = box.journal()[-1]
+            self.assertEqual((last["event"], last["reason"], last.get("status")), ("closed", "token_expired", 401))
+            self.assertEqual(last["action"], lines[0]["action"])
+        with self.subTest(status=403):
+            # A 403 ends nothing: no stop line goes to the journal and the
+            # files stay.
+            box = Box(self, state={"version": 1, "cursor": CURSOR})
+            before = box.snapshot()
+            rc, lines, err = box.run(server(self, skein_403).url())
+            self.assertEqual(lines[0]["reason"], "server_unreachable", err)
+            self.assertEqual(box.snapshot(), before)
+            self.assertEqual(box.journal(), [])
 
     @harness.subprocess_runner
     def test_an_outcome_fixed_but_not_journaled_gets_its_line(self):
@@ -310,14 +330,15 @@ class LostAccessTest(unittest.TestCase):
 
     @harness.subprocess_runner
     def test_a_live_owner_of_the_lock_is_left_to_end_the_monitor(self):
-        for code in (401, 403):
+        for code, answer, reason in ((401, status(401), "token_expired"),
+                                     (403, skein_403, "server_unreachable")):
             with self.subTest(status=code):
                 box = Box(self)
                 hold_lock(self, box)
                 before = box.snapshot()
-                rc, lines, _ = box.run(server(self, status(code)).url())
-                self.assertEqual(len(lines), 1)
-                self.assertEqual(lines[0]["status"], code)
+                rc, lines, err = box.run(server(self, answer).url())
+                self.assertEqual(len(lines), 1, err)
+                self.assertEqual(lines[0]["reason"], reason)
                 self.assertEqual(box.snapshot(), before)
                 self.assertEqual(box.deliveries(), [])
 
@@ -719,17 +740,20 @@ class LiveOwnerTraceTest(unittest.TestCase):
 
     @harness.subprocess_runner
     def test_a_live_owner_keeps_its_files_under_a_failed_load(self):
-        for code in (401, 403):
+        for code, answer, reason in ((401, status(401), "token_expired"),
+                                     (403, skein_403, "server_unreachable")):
             with self.subTest(status=code):
                 box = Box(self)
                 hold_lock(self, box)
                 before = box.snapshot()
-                _, lines, _ = box.run(server(self, status(code)).url())
-                self.assertEqual(lines[0]["status"], code)
+                _, lines, err = box.run(server(self, answer).url())
+                self.assertEqual(lines[0]["reason"], reason, err)
                 self.assertEqual(box.snapshot(), before)
 
     def test_without_an_owner_the_loader_ends_it_under_the_lock(self):
-        for code, reason in ((401, "token_expired"), (403, "visibility_lost")):
+        # Only 401 ends a monitor from the loader: a 403 is server_unreachable
+        # and never reaches the end under the lock.
+        for code, reason in ((401, "token_expired"),):
             with self.subTest(status=code):
                 box = Box(self)
                 ns = loader_namespace()
