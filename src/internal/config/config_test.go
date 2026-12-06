@@ -957,6 +957,7 @@ var installationVars = []string{
 	"SKEIN_SMTP_HOST", "SKEIN_SMTP_PORT", "SKEIN_SMTP_USERNAME", "SKEIN_SMTP_PASSWORD",
 	"SKEIN_SMTP_FROM", "SKEIN_SMTP_TLS_MODE", "SKEIN_EMAIL_DELIVERY_TTL", "SKEIN_APP_BASE_URL",
 	"SKEIN_OPERATOR_API_ENABLED", "SKEIN_OPERATOR_API_PORT", "SKEIN_OPERATOR_API_KEY",
+	"SKEIN_MCP_PORT",
 	"SKEIN_QUOTA_PERSONAL_PROJECTS", "SKEIN_QUOTA_PERSONAL_STORAGE_BYTES",
 	"SKEIN_QUOTA_SPACE_PROJECTS", "SKEIN_QUOTA_SPACE_STORAGE_BYTES",
 	"SKEIN_TERMS_URL", "SKEIN_PRIVACY_URL", "SKEIN_INSTANCE_NAME",
@@ -1217,6 +1218,7 @@ var publicAPIVars = []string{
 	"SKEIN_PUBLIC_API_TRUSTED_PROXIES", "SKEIN_PUBLIC_API_WRITE_TIMEOUT",
 	"SKEIN_API_KEY_DEFAULT_TTL", "SKEIN_API_KEY_MAX_TTL",
 	"PORT", "SKEIN_OPERATOR_API_ENABLED", "SKEIN_OPERATOR_API_PORT", "SKEIN_OPERATOR_API_KEY",
+	"SKEIN_MCP_PORT",
 }
 
 func withPublicAPIEnv(t *testing.T, overrides map[string]string) {
@@ -1556,6 +1558,93 @@ func TestLoad_BcryptCostFloor(t *testing.T) {
 			}
 			if cfg.BcryptCost != tc.want {
 				t.Errorf("Load() with %v: BcryptCost = %d, want %d", tc.env, cfg.BcryptCost, tc.want)
+			}
+		})
+	}
+}
+
+// TestLoad_MCPPort — matrix row 1 (SC-009, US-9): SKEIN_MCP_PORT defaults to
+// 5104; a value that is not a port number in [1, 65535] stops the start, and
+// so does a value naming the same port as PORT, as the operator port while the
+// operator API is enabled or as the public port while the public API is
+// enabled — for every pair also when the two spell the number differently
+// (05104 against 5104). The port of a disabled server is not a clash.
+func TestLoad_MCPPort(t *testing.T) {
+	operatorOn := map[string]string{
+		"SKEIN_OPERATOR_API_ENABLED": "true",
+		"SKEIN_OPERATOR_API_KEY":     "operator-key-aaaaaaaaaa",
+	}
+
+	t.Run("default 5104", func(t *testing.T) {
+		withPublicAPIEnv(t, nil)
+		cfg, err := Load()
+		if err != nil {
+			t.Fatalf("Load() = %v, want success", err)
+		}
+		if cfg.MCPPort != "5104" {
+			t.Errorf("MCPPort = %q, want 5104", cfg.MCPPort)
+		}
+	})
+
+	loads := []struct {
+		name string
+		env  map[string]string
+		want string
+	}{
+		{"lowest port", map[string]string{"SKEIN_MCP_PORT": "1"}, "1"},
+		{"highest port", map[string]string{"SKEIN_MCP_PORT": "65535"}, "65535"},
+		{"every enabled server on its own port", merge(operatorOn, map[string]string{
+			"PORT": "5100", "SKEIN_OPERATOR_API_PORT": "5101", "SKEIN_PUBLIC_API_PORT": "5103", "SKEIN_MCP_PORT": "5104",
+		}), "5104"},
+		{"the operator port while the operator API is off", map[string]string{
+			"SKEIN_OPERATOR_API_ENABLED": "false", "SKEIN_OPERATOR_API_PORT": "5104",
+		}, "5104"},
+		{"the public port while the public API is off", map[string]string{
+			"SKEIN_PUBLIC_API_ENABLED": "false", "SKEIN_PUBLIC_API_PORT": "5104",
+		}, "5104"},
+	}
+	for _, c := range loads {
+		t.Run("loads: "+c.name, func(t *testing.T) {
+			withPublicAPIEnv(t, c.env)
+			cfg, err := Load()
+			if err != nil {
+				t.Fatalf("Load() = %v, want success", err)
+			}
+			if cfg.MCPPort != c.want {
+				t.Errorf("MCPPort = %q, want %s", cfg.MCPPort, c.want)
+			}
+		})
+	}
+
+	refusals := []struct {
+		name string
+		env  map[string]string
+	}{
+		{"not a number", map[string]string{"SKEIN_MCP_PORT": "mcp"}},
+		{"below the range", map[string]string{"SKEIN_MCP_PORT": "0"}},
+		{"above the range", map[string]string{"SKEIN_MCP_PORT": "65536"}},
+
+		{"equals PORT", map[string]string{"PORT": "5104", "SKEIN_MCP_PORT": "5104"}},
+		{"equals PORT spelled 05104", map[string]string{"PORT": "05104", "SKEIN_MCP_PORT": "5104"}},
+		{"spelled 05104 equals PORT", map[string]string{"PORT": "5104", "SKEIN_MCP_PORT": "05104"}},
+
+		{"equals the operator port", merge(operatorOn, map[string]string{"SKEIN_OPERATOR_API_PORT": "5104", "SKEIN_MCP_PORT": "5104"})},
+		{"equals the operator port spelled 05104", merge(operatorOn, map[string]string{"SKEIN_OPERATOR_API_PORT": "05104", "SKEIN_MCP_PORT": "5104"})},
+		{"spelled 05104 equals the operator port", merge(operatorOn, map[string]string{"SKEIN_OPERATOR_API_PORT": "5104", "SKEIN_MCP_PORT": "05104"})},
+
+		{"equals the public port", map[string]string{"SKEIN_PUBLIC_API_PORT": "5104", "SKEIN_MCP_PORT": "5104"}},
+		{"equals the public port spelled 05104", map[string]string{"SKEIN_PUBLIC_API_PORT": "05104", "SKEIN_MCP_PORT": "5104"}},
+		{"spelled 05104 equals the public port", map[string]string{"SKEIN_PUBLIC_API_PORT": "5104", "SKEIN_MCP_PORT": "05104"}},
+	}
+	for _, c := range refusals {
+		t.Run("refused: "+c.name, func(t *testing.T) {
+			withPublicAPIEnv(t, c.env)
+			cfg, err := Load()
+			if err == nil {
+				t.Fatalf("Load() succeeded, want a startup refusal")
+			}
+			if cfg != nil {
+				t.Errorf("Load() returned a config alongside the refusal")
 			}
 		})
 	}
