@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mark3labs/mcp-go/server"
@@ -25,9 +24,10 @@ import (
 )
 
 // Matrix row #151 (SC-008, integration API without skein-web, real schema):
-// GET /agent/v1/monitor-loader with the gates the MCP listener gives the
-// monitor routes (mountMonitorRoutes), next to the MCP tool built with the
-// digest of the same loader handler, the way the server wires them.
+// GET /agent/v1/monitor-loader served by the loader handler, next to the MCP
+// tool built with the digest of the same handler, the way the server wires
+// them. The gates of the monitor routes on the assembled MCP listener are
+// tested in cmd/api (mcp_listener_integ_test.go).
 
 // loaderIntegCaller is one user who can mint a monitor: an issue of their
 // own project and an api key.
@@ -71,10 +71,7 @@ func newLoaderIntegFixture(t *testing.T) *loaderIntegFixture {
 	f.mcp = server.NewMCPServer("monitor-loader", "1", server.WithToolCapabilities(true))
 	mcptools.RegisterGetMonitorScript(f.mcp, pool, notifications.NewStore(pool), store, monitorregistry.MustEmbedded(),
 		"http://skein-loader.test", script.SHA256(), f.loader.SHA256(), 6*time.Hour)
-	r := chi.NewRouter()
-	mountMonitorRoutes(r, auth.RequireMonitorToken(store, "notifications:poll"),
-		NewAgentPollHandler(pool, time.Second).Poll, script.Script, f.loader.Loader)
-	f.router = r
+	f.router = http.HandlerFunc(f.loader.Loader)
 	return f
 }
 
@@ -200,15 +197,5 @@ func TestAgentLoaderInteg_ChangesNoState(t *testing.T) {
 	if (before.lastUsed == nil) != (after.lastUsed == nil) ||
 		(before.lastUsed != nil && !before.lastUsed.Equal(*after.lastUsed)) {
 		t.Errorf("last_used_at changed: %v -> %v", before.lastUsed, after.lastUsed)
-	}
-}
-
-func TestAgentLoaderInteg_TokenRoutesStillNeedTheToken(t *testing.T) {
-	f := newLoaderIntegFixture(t)
-	for _, p := range []string{"/agent/v1/notifications/poll", "/agent/v1/monitor-script"} {
-		rec := loaderGet(f.router, p, nil)
-		if rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s without a monitor token: status = %d, want 401", p, rec.Code)
-		}
 	}
 }
