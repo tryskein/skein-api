@@ -102,12 +102,19 @@ type runOutcome struct {
 }
 
 // waitOutcome waits for the stop signal (ctx done) or the first error of a
-// server, whichever comes first. It is the only reader of errs.
+// server. It is the only reader of errs. An error already in errs wins over
+// a signal that is ready at the same time: the process then exits for the
+// failed server instead of stopping as if all were well.
 func waitOutcome(ctx context.Context, errs <-chan error) runOutcome {
 	select {
-	case <-ctx.Done():
-		return runOutcome{}
 	case err := <-errs:
 		return runOutcome{err: err}
+	case <-ctx.Done():
+		select {
+		case err := <-errs:
+			return runOutcome{err: err}
+		default:
+			return runOutcome{}
+		}
 	}
 }

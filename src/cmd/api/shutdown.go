@@ -39,30 +39,35 @@ const (
 	shutdownHandlersRunning
 )
 
-// httpShutdownBudget is the deadline of Shutdown of every HTTP server: the
-// process's shutdown budget minus the MCP listener's handler-exit grace, so
-// the grace is spent inside shutdownTimeout and never on top of it.
-const httpShutdownBudget = shutdownTimeout - mcpentry.HandlerExitGrace
+// stopServers shuts the HTTP servers down and then runs teardown, or not,
+// within shutdownTimeout from now; see stopServersBy.
+func stopServers(internal mcpentry.Stopper, others []stoppedServer, mcp *mcpListenerStop, teardown func()) shutdownResult {
+	return stopServersBy(time.Now().Add(shutdownTimeout), internal, others, mcp, teardown)
+}
 
-// stopServers shuts the HTTP servers down and then runs teardown, or not.
+// stopServersBy shuts the HTTP servers down and then runs teardown, or not.
+// deadline is absolute, fixed once on entry: stopServersBy decides by it
+// whatever its servers do.
 //
 // Every server — internal, others, the MCP listener (optional) — is shut
-// down at once, in one context with the deadline httpShutdownBudget from
-// now. The MCP listener is stopped by mcpentry.Stop: after its budget it
-// closes admission and connections and waits for its handlers at most
-// mcpentry.HandlerExitGrace. On both branches — clean, and Shutdown of the
-// internal server failing — stopServers waits for every server, the MCP
-// listener included, before deciding on teardown:
+// down at once, in one context whose deadline is deadline minus
+// mcpentry.HandlerExitGrace. The MCP listener is stopped by mcpentry.Stop:
+// after that context it closes admission and connections and waits for its
+// handlers until deadline, closing the connections included. stopServersBy
+// waits for every server; for the MCP listener no longer than deadline — a
+// stop not confirmed by then counts as handlers still running. Then:
 //
-//   - MCP handlers still running → no teardown, shutdownHandlersRunning;
+//   - MCP handlers still running, or their stop unconfirmed → no teardown,
+//     shutdownHandlersRunning;
 //   - Shutdown of the internal server failed → teardown, shutdownInternalError;
 //   - otherwise → teardown, shutdownClean.
 //
 // teardown stops the background work; it is never called while a handler of
-// the MCP listener runs. stopServers does not exit the process. Its waits use
-// only the standard library's contexts and timers.
-func stopServers(internal mcpentry.Stopper, others []stoppedServer, mcp *mcpListenerStop, teardown func()) shutdownResult {
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), httpShutdownBudget)
+// the MCP listener may run, and it is the only step that may end after
+// deadline. stopServersBy does not exit the process. Its waits use only the
+// standard library's contexts and timers.
+func stopServersBy(deadline time.Time, internal mcpentry.Stopper, others []stoppedServer, mcp *mcpListenerStop, teardown func()) shutdownResult {
+	shutdownCtx, cancel := context.WithDeadline(context.Background(), deadline.Add(-mcpentry.HandlerExitGrace))
 	defer cancel()
 
 	var wg sync.WaitGroup
@@ -76,13 +81,10 @@ func stopServers(internal mcpentry.Stopper, others []stoppedServer, mcp *mcpList
 		}()
 	}
 
-	mcpResult := mcpentry.Stopped
+	// Buffered: a Stop that outlives deadline still finishes its send.
+	mcpDone := make(chan mcpentry.StopResult, 1)
 	if mcp != nil {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			mcpResult = mcpentry.Stop(shutdownCtx, mcp.srv, mcp.gate)
-		}()
+		go func() { mcpDone <- mcpentry.Stop(shutdownCtx, mcp.srv, mcp.gate) }()
 	}
 
 	internalErr := internal.Shutdown(shutdownCtx)
@@ -91,12 +93,21 @@ func stopServers(internal mcpentry.Stopper, others []stoppedServer, mcp *mcpList
 	}
 	wg.Wait()
 
-	if mcpResult == mcpentry.HandlersRunning {
-		slog.Error("MCP listener handlers did not return; skipping teardown",
-			"grace", mcpentry.HandlerExitGrace.String(),
-			"budget", (httpShutdownBudget + mcpentry.HandlerExitGrace).Round(time.Second).String(),
-		)
-		return shutdownHandlersRunning
+	if mcp != nil {
+		exit := time.NewTimer(time.Until(deadline))
+		defer exit.Stop()
+		select {
+		case result := <-mcpDone:
+			if result == mcpentry.HandlersRunning {
+				slog.Error("MCP listener handlers did not return; skipping teardown",
+					"grace", mcpentry.HandlerExitGrace.String())
+				return shutdownHandlersRunning
+			}
+		case <-exit.C:
+			slog.Error("MCP listener stop not confirmed by the shutdown deadline; skipping teardown",
+				"grace", mcpentry.HandlerExitGrace.String())
+			return shutdownHandlersRunning
+		}
 	}
 	teardown()
 	if internalErr != nil {

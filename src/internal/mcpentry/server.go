@@ -22,10 +22,11 @@ const (
 	IdleTimeout       = 120 * time.Second
 )
 
-// HandlerExitGrace is how long Stop waits, after the shutdown budget ran out
-// and the connections were closed, for the listener's handlers to return.
-// It is carved out of the process's shutdown budget, not added to it: the
-// HTTP servers get the budget minus this grace (cmd/api/shutdown.go).
+// HandlerExitGrace is how long, after the shutdown deadline, Stop goes on
+// waiting for the listener's handlers to return; closing the connections is
+// spent inside it. It is carved out of the process's shutdown budget, not
+// added to it: the HTTP servers get the budget minus this grace
+// (cmd/api/shutdown.go).
 const HandlerExitGrace = 5 * time.Second
 
 // Stopper is the shutdown seam of a server; *http.Server satisfies it.
@@ -91,18 +92,28 @@ func Bind(addr string) (net.Listener, error) {
 // either outcome. If Shutdown did not finish within ctx, admission is closed
 // first, then srv.Close (closing the connections cancels the requests'
 // contexts). On both outcomes Stop then waits for the count of active
-// handlers to reach zero, no longer than HandlerExitGrace.
+// handlers to reach zero until HandlerExitGrace after ctx's deadline — an
+// absolute moment, so the time Close takes is spent inside the grace. A ctx
+// without a deadline gets the grace from the moment Shutdown returned.
+//
+// Close itself is not bounded here; a caller that must not outlive a
+// deadline waits for Stop no longer than that (cmd/api/shutdown.go).
 //
 // The waits use only the standard library's contexts and timers.
 func Stop(ctx context.Context, srv Stopper, gate *Inflight) StopResult {
 	err := srv.Shutdown(ctx)
+	exitBy, ok := ctx.Deadline()
+	if !ok {
+		exitBy = time.Now()
+	}
+	exitBy = exitBy.Add(HandlerExitGrace)
 	gate.CloseAdmission()
 	if err != nil {
 		_ = srv.Close() // the result is the handlers' exit below, not this error
 	}
 	// After a clean Shutdown no connection is left, so the count is
 	// already zero and the wait returns at once.
-	grace, cancel := context.WithTimeout(context.Background(), HandlerExitGrace)
+	grace, cancel := context.WithDeadline(context.Background(), exitBy)
 	defer cancel()
 	if gate.Wait(grace) != nil {
 		return HandlersRunning

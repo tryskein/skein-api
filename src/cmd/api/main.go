@@ -1118,6 +1118,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	// The stop signals are caught from here on, before any server starts: a
+	// SIGTERM that arrives while the servers start goes through the stop
+	// below instead of killing the process.
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+	defer stop()
+
 	// Bind every port — the MCP listener's first — then serve each in its
 	// own goroutine (startServers): the internal port, and so /ready, serves
 	// nothing until the MCP port is taken. A bind failure stops the process
@@ -1142,9 +1148,6 @@ func main() {
 	}
 
 	// Block until SIGTERM/SIGINT or a server fails on its own.
-	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
-	defer stop()
-
 	if out := waitOutcome(ctx, serverErr); out.err != nil {
 		slog.Error("HTTP server error", "error", out.err.Error())
 		os.Exit(1)
