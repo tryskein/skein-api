@@ -3,6 +3,7 @@ package handler
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -194,6 +195,10 @@ func httpMetricsWith(
 	entry string,
 ) func(http.Handler) http.Handler {
 	skipProbes := probesExcluded(entry)
+	pattern := routePattern
+	if entry == EntryMCP {
+		pattern = registeredPattern
+	}
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if _, probe := probePaths[r.URL.Path]; probe && skipProbes {
@@ -220,7 +225,7 @@ func httpMetricsWith(
 				// it is still empty. Same *chi.Context pointer either way —
 				// the mux put it in the request context before the
 				// middleware chain started and mutates it in place.
-				method, path := labelMethod(r.Method), routePattern(r)
+				method, path := labelMethod(r.Method), pattern(r)
 
 				// Status() is 0 when the handler wrote a body without
 				// calling WriteHeader, and also when it panicked before
@@ -250,6 +255,21 @@ func httpMetricsWith(
 func routePattern(r *http.Request) string {
 	if pattern := chi.RouteContext(r.Context()).RoutePattern(); pattern != "" {
 		return pattern
+	}
+	return pathUnmatched
+}
+
+// registeredPattern is routePattern for the MCP listener: the pattern as
+// the route was registered, trailing slash kept. chi's RoutePattern trims a
+// trailing slash, which would fold the listener's two routes "/mcp" and
+// "/mcp/" into one value. The listener's routes are registered flat on its
+// root router, so the matched patterns joined are exactly the registered
+// one.
+func registeredPattern(r *http.Request) string {
+	if rctx := chi.RouteContext(r.Context()); rctx != nil {
+		if pattern := strings.Join(rctx.RoutePatterns, ""); pattern != "" {
+			return pattern
+		}
 	}
 	return pathUnmatched
 }

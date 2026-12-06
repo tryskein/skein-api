@@ -403,3 +403,74 @@ func TestHTTPMetrics_UsesRegisteredCollectors(t *testing.T) {
 		t.Errorf("new http_request_duration_seconds series via HTTPMetrics = %d, want 1", got)
 	}
 }
+
+// TestHTTPMetrics_MCPSlashIsItsOwnSeries — the MCP listener serves /mcp and
+// /mcp/ as two routes, and the path label names each: a request to /mcp/
+// adds to the series path="/mcp/" of both collectors, not to path="/mcp"
+// (chi's RoutePattern trims the trailing slash, so it cannot be the source
+// of the label on this entry).
+func TestHTTPMetrics_MCPSlashIsItsOwnSeries(t *testing.T) {
+	ok := func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }
+	for _, tc := range []struct{ target, want, other string }{
+		{"/mcp", "/mcp", "/mcp/"},
+		{"/mcp/", "/mcp/", "/mcp"},
+	} {
+		t.Run(tc.target, func(t *testing.T) {
+			reqs, dur := newTestCollectors()
+			reg := prometheus.NewRegistry()
+			reg.MustRegister(reqs, dur)
+			// Shaped like the MCP listener: both paths as routes of their own.
+			r := chi.NewRouter()
+			r.Use(httpMetricsWith(reqs, dur, EntryMCP))
+			r.Handle("/mcp", http.HandlerFunc(ok))
+			r.Handle("/mcp/", http.HandlerFunc(ok))
+
+			if got := do(t, r, http.MethodPost, tc.target); got != http.StatusOK {
+				t.Fatalf("POST %s = %d, want 200", tc.target, got)
+			}
+
+			counts := scrapedPathCounts(t, reg)
+			if got := counts["http_requests_total"][tc.want]; got != 1 {
+				t.Errorf(`http_requests_total{path=%q,entry="mcp"} = %v, want 1; scraped %v`, tc.want, got, counts)
+			}
+			if got := counts["http_request_duration_seconds"][tc.want]; got != 1 {
+				t.Errorf(`http_request_duration_seconds_count{path=%q,entry="mcp"} = %v, want 1; scraped %v`, tc.want, got, counts)
+			}
+			for name, byPath := range counts {
+				if got := byPath[tc.other]; got != 0 {
+					t.Errorf(`%s{path=%q} = %v after POST %s, want no observation`, name, tc.other, got, tc.target)
+				}
+			}
+		})
+	}
+}
+
+// scrapedPathCounts gathers reg and returns, per metric family, the value of
+// the counter or the sample count of the histogram by the path label.
+func scrapedPathCounts(t *testing.T, reg *prometheus.Registry) map[string]map[string]float64 {
+	t.Helper()
+	families, err := reg.Gather()
+	if err != nil {
+		t.Fatalf("gather: %v", err)
+	}
+	out := map[string]map[string]float64{}
+	for _, f := range families {
+		byPath := map[string]float64{}
+		for _, m := range f.GetMetric() {
+			var path string
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "path" {
+					path = l.GetValue()
+				}
+			}
+			switch {
+			case m.GetCounter() != nil:
+				byPath[path] += m.GetCounter().GetValue()
+			case m.GetHistogram() != nil:
+				byPath[path] += float64(m.GetHistogram().GetSampleCount())
+			}
+		}
+		out[f.GetName()] = byPath
+	}
+	return out
+}
