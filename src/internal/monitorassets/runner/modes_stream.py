@@ -129,11 +129,13 @@ class BatchWithheld(Exception):
 
 
 class StreamAccessLost(Exception):
-    """A poll after the pace pause answered 401 or 403. done: the events
-    that got an outcome before it."""
+    """A poll after the pace pause lost the access: reason is the decision of
+    poll_once (token_expired, visibility_lost), status the HTTP status kept
+    for diagnostics. done: the events that got an outcome before it."""
 
-    def __init__(self, status):
-        Exception.__init__(self, status)
+    def __init__(self, reason, status):
+        Exception.__init__(self, reason)
+        self.reason = reason
         self.status = status
         self.done = []
 
@@ -479,12 +481,14 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
     def access_check():
         if output.pacer.clock() - fresh[0] <= 2 * POLL_INTERVAL_SEC:
             return True
-        status, payload, _, _ = poll_once(executor, base, token, cursor, exclude_session)
+        status, payload, _, lost = poll_once(executor, base, token, cursor, exclude_session)
         if status == 200 and poll_page_ok(payload):
             fresh[0] = output.pacer.clock()
             return True
-        if status in (401, 403):
-            raise StreamAccessLost(status)
+        if lost is not None:
+            raise StreamAccessLost(lost, status)
+        # Any other answer (a 403 without the sign included): the batch is
+        # not written and its events wait for the next round.
         return False
     output.access_check = access_check
 
@@ -527,8 +531,8 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
     while True:
         if tails is not None:
             tails.maybe()
-        status, payload, retry_after, _ = poll_once(executor, base, token, cursor, exclude_session,
-                                                    POLL_PAGE_LIMIT)
+        status, payload, retry_after, lost = poll_once(executor, base, token, cursor, exclude_session,
+                                                       POLL_PAGE_LIMIT)
         if status == 200 and poll_page_ok(payload):
             if series_degraded:
                 output.lifecycle({"event": "recovered", "issue": issue,
@@ -556,12 +560,11 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
                 printed = print_events(output, others, exit_on_event, slot_lines, statuses)
             except StreamAccessLost as exc:
                 # Lost access wins over the events not printed yet (US-12).
-                reason = "token_expired" if exc.status == 401 else "visibility_lost"
                 printed_ids = set(id(n) for n in exc.done)
                 close_stored(output.journal, doc.get("method"),
                              [(n, OUTCOME_ACCESS_LOST) for n in events if id(n) not in printed_ids],
-                             reason, env)
-                raise Stop(reason, status=exc.status, delete_token=True)
+                             exc.reason, env)
+                raise Stop(exc.reason, status=exc.status, delete_token=True)
             root.tally(statuses)
             done = [n for n in own if output.record(n, OUTCOME_OWN_ECHO, channel=None)] + printed
             for n in done:
@@ -599,15 +602,15 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
             # page): the rest again after a poll interval.
             time.sleep(jitter(float(POLL_INTERVAL_SEC)))
             continue
-        if status in (401, 403) and remainder is not None:
-            # Lost access wins over the kept rest of a page: its events are
-            # not printed, their outcome is "access lost" (US-12).
-            close_stored(output.journal, doc.get("method"), [(n, OUTCOME_ACCESS_LOST) for n in remainder[0]],
-                         "token_expired" if status == 401 else "visibility_lost", env)
-        if status == 401:
-            raise Stop("token_expired", status=401, delete_token=True)
-        if status == 403:
-            raise Stop("visibility_lost", status=403, delete_token=True)
+        if lost is not None:
+            if remainder is not None:
+                # Lost access wins over the kept rest of a page: its events
+                # are not printed, their outcome is "access lost" (US-12).
+                close_stored(output.journal, doc.get("method"),
+                             [(n, OUTCOME_ACCESS_LOST) for n in remainder[0]], lost, env)
+            raise Stop(lost, status=status, delete_token=True)
+        # Any other answer, a 403 without the sign included, is a transient
+        # failure below: retried without a line of its own.
         if status == 400 and cursor is not None:
             cursor = None
             if remainder is not None:
@@ -699,12 +702,13 @@ def _save_or_hold(save, token_file, args, output, executor, base, token, cursor,
                               "and retries on its own, so do not restart it. If this does not clear, check "
                               "that the directory of the token file can be written." % issue})
             time.sleep(jitter(float(POLL_INTERVAL_SEC)))
-            status, _, _, _ = poll_once(executor, base, token, cursor, exclude_session)
-            if status in (401, 403):
-                reason = "token_expired" if status == 401 else "visibility_lost"
+            status, _, _, lost = poll_once(executor, base, token, cursor, exclude_session)
+            if lost is not None:
                 if on_access_lost is not None:
-                    on_access_lost(reason)
-                raise Stop(reason, status=status, delete_token=True)
+                    on_access_lost(lost)
+                raise Stop(lost, status=status, delete_token=True)
+            # Any other answer (a 403 without the sign included): the hold
+            # goes on.
             continue
         if failed_at is not None:
             output.lifecycle({"event": "recovered", "cause": "state_unavailable", "issue": issue,
