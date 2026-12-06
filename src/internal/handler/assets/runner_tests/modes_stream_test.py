@@ -689,6 +689,23 @@ class TransientEdge403Test(unittest.TestCase):
                                  ["c-%d" % i for i in delivered])
                 self.assertEqual(box.access_lost(), [])
 
+    def test_path2_an_event_printed_before_the_series_is_not_printed_again(self):
+        # Row 20, stream: event 1 printed by this process before the series
+        # comes again on the page after it, beside a new event 2; the ids
+        # this process gave an outcome keep it from a second print.
+        box = Box(self)
+        executor = FakeExecutor([page([1], 1)] + [edge_403()] * self.SERIES + [page([1, 2], 2)])
+        out = Out()
+        stop, _, err = box.stepped_cycle(executor, box.output(None, "stream", out=out), "stream", StepTime())
+        self.assertEqual(stop.reason, "token_expired")
+        self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"],
+                         ["c-1", "c-2"])
+        self.assertEqual([l["notificationId"] for l in box.journal_lines() if l.get("event") == "delivery"], [1, 2])
+        # The series and the page after it asked after event 1.
+        for url in executor.urls[1:self.SERIES + 2]:
+            self.assertIn("since_id=1", url)
+        self.assertEqual(err, "")
+
     def test_path2_exit_on_event_keeps_the_service_line_in_the_journal(self):
         # Row 20, exit-on-event: the line limit leaves room for the delivered
         # line only, so degraded goes to the journal alone.

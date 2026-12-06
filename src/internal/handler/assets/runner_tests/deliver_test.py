@@ -2192,6 +2192,38 @@ class TransientEdge403DeliveryTest(unittest.TestCase):
         self.assertFalse([l for l in mon.lines() if l.get("status") == 403 or l.get("lastStatus") == 403])
         self.assertNotIn(EDGE_MARKER, json.dumps(mon.lines()))
 
+    def test_after_a_series_the_page_goes_from_the_saved_cursor_without_a_fixed_event(self):
+        # The working loop of client mode: the state holds the outcome of
+        # event 2 of the page at cursor 1; a series of edge 403s, then that
+        # page with event 2 and a new event 3. The first successful poll
+        # asks at cursor 1, the channel gets event 3 only, the next poll
+        # asks after the page.
+        world = World(self, two_channels())
+        r = world.runner
+        mon = world.monitor()
+        seeded = {"ts": "2026-01-01T00:00:01Z", "id": 1}
+        r.save_page_outcomes(mon.token, seeded, {"2": "queued"}, {"2"})
+        the_page = {"notifications": [note(2, preview="second-event"), note(3, preview="third-event")],
+                    "cursor": {"ts": "2026-01-01T00:00:03Z", "id": 3}}
+        executor = PollAnswers([(403, EDGE_HTML)] * 3 + [(200, json.dumps(the_page)), (401, "{}")])
+        err = io.StringIO()
+        with mock.patch.object(r, "sleep_or_hand_over", lambda sec, sink: None), \
+                mock.patch("sys.stderr", err), self.assertRaises(r.Stop) as ctx:
+            r.work(executor, "http://x", TOKEN, ISSUE, "", mon.token, sink=mon.sink)
+        self.assertEqual(ctx.exception.reason, "token_expired")
+        self.assertEqual(len(executor.urls), 5)
+        for url in executor.urls[:4]:
+            self.assertIn("since_id=1", url)
+        self.assertIn("since_id=3", executor.urls[4])
+        texts = [text for program, _, text in mon.spy.calls if program == "chan-a"]
+        self.assertEqual(len(texts), 1, texts)
+        self.assertIn("third-event", texts[0])
+        self.assertEqual(world.prog("chan-b").calls(), [])
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(3, "queued")])
+        self.assertEqual(len(err.getvalue().splitlines()), 3)
+        self.assertNotIn(EDGE_MARKER, err.getvalue())
+        self.assertNotIn(EDGE_MARKER, json.dumps(mon.lines()))
+
 
 if __name__ == "__main__":
     unittest.main()
