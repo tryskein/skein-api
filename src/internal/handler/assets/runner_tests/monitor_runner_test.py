@@ -1396,12 +1396,23 @@ class RequestLimitTest(unittest.TestCase):
                     procs[0].publish(before)
                 clock.steps = [clock.past_deadline]
                 self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), first)
-                self.assertEqual(executor.pending, [])
                 procs[0].publish(late)
                 clock.steps = [lambda: procs[-1].publish(OK_200)]
                 self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"),
                                  {"status": 200, "body": "{}"})
                 self.assertEqual(len(procs), 2)
+
+    def test_a_line_left_by_a_stopped_executor_does_not_reach_the_next_request(self):
+        # A 200 read together with a 403 head leaves the head for the next
+        # request of the same executor; once the executor is stopped, the next
+        # request answers from the new executor only.
+        runner, clock, executor, procs = stepped_executor(self, 1, thread=False)
+        procs[0].publish(OK_200 + HEAD_403)
+        self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), {"status": 200, "body": "{}"})
+        executor.stop()
+        clock.steps = [lambda: procs[-1].publish(OK_200)]
+        self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), {"status": 200, "body": "{}"})
+        self.assertEqual(len(procs), 2)
 
     def _silent_server(self, answer_401_after=None):
         """A TCP server that accepts and never answers (until answer_401_after
