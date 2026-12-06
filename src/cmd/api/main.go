@@ -44,6 +44,7 @@ import (
 	"skein-api/internal/mail"
 	mcppkg "skein-api/internal/mcp"
 	mcptools "skein-api/internal/mcp/tools"
+	"skein-api/internal/mcpentry"
 	"skein-api/internal/monitorcreds"
 	"skein-api/internal/monitorregistry"
 	"skein-api/internal/notifications"
@@ -1063,19 +1064,16 @@ func main() {
 	// below, not via defer) — same position the two original defers held.
 	defer runTeardownOnce()
 
-	// ReadTimeout bounds reading a request's headers and body only: net/http
-	// lifts the read deadline once the body is consumed (at once for a request
-	// without one), before a long-running response, so MCP SSE streams and
-	// agent long-polls are not cut by it. Request bodies here are small JSON;
-	// attachments go to S3 by presigned URL. No WriteTimeout: it would cut
-	// those streams. IdleTimeout bounds a kept-alive connection between
-	// requests.
+	// The connection limits are shared with the MCP listener
+	// (mcpentry.ReadHeaderTimeout and the rest; see their doc comment).
+	// Request bodies here are small JSON; attachments go to S3 by presigned
+	// URL. No WriteTimeout: it would cut MCP SSE streams and long-polls.
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           router,
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		IdleTimeout:       120 * time.Second,
+		ReadHeaderTimeout: mcpentry.ReadHeaderTimeout,
+		ReadTimeout:       mcpentry.ReadTimeout,
+		IdleTimeout:       mcpentry.IdleTimeout,
 	}
 	// sk-303.16 — cancel every open MCP standalone GET (SSE) stream's request
 	// context when Shutdown starts. RegisterOnShutdown funcs run in their own
@@ -1120,101 +1118,43 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Run the servers in goroutines so the main goroutine can wait on
-	// signals; the first failure of either stops the process.
-	serverErr := make(chan error, 3)
-	go func() {
-		slog.Info("HTTP server listening", "addr", srv.Addr)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serverErr <- err
-		}
-	}()
+	// Bind every port, then serve each in its own goroutine
+	// (startServers). A bind failure stops the process before anything
+	// serves; a Serve failure of any server later ends the wait below.
+	others := []servedServer{{addr: srv.Addr, srv: srv}}
+	var stopOthers []stoppedServer
 	if opSrv != nil {
-		go func() {
-			slog.Info("operator API listening", "addr", opSrv.Addr)
-			if err := opSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				serverErr <- fmt.Errorf("operator API: %w", err)
-			}
-		}()
+		others = append(others, servedServer{name: "operator API", addr: opSrv.Addr, srv: opSrv})
+		stopOthers = append(stopOthers, stoppedServer{name: "operator API", srv: opSrv})
 	}
 	if pubSrv != nil {
-		go func() {
-			slog.Info("public API listening", "addr", pubSrv.Addr)
-			if err := pubSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-				serverErr <- fmt.Errorf("public API: %w", err)
-			}
-		}()
+		others = append(others, servedServer{name: "public API", addr: pubSrv.Addr, srv: pubSrv})
+		stopOthers = append(stopOthers, stoppedServer{name: "public API", srv: pubSrv})
+	}
+	serverErr, err := startServers(nil, others...)
+	if err != nil {
+		slog.Error("HTTP server error", "error", err.Error())
+		os.Exit(1)
 	}
 
-	// Block until SIGTERM/SIGINT or the server fails on its own.
+	// Block until SIGTERM/SIGINT or a server fails on its own.
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
 
-	select {
-	case <-ctx.Done():
-		slog.Info("shutdown signal received")
-	case err := <-serverErr:
-		if err != nil {
-			slog.Error("HTTP server error", "error", err.Error())
-			os.Exit(1)
-		}
+	if out := waitOutcome(ctx, serverErr); out.err != nil {
+		slog.Error("HTTP server error", "error", out.err.Error())
+		os.Exit(1)
 	}
+	slog.Info("shutdown signal received")
 
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-	defer cancel()
-
-	// The operator's server stops with the main one, in the same window.
-	opStopped := make(chan struct{})
-	go func() {
-		defer close(opStopped)
-		if opSrv == nil {
-			return
-		}
-		if err := opSrv.Shutdown(shutdownCtx); err != nil {
-			slog.Error("operator API shutdown error", "error", err.Error())
-		}
-	}()
-	defer func() { <-opStopped }()
-
-	// The public API's server stops in the same window.
-	pubStopped := make(chan struct{})
-	go func() {
-		defer close(pubStopped)
-		if pubSrv == nil {
-			return
-		}
-		if err := pubSrv.Shutdown(shutdownCtx); err != nil {
-			slog.Error("public API shutdown error", "error", err.Error())
-		}
-	}()
-	defer func() { <-pubStopped }()
-
-	if err := srv.Shutdown(shutdownCtx); err != nil {
-		slog.Error("HTTP server shutdown error", "error", err.Error())
-		// sk-353 — os.Exit bypasses every deferred function, so this used
-		// to skip NATS drain and the runner awaits ENTIRELY on a
-		// srv.Shutdown error: not a degraded teardown, an ABSENT one. That
-		// was defensible back when the teardown chain's own worst case was
-		// ≤40s — piling that onto an already-blown 25s HTTP-shutdown
-		// budget would only raise the odds of colliding with the
-		// kubelet's SIGKILL, so skipping it looked like the safer choice.
-		// It no longer costs that: runTeardown is now a single ≤10s
-		// fan-out (see its package-level doc comment), a bounded price
-		// worth paying to still flush in-flight NATS publishes and let
-		// the runners exit their current tick cleanly instead of being
-		// cut off mid-transaction. Explicit call, not just relying on the
-		// defer below: os.Exit runs right after this block, so the
-		// deferred runTeardownOnce() would never fire on its own —
-		// teardownOnce makes calling it here (and, redundantly, via the
-		// defer on the normal path) safe either way.
-		//
-		// pool.Close() is deliberately NOT given the same treatment: an
-		// abrupt Postgres disconnect is a normal, well-handled condition
-		// server-side (the backend notices the closed socket and cleans
-		// up), unlike a dropped NATS publish (silently lost audit/live-feed
-		// event) or a runner killed mid-transaction (rolled back, but
-		// SIGKILL mid-syscall is uglier than a clean context-cancel exit).
-		runTeardownOnce()
+	// Every HTTP server stops in one window (stopServers); teardown runs
+	// after them. sk-353: os.Exit bypasses the defers, so on a failed
+	// Shutdown of the internal server stopServers has already run the
+	// teardown (NATS drain, runner awaits) itself; pool.Close is
+	// deliberately left to the defer on the clean path only — an abrupt
+	// Postgres disconnect is well handled server-side.
+	switch stopServers(srv, stopOthers, nil, runTeardownOnce) {
+	case shutdownInternalError, shutdownHandlersRunning:
 		os.Exit(1)
 	}
 
