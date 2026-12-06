@@ -2229,30 +2229,60 @@ class LiveRunner:
         self.lines = []
         self.queue = queue.Queue()
         self.err = []
+        # Every line of each stream as read, before any parsing, and what
+        # went wrong in a reader (a stdout line that is not JSON, an
+        # exception): the test sees both.
+        self.raw_out = []
+        self.raw_err = []
+        self.reader_errors = []
         self.out_done = threading.Event()
         self.err_done = threading.Event()
         threading.Thread(target=self._pump, daemon=True).start()
         threading.Thread(target=self._pump_err, daemon=True).start()
 
     def _pump(self):
-        for line in self.proc.stdout:
-            obj = json.loads(line)
-            self.lines.append(obj)
-            self.queue.put(obj)
-        self.queue.put(None)
-        self.out_done.set()
+        try:
+            for line in self.proc.stdout:
+                self.raw_out.append(line)
+                try:
+                    obj = json.loads(line)
+                except ValueError as exc:
+                    self.reader_errors.append("stdout line is not JSON (%s): %r" % (exc, line))
+                    continue
+                self.lines.append(obj)
+                self.queue.put(obj)
+        except Exception as exc:
+            self.reader_errors.append("stdout reader: %r" % (exc,))
+        finally:
+            self.queue.put(None)
+            self.out_done.set()
 
     def _pump_err(self):
-        for line in self.proc.stderr:
-            self.err.append(line.rstrip("\n"))
-        self.err_done.set()
+        try:
+            for line in self.proc.stderr:
+                self.raw_err.append(line)
+                self.err.append(line.rstrip("\n"))
+        except Exception as exc:
+            self.reader_errors.append("stderr reader: %r" % (exc,))
+        finally:
+            self.err_done.set()
+
+    def raw(self):
+        """Everything both streams carried, as read."""
+        return "".join(self.raw_out) + "".join(self.raw_err)
+
+    def check_readers(self):
+        """Fail the test with what went wrong in a reader, if anything."""
+        if self.reader_errors:
+            raise AssertionError("the seam's readers failed: %r" % self.reader_errors)
 
     def wait_until(self, cond, timeout=SEAM_GUARD_SEC):
         """Wait until cond() - over self.lines and self.err as read so far -
         gives a true value, and return it. The end of both streams without
-        it, or the guard timeout, fails the test."""
+        it, the guard timeout or a failed reader fails the test."""
         deadline = time.monotonic() + timeout
         while True:
+            self.check_readers()
             ended = self.out_done.is_set() and self.err_done.is_set()
             value = cond()
             if value:
@@ -2275,10 +2305,15 @@ class LiveRunner:
         contain text."""
         return lambda: [line for line in self.err if text in line]
 
-    def stop(self):
-        """End the process the test has seen enough of; the pumps drain."""
+    def stop(self, timeout=SEAM_GUARD_SEC):
+        """End the process the test has seen enough of and wait for the end
+        of both streams; a stream that does not end within the guard
+        timeout, or a failed reader, fails the test."""
         self.kill()
-        _real_sleep(0.1)
+        if not (self.out_done.wait(timeout) and self.err_done.wait(timeout)):
+            raise AssertionError("the runner's streams did not end; stdout %r, stderr %r"
+                                 % (self.raw_out, self.raw_err))
+        self.check_readers()
 
     def wait_for(self, pred, timeout=20):
         deadline = time.monotonic() + timeout
@@ -2516,6 +2551,7 @@ class StopOnTheSignTest(StopLineAssertions, unittest.TestCase):
             with self.subTest(status=status):
                 srv, runner, token_path = self.live(lambda h, qs, b=body, s=status: h.send_raw(s, b))
                 self.assertEqual(runner.wait_exit(), 0)
+                runner.stop()
                 self.assert_single_stop_line(runner.lines, reason, "closed", status)
                 self.assertFalse(os.path.exists(token_path))
 
@@ -2548,14 +2584,26 @@ class EdgeBodyTest(unittest.TestCase):
         return runner, token_path
 
     def assert_no_marker(self, runner):
-        self.assertNotIn(EDGE_MARKER, json.dumps(runner.lines))
-        self.assertNotIn(EDGE_MARKER, "\n".join(runner.err))
+        # Over the raw lines of both streams, read to their end (stop).
+        self.assertNotIn(EDGE_MARKER, runner.raw())
 
     def test_a_held_body_is_the_403_that_crosses_the_threshold(self):
         # Row 34: an edge 403 opens the series; the next 403 sends its head
         # and holds its body past the request limit, which is longer than
         # the stall threshold: that answer crosses it.
         body = b"<html>" + EDGE_MARKER.encode("ascii") + b"</html>"
+        # The held body and the page after it go only once the test allows
+        # them; a guard timeout is an error of the fixture, which then sends
+        # nothing; at the end of the test the held answers close unsent.
+        allow = threading.Event()
+        closing = []
+        fixture_errors = []
+
+        def allowed(what):
+            if not allow.wait(SEAM_GUARD_SEC):
+                fixture_errors.append("the guard timeout ran out holding %s" % what)
+                return False
+            return not closing
 
         def respond(server, conn):
             n = len(server.heads)
@@ -2563,16 +2611,17 @@ class EdgeBodyTest(unittest.TestCase):
                 conn.sendall(http_answer(403, EDGE_HTML, b"text/html"))
             elif n == 2:
                 conn.sendall(http_answer(403, b"", b"text/html", length=len(body)))
-                server.release.wait(SEAM_GUARD_SEC)
-                try:
-                    conn.sendall(body)
-                except OSError:
-                    pass
-            else:
-                server.release.wait(SEAM_GUARD_SEC)
+                if allowed("the body of the second 403"):
+                    try:
+                        conn.sendall(body)
+                    except OSError:
+                        pass
+            elif allowed("the page of request %d" % n):
                 conn.sendall(http_answer(200, json.dumps(EMPTY).encode("ascii")))
         server = RawServer(respond)
         self.addCleanup(server.stop)
+        self.addCleanup(allow.set)
+        self.addCleanup(closing.append, True)
         runner, token_path = self.live(server, poll_sec=1, ceiling_sec=2, stall_sec=2, limit_sec=5)
         # The second line about a failure is the held answer's: before its
         # body is released, with its status, not 0; the degraded line it
@@ -2581,11 +2630,11 @@ class EdgeBodyTest(unittest.TestCase):
         self.assertIn("status=403", failures[0])
         degraded = runner.wait_until(runner.events("degraded"))
         self.assertEqual([(l["cause"], l["lastStatus"]) for l in degraded], [("poll_failing", 403)])
-        self.assertFalse(server.release.is_set())
         self.assertEqual(runner.events("recovered")(), [])
-        server.release.set()
+        allow.set()
         runner.wait_until(runner.events("recovered"))
         runner.stop()
+        self.assertEqual(fixture_errors, [])
         self.assertFalse([l for l in runner.lines if "reason" in l], runner.lines)
         self.assertTrue(os.path.exists(token_path))
         self.assert_no_marker(runner)

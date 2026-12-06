@@ -79,28 +79,57 @@ class Seam(object):
         env.update({"SKEIN_PUBLIC_URL": url, "SKEIN_TOKEN_FILE": token_path, "SKEIN_ISSUE": ROOT})
         self.proc = subprocess.Popen([sys.executable, runner_path], stdout=subprocess.PIPE,
                                      stderr=subprocess.PIPE, text=True, env=env)
-        test.addCleanup(self.stop)
+        test.addCleanup(self.kill)
         self.lines = []
         self.err = []
+        # Every line of each stream as read, before any parsing, and what
+        # went wrong in a reader: the test sees both.
+        self.raw_out = []
+        self.raw_err = []
+        self.reader_errors = []
         self.out_done = threading.Event()
+        self.err_done = threading.Event()
         threading.Thread(target=self._pump_out, daemon=True).start()
         threading.Thread(target=self._pump_err, daemon=True).start()
 
     def _pump_out(self):
-        for line in self.proc.stdout:
-            self.lines.append(json.loads(line))
-        self.out_done.set()
+        try:
+            for line in self.proc.stdout:
+                self.raw_out.append(line)
+                try:
+                    self.lines.append(json.loads(line))
+                except ValueError as exc:
+                    self.reader_errors.append("stdout line is not JSON (%s): %r" % (exc, line))
+        except Exception as exc:
+            self.reader_errors.append("stdout reader: %r" % (exc,))
+        finally:
+            self.out_done.set()
 
     def _pump_err(self):
-        for line in self.proc.stderr:
-            self.err.append(line.rstrip("\n"))
+        try:
+            for line in self.proc.stderr:
+                self.raw_err.append(line)
+                self.err.append(line.rstrip("\n"))
+        except Exception as exc:
+            self.reader_errors.append("stderr reader: %r" % (exc,))
+        finally:
+            self.err_done.set()
+
+    def raw(self):
+        """Everything both streams carried, as read."""
+        return "".join(self.raw_out) + "".join(self.raw_err)
+
+    def check_readers(self):
+        if self.reader_errors:
+            raise AssertionError("the seam's readers failed: %r" % self.reader_errors)
 
     def outcome(self, timeout=GUARD_SEC):
         """The first stdout line that ends the scenario: degraded, or any line
         with a reason (a stop line). The end of stdout without one returns
-        None; the guard timeout fails the test."""
+        None; the guard timeout or a failed reader fails the test."""
         deadline = time.monotonic() + timeout
         while True:
+            self.check_readers()
             done = self.out_done.is_set()
             for line in self.lines:
                 if line.get("event") == "degraded" or "reason" in line:
@@ -111,11 +140,20 @@ class Seam(object):
                 raise AssertionError("the guard timeout ran out; stdout %r, stderr %r" % (self.lines, self.err))
             time.sleep(0.02)
 
-    def stop(self):
+    def kill(self):
         if self.proc.poll() is None:
             self.proc.kill()
             self.proc.wait()
-        time.sleep(0.1)
+
+    def stop(self, timeout=GUARD_SEC):
+        """End the runner and wait for the end of both streams; a stream that
+        does not end within the guard timeout, or a failed reader, fails the
+        test."""
+        self.kill()
+        if not (self.out_done.wait(timeout) and self.err_done.wait(timeout)):
+            raise AssertionError("the runner's streams did not end; stdout %r, stderr %r"
+                                 % (self.raw_out, self.raw_err))
+        self.check_readers()
 
 
 @subprocess_runner
@@ -135,8 +173,8 @@ class EdgeForbiddenPollTest(unittest.TestCase):
         self.assertGreaterEqual(len(server.requests), 2)
         seam.stop()
         self.assertFalse([l for l in seam.lines if "reason" in l], seam.lines)
-        self.assertNotIn(EDGE_MARKER, json.dumps(seam.lines))
-        self.assertNotIn(EDGE_MARKER, "\n".join(seam.err))
+        # Over the raw lines of both streams, read to their end.
+        self.assertNotIn(EDGE_MARKER, seam.raw())
 
 
 if __name__ == "__main__":
