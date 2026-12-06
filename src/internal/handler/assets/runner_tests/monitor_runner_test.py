@@ -1132,6 +1132,26 @@ class RequestReaderThreadTest(unittest.TestCase):
                 self.assertEqual(executor.proc is procs[0], kept)
                 self.assertEqual(procs[0].kill.called, not kept)
 
+    def test_a_cut_or_repeated_result_is_a_403_without_body_on_both_paths(self):
+        # The executor's stdout reaches the thread path through _read_lines
+        # and the pipe path through the pipe; both answer alike.
+        cases = [
+            ("the stdout ends inside the result line", HEAD_403 + result_403(SIGN.decode("latin-1"))[:-1]),
+            ("a second head in place of the result", HEAD_403 + HEAD_403),
+        ]
+        for name, stdout in cases:
+            for thread in (True, False):
+                with self.subTest(case=name, thread=thread):
+                    runner, clock, executor, procs = stepped_executor(self, 1, thread=thread)
+                    if thread:
+                        runner._read_lines(io.BytesIO(stdout), executor.lines)
+                    else:
+                        procs[0].publish(stdout)
+                        procs[0].end()
+                    self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), NO_BODY_403)
+                    self.assertIsNone(executor.proc)
+                    self.assertTrue(procs[0].kill.called if thread else procs[0].killed)
+
     def test_a_line_queued_after_the_deadline_does_not_reach_the_next_request(self):
         for name, lines in (("nothing queued at the deadline", []), ("an interrupted 403", [HEAD_403])):
             with self.subTest(case=name):

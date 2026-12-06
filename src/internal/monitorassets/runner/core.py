@@ -449,8 +449,8 @@ def _is_403_head(answer):
 def _403_result(answer):
     """The result line that follows a 403 head, as the request's answer; None
     when it is not the result of that 403 (another status, a body that is
-    not a string)."""
-    if answer is None or answer.get("status") != 403:
+    not a string, another head)."""
+    if answer is None or answer.get("status") != 403 or "head" in answer:
         return None
     body = answer.get("body")
     if "body" in answer and not isinstance(body, str):
@@ -486,10 +486,13 @@ def pipe_reads_without_blocking():
 
 
 def _read_lines(stream, lines):
-    """Hand every line of the executor's stdout to the queue; None at its
-    end."""
+    """Hand every complete line of the executor's stdout to the queue; None
+    at its end. A last line without its newline is cut, not complete, and is
+    dropped, as the pipe path drops it."""
     try:
         for line in iter(stream.readline, b""):
+            if not line.endswith(b"\n"):
+                break
             lines.put(line)
     except (OSError, ValueError):
         pass
