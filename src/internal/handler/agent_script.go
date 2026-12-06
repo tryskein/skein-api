@@ -190,8 +190,12 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  `recovered` line on the first success after it (both
 // @Description  non-terminal; `degraded` names its cause in `cause`). A 403
 // @Description  of the poll is such a transient failure unless its body is
-// @Description  the visibility-lost sign (the JSON object whose `error` is
-// @Description  `visibility_lost`, see /agent/v1/notifications/poll): the
+// @Description  the visibility-lost sign (the whole body, read within the
+// @Description  request's deadline and at most 32 KiB, strict UTF-8, a JSON
+// @Description  object with exactly one top-level member `error` whose value
+// @Description  is the string `visibility_lost`, other members allowed; the
+// @Description  full rule is in the description of
+// @Description  /agent/v1/notifications/poll): the
 // @Description  token and the cursor stay, and the `degraded` `poll_failing`
 // @Description  line carries `lastStatus` 403. Only the two working cycles
 // @Description  (the polling loop, and the cycle of `stream` and

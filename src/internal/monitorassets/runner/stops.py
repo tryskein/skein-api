@@ -167,7 +167,13 @@ def remove_token_file(path, opened=None):
 # token_expired       closed    0     deleted (a 401 of any route the
 #                                     token is sent to)
 # visibility_lost     closed    0     deleted (only a 403 of the poll whose
-#                                     body is the visibility-lost sign
+#                                     body is the visibility-lost sign of
+#                                     core._is_visibility_lost_body: the
+#                                     whole body, at most ERROR_BODY_LIMIT
+#                                     bytes, strict UTF-8, a JSON object with
+#                                     exactly one top-level "error" member,
+#                                     the string "visibility_lost", other
+#                                     members allowed, e.g. the server's
 #                                     {"error": "visibility_lost"}; any other
 #                                     403 of the poll is a transient failure,
 #                                     and the client loader stops on any 403

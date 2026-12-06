@@ -124,21 +124,31 @@ type agentPollResponse struct {
 // @Description  Visibility is re-checked fail-closed on every poll: if the
 // @Description  token owner has lost visibility of the scoped project
 // @Description  (removed from members and not an org-admin; archival does NOT
-// @Description  gate), the poll returns 403 with the JSON body
+// @Description  gate), the poll returns 403 with the body
 // @Description  {"error":"visibility_lost"} — a terminal signal the runner
 // @Description  treats as end-of-channel (stop `visibility_lost`, token
 // @Description  deleted), distinct from the 401 credential-revocation path
-// @Description  (`token_expired`). This route is the only one on which the
-// @Description  runner reads a 403 as lost access, and only by that body: a
-// @Description  403 with any other body (an HTML page of an edge in front of
-// @Description  the instance, an empty, unreadable, cut or oversized body,
-// @Description  other JSON) is a transient failure of the poll. The runner
-// @Description  then keeps its token and cursor, retries with backoff and,
-// @Description  past the stall threshold, prints one `degraded` line with
-// @Description  `cause` `poll_failing` and `lastStatus` 403 (only its two
-// @Description  working cycles publish that line; the checks nested in them
-// @Description  have no line of their own), then `recovered` after the first
-// @Description  successful poll.
+// @Description  (`token_expired`, whatever the body of the 401).
+// @Description
+// @Description  The visibility-lost sign. This route is the only one on which
+// @Description  the runner reads a 403 as lost access, and only when its body
+// @Description  is the sign: the whole body, read within the request's
+// @Description  deadline and at most 32 KiB, strict UTF-8, a JSON object
+// @Description  whose top level has exactly one member `error` and that
+// @Description  member's value is the string `visibility_lost`; other members
+// @Description  do not matter. The body above is an example of it, and so is
+// @Description  {"error":"visibility_lost","detail":"…"}. Anything else is no
+// @Description  sign: a repeated top-level `error` (even with the same value),
+// @Description  another value, a JSON value that is not an object, an HTML
+// @Description  page of an edge in front of the instance, an empty, cut,
+// @Description  oversized, too deeply nested or non-UTF-8 body, a body not
+// @Description  read in time. Such a 403 is a transient failure of the poll.
+// @Description  The runner then keeps its token and cursor, retries with
+// @Description  backoff and, past the stall threshold, prints one `degraded`
+// @Description  line with `cause` `poll_failing` and `lastStatus` 403 (only
+// @Description  its two working cycles publish that line; the checks nested
+// @Description  in them have no line of their own), then `recovered` after
+// @Description  the first successful poll.
 // @Description
 // @Description  Every request of the monitor (starter, loader, runner)
 // @Description  carries `User-Agent: skein-monitor/1`, the protocol version
@@ -167,7 +177,7 @@ type agentPollResponse struct {
 // @Success      200  {object}  agentPollResponse
 // @Failure      400  {object}  map[string]any  "invalid_cursor | invalid_limit"
 // @Failure      401  {object}  map[string]any  "unauthenticated: the monitor token is missing, malformed, sent more than once, expired, revoked or stopped; an API key is not accepted"
-// @Failure      403  {object}  map[string]any  "visibility_lost: the body is the JSON object whose error is visibility_lost; the runner stops only on a 403 with this body, any other 403 is a transient failure"
+// @Failure      403  {object}  map[string]any  "visibility_lost: the server's body is a JSON object with the one member error set to visibility_lost; the runner stops only on a 403 whose body is the visibility-lost sign (the rule in the description), any other 403 is a transient failure"
 // @Failure      405  "method other than GET; empty body, Allow: GET"
 // @Failure      500  {object}  map[string]any  "internal_error"
 // @Router       /agent/v1/notifications/poll [get]
