@@ -1075,16 +1075,7 @@ func main() {
 
 	// The MCP listener: the MCP endpoint, the task-monitor routes and the
 	// OAuth documents, on its own port (SKEIN_MCP_PORT).
-	mcpSrv := mcpentry.NewServer(routers.mcp, routers.inflight)
-	mcpSrv.HTTP.Addr = ":" + cfg.MCPPort
-	// sk-303.16 — cancel every open MCP standalone GET (SSE) stream's request
-	// context when Shutdown starts. RegisterOnShutdown funcs run in their own
-	// goroutine at the top of Shutdown(), concurrently with its own
-	// closeIdleConns polling loop — without this, an open GET stream blocks
-	// Shutdown until shutdownCtx's deadline every time (stdlib does not
-	// cancel in-flight request contexts on its own; see mcppkg.Setup's doc
-	// comment for the verified mechanism).
-	mcpSrv.HTTP.RegisterOnShutdown(routers.drainMCPStreams)
+	mcpSrv := mcpListenerServer(routers, cfg.MCPPort)
 
 	// sk-674.18 T042 — the operator's API, its own server on its own port
 	// (nil when SKEIN_OPERATOR_API_ENABLED=false).
@@ -2391,6 +2382,23 @@ func buildRouterWithRegistry(
 		inflight:        inflight,
 		drainMCPStreams: drainMCPStreams,
 	}
+}
+
+// mcpListenerServer is the server of the MCP listener on port: the
+// listener's router behind its admission gate, with the drain of the open GET
+// streams registered for its shutdown.
+func mcpListenerServer(routers servingRouters, port string) *mcpentry.Server {
+	s := mcpentry.NewServer(routers.mcp, routers.inflight)
+	s.HTTP.Addr = ":" + port
+	// sk-303.16 — cancel every open MCP standalone GET (SSE) stream's request
+	// context when Shutdown starts. RegisterOnShutdown funcs run in their own
+	// goroutine at the top of Shutdown(), concurrently with its own
+	// closeIdleConns polling loop — without this, an open GET stream blocks
+	// Shutdown until shutdownCtx's deadline every time (stdlib does not
+	// cancel in-flight request contexts on its own; see mcppkg.Setup's doc
+	// comment for the verified mechanism).
+	s.HTTP.RegisterOnShutdown(routers.drainMCPStreams)
+	return s
 }
 
 // servingRouters are the two routers one build of the process serves: the

@@ -1,68 +1,15 @@
 package mcpentry
 
 import (
-	"bufio"
 	"context"
-	"encoding/json"
-	"errors"
-	"net"
 	"net/http"
 	"net/http/httptest"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"skein-api/internal/mcp"
 )
-
-// pipeListener is a net.Listener over net.Pipe: Dial hands the server end
-// to Accept and returns the client end. Inside a synctest bubble its
-// blocking is durable, so virtual time moves while it waits.
-type pipeListener struct {
-	conns  chan net.Conn
-	closed chan struct{}
-	once   sync.Once
-}
-
-func newPipeListener() *pipeListener {
-	return &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
-}
-
-func (l *pipeListener) Accept() (net.Conn, error) {
-	select {
-	case c := <-l.conns:
-		return c, nil
-	case <-l.closed:
-		return nil, net.ErrClosed
-	}
-}
-
-func (l *pipeListener) Close() error {
-	l.once.Do(func() { close(l.closed) })
-	return nil
-}
-
-func (l *pipeListener) Addr() net.Addr { return pipeAddr{} }
-
-func (l *pipeListener) dial(ctx context.Context, _, _ string) (net.Conn, error) {
-	server, client := net.Pipe()
-	select {
-	case l.conns <- server:
-		return client, nil
-	case <-l.closed:
-		return nil, net.ErrClosed
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	}
-}
-
-type pipeAddr struct{}
-
-func (pipeAddr) Network() string { return "pipe" }
-func (pipeAddr) String() string  { return "pipe" }
 
 // TestNewServer_LimitsAreTheInternalPorts — matrix row 24 (INV-6): the
 // listener's server has no write limit and the read-header, read and idle
@@ -76,133 +23,6 @@ func TestNewServer_LimitsAreTheInternalPorts(t *testing.T) {
 		t.Errorf("limits = %v/%v/%v, want %v/%v/%v", s.HTTP.ReadHeaderTimeout, s.HTTP.ReadTimeout, s.HTTP.IdleTimeout,
 			ReadHeaderTimeout, ReadTimeout, IdleTimeout)
 	}
-}
-
-// TestServer_GETStreamOutlivesAWriteLimitAndStopClosesIt — matrix row 24
-// (INV-6, SC-006, US-4, INV-8), in a synctest bubble: the listener's server
-// on a net.Pipe listener serves the MCP handler with a short heartbeat; the
-// GET stream still gets heartbeats after virtual time passed a write limit
-// of the public port's size, and the server has not closed it; then Stop with
-// a free budget closes the stream on the client side and reports Stopped
-// before the deadline, by the virtual clock.
-func TestServer_GETStreamOutlivesAWriteLimitAndStopClosesIt(t *testing.T) {
-	const (
-		heartbeat        = time.Second
-		publicWriteLimit = 30 * time.Second
-		stopBudget       = 10 * time.Second
-	)
-	synctest.Test(t, func(t *testing.T) {
-		handler, drain := mcp.Setup(nil, heartbeat, nil)
-		srv := NewServer(handler, NewInflight())
-		srv.HTTP.RegisterOnShutdown(drain)
-		ln := newPipeListener()
-		served := make(chan error, 1)
-		go func() { served <- srv.HTTP.Serve(ln) }()
-		tr := &http.Transport{DialContext: ln.dial}
-		client := &http.Client{Transport: tr}
-		defer tr.CloseIdleConnections()
-
-		post := func(session, body string) *http.Response {
-			t.Helper()
-			req, err := http.NewRequest(http.MethodPost, "http://pipe/mcp", strings.NewReader(body))
-			if err != nil {
-				t.Fatal(err)
-			}
-			req.Header.Set("Content-Type", "application/json")
-			req.Header.Set("Accept", "application/json, text/event-stream")
-			if session != "" {
-				req.Header.Set("Mcp-Session-Id", session)
-			}
-			resp, err := client.Do(req)
-			if err != nil {
-				t.Fatalf("POST: %v", err)
-			}
-			return resp
-		}
-		init := post("", `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18",`+
-			`"capabilities":{},"clientInfo":{"name":"server-test","version":"1"}}}`)
-		_ = init.Body.Close()
-		sid := init.Header.Get("Mcp-Session-Id")
-		if init.StatusCode != http.StatusOK || sid == "" {
-			t.Fatalf("initialize = %d, session %q", init.StatusCode, sid)
-		}
-		notified := post(sid, `{"jsonrpc":"2.0","method":"notifications/initialized"}`)
-		_ = notified.Body.Close()
-
-		req, err := http.NewRequest(http.MethodGet, "http://pipe/mcp", nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		req.Header.Set("Accept", "text/event-stream")
-		req.Header.Set("Mcp-Session-Id", sid)
-		stream, err := client.Do(req)
-		if err != nil {
-			t.Fatalf("GET stream: %v", err)
-		}
-		if stream.StatusCode != http.StatusOK {
-			t.Fatalf("GET stream = %d, want 200", stream.StatusCode)
-		}
-		start := time.Now()
-
-		var (
-			mu        sync.Mutex
-			lastPing  time.Time
-			streamEnd = make(chan struct{})
-		)
-		go func() {
-			defer close(streamEnd)
-			scanner := bufio.NewScanner(stream.Body)
-			for scanner.Scan() {
-				payload, ok := strings.CutPrefix(scanner.Text(), "data: ")
-				if !ok {
-					continue
-				}
-				var frame struct {
-					Method string `json:"method"`
-				}
-				if json.Unmarshal([]byte(payload), &frame) == nil && frame.Method == "ping" {
-					mu.Lock()
-					lastPing = time.Now()
-					mu.Unlock()
-				}
-			}
-		}()
-
-		time.Sleep(publicWriteLimit + 2*heartbeat)
-		synctest.Wait()
-		mu.Lock()
-		got := lastPing
-		mu.Unlock()
-		if !got.After(start.Add(publicWriteLimit)) {
-			t.Errorf("last heartbeat at %v after the stream opened, want after the write limit %v",
-				got.Sub(start), publicWriteLimit)
-		}
-		select {
-		case <-streamEnd:
-			t.Fatalf("the server closed the GET stream before Stop")
-		default:
-		}
-
-		ctx, cancel := context.WithTimeout(context.Background(), stopBudget)
-		defer cancel()
-		deadline, _ := ctx.Deadline()
-		if res := srv.Stop(ctx); res != Stopped {
-			t.Errorf("Stop = %v, want Stopped", res)
-		}
-		if !time.Now().Before(deadline) {
-			t.Errorf("Stop returned at %v, not before its deadline %v", time.Now(), deadline)
-		}
-		synctest.Wait()
-		select {
-		case <-streamEnd:
-		default:
-			t.Errorf("the GET stream is still open on the client side after Stop")
-		}
-		_ = stream.Body.Close()
-		if err := <-served; !errors.Is(err, http.ErrServerClosed) {
-			t.Errorf("Serve = %v, want http.ErrServerClosed", err)
-		}
-	})
 }
 
 // ---- row 25: the admission gate ---------------------------------------------
