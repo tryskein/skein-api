@@ -2,6 +2,7 @@ package mcpentry
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -20,16 +21,22 @@ import (
 const pollAudience = "notifications:poll"
 
 // headerRecorder is a receiving handler of the listener's Deps: it answers
-// 200 and keeps the headers of the last request it got.
+// 200 and keeps the headers, the method and the body of the last request it
+// got.
 type headerRecorder struct {
-	mu   sync.Mutex
-	got  http.Header
-	hits int
+	mu     sync.Mutex
+	got    http.Header
+	method string
+	body   []byte
+	hits   int
 }
 
 func (h *headerRecorder) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	body, _ := io.ReadAll(r.Body)
 	h.mu.Lock()
 	h.got = r.Header.Clone()
+	h.method = r.Method
+	h.body = body
 	h.hits++
 	h.mu.Unlock()
 	w.Header().Set("Content-Type", "application/json")
