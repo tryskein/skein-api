@@ -898,6 +898,64 @@ class PollRequestTest(unittest.TestCase):
                 executor = types.SimpleNamespace(request=lambda url, token: answer)
                 self.assertEqual(self.runner.poll_once(executor, "https://example.test", "test-token", None), expected)
 
+    def test_the_poll_decides_a_lost_access_by_the_whole_403_body_only(self):
+        # Every body below that is not the sign still carries it somewhere,
+        # so a decoder that looks for it anywhere but in the one top-level
+        # "error" member of a whole, valid document says it wrongly.
+        sign_last = b'{"x":1,"error":"visibility_lost"}'
+        nested = 16000
+        deep = b'{"error":"visibility_lost","x":' + b"[" * nested + b"]" * nested + b"}"
+        long_int = b'{"error":"visibility_lost","n":' + b"9" * 4301 + b"}"
+        self.assertLessEqual(len(deep), BODY_LIMIT)
+        not_the_sign = [
+            ("no body", None),
+            ("an empty body", b""),
+            ("over the limit, beginning with the sign", SIGN + b" " * (BODY_LIMIT + 1 - len(SIGN))),
+            ("HTML", b"<html><body>" + SIGN + b"</body></html>"),
+            ("not UTF-8", b'{"error":"visibility_lost","x":"\xff"}'),
+            ("a JSON string", json.dumps(SIGN.decode("ascii")).encode("ascii")),
+            ("an array holding the sign", b"[" + SIGN + b"]"),
+            ("an array of pairs", b'[["error","visibility_lost"]]'),
+            ("error not a string", b'{"error":["visibility_lost"]}'),
+            ("error an object holding the sign", b'{"error":' + SIGN + b"}"),
+            ("another error", b'{"error":"rejected","detail":"visibility_lost"}'),
+            ("error in another case", b'{"error":"Visibility_lost"}'),
+            ("the sign only in a nested member", b'{"detail":' + SIGN + b"}"),
+            ("a repeated error, the sign first", b'{"error":"visibility_lost","error":"rejected"}'),
+            ("a repeated error, the sign last", b'{"error":"rejected","error":"visibility_lost"}'),
+            ("the sign twice", b'{"error":"visibility_lost","error":"visibility_lost"}'),
+            ("NaN beside the sign", b'{"error":"visibility_lost","x":NaN}'),
+            ("Infinity beside the sign", b'{"error":"visibility_lost","x":Infinity}'),
+            ("-Infinity beside the sign", b'{"error":"visibility_lost","x":-Infinity}'),
+            ("deep nesting beside the sign", deep),
+        ]
+        cases = [(name, 403, body, None) for name, body in not_the_sign] + [
+            ("the sign", 403, SIGN, "visibility_lost"),
+            ("the sign with another member", 403, b'{"error":"visibility_lost","detail":"x"}', "visibility_lost"),
+            ("the sign after another member", 403, sign_last, "visibility_lost"),
+            ("the sign with a long integer", 403, long_int, "visibility_lost"),
+            ("401 without a body", 401, None, "token_expired"),
+            ("401 with an empty body", 401, b"", "token_expired"),
+            ("401 with the sign", 401, SIGN, "token_expired"),
+            ("401 with HTML", 401, b"<html>denied</html>", "token_expired"),
+            ("500 with the sign", 500, SIGN, None),
+            ("502 with HTML", 502, b"<html>bad gateway</html>", None),
+        ]
+        for name, status, body, decision in cases:
+            with self.subTest(case=name):
+                answer = {"status": status, "retryAfter": "7"}
+                if body is not None:
+                    answer["body"] = body.decode("latin-1")
+                executor = types.SimpleNamespace(request=lambda url, token: answer)
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                    result = self.runner.poll_once(executor, "https://example.test", "test-token", None)
+                self.assertEqual(result, (status, None, "7", decision))
+                self.assertEqual((out.getvalue(), err.getvalue()), ("", ""))
+        executor = types.SimpleNamespace(request=lambda url, token: {"status": 200, "body": SIGN.decode("ascii")})
+        self.assertEqual(self.runner.poll_once(executor, "https://example.test", "test-token", None),
+                         (200, {"error": "visibility_lost"}, None, None))
+
     def test_retry_after_accepts_nonnegative_delta_seconds_only(self):
         for header, expected in ((None, 5), ("", 5), ("-1", 5), ("Wed, 21 Oct 2015 07:28:00 GMT", 5),
                                  ("0", 0), (" 8 ", 8)):
