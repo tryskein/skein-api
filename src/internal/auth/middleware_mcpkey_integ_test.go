@@ -280,6 +280,9 @@ func TestRequireMCPKey_FailedStatusReadIs500(t *testing.T) {
 	if got.Code != http.StatusInternalServerError || got.Body.String() != `{"error":"internal_error"}` {
 		t.Fatalf("after the failure = %d %q, want 500 {\"error\":\"internal_error\"}", got.Code, got.Body.String())
 	}
+	if ct := got.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type of the 500 = %q, want application/json", ct)
+	}
 	if v, present := got.Header()["Www-Authenticate"]; present {
 		t.Fatalf("WWW-Authenticate = %q on the 500, want it absent", v)
 	}

@@ -211,6 +211,9 @@ func TestRequireMCPKey_InvalidCredentialsAre400WithoutKeyCheck(t *testing.T) {
 			if got := rec.Header().Get("WWW-Authenticate"); got != wantChallenge {
 				t.Fatalf("WWW-Authenticate = %q, want %q", got, wantChallenge)
 			}
+			if got := rec.Header().Get("Content-Type"); got != "application/json" {
+				t.Fatalf("Content-Type = %q, want application/json", got)
+			}
 			wantBody := `{"error":"invalid_request","message":"` + c.reason + `"}`
 			if got := strings.TrimSpace(rec.Body.String()); got != wantBody {
 				t.Fatalf("body = %q, want %q", got, wantBody)
