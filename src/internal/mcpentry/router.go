@@ -6,6 +6,7 @@ package mcpentry
 
 import (
 	"net/http"
+	"net/url"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -96,7 +97,7 @@ func NewRouter(d Deps) http.Handler {
 		challenge = d.OAuth.Challenge
 		docPaths = append(docPaths, oauthmeta.WellKnownRootPath)
 		if d.OAuth.WellKnownPath != oauthmeta.WellKnownRootPath {
-			docPaths = append(docPaths, d.OAuth.WellKnownPath)
+			docPaths = append(docPaths, routingForm(d.OAuth.WellKnownPath))
 		}
 	}
 	mcp := auth.RequireMCPKey(d.Pool, d.BcryptCost, challenge)(d.MCP)
@@ -133,7 +134,9 @@ func NewRouter(d Deps) http.Handler {
 // chiMethods are the methods chi v5.5.0 routes (tree.go#methodMap). chi
 // answers any other method with 405 before it looks at the path
 // (mux.go#routeHTTP), which would bypass the key check of /mcp and the 404 of
-// the documents and unknown paths.
+// the documents and unknown paths. TestChiMethods_MatchWhatChiRoutes compares
+// the set with the methods chi actually routes, so an update of chi or a
+// chi.RegisterMethod that changes them turns it red.
 var chiMethods = map[string]struct{}{
 	http.MethodConnect: {},
 	http.MethodDelete:  {},
@@ -178,6 +181,23 @@ func methodOutsideChi(mcp http.Handler) func(http.Handler) http.Handler {
 			}
 		})
 	}
+}
+
+// routingForm returns the path a request for the escaped path escaped is
+// routed by (routingPath): the decoded path when escaped is the default
+// encoding of it, the escaped path as written otherwise. The descriptor's
+// path keeps the operator's percent-encoding (the challenge names it so), but
+// Go decodes a request's path before routing whenever the encoding is the
+// default one, as for "%20" or the bytes of a non-ASCII letter; registering
+// the escaped form would leave that document unreachable.
+func routingForm(escaped string) string {
+	u, err := url.Parse(escaped)
+	if err != nil {
+		// The descriptor validated the path (oauthmeta.Describe); a path it
+		// accepted that does not parse is a wiring defect.
+		panic("mcpentry: unparsable OAuth document path " + escaped + ": " + err.Error())
+	}
+	return routingPath(&http.Request{URL: u})
 }
 
 // routingPath is the path chi routes by: the raw path when the URL has one,

@@ -58,6 +58,9 @@ type Server struct {
 // listener's router (NewRouter), built with the same inflight. The
 // connection limits are the internal port's; there is no write limit, so a
 // GET stream lives as long as the client keeps it.
+// net/http's built-in answer to "OPTIONS *" is off: that request reaches
+// handler like any other, so it passes the gate, is observed and is answered
+// by the route table.
 func NewServer(handler http.Handler, inflight *Inflight) *Server {
 	if handler == nil {
 		panic("mcpentry.NewServer: handler is nil")
@@ -67,10 +70,11 @@ func NewServer(handler http.Handler, inflight *Inflight) *Server {
 	}
 	return &Server{
 		HTTP: &http.Server{
-			Handler:           handler,
-			ReadHeaderTimeout: ReadHeaderTimeout,
-			ReadTimeout:       ReadTimeout,
-			IdleTimeout:       IdleTimeout,
+			Handler:                      handler,
+			DisableGeneralOptionsHandler: true,
+			ReadHeaderTimeout:            ReadHeaderTimeout,
+			ReadTimeout:                  ReadTimeout,
+			IdleTimeout:                  IdleTimeout,
 		},
 		Inflight: inflight,
 	}
