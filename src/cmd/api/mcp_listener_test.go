@@ -415,13 +415,9 @@ func TestListenerOAuth_DiscoveryOff(t *testing.T) {
 // series starts with prefix, and the whole exposition.
 func sumSeries(t *testing.T, r http.Handler, prefix string) (float64, string) {
 	t.Helper()
-	rec := httptest.NewRecorder()
-	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
-	if rec.Code != http.StatusOK {
-		t.Fatalf("GET /metrics = %d", rec.Code)
-	}
+	body := scrapeExposition(t, r)
 	var sum float64
-	for line := range strings.SplitSeq(rec.Body.String(), "\n") {
+	for line := range strings.SplitSeq(body, "\n") {
 		if !strings.HasPrefix(line, prefix) {
 			continue
 		}
@@ -432,7 +428,18 @@ func sumSeries(t *testing.T, r http.Handler, prefix string) (float64, string) {
 		}
 		sum += v
 	}
-	return sum, rec.Body.String()
+	return sum, body
+}
+
+// scrapeExposition returns the exposition r serves on /metrics.
+func scrapeExposition(t *testing.T, r http.Handler) string {
+	t.Helper()
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/metrics", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /metrics = %d", rec.Code)
+	}
+	return rec.Body.String()
 }
 
 // TestListenerMetrics_EntryMCP — matrix row 19 (SC-011, D9, INV-9): a request
@@ -506,7 +513,7 @@ func TestListenerMetrics_EntryMCP(t *testing.T) {
 	if got := internalTotal() - beforeInternal; got != 0 {
 		t.Errorf("the listener's requests moved entry=internal by %v, want 0", got)
 	}
-	_, exposition := sumSeries(t, internal, "#")
+	exposition := scrapeExposition(t, internal)
 	for _, secret := range []string{key, sessionID} {
 		if strings.Contains(exposition, secret) {
 			t.Errorf("/metrics holds a value the requests carried: %q", secret)
