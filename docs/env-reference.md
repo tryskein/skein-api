@@ -58,8 +58,11 @@ starts either way and logs a warning naming the variable.
 #### `PORT`
 
 - **Purpose:** TCP port the HTTP server listens on (`:PORT`, all interfaces).
-- **Required:** no · **Default:** `5100` · **Format:** decimal port number as a
-  string.
+- **Required:** no · **Default:** `5100` · **Format:** integer in `[1, 65535]`,
+  a port no other listener of the process opens (see `SKEIN_MCP_PORT`).
+- **If not a port number, or the same number as another enabled listener's
+  port:** startup aborts. Ports are compared as numbers: `5100` and `05100` are
+  the same port.
 - **If unset:** listens on 5100. The Docker image also sets `ENV PORT=5100`, so
   the variable is present in a container even when the operator does not set it.
 - **Related:** the container image documents 5100 via `EXPOSE`; changing `PORT`
@@ -916,6 +919,32 @@ refused click stores nothing: nothing is cut to fit.
 
 ## MCP transport
 
+#### `SKEIN_MCP_PORT`
+
+- **Purpose:** TCP port of the MCP listener (`:SKEIN_MCP_PORT`, all
+  interfaces). The listener is always on; it serves the MCP endpoint `/mcp`,
+  the agent task-monitor API `/agent/v1` and the OAuth discovery documents
+  `/.well-known/oauth-protected-resource[/mcp]`.
+- **Required:** no · **Default:** `5104` · **Format:** integer in
+  `[1, 65535]`.
+- **If unset:** `5104`.
+- **If not a port number:** startup aborts.
+- **If the same number as another port of the process:** startup aborts. The
+  value is compared with `PORT`, with `SKEIN_OPERATOR_API_PORT` while the
+  operator API is enabled and with `SKEIN_PUBLIC_API_PORT` while the public API
+  is enabled; the port of a disabled server is not compared, because that
+  server opens nothing. Ports are compared as numbers: `5104` and `05104` are
+  the same port.
+- **Changing the port:** the standard delivery (the nginx of the frontend
+  image, the compose files, the deployment examples) is built for 5104. A
+  different port works only when the same number is set at every hop:
+  - `SKEIN_MCP_PORT` of skein-api;
+  - the `containerPort` of the skein-api container;
+  - the port of the skein-api Service;
+  - the targets of the routes (ingress, HTTPRoute, gateway) that send `/mcp`,
+    `/agent/v1` and `/.well-known/oauth-protected-resource` to skein-api;
+  - your own nginx or other reverse proxy in front of skein-api, if any.
+
 #### `MCP_HEARTBEAT_INTERVAL`
 
 - **Purpose:** how often the Streamable-HTTP transport writes a JSON-RPC `ping`
@@ -1151,7 +1180,8 @@ migration, before the HTTP listener opens:
 
 - **Purpose:** port of the operator API.
 - **Required:** no · **Default:** `5101` · **Format:** integer in
-  `[1, 65535]`, different from `PORT`.
+  `[1, 65535]`, a different number from `PORT`, `SKEIN_MCP_PORT` and, while
+  the public API is enabled, `SKEIN_PUBLIC_API_PORT`.
 - **If unset:** `5101`. Validated only while the operator API is enabled.
 
 #### `SKEIN_OPERATOR_API_KEY`
@@ -1176,8 +1206,8 @@ migration, before the HTTP listener opens:
 
 - **Purpose:** port of the public API server.
 - **Required:** no · **Default:** `5103` · **Format:** integer in
-  `[1, 65535]`, different from `PORT` and, while the operator API is enabled,
-  from `SKEIN_OPERATOR_API_PORT`.
+  `[1, 65535]`, a different number from `PORT`, `SKEIN_MCP_PORT` and, while
+  the operator API is enabled, `SKEIN_OPERATOR_API_PORT`.
 - **If unset:** `5103`. Validated only while the public API is enabled.
 
 #### `SKEIN_PUBLIC_API_URL`

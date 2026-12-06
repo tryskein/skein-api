@@ -748,6 +748,12 @@ type Config struct {
 	// bounds the execution of one request. > 0.
 	PublicAPIWriteTimeout time.Duration
 
+	// MCPPort — port of the MCP listener, which serves the MCP endpoint, the
+	// agent task-monitor API and the OAuth discovery documents. The listener
+	// is always on, so the value is always validated: an integer in
+	// [1, 65535] that names a port no other listener of the process opens.
+	MCPPort string `env:"SKEIN_MCP_PORT" envDefault:"5104"`
+
 	// APIKeyMaxTTL — the longest API key lifetime allowed (365 days, the
 	// ceiling: an operator may only lower it). 0 < max <= 365 days.
 	APIKeyMaxTTL time.Duration `env:"SKEIN_API_KEY_MAX_TTL" envDefault:"8760h"`
@@ -1155,13 +1161,10 @@ func validateInstanceSettings(cfg *Config) error {
 		if len(cfg.OperatorAPIKey) < 16 {
 			return fmt.Errorf("SKEIN_OPERATOR_API_ENABLED=true requires SKEIN_OPERATOR_API_KEY of at least 16 characters")
 		}
-		port, err := strconv.Atoi(cfg.OperatorAPIPort)
-		if err != nil || port < 1 || port > 65535 {
-			return fmt.Errorf("skein_operator_api_port must be a port number in [1, 65535]; got %q", cfg.OperatorAPIPort)
-		}
-		if cfg.OperatorAPIPort == cfg.Port {
-			return fmt.Errorf("skein_operator_api_port must differ from port; both are %q", cfg.Port)
-		}
+	}
+
+	if err := validateListenPorts(cfg); err != nil {
+		return err
 	}
 
 	if err := validatePublicAPI(cfg); err != nil {
@@ -1193,6 +1196,41 @@ const APIKeyTTLCeiling = 365 * 24 * time.Hour
 // SKEIN_API_KEY_DEFAULT_TTL is unset (90 days), unless the maximum is lower.
 const APIKeyDefaultTTLFallback = 90 * 24 * time.Hour
 
+// listenPort is one port the process opens, named by the variable that sets it.
+type listenPort struct {
+	name  string
+	value string
+}
+
+// validateListenPorts checks every port the process opens: PORT, the MCP
+// listener (always on), the operator API while it is enabled and the public
+// API while it is enabled. Each must be an integer in [1, 65535], and no two
+// may name the same port. Ports are compared as numbers, so two spellings of
+// one number ("5104" and "05104") are the same port. The port of a disabled
+// server is neither parsed nor compared: that server opens nothing.
+func validateListenPorts(cfg *Config) error {
+	ports := []listenPort{{"PORT", cfg.Port}, {"SKEIN_MCP_PORT", cfg.MCPPort}}
+	if cfg.OperatorAPIEnabled {
+		ports = append(ports, listenPort{"SKEIN_OPERATOR_API_PORT", cfg.OperatorAPIPort})
+	}
+	if cfg.PublicAPIEnabled {
+		ports = append(ports, listenPort{"SKEIN_PUBLIC_API_PORT", cfg.PublicAPIPort})
+	}
+	taken := make(map[int]listenPort, len(ports))
+	for _, p := range ports {
+		n, err := strconv.Atoi(p.value)
+		if err != nil || n < 1 || n > 65535 {
+			return fmt.Errorf("%s must be a port number in [1, 65535]; got %q", p.name, p.value)
+		}
+		if other, ok := taken[n]; ok {
+			return fmt.Errorf("%s=%q and %s=%q name the same port %d; every listener needs its own port",
+				other.name, other.value, p.name, p.value, n)
+		}
+		taken[n] = p
+	}
+	return nil
+}
+
 // validatePublicAPI parses and checks the settings of the public API server.
 // Nothing is parsed or checked while the server is disabled: none of these
 // settings is read then.
@@ -1200,16 +1238,7 @@ func validatePublicAPI(cfg *Config) error {
 	if !cfg.PublicAPIEnabled {
 		return nil
 	}
-	port, err := strconv.Atoi(cfg.PublicAPIPort)
-	if err != nil || port < 1 || port > 65535 {
-		return fmt.Errorf("skein_public_api_port must be a port number in [1, 65535]; got %q", cfg.PublicAPIPort)
-	}
-	if cfg.PublicAPIPort == cfg.Port {
-		return fmt.Errorf("skein_public_api_port must differ from port; both are %q", cfg.Port)
-	}
-	if cfg.OperatorAPIEnabled && cfg.PublicAPIPort == cfg.OperatorAPIPort {
-		return fmt.Errorf("skein_public_api_port must differ from skein_operator_api_port; both are %q", cfg.OperatorAPIPort)
-	}
+	// The port itself is checked by validateListenPorts with the other ports.
 	if cfg.PublicAPIURL != "" {
 		if err := validateAppBaseURL(cfg.PublicAPIURL); err != nil {
 			return fmt.Errorf("skein_public_api_url must be the absolute http(s) address of the public API: %w", err)
