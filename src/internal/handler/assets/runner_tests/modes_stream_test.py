@@ -715,30 +715,41 @@ class TransientEdge403Test(unittest.TestCase):
 
     def test_path3_a_transient_403_at_the_boundary_holds_the_batch_back(self):
         # Row 21: the batch after the pace pause waits for a fresh poll; a
-        # 403 without the sign is not one.
+        # 403 without the sign is not one. The state holds the rest of a
+        # page (events 5 and 6) at cursor 1; the pages of the polls differ
+        # from it, so a rest taken again from a page would show.
         box = Box(self)
+        seed_rest(box)
+        seeded = box.state_bytes()
         clock = FakeClock()
         out = Out(clock)
-        at_next_round = {}
+        snapshots = {}
 
         def check(n):
-            if n == 3:
-                at_next_round["printed"] = [l["notification"]["commentId"] for l in out.lines()
-                                            if l["event"] == "notification"]
-        executor = FakeExecutor([page([1, 2], 2), edge_403(), page([1, 2], 2), page([1, 2], 2)],
-                                on_request=check)
+            if n in (2, 3):
+                snapshots[n] = {"printed": [l["notification"]["commentId"] for l in out.lines()
+                                            if l["event"] == "notification"],
+                                "state": box.state_bytes(), "journal": box.journal_lines()}
+        executor = FakeExecutor([page([9], 9), edge_403(), page([8], 8), page([7], 7)], on_request=check)
         err = io.StringIO()
         with mock.patch("sys.stderr", err):
             stop, _ = box.cycle(executor, box.output(BoundaryAfterThePaceTest.LIMITS, "stream", clock=clock, out=out),
                                 "stream")
         self.assertEqual(stop.reason, "token_expired")
-        # The boundary poll answered 403: the batch did not go and the
-        # freshness was not renewed by it; the next round's page let it go.
-        self.assertEqual(at_next_round["printed"], ["c-1"])
+        # The boundary poll answered 403: the batch did not go, the
+        # freshness was not renewed by it, and the state and the journal
+        # are as they were before its answer.
+        self.assertEqual(snapshots[2]["printed"], ["c-5"])
+        self.assertEqual(snapshots[3], snapshots[2])
+        self.assertEqual(snapshots[3]["state"], seeded)
+        # The next round's page only kept the boundary: the held event 6
+        # went first, then the page after the rest's cursor; the pages that
+        # kept the boundary gave nothing.
         self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"],
-                         ["c-1", "c-2"])
-        self.assertNotIn("since_id", executor.urls[1])
-        self.assertNotIn("since_id", executor.urls[2])
+                         ["c-5", "c-6", "c-7"])
+        for url in executor.urls[:3]:
+            self.assertIn("since_id=1", url)
+        self.assertIn("since_id=6", executor.urls[3])
         # No line about the 403 anywhere.
         self.assertEqual([l["event"] for l in out.lines() if l["event"] in ("degraded", "recovered")], [])
         journal = box.journal_lines()
@@ -760,27 +771,45 @@ class TransientEdge403Test(unittest.TestCase):
 
     def test_path4_a_transient_403_in_the_hold_keeps_holding(self):
         # Row 22: the hold polls the boundary at the saved cursor; a 403
-        # without the sign leaves it holding, the write then comes back.
+        # without the sign leaves it holding, the write then comes back. The
+        # state already holds the rest of a page (events 5 and 6) at cursor
+        # 1; the write of the cursor after them fails twice.
         box = Box(self)
+        seed_rest(box)
+        seeded = box.state_bytes()
         out = Out()
-        in_the_hold = {}
+        snapshots = {}
 
         def check(n):
-            if n == 3:
-                in_the_hold.update(cursor=RUNNER.load_cursor(box.token), token=os.path.exists(box.token),
-                                   lost=box.access_lost(), events=[l["event"] for l in out.lines()])
-        executor = FakeExecutor([page([1], 1), edge_403(), page([1], 1)], strict=True, on_request=check)
+            if n in (2, 3):
+                snapshots[n] = {"state": box.state_bytes(), "token": os.path.exists(box.token),
+                                "lost": box.access_lost(), "journal": box.journal_lines(),
+                                "events": [l["event"] for l in out.lines()]}
+        executor = FakeExecutor([page([9], 9), edge_403(), page([8], 8)], strict=True, on_request=check)
         err = io.StringIO()
         with self.failing_save(2), mock.patch("sys.stderr", err):
             stop, code = box.cycle(executor, box.output(None, "exit-on-event", out=out), "exit-on-event")
-        self.assertEqual(in_the_hold, {"cursor": None, "token": True, "lost": [],
-                                       "events": ["notification", "degraded"]})
+        # In the hold, before the 403 and after it: the stored rest and
+        # cursor, the token and the journal as they were.
+        self.assertEqual(snapshots[2]["events"], ["notification", "notification", "degraded"])
+        self.assertEqual(snapshots[3], snapshots[2])
+        self.assertEqual(snapshots[3]["state"], seeded)
+        self.assertTrue(snapshots[3]["token"])
+        self.assertEqual(snapshots[3]["lost"], [])
+        for url in executor.urls:
+            self.assertIn("since_id=1", url)
         self.assertEqual((stop.reason, code), ("delivered", 0))
         self.assertEqual([(l["event"], l.get("cause")) for l in out.lines()],
-                         [("notification", None), ("degraded", "state_unavailable"),
+                         [("notification", None), ("notification", None), ("degraded", "state_unavailable"),
                           ("recovered", "state_unavailable"), ("paused", None)])
-        self.assertNotIn("poll_failing", [l.get("cause") for l in box.journal_lines()])
-        self.assertEqual(RUNNER.load_cursor(box.token)["id"], 1)
+        self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"],
+                         ["c-5", "c-6"])
+        journal = box.journal_lines()
+        self.assertEqual([(l["event"], l.get("cause")) for l in journal if l.get("event") in ("degraded", "recovered")],
+                         [("degraded", "state_unavailable"), ("recovered", "state_unavailable")])
+        # The write came back: the cursor after the rest, the rest gone.
+        self.assertEqual(RUNNER.load_cursor(box.token)["id"], 6)
+        self.assertIsNone(RUNNER.load_remainder(box.token, RUNNER.load_cursor(box.token)))
         self.assertEqual(box.access_lost(), [])
         # Only the line of the state; nothing about the 403.
         self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
