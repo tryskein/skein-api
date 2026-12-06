@@ -352,18 +352,23 @@ class Executor:
     def _answer_of_pipe(self, deadline):
         # The bytes of the answer: what an earlier request left after its
         # last line first, then the pipe. Kept in one buffer (no quadratic
-        # copying); the clock is checked before every read and once more
-        # before an answer other than a 403 head is accepted.
+        # copying); a newline is searched for only in bytes not searched
+        # yet. The clock is checked before every read and once more before
+        # an answer other than a 403 head is accepted.
         fd = self.proc.stdout.fileno()
         data = bytearray(b"".join(self.pending))
         self.pending = []
+        searched = 0
         head = None
         drained = False
         while True:
-            newline = data.find(b"\n")
-            if newline >= 0:
+            newline = data.find(b"\n", searched)
+            if newline < 0:
+                searched = len(data)
+            else:
                 answer = _executor_answer(bytes(data[:newline]))
                 del data[:newline + 1]
+                searched = 0
                 if head is None and _is_403_head(answer):
                     head = answer
                     continue
