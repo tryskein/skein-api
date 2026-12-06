@@ -747,7 +747,9 @@ class TransientEdge403Test(unittest.TestCase):
                 snapshots[n] = {"printed": [l["notification"]["commentId"] for l in out.lines()
                                             if l["event"] == "notification"],
                                 "state": box.state_bytes(), "journal": box.journal_lines()}
-        executor = FakeExecutor([page([9], 9), edge_403(), page([8], 8), page([7], 7)], on_request=check)
+        # The last page is the boundary poll before the batch of event 7.
+        executor = FakeExecutor([page([9], 9), edge_403(), page([8], 8), page([7], 7), page([7], 7)],
+                                on_request=check)
         err = io.StringIO()
         with mock.patch("sys.stderr", err):
             stop, _ = box.cycle(executor, box.output(BoundaryAfterThePaceTest.LIMITS, "stream", clock=clock, out=out),
