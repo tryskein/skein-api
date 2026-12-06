@@ -13,16 +13,16 @@ import (
 // These loops apply rows one at a time, each in its own transaction, and
 // the response is the only place the caller learns WHICH rows landed.
 // Without a deadline the loop runs until the caller's context dies — and
-// by then there is nobody left to tell. The MCP proxy in skein-web caps how
-// long it waits for this service's response headers: the setting
-// SKEIN_MCP_UPSTREAM_HEADERS_TIMEOUT_SECONDS (SkeinApiOptions.
-// McpUpstreamHeadersTimeout in McpProxyMiddleware; 120 s by default since
-// sk-608, 30 s fixed before it). When that fires it tears down the
-// connection to this service, the handler's context is cancelled mid-loop,
+// by then there is nobody left to tell. Every proxy between the agent and
+// the MCP listener (the public edge, a gateway) caps how long it waits for
+// this service's response headers; the listener itself has no write
+// timeout, so that cap is the window. When it fires the proxy tears down
+// the connection to this service, the handler's context is cancelled mid-loop,
 // and the rows already committed stay committed while the caller receives
 // nothing at all — not a partial result, not an error, an aborted
-// response. Observed five times in thirty days on skein_update_many (under
-// the old 30 s cap): 181 rows requested, 68 written, 113 reported nowhere.
+// response. Observed five times in thirty days on skein_update_many behind
+// a proxy with a 30 s cap: 181 rows requested, 68 written, 113 reported
+// nowhere.
 //
 // Stopping on our own clock, safely inside that window, turns a silent
 // partial write into a stated one: the loop halts, every row that did not
@@ -35,13 +35,13 @@ import (
 // elapses before this handler starts running — authentication, the
 // agent-registry upsert and MCP transport setup all precede it and all hit
 // the same database, and one measured incident spent 5.7 s there before
-// the first row — and minus the response write. It was set against the
-// old 30 s cap; against the 120 s default it leaves a wide margin, and it
-// still holds for any proxy setting down to 30 s. It is not raised with the
-// proxy's default on purpose: a batch that is slow because the database is
-// slow should return what it has within a bound an agent waits out, not
-// spend the larger window retrying into the same congestion. It is
-// deliberately not a per-row timeout.
+// the first row — and minus the response write. It was set against a 30 s
+// cap and holds for any proxy window down to 30 s; against a longer one it
+// leaves a wide margin. It is not raised with a longer window on purpose: a
+// batch that is slow because the database is slow should return what it
+// has within a bound an agent waits out, not spend the larger window
+// retrying into the same congestion. It is deliberately not a per-row
+// timeout.
 // It is a var, not a const, for one reason: the tests shorten it to prove
 // the stop path without sleeping for twenty seconds. Production never
 // assigns it.

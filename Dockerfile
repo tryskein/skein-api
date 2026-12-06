@@ -91,9 +91,12 @@ WORKDIR /app
 
 USER appuser
 
-# Default port; can be overridden via the PORT env var without rebuilding.
+# Default ports; overridden via PORT and SKEIN_MCP_PORT without rebuilding.
+# 5100 is the internal port (the web UI's API, behind skein-web); 5104 is the
+# MCP listener (/mcp, /agent/v1, the OAuth protected-resource documents).
 ENV PORT=5100
 EXPOSE 5100
+EXPOSE 5104
 
 # Liveness for plain Docker / compose runs (Kubernetes ignores HEALTHCHECK and
 # uses its own probes). /healthz answers 200 whenever the process serves HTTP

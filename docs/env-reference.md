@@ -35,8 +35,8 @@ removes a variable updates this file as well.
 | Variable | Why it has no default |
 |---|---|
 | `DATABASE_URL` | The database address and credentials are deployment-specific. Required; the service refuses to start without it. |
-| `SKEIN_INTERNAL_SECRET` | Shared secret authenticating skein-web → skein-api. A default would be a published credential. Required, minimum 16 characters. |
-| `SKEIN_AGENT_PUBLIC_URL` | The externally reachable base URL of this service; handed to agents in monitor bootstrap commands. Required, must be absolute `http(s)`, and must be `https` when `ENVIRONMENT=production`. |
+| `SKEIN_INTERNAL_SECRET` | Shared secret authenticating skein-web → skein-api on the internal port. The MCP listener does not use it. A default would be a published credential. Required, minimum 16 characters. |
+| `SKEIN_AGENT_PUBLIC_URL` | The externally reachable base URL of the MCP listener; handed to agents in monitor bootstrap commands. Required, must be absolute `http(s)`, and must be `https` when `ENVIRONMENT=production`. |
 <!-- prod-required:end -->
 
 A deployment also needs skein-web configured correctly — in particular its
@@ -142,15 +142,20 @@ starts either way and logs a warning naming the variable.
 #### `SKEIN_INTERNAL_SECRET`
 
 - **Purpose:** shared secret that authenticates skein-web (the BFF) to
-  skein-api. Sent as the `X-Skein-Internal-Secret` header on every request
-  to the internal API (`/ui/v1/*`, and `/api/v1/*` during the transitional
-  release that accepts both prefixes) and checked by `RequireInternalSecret`.
+  skein-api on the internal port (`PORT`). Sent as the
+  `X-Skein-Internal-Secret` header on every request to the internal API
+  (`/ui/v1/*`, and `/api/v1/*` during the transitional release that accepts
+  both prefixes) and checked by `RequireInternalSecret`.
+- **Not used by the MCP listener:** `/mcp`, `/agent/v1` and the OAuth
+  documents are served on `SKEIN_MCP_PORT`, where agents present an API key or
+  a monitor token and no internal secret is checked; the listener removes an
+  `X-Skein-Internal-Secret` header a client sends before any handler runs.
 - **Required:** **yes** · **Default:** none · **Format:** opaque string,
   **at least 16 characters**.
 - **If unset, or shorter than 16 characters:** startup aborts
   (`skein_internal_secret must be at least 16 characters`).
 - **Related:** skein-web reads a variable of the same name and the two values
-  must be identical, or every proxied request answers 401.
+  must be identical, or every request skein-web forwards answers 401.
 
 #### `SKEIN_BCRYPT_COST`
 
@@ -821,10 +826,14 @@ refused click stores nothing: nothing is cut to fit.
 
 #### `SKEIN_AGENT_PUBLIC_URL`
 
-- **Purpose:** the externally reachable base URL of this service's agent API.
-  The `skein_get_monitor_script` MCP tool templates it into the bootstrap command
-  handed to an agent, and it is also the `resource` identifier published in the
-  OAuth protected-resource metadata document.
+- **Purpose:** the externally reachable base URL of the MCP listener
+  (`SKEIN_MCP_PORT`): the URL under which agents reach `/mcp` and `/agent/v1`
+  through your edge. The `skein_get_monitor_script` MCP tool templates it into
+  the bootstrap command handed to an agent, and `<this URL>/mcp` is the
+  `resource` identifier published in the OAuth protected-resource metadata
+  document. The edge behind this URL must route `/mcp`, `/agent/v1` and
+  `/.well-known/oauth-protected-resource` to the MCP listener, not to the
+  internal port, which serves none of them.
 - **Required:** **yes** · **Default:** none · **Format:** absolute `http(s)` URL
   with a host, e.g. `https://skein-mcp.example.com`.
 - **If unset, relative, or non-http(s):** startup aborts
@@ -929,6 +938,8 @@ refused click stores nothing: nothing is cut to fit.
   `[1, 65535]`.
 - **If unset:** `5104`.
 - **If not a port number:** startup aborts.
+- **Container image:** documents 5104 via `EXPOSE`; changing `SKEIN_MCP_PORT`
+  does not change the `EXPOSE` metadata.
 - **If the same number as another port of the process:** startup aborts. The
   value is compared with `PORT`, with `SKEIN_OPERATOR_API_PORT` while the
   operator API is enabled and with `SKEIN_PUBLIC_API_PORT` while the public API
@@ -954,9 +965,12 @@ refused click stores nothing: nothing is cut to fit.
 
 #### `MCP_HEARTBEAT_INTERVAL`
 
-- **Purpose:** how often the Streamable-HTTP transport writes a JSON-RPC `ping`
-  into a client's standalone GET (SSE) stream, so an intermediary never sees the
-  connection as idle.
+- **Purpose:** how often the Streamable-HTTP transport of the MCP listener
+  writes a JSON-RPC `ping` into a client's standalone GET (SSE) stream, so an
+  intermediary (the public edge, a gateway) never sees the connection as idle.
+  The listener itself has no write timeout, so the stream stays open while the
+  client and every hop in between keep it; the heartbeat is what keeps the hops
+  from closing it as idle.
 - **Required:** no · **Default:** `30s` · **Format:** duration; either `0`
   (heartbeats off) or at least `1s`.
 - **If unset:** 30s, chosen to sit well under a 900-second gateway idle timeout.
@@ -973,7 +987,8 @@ refused click stores nothing: nothing is cut to fit.
 - **Purpose:** issuer identifiers of the OAuth 2.0 authorization servers that
   mint access tokens for this resource — the `authorization_servers` array of the
   RFC 9728 protected-resource metadata document served at
-  `/.well-known/oauth-protected-resource[/mcp]`.
+  `/.well-known/oauth-protected-resource[/mcp]` on the MCP listener
+  (`SKEIN_MCP_PORT`); the internal port serves neither document.
 - **Required:** no · **Default:** none (discovery disabled) · **Format:**
   comma-separated absolute `http(s)` issuer URLs with no query, fragment or
   userinfo, e.g. `https://iden.example.com/realms/skein`.

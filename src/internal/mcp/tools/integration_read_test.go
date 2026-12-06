@@ -22,8 +22,8 @@ import (
 // test against the in-process mcp-go server. It verifies tool
 // registration, schema-handler wiring, and the JSON wire shape for
 // each read tool. The full ctx-propagation seam (mcppkg.Setup +
-// WithHTTPContextFunc + wrapAgentRegistry) is exercised by the
-// higher-level skein-web integration tests; this test intentionally
+// WithHTTPContextFunc + wrapAgentRegistry) is exercised by the MCP
+// listener tests of cmd/api (mcp_listener_integ_test.go); this test intentionally
 // injects auth values directly to keep DB churn low.
 //
 // Skips when TEST_DATABASE_URL is unset.

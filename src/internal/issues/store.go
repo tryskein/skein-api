@@ -1306,8 +1306,9 @@ func (s *Store) CreateEpicWithChildren(
 	// sk-607: everything is committed. Read back detached from the
 	// caller's context, and hand back the committed states if even that
 	// fails — a committed tree is never reported as a failed create. In the
-	// production incident the context ended because skein-web's proxy gave
-	// up and closed the connection; that caller gets no answer either way,
+	// production incident the context ended because the proxy in front of
+	// this service gave up and closed the connection; that caller gets no
+	// answer either way,
 	// and what stops its retry duplicating the tree is the proxy's window
 	// (sk-608) and the transaction finishing inside it (sk-609), not this.
 	details, err := s.readBack(ctx, "epic_create", committed)

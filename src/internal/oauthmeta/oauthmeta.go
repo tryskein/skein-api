@@ -49,23 +49,26 @@ const MCPPath = "/mcp"
 // deployment whose public base URL carries NO base path — i.e. every real
 // deployment today.
 //
-// It exists as a named constant because this exact string is DUPLICATED in two
-// other repositories, which cannot import it (sk-304 review F8):
+// It exists as a named constant because the public edge in front of the MCP
+// listener routes these paths by HARD-CODED strings, in repositories that
+// cannot import it (sk-304 review F8):
 //
-//   - skein-web  — src/Middleware/McpProxyMiddleware.cs, const
-//     ResourceMetadataMcpPath: the BFF terminates and forwards exactly this
-//     path, deliberately as an exact match rather than a /.well-known prefix.
-//   - skein-frontend — nginx.conf, `location = /.well-known/oauth-protected-resource/mcp`,
-//     for stacks where the SPA image is the public entrypoint.
+//   - skein-frontend — nginx.conf, `location = /.well-known/oauth-protected-resource`
+//     and `location = /.well-known/oauth-protected-resource/mcp`, exact
+//     matches sending both documents to the MCP listener, for stacks where the
+//     SPA image is the public entrypoint.
+//   - the deployment examples of the umbrella repository (Kubernetes Ingress,
+//     Gateway API HTTPRoute) — a `/.well-known/oauth-protected-resource`
+//     prefix route to the MCP listener's port.
 //
-// skein-api COMPUTES its copy (origin + base path + MCPPath), the other two
-// hard-code theirs. On a deployment with a base path the three diverge and
+// skein-api COMPUTES its copy (origin + base path + MCPPath), the edge
+// hard-codes its own. On a deployment with a base path they diverge and
 // discovery fails silently — which is how sk-304 presented in the first place.
 // TestWellKnownMCPPath_MatchesTheHardcodedCopies pins this constant against the
 // computed value so that changing MCPPath or the well-known suffix here turns
-// red and names the two files that must change with it; the base-path case is
-// surfaced at startup by a warning from buildRouter, since no test in this repo
-// can reach an operator's gateway configuration.
+// red and names the places that must change with it; the base-path case is
+// surfaced at startup by a warning from the router build in cmd/api, since no
+// test in this repo can reach an operator's gateway configuration.
 const WellKnownMCPPath = WellKnownRootPath + MCPPath
 
 // Enabled reports whether OAuth discovery is configured at all, i.e. whether
@@ -115,16 +118,17 @@ func Enabled(authorizationServers []string) bool {
 //     lists it as OPTIONAL — unlike `resource`, which is REQUIRED — so
 //     omitting it costs nothing, and emitting `["header"]` would have been a
 //     lie: it declares "hand me the token in the standard `Authorization`
-//     request header" (RFC 6750 §2.1), and today NOTHING here reads that
-//     header. The MCP door takes `X-Skein-Api-Key`; the BFF in front of it
-//     strips `Authorization` outright (McpProxyMiddleware), so the header
-//     cannot even reach this process. A client that read the document,
-//     obtained a token and presented it as advertised would get another 401
-//     and could loop: 401 → discovery → token → 401. That is the same
-//     "do not promise a contract we do not honour" rule already applied to
-//     `scopes_supported` below. It is added back the day the
-//     `Authorization` header is actually accepted (sk-304 stage 2), together
-//     with the code that accepts it — never before.
+//     request header" (RFC 6750 §2.1) for a token minted by the
+//     authorization servers listed here, and the MCP listener accepts no such
+//     token. Its `Authorization` header carries only a Skein API key, as an
+//     alternative spelling of `X-Skein-Api-Key` (auth.ClassifyMCPCredentials);
+//     any other bearer value is dropped as foreign. A client that read the
+//     document, obtained a token and presented it as advertised would get
+//     another 401 and could loop: 401 → discovery → token → 401. That is the
+//     same "do not promise a contract we do not honour" rule already applied
+//     to `scopes_supported` below. It is added back the day tokens of those
+//     authorization servers are accepted (sk-304 stage 2), together with the
+//     code that accepts them — never before.
 //   - `scopes_supported` is NOT emitted. RFC 9728 lists it as RECOMMENDED and
 //     another MCP-resource deployment we run advertises `["mcp:tools"]`, but
 //     Skein does not mint, parse or enforce a single OAuth scope today (R5.1

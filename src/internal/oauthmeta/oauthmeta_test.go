@@ -97,12 +97,12 @@ func TestDescribe_Body(t *testing.T) {
 		t.Fatalf("body authorization_servers = %v", got["authorization_servers"])
 	}
 	// F2 — we do not advertise a bearer method we do not accept. `header`
-	// means "present the token in `Authorization`", which nothing here reads:
-	// the door takes X-Skein-Api-Key and the BFF strips `Authorization`
-	// entirely. A client that believed the advertisement would loop
-	// 401 → discovery → token → 401. The field is OPTIONAL (RFC 9728 §2), so
-	// silence is a conformant answer; it comes back with the code that honours
-	// it (sk-304 stage 2).
+	// means "present a token of the listed authorization servers in
+	// `Authorization`", and the MCP listener accepts no such token: its
+	// `Authorization` carries only a Skein API key. A client that believed the
+	// advertisement would loop 401 → discovery → token → 401. The field is
+	// OPTIONAL (RFC 9728 §2), so silence is a conformant answer; it comes back
+	// with the code that honours it (sk-304 stage 2).
 	if _, present := got["bearer_methods_supported"]; present {
 		t.Fatalf("body advertises bearer_methods_supported, but no bearer method is "+
 			"accepted on this door: %s", d.Body)
@@ -293,35 +293,38 @@ func unquoteAuthParam(s string) (string, error) {
 }
 
 // TestWellKnownMCPPath_MatchesTheHardcodedCopies — sk-304 review F8. The
-// path-aware well-known URI is COMPUTED here but HARD-CODED in two other
-// repositories that cannot import this package:
+// path-aware well-known URI is COMPUTED here but HARD-CODED by the public edge
+// in front of the MCP listener, in repositories that cannot import this
+// package:
 //
-//	skein-web       src/Middleware/McpProxyMiddleware.cs  ResourceMetadataMcpPath
-//	skein-frontend  nginx.conf                            location = …
+//	skein-frontend  nginx.conf                                      location = …
+//	skein           deploy/kubernetes/ingress.yaml,
+//	                deploy/kubernetes-cilium/httproute.yaml         prefix route
 //
 // If MCPPath or the well-known suffix ever changes here, skein-api starts
-// advertising a URI that neither the BFF nor the SPA's nginx forwards, and
+// advertising a URI that the edge does not send to the MCP listener, and
 // discovery dies silently on the public route while every test in THIS repo
 // stays green — the sk-304 failure shape exactly. This test is the tripwire:
-// it fails on such a change and names the two files that must change with it.
+// it fails on such a change and names the files that must change with it.
 func TestWellKnownMCPPath_MatchesTheHardcodedCopies(t *testing.T) {
-	const hardcodedInSkeinWebAndNginx = "/.well-known/oauth-protected-resource/mcp"
+	const hardcodedAtTheEdge = "/.well-known/oauth-protected-resource/mcp"
 
-	if WellKnownMCPPath != hardcodedInSkeinWebAndNginx {
-		t.Fatalf("WellKnownMCPPath = %q, but skein-web "+
-			"(src/Middleware/McpProxyMiddleware.cs, ResourceMetadataMcpPath) and "+
-			"skein-frontend (nginx.conf, location = …) hard-code %q. "+
-			"Change all three together or discovery breaks on the public route only",
-			WellKnownMCPPath, hardcodedInSkeinWebAndNginx)
+	if WellKnownMCPPath != hardcodedAtTheEdge {
+		t.Fatalf("WellKnownMCPPath = %q, but the edge in front of the MCP listener "+
+			"hard-codes %q: skein-frontend (nginx.conf, location = …) and the "+
+			"deployment examples of the umbrella repository (deploy/kubernetes/ingress.yaml, "+
+			"deploy/kubernetes-cilium/httproute.yaml). "+
+			"Change them together or discovery breaks on the public route only",
+			WellKnownMCPPath, hardcodedAtTheEdge)
 	}
 
 	d, err := Describe(testBase, []string{testAS})
 	if err != nil {
 		t.Fatalf("Describe: %v", err)
 	}
-	if d.WellKnownPath != hardcodedInSkeinWebAndNginx {
+	if d.WellKnownPath != hardcodedAtTheEdge {
 		t.Fatalf("a pathless deployment computes well-known path %q, but the entrypoints "+
-			"forward %q", d.WellKnownPath, hardcodedInSkeinWebAndNginx)
+			"forward %q", d.WellKnownPath, hardcodedAtTheEdge)
 	}
 }
 

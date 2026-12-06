@@ -18,11 +18,11 @@ import (
 // committed write into a reported failure. Where that matters is a deadline
 // this service sets itself — a batch loop reaching its own budget — because
 // the caller is still waiting for the answer. When the context ends because
-// the caller left (skein-web's proxy tearing the connection down), no answer
-// reaches it whatever is written here: that case is not cured by this read
-// but by the proxy's window (sk-608) and by the write finishing well inside
-// it (sk-609). A detached read therefore needs
-// a bound of its own, or a sick database would keep it, and the pool
+// the caller left (a proxy in front of this service tearing the connection
+// down), no answer reaches it whatever is written here: that case is not
+// cured by this read but by the proxy's window (sk-608) and by the write
+// finishing well inside it (sk-609). A detached read therefore needs a
+// bound of its own, or a sick database would keep it, and the pool
 // connection under it, alive long after anyone waits for the answer.
 //
 // The value is a ceiling, not a measured latency. The read is one primary-

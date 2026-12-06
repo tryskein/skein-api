@@ -1,11 +1,21 @@
 # skein-api
 
-Go backend of Skein: the internal REST API of the web UI `/ui/v1`, MCP server
-`/mcp`, agent task-monitor API `/agent/v1`, background workers — reached only
-through skein-web — and the public REST API `/api/v1`, authenticated by an API
-key, on a port of its own (`SKEIN_PUBLIC_API_PORT`, package
-`internal/publicapi`). Read `docs/public-api.md` before changing the public API:
-rights, `force`, Idempotency-Key, limits and compatibility rules live there.
+Go backend of Skein. It serves these ports (the operator API, off by default,
+opens one more: `SKEIN_OPERATOR_API_PORT`, package `internal/operator`):
+
+- the internal port (`PORT`): the REST API of the web UI `/ui/v1`, reached only
+  through skein-web, which authenticates itself with `SKEIN_INTERNAL_SECRET`;
+- the MCP listener (`SKEIN_MCP_PORT`, package `internal/mcpentry`): the MCP
+  server `/mcp`, the agent task-monitor API `/agent/v1` and the OAuth
+  protected-resource documents. Agents reach it through the public edge
+  directly, with an API key or a monitor token; skein-web is not on this path
+  and no internal secret is involved;
+- the public REST API `/api/v1`, authenticated by an API key, on a port of its
+  own (`SKEIN_PUBLIC_API_PORT`, package `internal/publicapi`). Read
+  `docs/public-api.md` before changing the public API: rights, `force`,
+  Idempotency-Key, limits and compatibility rules live there.
+
+Background workers run in the same process.
 
 This repository is cloned into `skein/projects/skein-api/` of the umbrella
 workspace ([tryskein/skein](https://github.com/tryskein/skein)). The umbrella
@@ -30,6 +40,7 @@ src/
     config/                env loading + validation (config.Load)
     handler/               REST, health, agent API, OAuth metadata handlers
     mcp/                   MCP server: tools, agent instructions, transport
+    mcpentry/              MCP listener: its router (NewRouter), server, bind and stop
     storage/               pgxpool, S3 client, queries/ (sqlc input), generated/ (sqlc output, committed)
     operator/              separate operator API (own port, own OpenAPI document)
     publicapi/             public REST API: own server and port, route table routes.go, committed openapi/openapi.json
@@ -57,7 +68,7 @@ Standalone, against a Postgres that has the `pg_trgm` and `vector` extensions:
 ```bash
 cd src && go build ./... && go vet ./...
 DATABASE_URL='postgres://…' SKEIN_INTERNAL_SECRET='<16+ chars>' \
-SKEIN_AGENT_PUBLIC_URL='http://localhost:5100' go run ./cmd/api/
+SKEIN_AGENT_PUBLIC_URL='http://localhost:5104' go run ./cmd/api/
 ```
 
 Those three variables are required; the full list is in `docs/env-reference.md`.
@@ -92,7 +103,10 @@ Those three variables are required; the full list is in `docs/env-reference.md`.
     `src/internal/publicapi/openapi/openapi.json`, which is committed; after
     changing an annotation in `internal/publicapi`, run it and commit the result.
 - **Route list**: `buildRouter` in `src/cmd/api/main.go` is the authoritative
-  list of routes of the internal port; `ProductRoutes` in
+  list of routes of the internal port; `mcpentry.NewRouter` in
+  `src/internal/mcpentry/router.go` is the one list of routes of the MCP
+  listener (`/mcp`, `/agent/v1`, the OAuth documents), and none of them is
+  registered on the internal port; `ProductRoutes` in
   `src/internal/publicapi/routes.go` is the one list of the public API.
 - **Service routes**: a route of the internal API (`/ui/v1`, transitional
   `/api/v1`) that does not need a user is registered only in the service group

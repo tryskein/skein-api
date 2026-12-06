@@ -13,14 +13,25 @@ agents and humans. It holds all business logic and data access:
   the stale-lock reaper, reminders, nudges, and cleanup sweeps;
 - the database schema: SQL migrations, applied by the service at startup.
 
-Browsers and agents reach skein-api through the public edge (the nginx of
-[skein-frontend](https://github.com/tryskein/skein-frontend)) and
-[skein-web](https://github.com/tryskein/skein-web), which forwards the web UI's
-REST requests (to `/ui/v1`) and MCP requests here with a shared internal
-secret; that port is not exposed. The public REST API is the one exception: a
-separate server of skein-api on `SKEIN_PUBLIC_API_PORT` (default `5103`), on by
-default and turned off with `SKEIN_PUBLIC_API_ENABLED=false`, which clients
-call directly with an API key; who can reach that port is up to your ingress.
+skein-api serves these ports (the operator API, off by default, opens one more:
+`SKEIN_OPERATOR_API_PORT`):
+
+- the internal port (`PORT`, default `5100`) serves the web UI's REST API
+  (`/ui/v1`). Browsers reach it only through
+  [skein-web](https://github.com/tryskein/skein-web), which forwards their
+  requests with a shared internal secret; this port is not exposed;
+- the MCP listener (`SKEIN_MCP_PORT`, default `5104`) serves `/mcp`,
+  `/agent/v1` and the OAuth protected-resource documents
+  (`/.well-known/oauth-protected-resource[/mcp]`). Agents reach it through the
+  public edge (the nginx of
+  [skein-frontend](https://github.com/tryskein/skein-frontend), or your own
+  ingress) with an API key or a monitor token; skein-web is not on this path;
+- the public REST API (`SKEIN_PUBLIC_API_PORT`, default `5103`), on by default
+  and turned off with `SKEIN_PUBLIC_API_ENABLED=false`, which clients call
+  directly with an API key.
+
+Who can reach the MCP listener and the public API is up to your edge or
+ingress.
 How the three services fit together is described in the umbrella
 [README](https://github.com/tryskein/skein#readme) and
 [ARCHITECTURE.md](https://github.com/tryskein/skein/blob/main/ARCHITECTURE.md).
@@ -73,7 +84,7 @@ cd src
 go build -o ./bin/api ./cmd/api/
 DATABASE_URL='postgres://skein:<password>@localhost:5432/skein?sslmode=disable' \
 SKEIN_INTERNAL_SECRET='<at least 16 characters>' \
-SKEIN_AGENT_PUBLIC_URL='http://localhost:5100' \
+SKEIN_AGENT_PUBLIC_URL='http://localhost:5104' \
 ./bin/api
 ```
 
@@ -84,6 +95,9 @@ curl -i http://localhost:5100/healthz   # liveness, always 200
 curl -i http://localhost:5100/ready     # readiness: database (and the S3 storage when enabled)
 curl    http://localhost:5100/metrics   # Prometheus metrics
 ```
+
+Agents connect to the MCP listener on port 5104 (`http://localhost:5104/mcp`),
+not to the internal port.
 
 The container image is built from the `Dockerfile` at the repository root
 (`docker build -t skein-api .`). Released images are published as

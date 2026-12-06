@@ -81,8 +81,9 @@ func CorrelationIDFrom(ctx context.Context) string {
 // drainStreams cancels the context of every currently-open standalone GET
 // request, which makes handleGet's loop return and the response finish
 // cleanly (the client sees the stream close normally — chunked EOF — not a
-// connection reset). The caller must wire it via RegisterOnShutdown, the
-// stdlib-documented hook for exactly this "long-lived connection" case: it
+// connection reset). The caller must wire it via RegisterOnShutdown of the
+// MCP listener's server (mcpentry.Server.HTTP), the stdlib-documented hook
+// for exactly this "long-lived connection" case: it
 // runs concurrently with Shutdown's own polling loop, so canceled streams
 // go idle almost immediately instead of racing the deadline.
 //
@@ -245,8 +246,11 @@ func Setup(pool *pgxpool.Pool, heartbeatInterval time.Duration, registerTools fu
 	}
 
 	// sk-274.1 — keep the client's standalone GET (SSE) stream warm so the
-	// gateway's idle timeout never closes it. mcp-go's ticker lives inside
-	// its GET handler, so this is a no-op for clients that never open one.
+	// gateway's idle timeout never closes it. The MCP listener's own server
+	// has no write timeout (mcpentry.NewServer), so an idle timeout of a hop
+	// between the client and the listener is what would close it. mcp-go's
+	// ticker lives inside its GET handler, so this is a no-op for clients
+	// that never open one.
 	if heartbeatInterval > 0 {
 		opts = append(opts, server.WithHeartbeatInterval(heartbeatInterval))
 		// Announced at info, not debug: production runs at info, and an
