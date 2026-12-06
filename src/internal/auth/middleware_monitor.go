@@ -32,8 +32,12 @@ const monitorValidateTimeout = 5 * time.Second
 // here, a monitor token cannot masquerade as an api-key caller.
 //
 // Flow:
-//  1. Read X-Skein-Api-Key. If not skm_-shape → 401 (no DB hit). This is
-//     what makes an ska_ api key fail at this door.
+//  1. Read X-Skein-Api-Key by nativeKeyValues. More than one non-empty
+//     value (separate fields or a comma list, equal or not) → 401 with no
+//     value chosen and no DB hit; the Warn line carries neither the values
+//     nor a mask. Otherwise the token is the only value; if it is not
+//     skm_-shape → 401 (no DB hit). This is what makes an ska_ api key fail
+//     at this door.
 //  2. monitorcreds.ValidateAndRenew (one atomic UPDATE … RETURNING). This
 //     validates audience + every liveness predicate AND slides expires_at
 //     server-side in the same statement.
@@ -67,7 +71,21 @@ func RequireMonitorToken(store *monitorcreds.Store, audience string) func(http.H
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			ctx := r.Context()
-			plain := strings.TrimSpace(r.Header.Get(HeaderAPIKey))
+
+			// A repeated header is refused without picking a value: which
+			// one the caller meant is unknowable, and none is logged.
+			values := nativeKeyValues(r.Header)
+			if len(values) > 1 {
+				slog.WarnContext(ctx, "monitor auth failed: X-Skein-Api-Key sent more than once",
+					"path", r.URL.Path,
+				)
+				writeUnauthenticated(w)
+				return
+			}
+			var plain string
+			if len(values) == 1 {
+				plain = values[0]
+			}
 
 			// Cheap shape filter — rejects a missing header, garbage, or an
 			// ska_ api key presented at the wrong door without a DB hit.
