@@ -112,6 +112,61 @@ func TestHTTPMetrics_ExcludesProbes(t *testing.T) {
 	}
 }
 
+// TestHTTPMetrics_ProbeExclusionDependsOnEntry — D9, SC-011: the MCP
+// listener does not serve /healthz, /ready or /metrics, so there they are
+// ordinary 404 answers and are observed with entry="mcp"; the internal entry
+// keeps excluding the same paths.
+func TestHTTPMetrics_ProbeExclusionDependsOnEntry(t *testing.T) {
+	probes := []string{"/healthz", "/ready", "/metrics"}
+
+	t.Run("mcp entry observes the probe paths as 404", func(t *testing.T) {
+		reqs, dur := newTestCollectors()
+		// Shaped like the MCP listener: no probe or scrape routes.
+		r := chi.NewRouter()
+		r.Use(httpMetricsWith(reqs, dur, EntryMCP))
+		r.Post("/mcp", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+		for _, path := range probes {
+			if got := do(t, r, http.MethodGet, path); got != http.StatusNotFound {
+				t.Fatalf("GET %s = %d, want %d", path, got, http.StatusNotFound)
+			}
+		}
+
+		counter := reqs.WithLabelValues(http.MethodGet, pathUnmatched, "404", "mcp")
+		if got, want := testutil.ToFloat64(counter), float64(len(probes)); got != want {
+			t.Errorf(`http_requests_total{method=GET,path=unmatched,status=404,entry=mcp} = %v, want %v`, got, want)
+		}
+		if got := testutil.CollectAndCount(reqs); got != 1 {
+			t.Errorf("http_requests_total series = %d, want 1", got)
+		}
+		if got := testutil.CollectAndCount(dur); got != 1 {
+			t.Errorf("http_request_duration_seconds series = %d, want 1", got)
+		}
+	})
+
+	t.Run("internal entry still excludes them", func(t *testing.T) {
+		reqs, dur := newTestCollectors()
+		// The same router without probe routes: the paths are 404 here too,
+		// and only the entry decides whether they are observed.
+		r := chi.NewRouter()
+		r.Use(httpMetricsWith(reqs, dur, EntryInternal))
+		r.Post("/mcp", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) })
+
+		for _, path := range probes {
+			if got := do(t, r, http.MethodGet, path); got != http.StatusNotFound {
+				t.Fatalf("GET %s = %d, want %d", path, got, http.StatusNotFound)
+			}
+		}
+
+		if got := testutil.CollectAndCount(reqs); got != 0 {
+			t.Errorf("http_requests_total series = %d, want 0", got)
+		}
+		if got := testutil.CollectAndCount(dur); got != 0 {
+			t.Errorf("http_request_duration_seconds series = %d, want 0", got)
+		}
+	})
+}
+
 func TestHTTPMetrics_Labels(t *testing.T) {
 	tests := []struct {
 		name           string

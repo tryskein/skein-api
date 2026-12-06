@@ -82,6 +82,9 @@ const (
 	EntryInternal = "internal"
 	// EntryPublic — the public REST API on its own port.
 	EntryPublic = "public"
+	// EntryMCP — the MCP listener on its own port: /mcp, the monitor
+	// routes and the OAuth protected-resource documents.
+	EntryMCP = "mcp"
 )
 
 // pathUnmatched is the `path` label for a request chi could not route (404)
@@ -95,12 +98,16 @@ const pathUnmatched = "unmatched"
 // this fold a client could mint one label value per request.
 const methodOther = "other"
 
-// probePaths are excluded from both metrics: Kubernetes liveness/readiness
-// probes and the Prometheus scrape itself. They run on a fixed cadence
+// probePaths are excluded from both metrics on the internal and public
+// entries: Kubernetes liveness/readiness probes and the Prometheus scrape
+// itself. They run on a fixed cadence
 // independent of user traffic, so counting them would make RPS a function of
 // the probe interval and pull the latency quantiles toward a trivial
 // handler. Matched on r.URL.Path (before routing) because that is the only
-// thing available when we decide to skip.
+// thing available when we decide to skip. The MCP entry does not apply the
+// exclusion: probes and the scrape are not served there, so the same paths
+// on its port are ordinary 404 answers to callers and are observed like any
+// other request (see probesExcluded).
 var probePaths = map[string]struct{}{
 	"/healthz": {},
 	"/ready":   {},
@@ -161,6 +168,22 @@ func PublicHTTPMetrics(next http.Handler) http.Handler {
 	return httpMetricsWith(httpRequestsTotal, httpRequestDuration, EntryPublic)(next)
 }
 
+// MCPHTTPMetrics is HTTPMetrics for the router of the MCP listener: the same
+// collectors, labelled entry="mcp". Unlike the other two entries it observes
+// /healthz, /ready and /metrics too — on that port they are 404 answers, not
+// probe traffic. Install it outside the listener's panic recovery, as
+// HTTPMetrics is installed outside Recoverer.
+func MCPHTTPMetrics(next http.Handler) http.Handler {
+	return httpMetricsWith(httpRequestsTotal, httpRequestDuration, EntryMCP)(next)
+}
+
+// probesExcluded reports whether the probePaths exclusion applies on an
+// entry. Only the ports that serve the probes and the scrape skip them; the
+// MCP listener answers those paths with 404 and counts them.
+func probesExcluded(entry string) bool {
+	return entry != EntryMCP
+}
+
 // httpMetricsWith is HTTPMetrics with the collectors injected. It exists so
 // tests can assert on freshly-built, unregistered collectors instead of
 // mutating the process-wide default registry (and racing every other test in
@@ -170,9 +193,10 @@ func httpMetricsWith(
 	dur *prometheus.HistogramVec,
 	entry string,
 ) func(http.Handler) http.Handler {
+	skipProbes := probesExcluded(entry)
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if _, skip := probePaths[r.URL.Path]; skip {
+			if _, probe := probePaths[r.URL.Path]; probe && skipProbes {
 				next.ServeHTTP(w, r)
 				return
 			}
