@@ -570,9 +570,252 @@ class TransientFailureTest(unittest.TestCase):
             srv.stop()
 
 
+# The token of the request tests, and the body by which a 403 is Skein's.
+REQUEST_TOKEN = "skm_" + "t" * 43
+SIGN = b'{"error":"visibility_lost"}'
+# The body limit of a 403 answer (D-5): 32 KiB.
+BODY_LIMIT = 32 * 1024
+
+
+class RawServer:
+    """A TCP server that reads the head of one request per connection, keeps
+    it, and answers with the bytes respond(server, conn) sends; the
+    connection closes when respond returns. respond may hold the connection
+    open until release is set."""
+
+    def __init__(self, respond):
+        self.respond = respond
+        self.heads = []
+        self.release = threading.Event()
+        self.sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        self.sock.bind(("127.0.0.1", 0))
+        self.sock.listen(8)
+        threading.Thread(target=self._accept, daemon=True).start()
+
+    def _accept(self):
+        while True:
+            try:
+                conn, _ = self.sock.accept()
+            except OSError:
+                return
+            threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
+
+    def _serve(self, conn):
+        with conn:
+            head = b""
+            try:
+                while b"\r\n\r\n" not in head:
+                    chunk = conn.recv(65536)
+                    if not chunk:
+                        return
+                    head += chunk
+                self.heads.append(head)
+                self.respond(self, conn)
+            except OSError:
+                pass
+
+    def url(self):
+        return "http://127.0.0.1:%d/agent/v1/notifications/poll" % self.sock.getsockname()[1]
+
+    def stop(self):
+        self.release.set()
+        self.sock.close()
+
+
+def answer_403(headers, body=b""):
+    """respond for RawServer: a 403 with these header lines and body bytes."""
+    def respond(server, conn):
+        conn.sendall(b"HTTP/1.1 403 Forbidden\r\n" + b"".join(h + b"\r\n" for h in headers) + b"\r\n" + body)
+    return respond
+
+
+def chunked(*chunks):
+    """The chunked form of these chunks, without the zero chunk."""
+    return b"".join(b"%x\r\n" % len(c) + c + b"\r\n" for c in chunks)
+
+
+class _RecordingStream:
+    """A stream that keeps what is written to it."""
+
+    def __init__(self, stream, writes):
+        self.stream = stream
+        self.writes = writes
+
+    def write(self, data):
+        self.writes.append(data)
+        return self.stream.write(data)
+
+    def __getattr__(self, name):
+        return getattr(self.stream, name)
+
+
+class RecordingSubprocess:
+    """The subprocess module of the runner, recording every process it starts
+    (argv, env), what is written to its stdin, and, with capture_stderr, its
+    stderr."""
+
+    def __init__(self, capture_stderr=False):
+        self.capture_stderr = capture_stderr
+        self.launches = []
+        self.stdin_writes = []
+        self.procs = []
+
+    def __getattr__(self, name):
+        return getattr(subprocess, name)
+
+    def Popen(self, args, **kwargs):
+        if self.capture_stderr:
+            kwargs["stderr"] = subprocess.PIPE
+        proc = subprocess.Popen(args, **kwargs)
+        self.launches.append((list(args), kwargs.get("env")))
+        proc.stdin = _RecordingStream(proc.stdin, self.stdin_writes)
+        self.procs.append(proc)
+        return proc
+
+    def stderr(self):
+        """What the stopped processes wrote to stderr."""
+        out = b""
+        for proc in self.procs:
+            if proc.stderr is not None:
+                out += proc.stderr.read()
+                proc.stderr.close()
+        return out
+
+
 class PollRequestTest(unittest.TestCase):
     def setUp(self):
         self.runner = load_runner(poll_sec=2, ceiling_sec=11)
+
+    def _exchange(self, respond, limit_sec=15):
+        """One request of a real executor to a RawServer answering with
+        respond; returns the executor's answer and its stderr."""
+        srv = RawServer(respond)
+        runner = load_runner(limit_sec=limit_sec)
+        spawn = RecordingSubprocess(capture_stderr=True)
+        runner.subprocess = spawn
+        executor = runner.Executor()
+        try:
+            answer = executor.request(srv.url(), REQUEST_TOKEN)
+        finally:
+            executor.stop()
+            srv.stop()
+        return answer, spawn.stderr()
+
+    def _assert_403_body(self, cases):
+        """cases: (name, header lines, sent bytes, the body expected or None)."""
+        for name, headers, sent, body in cases:
+            with self.subTest(case=name):
+                answer, stderr = self._exchange(answer_403(headers, sent))
+                expected = {"status": 403, "retryAfter": None}
+                if body is not None:
+                    expected["body"] = body.decode("latin-1")
+                self.assertEqual(answer, expected)
+                self.assertNotIn(b"visibility_lost", stderr)
+
+    def test_the_poll_request_carries_the_monitor_user_agent_and_the_key(self):
+        heads = []
+
+        def respond(h, qs):
+            heads.append(h.headers)
+            h.send_json(200, EMPTY)
+
+        srv = ScriptedServer(respond)
+        executor = self.runner.Executor()
+        try:
+            result = self.runner.poll_once(executor, srv.url(), REQUEST_TOKEN, None)
+        finally:
+            executor.stop()
+            srv.stop()
+        self.assertEqual(result[0], 200)
+        self.assertEqual(len(heads), 1)
+        self.assertEqual(heads[0].get_all("User-Agent"), ["skein-monitor/1"])
+        self.assertEqual(heads[0].get_all("X-Skein-Api-Key"), [REQUEST_TOKEN])
+
+    def test_the_token_reaches_the_executor_only_over_its_stdin(self):
+        heads = []
+
+        def respond(h, qs):
+            heads.append(h.headers)
+            h.send_json(200, EMPTY)
+
+        srv = ScriptedServer(respond)
+        spawn = RecordingSubprocess()
+        self.runner.subprocess = spawn
+        executor = self.runner.Executor()
+        try:
+            result = self.runner.poll_once(executor, srv.url(), REQUEST_TOKEN, None)
+        finally:
+            executor.stop()
+            srv.stop()
+        self.assertEqual(result[0], 200)
+        self.assertEqual(len(spawn.launches), 1)
+        argv, env = spawn.launches[0]
+        for arg in argv:
+            self.assertNotIn(REQUEST_TOKEN, arg)
+        for key, value in (env if env is not None else os.environ).items():
+            self.assertNotIn(REQUEST_TOKEN, key)
+            self.assertNotIn(REQUEST_TOKEN, value)
+        self.assertIn(REQUEST_TOKEN.encode("ascii"), b"".join(spawn.stdin_writes))
+        self.assertEqual([h.get("X-Skein-Api-Key") for h in heads], [REQUEST_TOKEN])
+
+    def test_a_403_body_by_content_length_is_delivered_only_whole(self):
+        whole = SIGN + b" \xff\xfe\x00"
+        self._assert_403_body([
+            ("whole, byte for byte", [b"Content-Length: %d" % len(whole)], whole, whole),
+            ("exactly the limit", [b"Content-Length: %d" % BODY_LIMIT], b"a" * BODY_LIMIT, b"a" * BODY_LIMIT),
+            ("the connection ends after the sign", [b"Content-Length: 100"], SIGN, None),
+        ])
+
+    def test_a_content_length_over_the_limit_is_answered_without_reading_the_body(self):
+        def respond(server, conn):
+            conn.sendall(b"HTTP/1.1 403 Forbidden\r\nContent-Length: %d\r\n\r\n" % (BODY_LIMIT + 1))
+            server.release.wait(60)
+            conn.sendall(SIGN + b" " * (BODY_LIMIT + 1 - len(SIGN)))
+
+        srv = RawServer(respond)
+        runner = load_runner(limit_sec=60)
+        executor = runner.Executor()
+        answers = []
+        worker = threading.Thread(target=lambda: answers.append(executor.request(srv.url(), REQUEST_TOKEN)))
+        try:
+            worker.start()
+            worker.join(20)
+            held = worker.is_alive()
+            srv.release.set()
+            worker.join(60)
+        finally:
+            executor.stop()
+            srv.stop()
+        self.assertFalse(held, "the executor waited for the held body of an oversized Content-Length")
+        self.assertEqual(answers, [{"status": 403, "retryAfter": None}])
+
+    def test_a_chunked_403_body_is_delivered_only_after_its_trailer(self):
+        te = [b"Transfer-Encoding: chunked"]
+        self._assert_403_body([
+            ("whole, with a trailer", te, chunked(SIGN[:10], SIGN[10:]) + b"0\r\nX-Trace: 1\r\n\r\n", SIGN),
+            ("exactly the limit", te, chunked(b"a" * (BODY_LIMIT - 1), b"a") + b"0\r\n\r\n", b"a" * BODY_LIMIT),
+            ("one byte over the limit", te, chunked(b"a" * BODY_LIMIT, b"a") + b"0\r\n\r\n", None),
+            ("the connection ends before the zero chunk", te, chunked(SIGN), None),
+            ("the connection ends inside a trailer line", te, chunked(SIGN) + b"0\r\nX-Trace: 1", None),
+            ("the connection ends before the empty line", te, chunked(SIGN) + b"0\r\nX-Trace: 1\r\n", None),
+            ("a chunk size that is not hexadecimal", te, b"zz\r\n" + SIGN + b"\r\n0\r\n\r\n", None),
+            ("no CRLF after the chunk data", te, b"%x\r\n" % len(SIGN) + SIGN + b"0\r\n\r\n", None),
+        ])
+
+    def test_a_403_body_up_to_the_end_of_the_connection_and_invalid_framings(self):
+        sign_length = b"Content-Length: %d" % len(SIGN)
+        self._assert_403_body([
+            ("whole up to the end", [], SIGN, SIGN),
+            ("exactly the limit up to the end", [], b"a" * BODY_LIMIT, b"a" * BODY_LIMIT),
+            ("over the limit up to the end", [], b"a" * (BODY_LIMIT + 1), None),
+            ("Content-Length not a number", [b"Content-Length: 2x"], SIGN, None),
+            ("negative Content-Length", [b"Content-Length: -%d" % len(SIGN)], SIGN, None),
+            ("conflicting Content-Length", [sign_length, b"Content-Length: %d" % (len(SIGN) + 1)], SIGN, None),
+            ("Transfer-Encoding other than chunked", [b"Transfer-Encoding: gzip"], SIGN, None),
+            ("chunked with a Content-Length", [b"Transfer-Encoding: chunked", sign_length],
+             chunked(SIGN) + b"0\r\n\r\n", None),
+        ])
 
     def test_live_resume_and_client_polls_send_the_expected_query(self):
         cursor = {"ts": "2026-01-01T00:00:00+00:00", "id": 0}
@@ -697,7 +940,203 @@ class RetryAfterAndCeilingTest(unittest.TestCase):
                     self.assertEqual(ft.sleeps[-3:], [want] * 3, ft.sleeps)
 
 
+# The lines an executor writes for a 403: its head, and its result.
+HEAD_403 = b'{"status": 403, "retryAfter": "7", "head": true}\n'
+OK_200 = b'{"status": 200, "body": "{}"}\n'
+
+
+def result_403(body=None):
+    answer = {"status": 403, "retryAfter": "7"}
+    if body is not None:
+        answer["body"] = body
+    return json.dumps(answer).encode("utf-8") + b"\n"
+
+
+# What the request answers for a 403 without body, with its body, and at the
+# deadline without a head.
+NO_BODY_403 = {"status": 403, "retryAfter": "7"}
+SIGN_403 = {"status": 403, "retryAfter": "7", "body": SIGN.decode("latin-1")}
+REQUEST_LIMIT = {"status": 0, "error": "request_limit"}
+
+
+class SteppedClock:
+    """The runner's clock for one request: each wait of the request runs the
+    next step of the test (a publication, a jump to the deadline) first."""
+
+    def __init__(self, limit):
+        self.now = 1000.0
+        self.limit = limit
+        self.steps = []
+        self.waits = 0
+
+    def monotonic(self):
+        return self.now
+
+    def time(self):
+        return self.now
+
+    def step(self):
+        self.waits += 1
+        if self.waits > 1000:
+            raise RequestFixtureNotReady("the request kept waiting")
+        if self.steps:
+            self.steps.pop(0)()
+
+    def sleep(self, seconds):
+        self.step()
+        self.now += seconds
+
+    def past_deadline(self):
+        """A step: the clock reaches the deadline of a request begun at the
+        current hour of the clock."""
+        self.now += self.limit
+
+
+class PipeProcess:
+    """An executor process stand-in whose stdout is a real non-blocking pipe
+    the test writes to."""
+
+    def __init__(self):
+        self.read_end, self.write_end = os.pipe()
+        os.set_blocking(self.read_end, False)
+        self.stdout = types.SimpleNamespace(fileno=lambda: self.read_end, close=lambda: None)
+        self.stdin = mock.Mock()
+        self.killed = False
+
+    def poll(self):
+        return None
+
+    def kill(self):
+        self.killed = True
+
+    def wait(self):
+        return 0
+
+    def publish(self, data):
+        os.write(self.write_end, data)
+
+    def end(self):
+        """The executor exits: its stdout ends."""
+        os.close(self.write_end)
+        self.write_end = None
+
+    def close(self):
+        for fd in (self.read_end, self.write_end):
+            if fd is not None:
+                os.close(fd)
+
+
+class CountingOs:
+    """The os module of the runner, counting its reads."""
+
+    def __init__(self):
+        self.reads = 0
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def read(self, fd, n):
+        self.reads += 1
+        return os.read(fd, n)
+
+
+class StepQueue:
+    """The queue of a reader thread: each blocking get runs the next step of
+    the test first, then returns a queued line or, when none is there, lets
+    its timeout pass on the clock."""
+
+    def __init__(self, clock, lines=()):
+        self.clock = clock
+        self.queue = queue.Queue()
+        for line in lines:
+            self.queue.put(line)
+
+    def put(self, line):
+        self.queue.put(line)
+
+    def get(self, timeout):
+        self.clock.step()
+        try:
+            return self.queue.get_nowait()
+        except queue.Empty:
+            self.clock.now += timeout
+            raise
+
+    def get_nowait(self):
+        return self.queue.get_nowait()
+
+
+def stepped_executor(test, limit, thread):
+    """An executor of a runner under a SteppedClock whose process is a stand-in:
+    a PipeProcess, or with thread a mock process and a StepQueue. A request
+    that needs a new process gets the next one. Returns (runner, clock,
+    executor, processes)."""
+    runner = load_runner(limit_sec=limit)
+    clock = SteppedClock(limit)
+    runner.time = clock
+    executor = runner.Executor()
+    procs = []
+
+    def start():
+        executor.pending = []
+        if thread:
+            proc = mock.Mock()
+            proc.poll.return_value = None
+            executor.lines = StepQueue(clock)
+        else:
+            proc = PipeProcess()
+            test.addCleanup(proc.close)
+            executor.lines = None
+        procs.append(proc)
+        executor.proc = proc
+
+    executor._start = start
+    start()
+    return runner, clock, executor, procs
+
+
 class RequestReaderThreadTest(unittest.TestCase):
+    def test_a_403_through_the_reader_thread_keeps_its_head(self):
+        # Row 7: head and result of a 403 through the queue of a reader
+        # thread (the Windows branch), at the deadline and before it.
+        cases = [
+            # (name, lines queued before the request, steps, the answer)
+            ("head and result before the deadline", [HEAD_403, result_403(SIGN.decode("latin-1"))], [], SIGN_403),
+            ("head and result queued at the deadline", [HEAD_403, result_403(SIGN.decode("latin-1"))],
+             ["deadline"], SIGN_403),
+            ("only the head queued at the deadline", [HEAD_403], ["deadline"], NO_BODY_403),
+            ("the head, then the end of the executor", [HEAD_403, None], [], NO_BODY_403),
+            ("the head, then a garbled result", [HEAD_403, b"[]\n"], [], NO_BODY_403),
+            ("the head, then another status", [HEAD_403, OK_200], [], NO_BODY_403),
+            ("an empty queue at the deadline", [], [], REQUEST_LIMIT),
+        ]
+        for name, lines, steps, expected in cases:
+            with self.subTest(case=name):
+                runner, clock, executor, procs = stepped_executor(self, 1, thread=True)
+                for line in lines:
+                    executor.lines.put(line)
+                clock.steps = [clock.past_deadline for _ in steps]
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), expected)
+                kept = expected == SIGN_403
+                self.assertEqual(executor.proc is procs[0], kept)
+                self.assertEqual(procs[0].kill.called, not kept)
+
+    def test_a_line_queued_after_the_deadline_does_not_reach_the_next_request(self):
+        for name, lines in (("nothing queued at the deadline", []), ("an interrupted 403", [HEAD_403])):
+            with self.subTest(case=name):
+                runner, clock, executor, procs = stepped_executor(self, 1, thread=True)
+                first_queue = executor.lines
+                for line in lines:
+                    first_queue.put(line)
+                clock.steps = [clock.past_deadline]
+                first = executor.request("http://127.0.0.1/poll", "skm_test")
+                self.assertEqual(first, NO_BODY_403 if lines else REQUEST_LIMIT)
+                first_queue.put(HEAD_403 if not lines else result_403("late"))
+                clock.steps = [lambda: executor.lines.put(OK_200)]
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"),
+                                 {"status": 200, "body": "{}"})
+                self.assertEqual(len(procs), 2)
+
     def test_an_answer_from_the_reader_thread_must_arrive_before_the_deadline(self):
         for elapsed, expected in ((0.5, {"status": 200, "body": "{}"}),
                                   (1.0, {"status": 0, "error": "request_limit"})):
@@ -868,6 +1307,70 @@ class RequestLimitTest(unittest.TestCase):
         finally:
             ex.stop()
             srv.stop()
+
+    def test_a_403_through_the_pipe_keeps_its_head(self):
+        # Row 6: head and result of a 403 through the non-blocking pipe, at
+        # the deadline and before it; the clock and the publications move in
+        # separate steps.
+        sign = SIGN.decode("latin-1")
+        whole = HEAD_403 + result_403(sign)
+        cases = [
+            # (name, bytes written before the request, steps, the answer, reads)
+            ("head and result in one read", whole, [], SIGN_403, 1),
+            ("a result split across reads", whole[:-9], ["rest"], SIGN_403, None),
+            ("head and result written but not read before the deadline", b"", ["deadline+whole"], SIGN_403, None),
+            ("the head written but not read before the deadline", b"", ["deadline+head"], NO_BODY_403, None),
+            ("the result does not come by the deadline", HEAD_403, ["deadline"], NO_BODY_403, None),
+            ("the head, then a garbled result", HEAD_403 + b"not json\n", [], NO_BODY_403, None),
+            ("the head, then a result with a body not a string",
+             HEAD_403 + b'{"status": 403, "retryAfter": "7", "body": 5}\n', [], NO_BODY_403, None),
+            ("the head, then another status", HEAD_403 + OK_200, [], NO_BODY_403, None),
+            ("the head, then the end of the executor", HEAD_403, ["end"], NO_BODY_403, None),
+            ("nothing at the deadline", b"", ["deadline"], REQUEST_LIMIT, None),
+        ]
+        for name, before, steps, expected, reads in cases:
+            with self.subTest(case=name):
+                runner, clock, executor, procs = stepped_executor(self, 1, thread=False)
+                counting = CountingOs()
+                runner.os = counting
+                proc = procs[0]
+                if before:
+                    proc.publish(before)
+                actions = {
+                    "rest": lambda: proc.publish(whole[-9:]),
+                    "deadline": clock.past_deadline,
+                    "deadline+whole": lambda: (proc.publish(whole), clock.past_deadline()),
+                    "deadline+head": lambda: (proc.publish(HEAD_403), clock.past_deadline()),
+                    "end": proc.end,
+                }
+                clock.steps = [actions[s] for s in steps]
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), expected)
+                kept = expected == SIGN_403
+                self.assertEqual(executor.proc is proc, kept)
+                self.assertEqual(proc.killed, not kept)
+                if reads is not None:
+                    self.assertEqual(counting.reads, reads)
+
+    def test_a_line_written_after_the_deadline_does_not_reach_the_next_request(self):
+        cases = [
+            # (name, bytes written before the request, the first answer, written after it)
+            ("nothing at the deadline", b"", REQUEST_LIMIT, HEAD_403),
+            ("a 403 whose result does not come", HEAD_403, NO_BODY_403, result_403("late")),
+            ("a 403 cut inside its result", HEAD_403 + result_403("cut")[:-12], NO_BODY_403, result_403("cut")[-12:]),
+        ]
+        for name, before, first, late in cases:
+            with self.subTest(case=name):
+                runner, clock, executor, procs = stepped_executor(self, 1, thread=False)
+                if before:
+                    procs[0].publish(before)
+                clock.steps = [clock.past_deadline]
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), first)
+                self.assertEqual(executor.pending, [])
+                procs[0].publish(late)
+                clock.steps = [lambda: procs[-1].publish(OK_200)]
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"),
+                                 {"status": 200, "body": "{}"})
+                self.assertEqual(len(procs), 2)
 
     def _silent_server(self, answer_401_after=None):
         """A TCP server that accepts and never answers (until answer_401_after
