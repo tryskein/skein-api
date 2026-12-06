@@ -555,12 +555,13 @@ def poll_once(executor, base, token, cursor, exclude_session="", limit=None):
     Exclusion of a client-mode monitor, read again for this poll (US-13);
     limit is the page size a client-mode poll asks for.
 
-    Returns (status, payload, retry_after, access_stop): status is the HTTP
-    status (0 for a network failure, a timeout or a request past its limit),
-    kept for diagnostics only; payload is the decoded JSON value of a 2xx
-    body, or None when it did not parse; retry_after is the raw Retry-After
-    header of an HTTP error, or None; access_stop is the decision of
-    poll_access_stop — the reason of a lost access, or None.
+    Returns (status, payload, retry_after, access_stop): status is the
+    original HTTP status (0 for a network failure, a timeout or a request
+    past its limit), for diagnostics and for the outcomes other than a lost
+    access; payload is the decoded JSON value of a 2xx body, or None when it
+    did not parse; retry_after is the raw Retry-After header of an HTTP
+    error, or None; access_stop is the only result of the classification of
+    a lost access (poll_access_stop): its reason, or None.
     """
     answer = executor.request(build_url(base, cursor, exclusion_value(exclude_session), limit), token)
     status = answer.get("status")
