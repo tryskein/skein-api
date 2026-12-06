@@ -55,6 +55,17 @@ DEFAULT_TOKEN_IDLE_SEC = 6 * 3600
 ROOT = "zz-77"
 EMPTY = {"notifications": [], "cursor": {"ts": "2026-01-01T00:00:00Z", "id": 0}}
 
+# The body of the 403 by which Skein says that the owner lost visibility of
+# the monitored project (the visibility-lost sign). A 403 from anything
+# between the runner and Skein carries another body and does not stop.
+SKEIN_403_BODY = '{"error":"visibility_lost"}'
+
+
+def skein_403(retry_after=None):
+    """The request executor's answer to a poll Skein refused with its 403:
+    the status with the visibility-lost body."""
+    return {"status": 403, "retryAfter": retry_after, "body": SKEIN_403_BODY}
+
 # Whether the tests run under mutmut. `mutmut run` (3.8.1) puts the variable
 # MUTANT_UNDER_TEST into its own environment before it collects any test
 # (`_run` calls `set_mutant_under_test("mutant_generation")` first, and

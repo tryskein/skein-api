@@ -65,6 +65,9 @@ class _Handler(BaseHTTPRequestHandler):
                 body = {"error": "rejected"}
                 if status == 400:
                     body = {"error": "invalid_cursor"}
+                elif status == 403:
+                    # Skein's 403: the visibility-lost sign.
+                    body = json.loads(harness.SKEIN_403_BODY)
             elif "since_id" not in qs:
                 # Live-start: no backlog, the cursor anchored at the newest event.
                 body = {"notifications": [], "cursor": srv.cursor_at(srv.newest())}

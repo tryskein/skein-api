@@ -861,7 +861,7 @@ class PollRequestTest(unittest.TestCase):
                 executor = types.SimpleNamespace(request=request)
                 result = self.runner.poll_once(executor, "https://example.test/inboxX///", "test-token", saved,
                                                exclusion, page_size)
-                self.assertEqual(result, (200, {}, None))
+                self.assertEqual(result, (200, {}, None, None))
                 ((url, token),) = requests
                 self.assertEqual(token, "test-token")
                 parts = urlparse(url)
@@ -884,14 +884,14 @@ class PollRequestTest(unittest.TestCase):
 
     def test_poll_returns_decoded_success_only_and_preserves_error_retry_after(self):
         cases = [
-            ({}, (0, None, None)),
-            ({"status": "200", "body": "{}"}, (0, None, None)),
-            ({"status": 200, "body": '[{"id": 7}]', "retryAfter": "9"}, (200, [{"id": 7}], None)),
-            ({"status": 204, "body": ""}, (204, None, None)),
-            ({"status": 299, "body": "not JSON"}, (299, None, None)),
-            ({"status": 199, "body": "{}"}, (199, None, None)),
-            ({"status": 300, "body": "{}"}, (300, None, None)),
-            ({"status": 429, "body": "{}", "retryAfter": " 8 "}, (429, None, " 8 ")),
+            ({}, (0, None, None, None)),
+            ({"status": "200", "body": "{}"}, (0, None, None, None)),
+            ({"status": 200, "body": '[{"id": 7}]', "retryAfter": "9"}, (200, [{"id": 7}], None, None)),
+            ({"status": 204, "body": ""}, (204, None, None, None)),
+            ({"status": 299, "body": "not JSON"}, (299, None, None, None)),
+            ({"status": 199, "body": "{}"}, (199, None, None, None)),
+            ({"status": 300, "body": "{}"}, (300, None, None, None)),
+            ({"status": 429, "body": "{}", "retryAfter": " 8 "}, (429, None, " 8 ", None)),
         ]
         for answer, expected in cases:
             with self.subTest(answer=answer):

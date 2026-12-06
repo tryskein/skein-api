@@ -79,7 +79,9 @@ class Out(object):
 
 
 class FakeExecutor(object):
-    """Answers each poll with the next page and records its request."""
+    """Answers each poll with the next page and records its request. A status
+    is answered without a body, except 403: that is Skein's, with the
+    visibility-lost sign."""
 
     def __init__(self, answers, strict=False):
         self.answers = list(answers)
@@ -97,6 +99,8 @@ class FakeExecutor(object):
         answer = self.answers.pop(0)
         if isinstance(answer, dict):
             return {"status": 200, "body": json.dumps(answer)}
+        if answer == 403:
+            return harness.skein_403()
         return {"status": answer}
 
     def stop(self):
@@ -428,7 +432,8 @@ class StateUnavailableTest(unittest.TestCase):
                 save = mock.Mock(side_effect=OSError("state unavailable"))
                 output = mock.Mock()
                 report_lost = mock.Mock()
-                poll = mock.Mock(side_effect=[(status, None, None), AssertionError("polled after access was lost")])
+                poll = mock.Mock(side_effect=[(status, None, None, reason),
+                                              AssertionError("polled after access was lost")])
                 with mock.patch.object(RUNNER, "poll_once", poll), mock.patch.object(RUNNER.time, "sleep"):
                     with self.assertRaises(RUNNER.Stop) as stopped:
                         RUNNER._save_or_hold(save, "token-file", (), output, None, "https://poll.test",
@@ -599,7 +604,8 @@ class BoundaryAfterThePaceTest(unittest.TestCase):
                 box = Box(self)
                 out = Out()
                 executor = FakeExecutor([])
-                executor.request = mock.Mock(side_effect=[{"status": status}, AssertionError("polled after access loss")])
+                refusal = harness.skein_403() if status == 403 else {"status": status}
+                executor.request = mock.Mock(side_effect=[refusal, AssertionError("polled after access loss")])
                 stop, code = box.cycle(executor, box.output(None, "stream", out=out), "stream")
                 self.assertEqual((stop.status, stop.reason, code), (status, reason, 0))
                 self.assertEqual(executor.request.call_count, 1)

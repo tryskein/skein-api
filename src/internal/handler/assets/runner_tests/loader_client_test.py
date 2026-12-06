@@ -514,7 +514,9 @@ def fixture_registry(limits):
 
 
 class Pages(object):
-    """The poll route: the answers in turn, then empty pages."""
+    """The poll route: the answers in turn, then empty pages. A status is
+    answered without a body, except 403: that is Skein's, with the
+    visibility-lost sign."""
 
     def __init__(self, answers):
         self.answers = list(answers)
@@ -523,7 +525,9 @@ class Pages(object):
     def __call__(self, handler):
         with self.lock:
             answer = self.answers.pop(0) if self.answers else harness.EMPTY
-        if isinstance(answer, int):
+        if answer == 403:
+            handler.send_body(403, harness.SKEIN_403_BODY.encode("ascii"))
+        elif isinstance(answer, int):
             handler.send_body(answer, b"")
         else:
             handler.send_body(200, json.dumps(answer).encode())

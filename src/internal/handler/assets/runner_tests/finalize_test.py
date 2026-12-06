@@ -11,6 +11,7 @@ Run on its own: python3 internal/handler/assets/runner_tests/finalize_test.py
 Standard library of Python 3.6 only.
 """
 
+import json
 import os
 import sys
 import time
@@ -29,12 +30,18 @@ GONE_TABLE = TABLE + [{"match": {"exitCode": 6}, "outcome": "addressee-gone"}]
 
 def server_answering(test, statuses, page=None):
     """A poll server answering the given statuses in turn (the last one
-    repeats); a 200 carries page."""
+    repeats); a 200 carries page, a 403 is Skein's, with the visibility-lost
+    sign."""
     answers = list(statuses)
 
     def respond(h, qs):
         status = answers.pop(0) if len(answers) > 1 else answers[0]
-        h.send_json(status, page if status == 200 else {})
+        if status == 200:
+            h.send_json(status, page)
+        elif status == 403:
+            h.send_json(status, json.loads(harness.SKEIN_403_BODY))
+        else:
+            h.send_json(status, {})
     server = harness.ScriptedServer(respond)
     test.addCleanup(server.stop)
     return server
@@ -837,7 +844,7 @@ class BoundaryPollTest(unittest.TestCase):
         for retry_after, wait in ((None, 2), ("1", 2), ("5", 5)):
             with self.subTest(retry_after=retry_after):
                 clock = self.world.clock
-                executor = _Answers(clock, [(429, ""), (403, "")], retry_after=retry_after)
+                executor = _Answers(clock, [(429, ""), (403, harness.SKEIN_403_BODY)], retry_after=retry_after)
                 cancel = self.r.PollCancel(executor, "http://x", TOKEN, "", clock, interval=2)
                 clock.t += 2
                 self.assertIsNone(cancel.check())
