@@ -504,26 +504,74 @@ def _read_lines(stream, lines):
     lines.put(None)
 
 
+class _Pairs(list):
+    """A JSON object of an error body as the list of its (name, value) pairs,
+    in order, repeats kept: the top level of a body is told from an array
+    by this type."""
+
+
+def _reject_constant(name):
+    raise ValueError("not JSON: %s" % name)
+
+
+def _is_visibility_lost_body(body):
+    """Whether the body of a 403 is the visibility-lost sign: the whole body,
+    at most ERROR_BODY_LIMIT bytes, strict UTF-8, a JSON object whose top
+    level has exactly one "error" member and its value the string
+    "visibility_lost"; other members do not matter. Numbers are not
+    converted and NaN, Infinity and -Infinity are not JSON. Any failure to
+    decode (a too deep document included) is no sign; the body is never
+    printed."""
+    if not isinstance(body, str):
+        return False
+    try:
+        raw = body.encode("latin-1")
+        if len(raw) > ERROR_BODY_LIMIT:
+            return False
+        document = json.loads(raw.decode("utf-8"), object_pairs_hook=_Pairs,
+                              parse_constant=_reject_constant, parse_int=str, parse_float=str)
+    except Exception:
+        return False
+    if not isinstance(document, _Pairs):
+        return False
+    errors = [value for name, value in document if name == "error"]
+    return len(errors) == 1 and isinstance(errors[0], str) and errors[0] == "visibility_lost"
+
+
+def poll_access_stop(status, body):
+    """The decision on a poll answer that is not a success: "token_expired"
+    for a 401 whatever its body (the body is not classified), "visibility_lost"
+    for a 403 with the visibility-lost sign, None for any other answer (a
+    transient failure, a 403 without the sign included)."""
+    if status == 401:
+        return "token_expired"
+    if status == 403 and _is_visibility_lost_body(body):
+        return "visibility_lost"
+    return None
+
+
 def poll_once(executor, base, token, cursor, exclude_session="", limit=None):
     """Issue one poll. exclude_session is the mint's session id or the
     Exclusion of a client-mode monitor, read again for this poll (US-13);
     limit is the page size a client-mode poll asks for.
 
-    Returns (status, payload, retry_after): status is the HTTP status (0 for a
-    network failure, a timeout or a request past its limit); payload is the
-    decoded JSON value of a 2xx body, or None when it did not parse;
-    retry_after is the raw Retry-After header of an HTTP error, or None.
+    Returns (status, payload, retry_after, access_stop): status is the HTTP
+    status (0 for a network failure, a timeout or a request past its limit),
+    kept for diagnostics only; payload is the decoded JSON value of a 2xx
+    body, or None when it did not parse; retry_after is the raw Retry-After
+    header of an HTTP error, or None; access_stop is the decision of
+    poll_access_stop — the reason of a lost access, or None.
     """
     answer = executor.request(build_url(base, cursor, exclusion_value(exclude_session), limit), token)
     status = answer.get("status")
     if not isinstance(status, int):
-        return 0, None, None
+        return 0, None, None, None
     if 200 <= status < 300:
         try:
-            return status, json.loads(answer.get("body") or ""), None
+            return status, json.loads(answer.get("body") or ""), None, None
         except ValueError:
-            return status, None, None
-    return status, None, answer.get("retryAfter")
+            return status, None, None, None
+    return status, None, answer.get("retryAfter"), poll_access_stop(status, answer.get("body"))
 
 
 def retry_after_seconds(header, fallback):
@@ -627,8 +675,8 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
             # A journal-only monitor appends the user's deferred tails
             # periodically too (a detached one does it with its pages).
             sink.maybe_tails()
-        status, payload, retry_after = poll_once(executor, base, token, cursor, exclude_session,
-                                                 POLL_PAGE_LIMIT if root is not None else None)
+        status, payload, retry_after, _ = poll_once(executor, base, token, cursor, exclude_session,
+                                                    POLL_PAGE_LIMIT if root is not None else None)
 
         if status == 200 and poll_page_ok(payload):
             if root is not None and rest is None:

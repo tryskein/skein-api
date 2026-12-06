@@ -479,7 +479,7 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
     def access_check():
         if output.pacer.clock() - fresh[0] <= 2 * POLL_INTERVAL_SEC:
             return True
-        status, payload, _ = poll_once(executor, base, token, cursor, exclude_session)
+        status, payload, _, _ = poll_once(executor, base, token, cursor, exclude_session)
         if status == 200 and poll_page_ok(payload):
             fresh[0] = output.pacer.clock()
             return True
@@ -527,7 +527,8 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
     while True:
         if tails is not None:
             tails.maybe()
-        status, payload, retry_after = poll_once(executor, base, token, cursor, exclude_session, POLL_PAGE_LIMIT)
+        status, payload, retry_after, _ = poll_once(executor, base, token, cursor, exclude_session,
+                                                    POLL_PAGE_LIMIT)
         if status == 200 and poll_page_ok(payload):
             if series_degraded:
                 output.lifecycle({"event": "recovered", "issue": issue,
@@ -698,7 +699,7 @@ def _save_or_hold(save, token_file, args, output, executor, base, token, cursor,
                               "and retries on its own, so do not restart it. If this does not clear, check "
                               "that the directory of the token file can be written." % issue})
             time.sleep(jitter(float(POLL_INTERVAL_SEC)))
-            status, _, _ = poll_once(executor, base, token, cursor, exclude_session)
+            status, _, _, _ = poll_once(executor, base, token, cursor, exclude_session)
             if status in (401, 403):
                 reason = "token_expired" if status == 401 else "visibility_lost"
                 if on_access_lost is not None:

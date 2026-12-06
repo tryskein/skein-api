@@ -86,8 +86,8 @@ class PollCancel(object):
         now = self.clock.now()
         if (self.stop is None and now - self.last_ok >= self.interval
                 and (self.next_poll is None or now >= self.next_poll)):
-            status, payload, retry_after = poll_once(self.executor, self.base, self.token, self.cursor,
-                                                     self.exclude_session)
+            status, payload, retry_after, _ = poll_once(self.executor, self.base, self.token, self.cursor,
+                                                        self.exclude_session)
             if status == 200 and poll_page_ok(payload):
                 # The events of this answer are not queued: the page being
                 # delivered holds them, the cursor does not move.
