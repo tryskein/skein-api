@@ -2591,12 +2591,17 @@ class EdgeBodyTest(unittest.TestCase):
         self.assert_no_marker(runner)
 
     def test_bodies_that_are_not_the_sign(self):
-        # Row 35: each body carries the whole sign and the marker.
+        # Row 35: each body carries the whole sign and the marker. The
+        # first two are a valid document with the sign, the marker in
+        # another member: whole and within the limit, it would be the sign.
         marker = EDGE_MARKER.encode("ascii")
-        over = SIGN + b" " * BODY_LIMIT + marker
+        document = SIGN[:-1] + b',"m":"' + marker + b'"}'
+        self.assertEqual(json.loads(document.decode("ascii"))["error"], "visibility_lost")
+        over = document + b" " * (BODY_LIMIT + 1 - len(document))
+        self.assertEqual(len(over), BODY_LIMIT + 1)
         bodies = (
-            ("over the limit", http_answer(403, over)),
-            ("cut after the sign", http_answer(403, SIGN + marker, length=len(SIGN) + len(marker) + 100)),
+            ("a valid document over the limit", http_answer(403, over)),
+            ("a valid document cut short", http_answer(403, document, length=len(document) + 100)),
             ("not UTF-8", http_answer(403, SIGN[:-1] + b',"m":"\xff' + marker + b'"}')),
             ("NaN beside the sign", http_answer(403, SIGN[:-1] + b',"n":NaN,"m":"' + marker + b'"}')),
         )
