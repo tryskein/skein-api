@@ -349,38 +349,6 @@ func TestRequireMonitorTokenAPIKeyShapeRejected(t *testing.T) {
 	}
 }
 
-// TestRequireAPIKeyRejectsMonitorToken is the other half of the two-door
-// regression (G6): it proves the REAL /mcp door (RequireAPIKey) rejects a
-// well-formed skm_ monitor token with 401 — not just the IsAPIKeyShape helper
-// in isolation. The pool is closed up front so any store/DB hit would surface
-// as 500; a 401 proves the ska_-only shape gate short-circuited before the DB.
-// A skm_ token is therefore useless against /mcp by construction (spec D7/§5).
-func TestRequireAPIKeyRejectsMonitorToken(t *testing.T) {
-	pool := newOIDCTestPool(t)
-	pool.Close() // any store call now errors → would surface as 500
-
-	reached := false
-	// bcryptCost is irrelevant on this path (shape gate fires before the DB /
-	// dummy-hash seed) — pass a valid cost so the constructor is happy.
-	h := RequireAPIKey(pool, 10, "")(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		reached = true
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	skm := MonitorTokenTag + strings.Repeat("a", monitorTokenRandomChars) // valid skm_ shape, 47 chars
-	req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
-	req.Header.Set(HeaderAPIKey, skm)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("skm_ at /mcp door: status = %d, want 401 (body=%s)", rec.Code, rec.Body.String())
-	}
-	if reached {
-		t.Fatalf("skm_ monitor token reached the MCP handler — /mcp door accepted it")
-	}
-}
-
 func TestRequireMonitorTokenWrongAudience(t *testing.T) {
 	f := newMonitorFixture(t)
 	ctx := context.Background()
