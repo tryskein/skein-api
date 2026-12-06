@@ -107,7 +107,10 @@ type apiProcess struct {
 	err    error
 }
 
-func startAPIProcess(t *testing.T, bin, dbURL, port, mcpPort string) *apiProcess {
+// startAPIProcess starts bin on the internal port port and the MCP port
+// mcpPort, with the public API off; extraEnv comes last, so a variable in it
+// overrides the same one set here.
+func startAPIProcess(t *testing.T, bin, dbURL, port, mcpPort string, extraEnv ...string) *apiProcess {
 	t.Helper()
 	migrations, err := filepath.Abs(filepath.Join("..", "..", "migrations"))
 	if err != nil {
@@ -128,6 +131,7 @@ func startAPIProcess(t *testing.T, bin, dbURL, port, mcpPort string) *apiProcess
 		"SKEIN_INITIAL_ADMIN_EMAIL=" + processAdminEmail,
 		"SKEIN_INITIAL_ADMIN_PASSWORD=process-test-password",
 	}
+	p.cmd.Env = append(p.cmd.Env, extraEnv...)
 	p.cmd.Stdout, p.cmd.Stderr = p.out, p.out
 	if err := p.cmd.Start(); err != nil {
 		t.Fatalf("start skein-api: %v", err)
@@ -193,18 +197,21 @@ func mcpHeaders(key, session string) func(http.Header) {
 // the internal port. With that port taken the process exits non-zero with
 // the Error of the bind. With the same port free, /healthz and /ready of the
 // internal port succeed, the MCP port is the listener's (/mcp without a key
-// is 401, /healthz there is 404) and the internal port serves no /mcp; then
+// is 401, /healthz there is 404), the internal port serves no /mcp and the
+// public and operator API ports, enabled in this case, answer HTTP; then
 // SIGTERM with an open GET stream ends the stream cleanly and quickly and the
 // process exits 0. The order "no early readiness" is proven by
 // TestStartServers_OrderAndOutcome, not here.
 func TestMCPListenerProcess_PortTakenOrServed(t *testing.T) {
 	testsupport.NewTestPool(t) // skips without TEST_DATABASE_URL
 	bin := buildAPIBinary(t)
-	lns, ports := reservedPorts(t, 3)
+	lns, ports := reservedPorts(t, 5)
 	mcpLn, mcpPort := lns[0], ports[0]
 	takenCasePort, freeCasePort := ports[1], ports[2]
-	_ = lns[1].Close()
-	_ = lns[2].Close()
+	publicPort, operatorPort := ports[3], ports[4]
+	for _, ln := range lns[1:] {
+		_ = ln.Close()
+	}
 
 	t.Run("port taken", func(t *testing.T) {
 		dbURL, _ := isolatedDatabase(t)
@@ -238,7 +245,12 @@ func TestMCPListenerProcess_PortTakenOrServed(t *testing.T) {
 
 	t.Run("port free, then SIGTERM with an open stream", func(t *testing.T) {
 		dbURL, pool := isolatedDatabase(t)
-		p := startAPIProcess(t, bin, dbURL, freeCasePort, mcpPort)
+		p := startAPIProcess(t, bin, dbURL, freeCasePort, mcpPort,
+			"SKEIN_PUBLIC_API_ENABLED=true",
+			"SKEIN_PUBLIC_API_PORT="+publicPort,
+			"SKEIN_OPERATOR_API_ENABLED=true",
+			"SKEIN_OPERATOR_API_PORT="+operatorPort,
+			"SKEIN_OPERATOR_API_KEY=process-test-operator-key")
 		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 		defer cancel()
 		for request(http.MethodGet, freeCasePort, "/healthz", nil, nil) != http.StatusOK ||
@@ -265,6 +277,13 @@ func TestMCPListenerProcess_PortTakenOrServed(t *testing.T) {
 		}
 		if got := request(http.MethodPost, freeCasePort, "/mcp", initialize, noKey); got != http.StatusNotFound {
 			t.Errorf("POST /mcp on the internal port %s = %d, want 404", freeCasePort, got)
+		}
+		// The servers started beside the listener: each of their ports
+		// answers HTTP once the internal port is ready.
+		for _, srv := range []struct{ name, port string }{{"public API", publicPort}, {"operator API", operatorPort}} {
+			if got := request(http.MethodGet, srv.port, "/", nil, nil); got == 0 {
+				t.Errorf("the %s port %s does not answer HTTP; output:\n%s", srv.name, srv.port, p.out.take())
+			}
 		}
 
 		var admin uuid.UUID

@@ -118,6 +118,21 @@ func (s recordingServe) Serve(l net.Listener) error {
 	}
 }
 
+// listenerServe is a Serve stub that hands its listener to the channel and
+// accepts until it closes.
+type listenerServe chan<- net.Listener
+
+func (s listenerServe) Serve(l net.Listener) error {
+	s <- l
+	for {
+		c, err := l.Accept()
+		if err != nil {
+			return err
+		}
+		_ = c.Close()
+	}
+}
+
 // startRig is the start seam of a build with the MCP listener, the internal
 // port, the operator API and the public API: an injected bind per port,
 // pipe listeners, recording Serve stubs.
@@ -161,10 +176,11 @@ func (r *startRig) closeAll() {
 
 // TestStartServers_OrderAndOutcome — matrix row 49 (SC-009, INV-7, P-7), in
 // a synctest bubble over the start seam: the start and wait functions main()
-// calls, six cases.
+// calls, eight cases.
 func TestStartServers_OrderAndOutcome(t *testing.T) {
 	t.Run("order", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
+			logs := captureLogs(t)
 			r := &startRig{log: &startLog{}, mcpGate: make(chan struct{})}
 			done := make(chan error, 1)
 			go func() { _, err := r.start(); done <- err }()
@@ -186,6 +202,13 @@ func TestStartServers_OrderAndOutcome(t *testing.T) {
 			if !slices.Contains(got, "serve:mcp") {
 				t.Errorf("after the MCP bind: %v lacks the Serve of the MCP listener", got)
 			}
+			// Each server is named in its listening line; the internal port,
+			// which has no name, as "HTTP server".
+			for _, label := range []string{"MCP listener", "HTTP server", "operator API", "public API"} {
+				if want := `msg="` + label + ` listening"`; !strings.Contains(logs(), want) {
+					t.Errorf("no line %s in the log:\n%s", want, logs())
+				}
+			}
 			r.closeAll()
 		})
 	})
@@ -198,6 +221,9 @@ func TestStartServers_OrderAndOutcome(t *testing.T) {
 			if !errors.Is(err, bindErr) {
 				t.Errorf("startServers = %v, want the MCP bind error", err)
 			}
+			if want := "MCP listener: listen :mcp: address already in use"; err == nil || err.Error() != want {
+				t.Errorf("startServers error = %v, want %q", err, want)
+			}
 			synctest.Wait()
 			if r.log.has("serve:") {
 				t.Errorf("a Serve ran after the MCP bind failed: %v", r.log.get())
@@ -206,7 +232,8 @@ func TestStartServers_OrderAndOutcome(t *testing.T) {
 		})
 	})
 
-	for _, port := range []string{"internal", "operator", "public"} {
+	// The error names the server; the internal port's keeps the bare text.
+	for port, prefix := range map[string]string{"internal": "", "operator": "operator API: ", "public": "public API: "} {
 		t.Run("bind error of the "+port+" port", func(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				bindErr := errors.New(port + ": address already in use")
@@ -214,6 +241,9 @@ func TestStartServers_OrderAndOutcome(t *testing.T) {
 				_, err := r.start()
 				if !errors.Is(err, bindErr) {
 					t.Errorf("startServers = %v, want the %s bind error", err, port)
+				}
+				if want := prefix + "listen :" + port + ": " + bindErr.Error(); err == nil || err.Error() != want {
+					t.Errorf("startServers error = %v, want %q", err, want)
 				}
 				synctest.Wait()
 				if r.log.has("serve:") {
@@ -265,6 +295,39 @@ func TestStartServers_OrderAndOutcome(t *testing.T) {
 			}
 			r.closeAll()
 		})
+	})
+
+	t.Run("Serve ended by a shutdown is no error", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			r := &startRig{log: &startLog{}, serveErr: map[string]error{
+				"mcp": http.ErrServerClosed, "internal": http.ErrServerClosed,
+				"operator": http.ErrServerClosed, "public": http.ErrServerClosed,
+			}}
+			errs, err := r.start()
+			if err != nil {
+				t.Fatalf("startServers: %v", err)
+			}
+			synctest.Wait()
+			select {
+			case err := <-errs:
+				t.Errorf("the error channel got %v after every Serve returned http.ErrServerClosed, want nothing", err)
+			default:
+			}
+			r.closeAll()
+		})
+	})
+
+	t.Run("a server without a bind takes a TCP port", func(t *testing.T) {
+		served := make(chan net.Listener, 1)
+		_, err := startServers(nil, servedServer{name: "public API", addr: "127.0.0.1:0", srv: listenerServe(served)})
+		if err != nil {
+			t.Fatalf("startServers: %v", err)
+		}
+		ln := <-served
+		defer func() { _ = ln.Close() }()
+		if network := ln.Addr().Network(); network != "tcp" {
+			t.Errorf("the listener's network = %q, want tcp", network)
+		}
 	})
 
 	t.Run("Serve error of the MCP listener after its bind", func(t *testing.T) {

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync"
 	"testing"
 	"testing/synctest"
@@ -116,6 +117,7 @@ func TestStopServers_OrderAndBudget(t *testing.T) {
 
 	t.Run("internal Shutdown error: teardown still after the handlers", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {
+			logs := captureLogs(t)
 			gate := mcpentry.NewInflight()
 			admitted, returned := heldPost(gate, func(*http.Request) { time.Sleep(3 * time.Second) })
 			<-admitted
@@ -125,6 +127,9 @@ func TestStopServers_OrderAndBudget(t *testing.T) {
 				&mcpListenerStop{srv: &seamStopper{shutdown: func(context.Context) error { return nil }}, gate: gate}, td.run)
 			if res != shutdownInternalError {
 				t.Errorf("result = %v, want shutdownInternalError", res)
+			}
+			if want := `level=ERROR msg="HTTP server shutdown error" error="internal shutdown failed"`; !strings.Contains(logs(), want) {
+				t.Errorf("no line %s in the log:\n%s", want, logs())
 			}
 			postAt := <-returned
 			at, ran := td.get()
@@ -194,6 +199,38 @@ func TestStopServers_OrderAndBudget(t *testing.T) {
 			}
 			close(release)
 			<-returned
+		})
+	})
+
+	t.Run("other servers: one window, waited for, errors logged", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			logs := captureLogs(t)
+			const slowTook = 3 * time.Second
+			start := time.Now()
+			slow := &seamStopper{shutdown: func(context.Context) error {
+				time.Sleep(slowTook)
+				return errors.New("public shutdown failed")
+			}}
+			quick := &seamStopper{shutdown: func(context.Context) error { return nil }}
+			var td teardownStamp
+			res := stopServers(&seamStopper{shutdown: func(context.Context) error { return nil }},
+				[]stoppedServer{{name: "operator API", srv: quick}, {name: "public API", srv: slow}}, nil, td.run)
+			if res != shutdownClean {
+				t.Errorf("result = %v, want shutdownClean (only the internal server's error counts)", res)
+			}
+			want := start.Add(wantShutdownBudget - wantHandlerGrace)
+			for name, s := range map[string]*seamStopper{"operator API": quick, "public API": slow} {
+				if got := s.gotDeadline(); !got.Equal(want) {
+					t.Errorf("%s Shutdown deadline %v after the start, want %v", name, got.Sub(start), want.Sub(start))
+				}
+			}
+			if at, ran := td.get(); !ran || at.Sub(start) < slowTook {
+				t.Errorf("teardown ran %v at %v after the start; want it after the public API's Shutdown returned, at %v",
+					ran, at.Sub(start), slowTook)
+			}
+			if want := `level=ERROR msg="public API shutdown error" error="public shutdown failed"`; !strings.Contains(logs(), want) {
+				t.Errorf("no line %s in the log:\n%s", want, logs())
+			}
 		})
 	})
 }

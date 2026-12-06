@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -187,4 +188,26 @@ func TestMCPListenerServer_GETStreamOutlivesThePublicWriteWindow(t *testing.T) {
 		}
 		served <- http.ErrServerClosed // for the cleanup's receive
 	})
+}
+
+// TestMCPListenerServer_StopClosesTheGateOfTheBuiltRouter — the listener as
+// main() assembles it from buildRouter: mcpListenerServer serves on the port
+// it is given, and its Stop closes the admission gate the built router
+// admits through, so the router answers 503 afterwards.
+func TestMCPListenerServer_StopClosesTheGateOfTheBuiltRouter(t *testing.T) {
+	routers := buildListenerRouters(t, lazyPool(t), "https://skein-mcp.test", nil)
+	srv := mcpListenerServer(routers, "5104")
+	if srv.HTTP.Addr != ":5104" {
+		t.Errorf("Addr = %q, want :5104", srv.HTTP.Addr)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if res := srv.Stop(ctx); res != mcpentry.Stopped {
+		t.Fatalf("Stop = %v, want Stopped", res)
+	}
+	rec := httptest.NewRecorder()
+	routers.mcp.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/mcp", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("POST /mcp after Stop = %d, want 503: Stop closed another gate than the router's", rec.Code)
+	}
 }
