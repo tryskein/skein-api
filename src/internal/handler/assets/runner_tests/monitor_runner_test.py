@@ -2148,11 +2148,13 @@ class LoaderStopTest(StopLineAssertions, unittest.TestCase):
 
     def test_a_403_whose_body_is_held_stops_on_its_headers(self):
         # US-4, D-6: the loader decides a 403 on its headers. The body is held
-        # until the test has read the stop line from the loader's stdout; the
-        # request timeout is past the guard, so only the headers can end it.
+        # until the loader has printed its stop line and exited; the request
+        # timeout is past the guard, so only the headers can end it.
         loader = served_loader()
         self.assertEqual(loader.count(LOADER_FETCH_TIMEOUT), 1)
         loader = loader.replace(LOADER_FETCH_TIMEOUT, LOADER_FETCH_TIMEOUT_PAST_GUARD)
+        headers_sent = threading.Event()
+        body_sent = threading.Event()
         release = threading.Event()
         self.addCleanup(release.set)
         body = SKEIN_403_BODY.encode()
@@ -2163,14 +2165,16 @@ class LoaderStopTest(StopLineAssertions, unittest.TestCase):
             h.send_header("Content-Length", str(len(body)))
             h.end_headers()
             h.wfile.flush()
+            headers_sent.set()
             # Held past the guard: a loader that waits for the body cannot
-            # print its line before the test fails.
+            # print its line or exit before the test fails.
             release.wait(LOADER_GUARD_SEC * 2)
             try:
                 h.wfile.write(body)
                 h.wfile.flush()
             except OSError:
                 pass
+            body_sent.set()
         srv = LoaderServer(held)
         self.addCleanup(srv.stop)
         tok = loader_token_dir()
@@ -2181,9 +2185,13 @@ class LoaderStopTest(StopLineAssertions, unittest.TestCase):
         run = StreamedRun([sys.executable, loader_path], loader_env(srv.url(), tok))
         self.addCleanup(run.kill)
         line = run.wait_line(lambda doc: "reason" in doc, LOADER_GUARD_SEC)
-        release.set()
-        rc, lines, err = run.finish(LOADER_GUARD_SEC)
+        # The line answers the 403 the server sent, not a failure to connect.
+        self.assertTrue(headers_sent.is_set(), "the stop line came before the 403 headers were sent")
         self.assertEqual((line["event"], line["reason"]), ("paused", "server_unreachable"))
+        # The loader exits and its streams end while the body is still held.
+        rc, lines, err = run.finish(LOADER_GUARD_SEC)
+        self.assertFalse(body_sent.is_set(), "the body was sent before the loader exited")
+        release.set()
         self.assert_single_stop_line(lines, "server_unreachable", "paused")
         self.assertEqual(rc, 1, err)
         self.assertEqual(dir_snapshot(tok), before)

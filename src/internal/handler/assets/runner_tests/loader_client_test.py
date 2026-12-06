@@ -406,21 +406,24 @@ DOWNLOAD_TIMEOUT = "LOADER_DOWNLOAD_TIMEOUT_SEC = 30"
 DOWNLOAD_TIMEOUT_PAST_GUARD = "LOADER_DOWNLOAD_TIMEOUT_SEC = %d" % (GUARD_SEC * 10)
 
 
-def held_403(release, body):
-    """A 403 whose headers go at once and whose body waits for release,
-    past the guard."""
+def held_403(release, body, headers_sent, body_sent):
+    """A 403 whose headers go at once (headers_sent is set after they are
+    flushed) and whose body waits for release, past the guard (body_sent is
+    set once it went)."""
     def answer(h):
         h.send_response(403)
         h.send_header("Content-Type", "application/json")
         h.send_header("Content-Length", str(len(body)))
         h.end_headers()
         h.wfile.flush()
+        headers_sent.set()
         release.wait(GUARD_SEC * 2)
         try:
             h.wfile.write(body)
             h.wfile.flush()
         except OSError:
             pass
+        body_sent.set()
     return answer
 
 
@@ -471,16 +474,19 @@ class ClientNetworkTest(unittest.TestCase):
 
     @harness.subprocess_runner
     def test_a_403_whose_body_is_held_stops_on_its_headers(self):
-        # US-4, D-6: the stop line comes before the body is released; the
-        # body is released only after the test read that line from stdout.
+        # US-4, D-6: the stop line comes, and the loader exits, while the body
+        # is still held; it is released only after that.
         loader = harness.served_loader()
         self.assertEqual(loader.count(DOWNLOAD_TIMEOUT), 1)
         patient = loader.replace(DOWNLOAD_TIMEOUT, DOWNLOAD_TIMEOUT_PAST_GUARD).encode("utf-8")
         for lock in ("free", "held by a live owner"):
             with self.subTest(lock=lock):
+                headers_sent = threading.Event()
+                body_sent = threading.Event()
                 release = threading.Event()
                 self.addCleanup(release.set)
-                srv = harness.LoaderServer(held_403(release, harness.SKEIN_403_BODY.encode("ascii")),
+                srv = harness.LoaderServer(held_403(release, harness.SKEIN_403_BODY.encode("ascii"),
+                                                    headers_sent, body_sent),
                                            loader=lambda h: h.send_body(200, patient))
                 self.addCleanup(srv.stop)
                 box = Box(self)
@@ -490,9 +496,13 @@ class ClientNetworkTest(unittest.TestCase):
                 before = box.everything()
                 run = box.stream(srv.url(), extra={"SKEIN_LOADER_SHA256": sha(patient)})
                 line = run.wait_line(lambda doc: "reason" in doc, GUARD_SEC)
-                release.set()
-                rc, lines, err = run.finish(GUARD_SEC)
+                # The line answers the 403 the server sent, not a failure to
+                # connect.
+                self.assertTrue(headers_sent.is_set(), "the stop line came before the 403 headers were sent")
                 self.assertEqual((line["event"], line["reason"]), ("paused", "server_unreachable"))
+                rc, lines, err = run.finish(GUARD_SEC)
+                self.assertFalse(body_sent.is_set(), "the body was sent before the loader exited")
+                release.set()
                 self.assertEqual((rc, len(lines)), (1, 1), err)
                 self.assertEqual(srv.script_hits, 1)
                 self.assertEqual(box.everything(), before)
