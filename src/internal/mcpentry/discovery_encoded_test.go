@@ -5,7 +5,10 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strings"
 	"testing"
+
+	"skein-api/internal/oauthmeta"
 )
 
 var resourceMetadataParam = regexp.MustCompile(`resource_metadata="([^"]+)"`)
@@ -56,4 +59,24 @@ func TestDiscovery_EncodedBasePathIsServedWhereTheChallengePoints(t *testing.T) 
 			}
 		})
 	}
+
+	// An encoded slash is routed raw, as chi routes it: the same path with a
+	// plain slash is another path, and so is any other path written with an
+	// encoding Go keeps raw. Both are 404, not the document.
+	t.Run("another encoding is another path", func(t *testing.T) {
+		const base = "https://edge.test/agent%2Fgw"
+		desc, err := oauthmeta.Describe(base, []string{"https://iden.test/realms/skein"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := NewRouter(stubDeps(t, base))
+		for _, path := range []string{strings.ReplaceAll(desc.WellKnownPath, "%2F", "/"), "/unknown%2Fpath"} {
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+			if rec.Code != http.StatusNotFound {
+				t.Errorf("GET %s next to the document %s = %d, want 404; body %s",
+					path, desc.WellKnownPath, rec.Code, rec.Body.String())
+			}
+		}
+	})
 }

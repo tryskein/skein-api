@@ -12,6 +12,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/go-chi/chi/v5/middleware"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
@@ -56,13 +57,19 @@ type tableRig struct {
 
 func newTableRig(t *testing.T) *tableRig {
 	t.Helper()
+	return newTableRigAt(t, tableBase)
+}
+
+// newTableRigAt is newTableRig for the public base URL base.
+func newTableRigAt(t *testing.T, base string) *tableRig {
+	t.Helper()
 	pool, err := pgxpool.New(context.Background(),
 		"postgres://mcpentry-test:mcpentry-test@127.0.0.1:1/mcpentry-test?sslmode=disable")
 	if err != nil {
 		t.Fatalf("pgxpool.New: %v", err)
 	}
 	pool.Close()
-	desc, err := oauthmeta.Describe(tableBase, []string{"https://iden.test/realms/skein"})
+	desc, err := oauthmeta.Describe(base, []string{"https://iden.test/realms/skein"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,18 +287,48 @@ func TestRouterTable_MethodOutsideChiPassesTheCommonLayer(t *testing.T) {
 		})
 	}
 	for _, path := range []string{PathMonitorLoader, PathMonitorScript, PathNotificationsPoll} {
-		if rec := s.serve(method, path, nil); rec.Code != http.StatusMethodNotAllowed {
+		rec := s.serve(method, path, nil)
+		if rec.Code != http.StatusMethodNotAllowed {
 			t.Errorf("%s %s = %d, want 405", method, path, rec.Code)
 		}
+		if allow := rec.Header().Get("Allow"); !strings.Contains(allow, http.MethodGet) {
+			t.Errorf("%s %s: Allow = %q, want GET in it", method, path, allow)
+		}
 	}
-	for _, path := range []string{oauthmeta.WellKnownRootPath, s.computedPath, "/unknown"} {
-		if rec := s.serve(method, path, nil); rec.Code != http.StatusNotFound {
-			t.Errorf("%s %s = %d, want 404", method, path, rec.Code)
+	// The computed document is matched outside chi and labelled with its own
+	// path; the root document and an unknown path are chi's, which found no
+	// route for this method: "unmatched".
+	for _, c := range []struct{ path, label string }{
+		{oauthmeta.WellKnownRootPath, "unmatched"},
+		{s.computedPath, s.computedPath},
+		{"/unknown", "unmatched"},
+	} {
+		notFound := `http_requests_total{entry="mcp",method="other",path="` + c.label + `",status="404"}`
+		before := scrapeSeries(t, notFound)
+		if rec := s.serve(method, c.path, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s = %d, want 404", method, c.path, rec.Code)
+		}
+		if got := scrapeSeries(t, notFound) - before; got != 1 {
+			t.Errorf("%s %s: %s moved by %v, want 1", method, c.path, notFound, got)
 		}
 	}
 	if n := s.received(); n != 0 {
 		t.Errorf("receivers or the token check were reached %d times", n)
 	}
+
+	// Without a base path the document lives at the root path only: it is
+	// chi's route, so this method on it is "unmatched" too.
+	t.Run("root document only", func(t *testing.T) {
+		root := newTableRigAt(t, "https://edge.test")
+		notFound := `http_requests_total{entry="mcp",method="other",path="unmatched",status="404"}`
+		before := scrapeSeries(t, notFound)
+		if rec := root.serve(method, oauthmeta.WellKnownRootPath, nil); rec.Code != http.StatusNotFound {
+			t.Errorf("%s %s = %d, want 404", method, oauthmeta.WellKnownRootPath, rec.Code)
+		}
+		if got := scrapeSeries(t, notFound) - before; got != 1 {
+			t.Errorf("%s %s: %s moved by %v, want 1", method, oauthmeta.WellKnownRootPath, notFound, got)
+		}
+	})
 }
 
 // TestRouterTable_PutAndPatchOnMCPAreClassified — matrix row 20 (US-8): PUT
@@ -314,5 +351,40 @@ func TestRouterTable_PutAndPatchOnMCPAreClassified(t *testing.T) {
 	}
 	if n := s.mcp.count(); n != 0 {
 		t.Errorf("the MCP receiver was reached %d times", n)
+	}
+}
+
+// TestRouterTable_HandlersGetARequestIDAndAPanicIs500 — the root's common
+// layer as NewRouter documents it: a receiving handler finds a request id in
+// its context (the MCP server joins its log lines by it), and a handler that
+// panics is answered 500 by the listener's recovery, observed by the metrics
+// with that status.
+func TestRouterTable_HandlersGetARequestIDAndAPanicIs500(t *testing.T) {
+	deps := stubDeps(t, "")
+	var requestID string
+	deps.MonitorLoader = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requestID = middleware.GetReqID(r.Context())
+		w.WriteHeader(http.StatusOK)
+	})
+	r := NewRouter(deps)
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, PathMonitorLoader, nil))
+	if rec.Code != http.StatusOK || requestID == "" {
+		t.Errorf("GET %s = %d, request id at the handler %q; want 200 and a request id", PathMonitorLoader, rec.Code, requestID)
+	}
+
+	deps.MonitorLoader = http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+		panic("monitor loader failed")
+	})
+	r = NewRouter(deps)
+	serverError := `http_requests_total{entry="mcp",method="GET",path="` + PathMonitorLoader + `",status="500"}`
+	before := scrapeSeries(t, serverError)
+	rec = httptest.NewRecorder()
+	r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, PathMonitorLoader, nil))
+	if rec.Code != http.StatusInternalServerError {
+		t.Errorf("GET %s with a panicking handler = %d, want 500", PathMonitorLoader, rec.Code)
+	}
+	if got := scrapeSeries(t, serverError) - before; got != 1 {
+		t.Errorf("%s moved by %v, want 1", serverError, got)
 	}
 }

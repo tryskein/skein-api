@@ -127,8 +127,10 @@ func newStripRig(t *testing.T, publicBase string) *stripRig {
 
 // forgedHeaders are the headers a direct client of the listener can send
 // that must not reach a handler: every X-Skein-* of skein-api's own channels
-// (one of them under a non-canonical key) and a browser Cookie.
+// (one of them under a non-canonical key), a header named by the bare prefix
+// and a browser Cookie.
 var forgedHeaders = map[string]string{
+	"X-Skein-":                "forged-bare-prefix",
 	auth.HeaderInternalSecret: "forged-internal-secret",
 	auth.HeaderUserID:         "00000000-0000-4000-8000-000000000001",
 	auth.HeaderUserRole:       "admin",
