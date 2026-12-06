@@ -456,7 +456,7 @@ func TestRequireMCPKey_AdmissionIgnoresSurface(t *testing.T) {
 		for i, set := range []func(http.Header){
 			nativeKey(plain), // cold
 			nativeKey(plain), // warm
-			func(h http.Header) { nativeKey(plain)(h); h.Set(auth.HeaderSurface, "internal") },
+			func(h http.Header) { nativeKey(plain)(h); h.Set("X-Skein-Surface", "internal") },
 		} {
 			if got := rig.call(set); got.Code != http.StatusOK {
 				t.Fatalf("request %d = %d %q, want 200", i+1, got.Code, got.Body.String())

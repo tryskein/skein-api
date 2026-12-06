@@ -145,7 +145,7 @@ func newResourceRigWithStorage(t *testing.T, pool *pgxpool.Pool, s3 attachments.
 	})
 	return &resourceRig{
 		t: t, pool: pool, restH: rest,
-		mcpH:     auth.RequireAPIKey(pool, auth.MinBcryptCost, "")(mcpHandler),
+		mcpH:     auth.RequireMCPKey(pool, auth.MinBcryptCost, "")(mcpHandler),
 		sessions: map[string]string{},
 	}
 }
@@ -235,7 +235,6 @@ func (rg *resourceRig) rpc(key, session, method string, params any) (map[string]
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
 	req.Header.Set(auth.HeaderAPIKey, key)
-	req.Header.Set(auth.HeaderSurface, auth.SurfaceInternal)
 	if session != "" {
 		req.Header.Set("Mcp-Session-Id", session)
 	}

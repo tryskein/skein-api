@@ -76,7 +76,7 @@ func TestMonitorTokenLenMatchesMonitorcreds(t *testing.T) {
 // IsAPIKeyShape (the /mcp door, untouched here) must REJECT a skm_ monitor
 // token and ACCEPT a real ska_ key, while IsMonitorTokenShape does the
 // reverse. Proves the shapes are disjoint and that adding the monitor door
-// did not alter RequireAPIKey's gate.
+// did not alter RequireMCPKey's gate.
 func TestShapeDoorsAreDisjoint(t *testing.T) {
 	skm := MonitorTokenTag + strings.Repeat("a", monitorTokenRandomChars) // 47
 	ska := APIKeyTag + strings.Repeat("b", 22)                            // 26
@@ -85,7 +85,7 @@ func TestShapeDoorsAreDisjoint(t *testing.T) {
 		t.Fatalf("IsAPIKeyShape accepted a monitor token %q — doors not disjoint", MaskMonitorToken(skm))
 	}
 	if !IsAPIKeyShape(ska) {
-		t.Fatalf("IsAPIKeyShape rejected a real api key %q — RequireAPIKey gate changed", MaskAPIKey(ska))
+		t.Fatalf("IsAPIKeyShape rejected a real api key %q — RequireMCPKey gate changed", MaskAPIKey(ska))
 	}
 	if IsMonitorTokenShape(ska) {
 		t.Fatalf("IsMonitorTokenShape accepted an api key %q — doors not disjoint", MaskAPIKey(ska))

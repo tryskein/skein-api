@@ -67,12 +67,11 @@ func TestSessionEpoch_RaiseEndsTheUsersSessionsOnly(t *testing.T) {
 	if _, _, err := testsupport.CreateOwnerKey(ctx, pool, u, "epoch-test", prefix, hash); err != nil {
 		t.Fatalf("create key: %v", err)
 	}
-	keyChain := auth.RequireAPIKey(pool, auth.MinBcryptCost, "")(
+	keyChain := auth.RequireMCPKey(pool, auth.MinBcryptCost, "")(
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 	keyRequest := func() int {
 		req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 		req.Header.Set(auth.HeaderAPIKey, plain)
-		req.Header.Set(auth.HeaderSurface, "internal") // the BFF's /mcp — an internal user's key is refused on the public surface
 		rec := httptest.NewRecorder()
 		keyChain.ServeHTTP(rec, req)
 		return rec.Code

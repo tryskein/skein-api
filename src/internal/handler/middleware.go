@@ -26,18 +26,11 @@ import (
 // as soon as the binary boots; in practice config.Load enforces a 16-char
 // minimum so this branch is defence-in-depth only.
 //
-// challenge is the RFC 9728 §5.1 `WWW-Authenticate` value to put on the 401
-// (sk-304 review F5), or "" for mounts where a protected-resource challenge
-// would be a lie. It is per-MOUNT, not global, because this middleware guards
-// four different doors: /mcp, whose 401 the MCP authorization spec requires to
-// carry the challenge unconditionally — this gate runs BEFORE the api-key gate,
-// so without it the first 401 a client can provoke on that door is silent and
-// discovery stalls exactly as sk-304 describes — and /api/v1, /agent/v1 and the
-// OIDC provision route, whose 401s are cookie/monitor-token failures with no
-// OAuth protected resource behind them. Advertising a metadata document there
-// would point a client at a resource identifier that does not describe the door
-// it was refused at.
-func RequireInternalSecret(secret, challenge string) func(http.Handler) http.Handler {
+// It guards only the internal API prefixes, whose callers are skein-web. Its
+// 401 carries no WWW-Authenticate challenge: no OAuth protected resource is
+// behind these routes (the MCP endpoint is served by the MCP listener, see
+// internal/mcpentry).
+func RequireInternalSecret(secret string) func(http.Handler) http.Handler {
 	if secret == "" {
 		panic("RequireInternalSecret: SKEIN_INTERNAL_SECRET is empty")
 	}
@@ -70,12 +63,6 @@ func RequireInternalSecret(secret, challenge string) func(http.Handler) http.Han
 					"remote", r.RemoteAddr,
 					"client_ip", loggableClientIP(r.Header.Get(auth.HeaderClientIP)),
 				)
-				// An empty challenge degrades to the plain 401 rather than
-				// emitting a malformed header: the pointer is a hint, never
-				// the authorization decision.
-				if challenge != "" {
-					w.Header().Set("WWW-Authenticate", challenge)
-				}
 				writeJSON(w, http.StatusUnauthorized, map[string]string{
 					"error": "invalid internal secret",
 				})
@@ -234,7 +221,7 @@ func ParseUserHeaders(next http.Handler) http.Handler {
 //
 // A request without a user (login, OIDC provisioning, the hub batch) passes
 // through untouched; API-key requests (/mcp) carry no epoch and are checked
-// by their key's and their user's status in auth.RequireAPIKey.
+// by their key's and their user's status in auth.RequireMCPKey.
 func RequireSessionEpoch(pool *pgxpool.Pool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

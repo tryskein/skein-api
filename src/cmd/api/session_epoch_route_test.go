@@ -5,8 +5,8 @@ package main
 // the user's session epoch rises (a password reset), a request with the
 // previous epoch is refused with 401 session_revoked, the new one passes,
 // another user's sessions are untouched, and the same user's agent key
-// keeps working. The router is the one main builds, so a missing mount of
-// RequireSessionEpoch on /ui/v1 turns this red
+// keeps working on the MCP listener. The routers are the ones main builds,
+// so a missing mount of RequireSessionEpoch on /ui/v1 turns this red
 // (handler/middleware_session_test.go checks the middleware itself).
 
 import (
@@ -30,7 +30,8 @@ import (
 func TestSessionEpoch_ProductionRouter(t *testing.T) {
 	ctx := context.Background()
 	pool := testsupport.NewTestPool(t)
-	router := watchingWindowRouter(t, pool)
+	routers := watchingWindowRouters(t, pool)
+	router := routers.internal
 	u, _ := testsupport.SeedUser(t, pool, "user")
 	other, _ := testsupport.SeedUser(t, pool, "user")
 
@@ -70,11 +71,9 @@ func TestSessionEpoch_ProductionRouter(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(raw))
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("Accept", "application/json, text/event-stream")
-		req.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
 		req.Header.Set(auth.HeaderAPIKey, plain)
-		req.Header.Set(auth.HeaderSurface, "internal")
 		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
+		routers.mcp.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			return fmt.Sprintf("HTTP %d: %s", rec.Code, rec.Body.String())
 		}

@@ -30,7 +30,7 @@ func TestRequireInternalSecret_RefusalLogsNoLinkToken(t *testing.T) {
 
 	// A token of the issued shape (43 characters of base64url), recognisable.
 	const token = "LEAKCANARY_" + "abcdefghijklmnopqrstuvwxyzABCDEF"
-	gate := RequireInternalSecret("the-right-internal-secret", "")(
+	gate := RequireInternalSecret("the-right-internal-secret")(
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 	for _, path := range []string{
 		"/api/v1/auth/password-reset/" + token,
@@ -62,7 +62,7 @@ func TestRequireInternalSecret_RefusalLogsPeerAndClientIP(t *testing.T) {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
 
-	gate := RequireInternalSecret("the-right-internal-secret", "")(
+	gate := RequireInternalSecret("the-right-internal-secret")(
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 
 	long := strings.Repeat("a", 200)
@@ -159,7 +159,7 @@ func TestRequireInternalSecret_RefusalLogsTheLoggablePath(t *testing.T) {
 	prev := slog.Default()
 	slog.SetDefault(slog.New(slog.NewJSONHandler(&buf, &slog.HandlerOptions{Level: slog.LevelDebug})))
 	t.Cleanup(func() { slog.SetDefault(prev) })
-	gate := RequireInternalSecret("the-right-internal-secret", "")(
+	gate := RequireInternalSecret("the-right-internal-secret")(
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 
 	const uuidSeg = "0b4f3c1e-8d2a-4e6f-9a7b-1c2d3e4f5a6b"

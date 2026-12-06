@@ -17,7 +17,7 @@ import (
 )
 
 // AgentPollHandler serves the /agent/v1 data plane for the agent task
-// monitor (sk-142.4). It is mounted under RequireInternalSecret +
+// monitor (sk-142.4). It is mounted on the MCP listener under
 // RequireMonitorToken, so by the time a request reaches Poll the monitor
 // claims (scope issue, subtree flag, event-type whitelist, owner user) are
 // already validated and stashed in the request context — the handler reads
@@ -141,15 +141,16 @@ type agentPollResponse struct {
 // @Description  or 500 never records a successful poll.
 // @Tags         agent-monitor
 // @Produce      json
-// @Security     ApiKeyAuth
+// @Security     MonitorTokenAuth
 // @Param        since_ts  query  string  false  "Watermark cursor timestamp (RFC3339); requires since_id"
 // @Param        since_id  query  int     false  "Watermark cursor id; requires since_ts"
 // @Param        limit     query  int     false  "Max rows to return, 1..100 (default 50)"
 // @Param        exclude_session  query  string  false  "Agent's current MCP session id for server best-effort echo suppression (rebind, FR-2). Narrow-only: events from this session are dropped from the body; empty/omitted disables narrowing. Never widens the result."
 // @Success      200  {object}  agentPollResponse
 // @Failure      400  {object}  map[string]any  "invalid_cursor | invalid_limit"
-// @Failure      401  {object}  map[string]any  "unauthenticated"
+// @Failure      401  {object}  map[string]any  "unauthenticated: the monitor token is missing, malformed, sent more than once, expired, revoked or stopped; an API key is not accepted"
 // @Failure      403  {object}  map[string]any  "visibility_lost"
+// @Failure      405  "method other than GET; empty body, Allow: GET"
 // @Failure      500  {object}  map[string]any  "internal_error"
 // @Router       /agent/v1/notifications/poll [get]
 func (h *AgentPollHandler) Poll(w http.ResponseWriter, r *http.Request) {

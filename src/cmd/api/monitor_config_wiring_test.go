@@ -58,15 +58,18 @@ const wiringSessionEpoch = "0"
 // wiringStack is the production router built from config.Load, plus the
 // identity a client of it uses.
 type wiringStack struct {
-	t       *testing.T
-	pool    *pgxpool.Pool
-	cfg     *config.Config
-	router  chi.Router
-	owner   uuid.UUID
-	project uuid.UUID
-	root    string
-	keyID   uuid.UUID
-	key     string // plaintext ska_ key
+	t    *testing.T
+	pool *pgxpool.Pool
+	cfg  *config.Config
+	// router is the internal port's router, mcpRouter the MCP listener's
+	// (/mcp, /agent/v1), both from the one build.
+	router    chi.Router
+	mcpRouter http.Handler
+	owner     uuid.UUID
+	project   uuid.UUID
+	root      string
+	keyID     uuid.UUID
+	key       string // plaintext ska_ key
 }
 
 // newWiringStack loads cfg from the environment the caller set and builds
@@ -117,7 +120,7 @@ func newWiringStackWith(t *testing.T, publicURL string, registryDoc []byte) *wir
 	if err != nil {
 		t.Fatalf("search.NewService: %v", err)
 	}
-	build := func(doc []byte) (chi.Router, func()) {
+	build := func(doc []byte) servingRouters {
 		return buildRouterWithRegistry(doc, nil,
 			pool, cfg,
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, // REST handlers authH…dashboardH
@@ -132,19 +135,19 @@ func newWiringStackWith(t *testing.T, publicURL string, registryDoc []byte) *wir
 			nil, nil, nil, nil, nil, nil, nil, nil, nil, // attachmentsH…pushH
 		)
 	}
-	var router chi.Router
+	var routers servingRouters
 	if registryDoc == nil {
-		router, _ = build(nil)
+		routers = build(nil)
 	} else {
 		var err error
-		router, _, err = buildServingRouter(registryDoc, func(_ *monitorregistry.Registry, doc []byte) (chi.Router, func()) {
+		routers, err = buildServingRouter(registryDoc, func(_ *monitorregistry.Registry, doc []byte) servingRouters {
 			return build(doc)
 		})
 		if err != nil {
 			t.Fatalf("buildServingRouter: %v", err)
 		}
 	}
-	return &wiringStack{t: t, pool: pool, cfg: cfg, router: router, owner: owner,
+	return &wiringStack{t: t, pool: pool, cfg: cfg, router: routers.internal, mcpRouter: routers.mcp, owner: owner,
 		project: project, root: root, keyID: keyID, key: plain}
 }
 
@@ -166,15 +169,12 @@ func (s *wiringStack) rpc(session, method string, params any) (map[string]any, s
 	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
 	req.Header.Set(auth.HeaderAPIKey, s.key)
-	// The BFF stamps the trusted surface; an internal key is refused without it.
-	req.Header.Set(auth.HeaderSurface, auth.SurfaceInternal)
 	if session != "" {
 		req.Header.Set("Mcp-Session-Id", session)
 	}
 	rec := httptest.NewRecorder()
-	s.router.ServeHTTP(rec, req)
+	s.mcpRouter.ServeHTTP(rec, req)
 	if rec.Code != http.StatusOK {
 		s.t.Fatalf("POST /mcp %s = %d: %s", method, rec.Code, rec.Body.String())
 	}
@@ -311,10 +311,9 @@ func TestMonitorConfigWiring_LoadReachesBehaviour(t *testing.T) {
 	}
 
 	poll := httptest.NewRequest(http.MethodGet, "/agent/v1/notifications/poll", nil)
-	poll.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
 	poll.Header.Set(auth.HeaderAPIKey, mint.Token)
 	rec := httptest.NewRecorder()
-	s.router.ServeHTTP(rec, poll)
+	s.mcpRouter.ServeHTTP(rec, poll)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("poll = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -393,10 +392,9 @@ func TestMonitorConfigWiring_LoadReachesBehaviour(t *testing.T) {
 
 	// --- the runner timings (INV-6, US-1): the body this router serves ----
 	script := httptest.NewRequest(http.MethodGet, "/agent/v1/monitor-script", nil)
-	script.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
 	script.Header.Set(auth.HeaderAPIKey, mint.Token)
 	rec = httptest.NewRecorder()
-	s.router.ServeHTTP(rec, script)
+	s.mcpRouter.ServeHTTP(rec, script)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET /agent/v1/monitor-script = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -681,8 +679,8 @@ func wiringJournal(stateHome string) []map[string]any {
 // through its seam. The path is the one an agent takes: the MCP call with
 // `client`, `prepare`, the token written 0644, `preflight`, the working
 // command of its line; starter, loader, runner download and polls go through
-// a local adapter that adds the internal secret, as the proxy does. The
-// detached runner runs on the virtual clock.
+// a local server standing in for the MCP listener's address. The detached
+// runner runs on the virtual clock.
 //
 // Deviation from the wording of the row: the channel refuses before send
 // instead of taking the call and never answering, because the executor's
@@ -700,16 +698,15 @@ func TestMonitorConfigWiring_IdleWindowReachesTheClientPath(t *testing.T) {
 	t.Setenv("SKEIN_MONITOR_TOKEN_IDLE_TTL", "100s")
 	t.Setenv("SKEIN_MONITOR_POLL_SAFETY_LAG", "1s")
 
-	// The adapter is the proxy: it adds the internal secret and hands the
-	// request to the router built below.
+	// The adapter is the MCP listener's address: it hands the request to the
+	// listener's router built below.
 	var router atomic.Value
 	adapter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
-		router.Load().(chi.Router).ServeHTTP(w, r)
+		router.Load().(http.Handler).ServeHTTP(w, r)
 	}))
 	t.Cleanup(adapter.Close)
 	s := newWiringStackWith(t, adapter.URL, wiringClientRegistry(t))
-	router.Store(s.router)
+	router.Store(s.mcpRouter)
 	if s.cfg.MonitorTokenIdleTTL != window {
 		t.Fatalf("config.Load idle window = %s, want %s", s.cfg.MonitorTokenIdleTTL, window)
 	}

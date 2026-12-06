@@ -78,8 +78,12 @@ Those three variables are required; the full list is in `docs/env-reference.md`.
 - **API docs**: swag annotations on every handler. `go.mod` declares two swag
   tools, so `go tool swag` is ambiguous: always call a tool by its full package
   path.
-  - Internal API and operator API — swag v1 (Swagger 2.0), output git-ignored:
-    `cd src && go tool github.com/swaggo/swag/cmd/swag init -g cmd/api/main.go -o docs/ --exclude internal/operator,internal/publicapi`
+  - Internal API, MCP listener and operator API — swag v1 (Swagger 2.0), output
+    git-ignored. The internal API and the MCP listener are parsed from the same
+    tree and told apart by tags: the listener's operations carry
+    `mcp-transport`, `agent-monitor` or `oauth-metadata`.
+    `cd src && go tool github.com/swaggo/swag/cmd/swag init -g cmd/api/main.go -o docs/ --exclude internal/operator,internal/publicapi --tags '!mcp-transport,!agent-monitor,!oauth-metadata'`,
+    `cd src && go tool github.com/swaggo/swag/cmd/swag init -g internal/mcpentry/doc.go -o docs/mcp --instanceName mcp --exclude internal/operator,internal/publicapi --tags mcp-transport,agent-monitor,oauth-metadata`
     and `cd src && go tool github.com/swaggo/swag/cmd/swag init -g server.go -d internal/operator --instanceName operator -o docs/operator`.
     The `tool github.com/swaggo/swag/cmd/swag` line in `go.mod` keeps the module
     requirement that the generated `src/docs/docs.go` needs; do not drop it.

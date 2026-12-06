@@ -38,13 +38,37 @@ func newRouterUnderTest(t *testing.T) chi.Router {
 // production one included (review F1).
 func newRouterWithOAuthServers(t *testing.T, oauthServers []string) chi.Router {
 	t.Helper()
+	return newRoutersWithOAuthServers(t, oauthServers).internal
+}
+
+// newMCPRouterUnderTest is newRouterUnderTest for the MCP listener: the
+// listener's router from the same production build (buildRouter), with OAuth
+// discovery configured. Tests of /mcp, /agent/v1 and the OAuth documents go
+// through it; the internal router no longer serves those paths.
+func newMCPRouterUnderTest(t *testing.T) http.Handler {
+	t.Helper()
+	return newMCPRouterWithOAuthServers(t, []string{"https://iden.test/realms/skein"})
+}
+
+// newMCPRouterWithOAuthServers is newMCPRouterUnderTest with the discovery
+// switch under the caller's control, as newRouterWithOAuthServers.
+func newMCPRouterWithOAuthServers(t *testing.T, oauthServers []string) http.Handler {
+	t.Helper()
+	return newRoutersWithOAuthServers(t, oauthServers).mcp
+}
+
+// newRoutersWithOAuthServers builds both routers of the production build —
+// the internal port's and the MCP listener's — the way
+// newRouterWithOAuthServers describes.
+func newRoutersWithOAuthServers(t *testing.T, oauthServers []string) servingRouters {
+	t.Helper()
 
 	searchSvc, err := search.NewService(nil, nil, 0)
 	if err != nil {
 		t.Fatalf("search.NewService: %v", err)
 	}
 
-	// A pool value is required (auth.RequireAPIKey and the monitor-token
+	// A pool value is required (auth.RequireMCPKey and the monitor-token
 	// door refuse to construct on a nil pool — fail-fast wiring guards).
 	// pgxpool connects lazily, so this never touches a database: no request
 	// in this file reaches a handler that would acquire a connection.
@@ -55,7 +79,7 @@ func newRouterWithOAuthServers(t *testing.T, oauthServers []string) chi.Router {
 	}
 	t.Cleanup(pool.Close)
 
-	r, _ := buildRouter(
+	return buildRouter(
 		pool, // pool
 		// InternalSecret must be non-empty: RequireInternalSecret panics on
 		// an empty secret at construction time (fail-fast wiring guard).
@@ -102,7 +126,6 @@ func newRouterWithOAuthServers(t *testing.T, oauthServers []string) chi.Router {
 		nil,       // remindersH
 		nil,       // pushH
 	)
-	return r
 }
 
 // routerTestInstance is the SKEIN_INSTANCE_NAME of the router under test.
@@ -162,8 +185,8 @@ func TestBuildRouter_PanicIsObservedAsServerError(t *testing.T) {
 	const series = `http_requests_total{entry="internal",method="GET",path="` + probePath + `",skein_instance="` + routerTestInstance + `",status="500"}`
 
 	r := newRouterUnderTest(t)
-	// Root-level route: no auth middleware (those live on the /api/v1, /mcp
-	// and /agent/v1 groups), so the request reaches the handler and the only
+	// Root-level route: no auth middleware (that lives on the groups of the
+	// internal API prefixes), so the request reaches the handler and the only
 	// middleware it crosses is the router-wide chain under test.
 	r.Get(probePath, func(http.ResponseWriter, *http.Request) {
 		panic("router-order probe: this stack dump is expected")

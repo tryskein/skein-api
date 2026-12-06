@@ -4,8 +4,8 @@ package main
 // /agent/v1 door carries no write route. This is the one code-structure check
 // the owner permitted (projects/skein-api/CLAUDE.md, "## Testing",
 // "checks that read code"): its subject is the router the process actually
-// assembles — buildRouter through newRouterUnderTest, walked with chi.Walk —
-// not the source text. It stops being needed if the spec ever decides that
+// assembles for the MCP listener, which serves /agent/v1 — buildRouter
+// through newMCPRouterUnderTest, walked with chi.Walk — not the source text. It stops being needed if the spec ever decides that
 // /agent/v1 gets a write route.
 
 import (
@@ -17,7 +17,10 @@ import (
 )
 
 func TestAgentRoutes_ReadOnly(t *testing.T) {
-	r := newRouterUnderTest(t)
+	r, ok := newMCPRouterUnderTest(t).(chi.Routes)
+	if !ok {
+		t.Fatalf("the MCP listener's router is not a chi router; it cannot be walked")
+	}
 
 	var agentRoutes []string
 	err := chi.Walk(r, func(method, route string, _ http.Handler, _ ...func(http.Handler) http.Handler) error {

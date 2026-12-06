@@ -57,7 +57,7 @@ func pushContractRouter(t *testing.T, pool *pgxpool.Pool) chi.Router {
 		t.Fatalf("search.NewService: %v", err)
 	}
 	pushH := handler.NewPushHandler(pool, push.NewStore(pool), "pub", true)
-	router, _ := buildRouter(
+	routers := buildRouter(
 		pool, cfg,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, // REST handlers authH…dashboardH
 		nil,                          // usersStore
@@ -73,6 +73,7 @@ func pushContractRouter(t *testing.T, pool *pgxpool.Pool) chi.Router {
 		nil, nil, nil, nil, nil, nil, // themesH…remindersH
 		pushH, // pushH — the handler under test
 	)
+	router := routers.internal
 	return router
 }
 

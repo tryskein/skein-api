@@ -67,9 +67,9 @@ func newResetEnv(t *testing.T, o resetOpts) *resetEnv {
 	}, pool, store, accounts.NewDirectory(pool), accounts.NewTurnstile("", accounts.TurnstileVerifyURL), accounts.NewRateLimiter())
 	h := NewAccountsHandler(svc)
 	r := chi.NewRouter()
-	r.With(RequireInternalSecret(resetSecret, "")).Post("/api/v1/auth/password-reset", h.PasswordReset)
-	r.With(RequireInternalSecret(resetSecret, "")).Post("/api/v1/auth/password-reset/{token}", h.PasswordResetComplete)
-	r.With(RequireInternalSecret(resetSecret, "")).Post("/api/v1/auth/confirm-email/{token}", h.ConfirmEmail)
+	r.With(RequireInternalSecret(resetSecret)).Post("/api/v1/auth/password-reset", h.PasswordReset)
+	r.With(RequireInternalSecret(resetSecret)).Post("/api/v1/auth/password-reset/{token}", h.PasswordResetComplete)
+	r.With(RequireInternalSecret(resetSecret)).Post("/api/v1/auth/confirm-email/{token}", h.ConfirmEmail)
 	return &resetEnv{pool: pool, router: r, h: h}
 }
 
@@ -279,12 +279,11 @@ func TestPasswordReset_EndsSessionsKeepsKeys(t *testing.T) {
 	if _, _, err := testsupport.CreateOwnerKey(ctx, env.pool, u, "reset-test", prefix, hash); err != nil {
 		t.Fatalf("create key: %v", err)
 	}
-	keyChain := auth.RequireAPIKey(env.pool, auth.MinBcryptCost, "")(
+	keyChain := auth.RequireMCPKey(env.pool, auth.MinBcryptCost, "")(
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 	keyRequest := func() int {
 		req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 		req.Header.Set(auth.HeaderAPIKey, plain)
-		req.Header.Set(auth.HeaderSurface, "internal")
 		rec := httptest.NewRecorder()
 		keyChain.ServeHTTP(rec, req)
 		return rec.Code

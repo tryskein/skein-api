@@ -25,11 +25,9 @@ import (
 )
 
 // Matrix row #151 (SC-008, integration API without skein-web, real schema):
-// GET /agent/v1/monitor-loader under the /agent/v1 group as the server
-// mounts it (MountAgentRoutes), next to the MCP tool built with the digest of
-// the same loader handler, the way buildRouter wires them.
-
-const loaderIntegSecret = "loader-integ-internal-secret"
+// GET /agent/v1/monitor-loader with the gates the MCP listener gives the
+// monitor routes (mountMonitorRoutes), next to the MCP tool built with the
+// digest of the same loader handler, the way the server wires them.
 
 // loaderIntegCaller is one user who can mint a monitor: an issue of their
 // own project and an api key.
@@ -74,7 +72,7 @@ func newLoaderIntegFixture(t *testing.T) *loaderIntegFixture {
 	mcptools.RegisterGetMonitorScript(f.mcp, pool, notifications.NewStore(pool), store, monitorregistry.MustEmbedded(),
 		"http://skein-loader.test", script.SHA256(), f.loader.SHA256(), 6*time.Hour)
 	r := chi.NewRouter()
-	MountAgentRoutes(r, loaderIntegSecret, auth.RequireMonitorToken(store, "notifications:poll"),
+	mountMonitorRoutes(r, auth.RequireMonitorToken(store, "notifications:poll"),
 		NewAgentPollHandler(pool, time.Second).Poll, script.Script, f.loader.Loader)
 	f.router = r
 	return f
@@ -135,8 +133,7 @@ func TestAgentLoaderInteg_BodyDigestIsTheStartCommandDigest(t *testing.T) {
 	var bodies [2]string
 	for i, c := range f.callers {
 		rec := loaderGet(f.router, "/agent/v1/monitor-loader", map[string]string{
-			auth.HeaderInternalSecret: loaderIntegSecret,
-			auth.HeaderUserID:         c.user.String(),
+			auth.HeaderUserID: c.user.String(),
 		})
 		if rec.Code != http.StatusOK {
 			t.Fatalf("caller %d: status = %d, want 200 (body=%q)", i, rec.Code, rec.Body.String())
@@ -188,8 +185,8 @@ func TestAgentLoaderInteg_ChangesNoState(t *testing.T) {
 	// Without the monitor token and with the live one: the route reads
 	// neither, so the token is not renewed either.
 	for _, headers := range []map[string]string{
-		{auth.HeaderInternalSecret: loaderIntegSecret},
-		{auth.HeaderInternalSecret: loaderIntegSecret, auth.HeaderAPIKey: token},
+		nil,
+		{auth.HeaderAPIKey: token},
 	} {
 		if rec := loaderGet(f.router, "/agent/v1/monitor-loader", headers); rec.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", rec.Code)
@@ -209,22 +206,9 @@ func TestAgentLoaderInteg_ChangesNoState(t *testing.T) {
 func TestAgentLoaderInteg_TokenRoutesStillNeedTheToken(t *testing.T) {
 	f := newLoaderIntegFixture(t)
 	for _, p := range []string{"/agent/v1/notifications/poll", "/agent/v1/monitor-script"} {
-		rec := loaderGet(f.router, p, map[string]string{auth.HeaderInternalSecret: loaderIntegSecret})
+		rec := loaderGet(f.router, p, nil)
 		if rec.Code != http.StatusUnauthorized {
 			t.Errorf("%s without a monitor token: status = %d, want 401", p, rec.Code)
-		}
-	}
-}
-
-func TestAgentLoaderInteg_NoInternalSecretIs401OnEveryRoute(t *testing.T) {
-	f := newLoaderIntegFixture(t)
-	c := f.callers[0]
-	// A live monitor token: only the missing secret can refuse.
-	token, _ := f.mint(t, c, map[string]any{"id": c.issue})["token"].(string)
-	for _, p := range []string{"/agent/v1/monitor-loader", "/agent/v1/notifications/poll", "/agent/v1/monitor-script"} {
-		rec := loaderGet(f.router, p, map[string]string{auth.HeaderAPIKey: token})
-		if rec.Code != http.StatusUnauthorized {
-			t.Errorf("%s without the internal secret: status = %d, want 401", p, rec.Code)
 		}
 	}
 }

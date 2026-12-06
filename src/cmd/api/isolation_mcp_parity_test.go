@@ -57,12 +57,15 @@ import (
 )
 
 type parityStack struct {
-	t      *testing.T
-	pool   *pgxpool.Pool
-	router chi.Router
-	f      *testsupport.Tenancy
-	word   string
-	keys   map[testsupport.Actor]string
+	t    *testing.T
+	pool *pgxpool.Pool
+	// router is the internal port's router (REST), mcpRouter the MCP
+	// listener's, both from the one build of buildRouter.
+	router    chi.Router
+	mcpRouter http.Handler
+	f         *testsupport.Tenancy
+	word      string
+	keys      map[testsupport.Actor]string
 }
 
 func newParityStack(t *testing.T) *parityStack {
@@ -129,7 +132,7 @@ func newParityStackOn(t *testing.T, pool *pgxpool.Pool) *parityStack {
 	if err != nil {
 		t.Fatalf("search.NewService: %v", err)
 	}
-	router, _ := buildRouter(
+	routers := buildRouter(
 		pool, cfg,
 		nil,                                   // authH
 		handler.NewProjectsHandler(pool, nil), // projectsH
@@ -153,7 +156,8 @@ func newParityStackOn(t *testing.T, pool *pgxpool.Pool) *parityStack {
 		nil,                                         // s3Client
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, // attachmentsH…pushH
 	)
-	s.router = router
+	s.router = routers.internal
+	s.mcpRouter = routers.mcp
 	return s
 }
 
@@ -197,14 +201,12 @@ func (s *parityStack) mcp(a testsupport.Actor, session, method string, params an
 	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
 	req.Header.Set(auth.HeaderAPIKey, s.keys[a])
-	req.Header.Set(auth.HeaderSurface, auth.SurfaceInternal)
 	if session != "" {
 		req.Header.Set("Mcp-Session-Id", session)
 	}
 	rec := httptest.NewRecorder()
-	s.router.ServeHTTP(rec, req)
+	s.mcpRouter.ServeHTTP(rec, req)
 	var out map[string]any
 	if rec.Code == http.StatusOK {
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {

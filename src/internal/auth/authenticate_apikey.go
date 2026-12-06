@@ -70,7 +70,7 @@ type APIKeyOutcome struct {
 
 // APIKeyAuthenticator decides whether a presented key authenticates. It
 // writes no response: the caller maps the outcome to its own wire format
-// (RequireAPIKey for /mcp; the public API its own).
+// (RequireMCPKey for /mcp; the public API its own).
 //
 // What is cached, and what is not (D-4): the cache keeps only the result of
 // the bcrypt verification — the presented key matched key id X, or it

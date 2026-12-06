@@ -11,17 +11,17 @@ import (
 	"skein-api/internal/handler"
 )
 
-// These tests go through the PRODUCTION router (newRouterUnderTest →
-// buildRouter), because sk-304 is a wiring defect: the document and the
-// challenge are only worth anything if they are reachable on the exact paths
-// a client probes, without credentials, and if the 401 that starts the whole
-// discovery dance actually carries the pointer.
+// These tests go through the PRODUCTION routers (newMCPRouterUnderTest and
+// newRouterUnderTest → buildRouter), because sk-304 is a wiring defect: the
+// document and the challenge are only worth anything if they are reachable on
+// the exact paths a client probes, without credentials, and if the 401 that
+// starts the whole discovery dance actually carries the pointer. The documents
+// and /mcp are served by the MCP listener's router.
 //
 // They need no database. The metadata routes are static, and the 401 under
-// test is produced by the api-key gate's cheap shape filter, which rejects a
-// missing/malformed key before any lookup. That is deliberate: the guard for
-// the public discovery surface must run in every suite, not only where a
-// Postgres is up.
+// test is produced by the api-key gate before any lookup (no key at all).
+// That is deliberate: the guard for the public discovery surface must run in
+// every suite, not only where a Postgres is up.
 
 const (
 	// Must match newRouterUnderTest's config (router_metrics_test.go).
@@ -34,7 +34,7 @@ const (
 // path-aware URI 404'd (the cluster gateway matched the root path Exact-ly and
 // the suffixed request fell through to a service that knew nothing about it).
 func TestWellKnown_BothPathsAreServedWithoutAuth(t *testing.T) {
-	r := newRouterUnderTest(t)
+	r := newMCPRouterUnderTest(t)
 
 	for _, path := range []string{
 		"/.well-known/oauth-protected-resource",
@@ -42,8 +42,8 @@ func TestWellKnown_BothPathsAreServedWithoutAuth(t *testing.T) {
 	} {
 		t.Run(path, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			// No X-Skein-Api-Key, no X-Skein-Internal-Secret: a client reads
-			// this document precisely because it cannot yet authenticate.
+			// No credentials at all: a client reads this document precisely
+			// because it cannot yet authenticate.
 			r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 
 			if rec.Code != http.StatusOK {
@@ -79,12 +79,11 @@ func TestWellKnown_BothPathsAreServedWithoutAuth(t *testing.T) {
 // discovery route; it must name the PATH-AWARE document, exactly, quoted
 // (RFC 9728 §5.1).
 func TestMCP401_CarriesResourceMetadataChallenge(t *testing.T) {
-	r := newRouterUnderTest(t)
+	r := newMCPRouterUnderTest(t)
 
+	// No api key — this is the unauthenticated probe an MCP client opens
+	// with.
 	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{}`))
-	// Channel secret present (the BFF always adds it); api key absent — this
-	// is the unauthenticated probe an MCP client opens with.
-	req.Header.Set(auth.HeaderInternalSecret, routerInternalSec)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
@@ -102,10 +101,9 @@ func TestMCP401_CarriesResourceMetadataChallenge(t *testing.T) {
 // resource the client asked about. A challenge pointing at a 404 would leave
 // the client exactly where sk-304 left it.
 func TestMCP401_ChallengeURLIsServed(t *testing.T) {
-	r := newRouterUnderTest(t)
+	r := newMCPRouterUnderTest(t)
 
 	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{}`))
-	req.Header.Set(auth.HeaderInternalSecret, routerInternalSec)
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 
@@ -139,21 +137,22 @@ func TestMCP401_ChallengeURLIsServed(t *testing.T) {
 }
 
 // TestWellKnown_NotShadowedByAuthGates guards the ordering the fix depends on:
-// the metadata routes sit at the router root, ABOVE the /mcp group, so neither
-// the channel-secret gate nor the api-key gate can turn a discovery probe into
-// a 401. A future refactor that mounts them inside an authenticated group
-// would reintroduce the bug in a form that looks like a config problem.
+// the metadata routes sit outside the key check of /mcp, so no credential a
+// probe carries can turn it into a 401. A future refactor that mounts them
+// behind an authentication gate would reintroduce the bug in a form that
+// looks like a config problem.
 func TestWellKnown_NotShadowedByAuthGates(t *testing.T) {
-	r := newRouterUnderTest(t)
+	r := newMCPRouterUnderTest(t)
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/.well-known/oauth-protected-resource/mcp", nil)
-	// A deliberately WRONG internal secret: still must not matter here.
+	// Deliberately WRONG credentials: still must not matter here.
 	req.Header.Set(auth.HeaderInternalSecret, "wrong-secret")
+	req.Header.Set(auth.HeaderAPIKey, "ska_not-a-live-key")
 	r.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("metadata probe with a bad internal secret = %d, want 200", rec.Code)
+		t.Fatalf("metadata probe with bad credentials = %d, want 200", rec.Code)
 	}
 	if rec.Header().Get("WWW-Authenticate") != "" {
 		t.Fatal("metadata document answered with an auth challenge — it must be public")
@@ -178,7 +177,7 @@ var _ = handler.ProtectedResourceMetadata
 //     path today — a static ska_ key on X-Skein-Api-Key — and it must not
 //     depend on OAuth being configured.
 func TestOAuthDiscoveryDisabled_ServiceStillServesMCP(t *testing.T) {
-	r := newRouterWithOAuthServers(t, nil)
+	r := newMCPRouterWithOAuthServers(t, nil)
 
 	t.Run("metadata routes are not registered", func(t *testing.T) {
 		for _, path := range []string{
@@ -197,7 +196,6 @@ func TestOAuthDiscoveryDisabled_ServiceStillServesMCP(t *testing.T) {
 
 	t.Run("mcp door still gated, without a challenge", func(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{}`))
-		req.Header.Set(auth.HeaderInternalSecret, routerInternalSec)
 		rec := httptest.NewRecorder()
 		r.ServeHTTP(rec, req)
 
@@ -212,53 +210,24 @@ func TestOAuthDiscoveryDisabled_ServiceStillServesMCP(t *testing.T) {
 	})
 }
 
-// TestMCP401_ChannelSecretGateAlsoChallenges — sk-304 review F5. /mcp has TWO
-// gates and the channel-secret one runs FIRST, so it is the 401 a client meets
-// whenever the internal secret is missing or wrong. The MCP authorization spec
-// requires the challenge on a 401 from an MCP server unconditionally, not on
-// the subset of 401s we find interesting: a client refused at the outer gate
-// with a bare 401 has nothing to discover and stalls exactly as sk-304
-// describes. Both doors, one behaviour.
-func TestMCP401_ChannelSecretGateAlsoChallenges(t *testing.T) {
-	r := newRouterUnderTest(t)
+// TestNonMCP401_CarriesNoChallenge is the other half of F5: the challenge
+// belongs to /mcp only. The 401 of /ui/v1 on the internal port (no internal
+// secret) and of the monitor poll on the MCP listener (no monitor token) are
+// failures with no OAuth protected resource behind them. Advertising the /mcp
+// metadata document there would point a client at an identifier that does
+// not describe the door it was refused at — and the byte-for-byte comparison
+// would then fail, which is sk-304 again in mirror image.
+func TestNonMCP401_CarriesNoChallenge(t *testing.T) {
+	routers := newRoutersWithOAuthServers(t, []string{"https://iden.test/realms/skein"})
 
 	for _, tc := range []struct {
-		name   string
-		secret string // "" = header absent
+		path string
+		r    http.Handler
 	}{
-		{"internal secret absent", ""},
-		{"internal secret wrong", "not-the-secret"},
+		{"/ui/v1/projects", routers.internal},
+		{"/agent/v1/notifications/poll", routers.mcp},
 	} {
-		t.Run(tc.name, func(t *testing.T) {
-			req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(`{}`))
-			if tc.secret != "" {
-				req.Header.Set(auth.HeaderInternalSecret, tc.secret)
-			}
-			rec := httptest.NewRecorder()
-			r.ServeHTTP(rec, req)
-
-			if rec.Code != http.StatusUnauthorized {
-				t.Fatalf("POST /mcp = %d, want 401 (body %q)", rec.Code, rec.Body.String())
-			}
-			const want = `Bearer resource_metadata="https://skein-mcp.test/.well-known/oauth-protected-resource/mcp"`
-			if got := rec.Header().Get("WWW-Authenticate"); got != want {
-				t.Fatalf("WWW-Authenticate on the channel-secret 401 = %q, want %q", got, want)
-			}
-		})
-	}
-}
-
-// TestNonMCP401_CarriesNoChallenge is the other half of F5: the challenge is
-// per-MOUNT. The same RequireInternalSecret guards /ui/v1 and /agent/v1, whose
-// 401s are cookie/monitor-token failures with no OAuth protected resource
-// behind them. Advertising the /mcp metadata document there would point a
-// client at an identifier that does not describe the door it was refused at —
-// and the byte-for-byte comparison would then fail, which is sk-304 again in
-// mirror image.
-func TestNonMCP401_CarriesNoChallenge(t *testing.T) {
-	r := newRouterUnderTest(t)
-
-	for _, path := range []string{"/ui/v1/projects", "/agent/v1/notifications/poll"} {
+		path, r := tc.path, tc.r
 		t.Run(path, func(t *testing.T) {
 			rec := httptest.NewRecorder()
 			r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))

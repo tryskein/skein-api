@@ -52,8 +52,8 @@ func CorrelationIDFrom(ctx context.Context) string {
 //
 // Wiring (outermost first, called per request):
 //
-//	RequireInternalSecret     — channel auth (BFF → API), main.go
-//	auth.RequireAPIKey         — X-Skein-Api-Key, main.go
+//	mcpentry.NewRouter         — the MCP listener's common layer (internal/mcpentry)
+//	auth.RequireMCPKey         — API key (X-Skein-Api-Key or Bearer), mcpentry
 //	logMCPRequest              — trace of method + session presence + outcome
 //	agentRegistryMiddleware    — UPSERT agents row when sessionID present
 //	drainableGETStreams        — cancellable ctx for the standalone GET (sk-303.16)

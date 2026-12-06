@@ -22,7 +22,7 @@ import (
 const instanceConfigSecret = "instance-config-test-secret"
 
 func instanceConfigRoute(cfg *config.Config) http.Handler {
-	return RequireInternalSecret(instanceConfigSecret, "")(
+	return RequireInternalSecret(instanceConfigSecret)(
 		http.HandlerFunc(NewInstanceConfigHandler(cfg).Get))
 }
 

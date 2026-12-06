@@ -563,7 +563,7 @@ func TestAuthChain_IdentityHeadersIgnored(t *testing.T) {
 		auth.HeaderUserID:         other.String(),
 		auth.HeaderUserRole:       "admin",
 		auth.HeaderUserIsExternal: "false",
-		auth.HeaderSurface:        "public",
+		"X-Skein-Surface":         "public",
 		auth.HeaderMcpSessionID:   "mcp-session-forged",
 		publicapi.WorkerIDHeader:  "w-9",
 	}

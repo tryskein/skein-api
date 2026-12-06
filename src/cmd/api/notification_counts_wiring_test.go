@@ -136,7 +136,7 @@ func countsWiringRouter(t *testing.T) (chi.Router, *pgxpool.Pool, *countsTracer)
 	if err != nil {
 		t.Fatalf("search.NewService: %v", err)
 	}
-	router, _ := buildRouter(
+	routers := buildRouter(
 		pool, cfg,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, // REST handlers authH…dashboardH
 		nil,                               // usersStore
@@ -151,6 +151,7 @@ func countsWiringRouter(t *testing.T) (chi.Router, *pgxpool.Pool, *countsTracer)
 		meH,                               // meH — the gate under test
 		nil, nil, nil, nil, nil, nil, nil, // themesH…pushH
 	)
+	router := routers.internal
 	return router, pool, tracer
 }
 

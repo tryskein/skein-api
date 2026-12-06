@@ -57,7 +57,7 @@ func IsAdminRole(role string, isExternal bool) bool {
 }
 
 // PrincipalFrom assembles the caller's Principal from the request context.
-// It reads the values stashed by ParseUserHeaders (REST) or RequireAPIKey
+// It reads the values stashed by ParseUserHeaders (REST) or RequireMCPKey
 // (MCP) — both populate the same ctx keys, so this works identically across
 // transports. The bool mirrors UserIDFrom: false when no user identity is
 // present in ctx (e.g. an /auth/login request before authentication).

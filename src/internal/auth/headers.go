@@ -3,7 +3,6 @@ package auth
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"github.com/google/uuid"
 
@@ -55,15 +54,6 @@ const (
 	// bucket applies (see loginClientIP). Must match the constant
 	// SkeinHeaders.ClientIp in skein-web.
 	HeaderClientIP = "X-Skein-Client-Ip"
-	// HeaderSurface carries the fail-closed surface marker (sk-163 S7a,
-	// spec §9). The BFF stamps the value SurfaceInternal ONLY on the
-	// trusted/internal MCP path; on the public (internet) path the header is
-	// ABSENT. skein-api treats ABSENCE as PUBLIC and rejects internal-owner
-	// api-keys there (fail-closed). skein-api trusts this header only because
-	// the /mcp route already requires RequireInternalSecret — a credential
-	// no internet client holds — so the marker can only originate from the
-	// BFF, which strips any client-supplied X-Skein-* before setting its own.
-	HeaderSurface = "X-Skein-Surface"
 	// HeaderSessionEpoch carries the session epoch of the browser session
 	// on whose behalf the BFF calls (sk-674.18, K-16, INV-26). Part of the
 	// X-Skein-User-* identity family: skein-web stamps it on every proxied
@@ -99,20 +89,6 @@ const (
 // out on it.
 const CodeSessionRevoked = "session_revoked"
 
-// SurfaceInternal is the only value of HeaderSurface that asserts the
-// trusted/internal surface. Any other value — including the empty string
-// when the header is absent — is treated as the PUBLIC surface. Must match
-// the literal the BFF stamps (skein-web SkeinHeaders.SurfaceInternal).
-const SurfaceInternal = "internal"
-
-// SurfaceIsInternal reports whether the supplied HeaderSurface value asserts
-// the trusted internal surface. Comparison is trim+case-insensitive so a
-// stray space or capitalisation from a proxy never silently downgrades an
-// internal request to public. Absence ("") → false → public → fail-closed.
-func SurfaceIsInternal(headerVal string) bool {
-	return strings.EqualFold(strings.TrimSpace(headerVal), SurfaceInternal)
-}
-
 // Service-call marker contract. Service routes of the internal API — the
 // routes only skein-web (BFF) calls on its own behalf, never a browser
 // request it forwards — execute only when the request carries the marker,
@@ -141,7 +117,7 @@ const (
 
 // HasServiceCallMarker reports whether the request headers carry the
 // service-call marker: HeaderServiceCall has exactly one value and that value
-// is byte for byte ServiceCallMarker. Unlike [SurfaceIsInternal], nothing is
+// is byte for byte ServiceCallMarker. Nothing is
 // trimmed and case is not folded: " 1", "1 ", "01", "true", an empty value,
 // an absent header and several values (repeated header lines) are all "no
 // marker".
@@ -190,7 +166,7 @@ func WithUserRole(ctx context.Context, role string) context.Context {
 
 // WithIsExternal stashes the caller's is_external flag in ctx (sk-163 S1).
 // Both transports set it: ParseUserHeaders from the X-Skein-User-Is-External
-// trust-header, RequireAPIKey from the api-key lookup/cache. Consumed via
+// trust-header, RequireMCPKey from the api-key lookup/cache. Consumed via
 // IsExternalFrom and the centralized Principal (PrincipalFrom).
 func WithIsExternal(ctx context.Context, external bool) context.Context {
 	return context.WithValue(ctx, ctxKeyIsExternal, external)

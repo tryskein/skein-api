@@ -95,8 +95,8 @@ const (
 )
 
 // AgentScriptHandler serves the agent task-monitor poll runner (sk-142.6) on
-// the /agent/v1 data plane. Like AgentPollHandler it is mounted under
-// RequireInternalSecret + RequireMonitorToken, so a request only reaches Script
+// the /agent/v1 data plane. Like AgentPollHandler it is mounted on the MCP
+// listener under RequireMonitorToken, so a request only reaches Script
 // with a valid skm_ monitor token — the gate is for audit (the body itself is
 // generic: it carries no secret, the token is read by the runner from a private
 // file at runtime).
@@ -378,10 +378,11 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  endpoint is gated by RequireMonitorToken purely for audit.
 // @Tags         agent-monitor
 // @Produce      text/x-python
-// @Security     InternalSecretAuth && MonitorTokenAuth
+// @Security     MonitorTokenAuth
 // @Success      200  {string}  string  "Python runner source"
-// @Failure      401  {object}  map[string]any  "no internal secret, or a monitor token that is missing, expired or revoked"
-// @Failure      500  {object}  map[string]any  "the monitor token could not be looked up"
+// @Failure      401  {object}  map[string]any  "unauthenticated: the monitor token is missing, malformed, sent more than once, expired, revoked or stopped; an API key is not accepted"
+// @Failure      405  "method other than GET; empty body, Allow: GET"
+// @Failure      500  {object}  map[string]any  "internal_error: the monitor token could not be looked up"
 // @Router       /agent/v1/monitor-script [get]
 func (h *AgentScriptHandler) Script(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/x-python; charset=utf-8")

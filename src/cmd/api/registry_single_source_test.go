@@ -11,8 +11,8 @@ package main
 // the mark of the other version is in neither. The commands of the response
 // run as an agent runs them (prepare, preflight, the working command of its
 // line); the starter, the loader and the runner body come from the same
-// router through the adapter that adds the internal secret, as the proxy
-// does, so the digests are those of the bytes actually served.
+// MCP listener's router through a local server standing in for its address,
+// so the digests are those of the bytes actually served.
 
 import (
 	"context"
@@ -27,10 +27,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"skein-api/internal/auth"
 	"skein-api/internal/monitorregistry"
 	"skein-api/internal/testsupport"
 )
@@ -82,14 +80,14 @@ func TestRegistrySingleSource_BothVersionsReachResponseAndChannel(t *testing.T) 
 	}
 	for _, v := range versions {
 		t.Run(v.name, func(t *testing.T) {
+			// The adapter is the MCP listener's address.
 			var router atomic.Value
 			adapter := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				r.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
-				router.Load().(chi.Router).ServeHTTP(w, r)
+				router.Load().(http.Handler).ServeHTTP(w, r)
 			}))
 			t.Cleanup(adapter.Close)
 			s := newWiringStackWith(t, adapter.URL, singleSourceRegistry(t, v.mark))
-			router.Store(s.router)
+			router.Store(s.mcpRouter)
 
 			actor, _ := testsupport.SeedUser(t, s.pool, "user")
 			t.Cleanup(func() {

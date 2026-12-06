@@ -93,14 +93,12 @@ func (k *scopedKey) call(t *testing.T, session, method string, params any) (int,
 	req := httptest.NewRequest(http.MethodPost, "/mcp", bytes.NewReader(raw))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
 	req.Header.Set(auth.HeaderAPIKey, k.plain)
-	req.Header.Set(auth.HeaderSurface, auth.SurfaceInternal)
 	if session != "" {
 		req.Header.Set("Mcp-Session-Id", session)
 	}
 	rec := httptest.NewRecorder()
-	k.s.router.ServeHTTP(rec, req)
+	k.s.mcpRouter.ServeHTTP(rec, req)
 	var out map[string]any
 	if rec.Code == http.StatusOK {
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {

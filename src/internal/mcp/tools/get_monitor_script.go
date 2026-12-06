@@ -229,7 +229,7 @@ func handleGetMonitorScript(issues monitorIssueResolver, watcher monitorWatcher,
 		}
 
 		// The minted credential is tied to the minting api key for cascade
-		// revoke (spec §5 / R11). RequireAPIKey on /mcp guarantees the id is
+		// revoke (spec §5 / R11). RequireMCPKey on /mcp guarantees the id is
 		// in ctx; without it we cannot mint a revocable token, so refuse
 		// rather than mint an orphan.
 		apiKeyID, hasKey := auth.APIKeyIDFrom(ctx)

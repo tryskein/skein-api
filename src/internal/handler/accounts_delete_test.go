@@ -764,12 +764,11 @@ func TestAccountDelete_NoTraceSessionsKeysReregistration(t *testing.T) {
 		!bytes.Contains(r.body, []byte(w.component.String())) {
 		t.Fatalf("before the deletion the search by e-mail does not find %s and the component: %d %s", p.IssueID, r.status, r.body)
 	}
-	keyChain := auth.RequireAPIKey(w.pool, auth.MinBcryptCost, "")(
+	keyChain := auth.RequireMCPKey(w.pool, auth.MinBcryptCost, "")(
 		http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) { rw.WriteHeader(http.StatusOK) }))
 	keyRequest := func() int {
 		req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 		req.Header.Set(auth.HeaderAPIKey, w.keyPlain)
-		req.Header.Set(auth.HeaderSurface, "internal")
 		rec := httptest.NewRecorder()
 		keyChain.ServeHTTP(rec, req)
 		return rec.Code
@@ -1603,11 +1602,10 @@ VALUES ($1, $2, $3, 'en', now() + interval '1 day') RETURNING id`, elsewhere, em
 	pushSub := testsupport.SeedLabeledPushSubscription(t, pool, u, uuid.New())
 	testsupport.SeedPushDeviceRevocation(t, pool, u, pushLabel)
 	keyWorks := func() int {
-		chain := auth.RequireAPIKey(pool, auth.MinBcryptCost, "")(
+		chain := auth.RequireMCPKey(pool, auth.MinBcryptCost, "")(
 			http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 		req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 		req.Header.Set(auth.HeaderAPIKey, plain)
-		req.Header.Set(auth.HeaderSurface, "internal")
 		rec := httptest.NewRecorder()
 		chain.ServeHTTP(rec, req)
 		return rec.Code

@@ -4,7 +4,8 @@ package main
 // /api/v1 to /ui/v1, and for one transitional release skein-api accepts both
 // prefixes on its internal port, so skein-api and skein-web can be rolled out
 // in any order (US-11, R-2, edge "transitional release"). /mcp and /agent/v1
-// keep their paths and are not part of the move (US-11 "Unchanged").
+// keep their paths, are not part of the move (US-11 "Unchanged") and are
+// served by the MCP listener.
 //
 // The tests go through the PRODUCTION router (buildRouter over config.Load):
 // the defect they guard against is a route registered under one prefix only,
@@ -44,7 +45,7 @@ func newPrefixStack(t *testing.T) *wiringStack {
 	if err != nil {
 		t.Fatalf("search.NewService: %v", err)
 	}
-	s.router, _ = buildRouter(
+	routers := buildRouter(
 		s.pool, s.cfg,
 		authH,                                                                // authH — the OIDC provision route
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, // REST handlers projectsH…dashboardH
@@ -60,11 +61,19 @@ func newPrefixStack(t *testing.T) *wiringStack {
 		meH,                               // meH — a route of the user group
 		nil, nil, nil, nil, nil, nil, nil, // themesH…pushH
 	)
+	s.router = routers.internal
+	s.mcpRouter = routers.mcp
 	return s
 }
 
-// serve sends one request to the stack's router.
+// serve sends one request to the stack's internal router.
 func (s *wiringStack) serve(method, path string, body []byte, headers map[string]string) *httptest.ResponseRecorder {
+	s.t.Helper()
+	return s.serveVia(s.router, method, path, body, headers)
+}
+
+// serveVia sends one request to h, one of the stack's routers.
+func (s *wiringStack) serveVia(h http.Handler, method, path string, body []byte, headers map[string]string) *httptest.ResponseRecorder {
 	s.t.Helper()
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	if body != nil {
@@ -74,7 +83,7 @@ func (s *wiringStack) serve(method, path string, body []byte, headers map[string
 		req.Header.Set(k, v)
 	}
 	rec := httptest.NewRecorder()
-	s.router.ServeHTTP(rec, req)
+	h.ServeHTTP(rec, req)
 	return rec
 }
 
@@ -147,8 +156,8 @@ func TestUIPrefix_MountPointsAnswerAlikeUnderBothPrefixes(t *testing.T) {
 }
 
 // TestUIPrefix_MCPAndAgentStayOutsidePrefixes — matrix row 2: /mcp and
-// /agent/v1 answer as before the move, and neither exists under a prefix of
-// the internal API.
+// /agent/v1 answer as before the move on the MCP listener, and neither exists
+// under a prefix of the internal API on the internal port.
 func TestUIPrefix_MCPAndAgentStayOutsidePrefixes(t *testing.T) {
 	s := newPrefixStack(t)
 
@@ -163,27 +172,29 @@ func TestUIPrefix_MCPAndAgentStayOutsidePrefixes(t *testing.T) {
 	if err := json.Unmarshal([]byte(minted[0]), &mint); err != nil || mint.Token == "" {
 		t.Fatalf("mint response: %v\n%s", err, minted[0])
 	}
-	monitor := map[string]string{
-		auth.HeaderInternalSecret: wiringInternalSecret,
-		auth.HeaderAPIKey:         mint.Token,
-	}
-	if rec := s.serve(http.MethodGet, "/agent/v1/notifications/poll", nil, monitor); rec.Code != http.StatusOK {
+	monitor := map[string]string{auth.HeaderAPIKey: mint.Token}
+	if rec := s.serveVia(s.mcpRouter, http.MethodGet, "/agent/v1/notifications/poll", nil, monitor); rec.Code != http.StatusOK {
 		t.Fatalf("GET /agent/v1/notifications/poll = %d, want 200; body %s", rec.Code, rec.Body.String())
 	}
 
-	// Neither door is mounted under a prefix of the internal API.
+	// Neither door is mounted under a prefix of the internal API. The
+	// requests carry the internal secret, so a 404 is the path's answer and
+	// not the secret's refusal.
 	mcp := map[string]string{
 		auth.HeaderInternalSecret: wiringInternalSecret,
 		auth.HeaderAPIKey:         s.key,
-		auth.HeaderSurface:        auth.SurfaceInternal,
 		"Accept":                  "application/json, text/event-stream",
+	}
+	prefixedMonitor := map[string]string{
+		auth.HeaderInternalSecret: wiringInternalSecret,
+		auth.HeaderAPIKey:         mint.Token,
 	}
 	initialize := []byte(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"prefix-test","version":"1"}}}`)
 	for _, prefix := range []string{internalAPIPrefixUnderTest, transitionalPrefixUnderTest} {
 		if rec := s.serve(http.MethodPost, prefix+"/mcp", initialize, mcp); rec.Code != http.StatusNotFound {
 			t.Errorf("POST %s/mcp = %d, want 404; body %s", prefix, rec.Code, rec.Body.String())
 		}
-		if rec := s.serve(http.MethodGet, prefix+"/agent/v1/notifications/poll", nil, monitor); rec.Code != http.StatusNotFound {
+		if rec := s.serve(http.MethodGet, prefix+"/agent/v1/notifications/poll", nil, prefixedMonitor); rec.Code != http.StatusNotFound {
 			t.Errorf("GET %s/agent/v1/notifications/poll = %d, want 404; body %s", prefix, rec.Code, rec.Body.String())
 		}
 	}

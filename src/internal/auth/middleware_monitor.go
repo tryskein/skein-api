@@ -22,7 +22,7 @@ const monitorValidateTimeout = 5 * time.Second
 // RequireMonitorToken returns middleware that authenticates a /agent/v1
 // request via a short-lived monitor credential (skm_…) presented in the
 // X-Skein-Api-Key header. It is the second of the two auth doors (spec §5):
-// deliberately NOT an extension of RequireAPIKey, and it shares no parser
+// deliberately NOT an extension of RequireMCPKey, and it shares no parser
 // with it.
 //
 // On success it stashes the validated monitorcreds.Claims in a private
@@ -59,7 +59,7 @@ const monitorValidateTimeout = 5 * time.Second
 // in v1); it is matched inside the UPDATE so a token minted for one audience
 // cannot be replayed against another. Returns a constructor so wiring at
 // startup keeps the *monitorcreds.Store (and its pool) out of globals,
-// matching RequireAPIKey's shape.
+// matching RequireMCPKey's shape.
 func RequireMonitorToken(store *monitorcreds.Store, audience string) func(http.Handler) http.Handler {
 	if store == nil {
 		panic("RequireMonitorToken: store is nil")
@@ -115,7 +115,7 @@ func RequireMonitorToken(store *monitorcreds.Store, audience string) func(http.H
 				return
 			case err != nil:
 				// DB/internal error — 500, NOT 401. Mirrors the lookup-error
-				// branch in RequireAPIKey: a transient pool failure must not
+				// branch in RequireMCPKey: a transient pool failure must not
 				// tell the caller its token is wrong. The poll runner retries
 				// 5xx; it would discard a valid token on 401.
 				slog.ErrorContext(ctx, "monitor auth failed: validate error",
@@ -136,7 +136,7 @@ func RequireMonitorToken(store *monitorcreds.Store, audience string) func(http.H
 }
 
 // writeMonitorInternalError writes a generic 500. Matches the body
-// RequireAPIKey emits on a DB lookup error so the two doors are
+// RequireMCPKey emits on a DB lookup error so the two doors are
 // indistinguishable on internal failure. Kept local so this middleware
 // never touches middleware_apikey.go.
 func writeMonitorInternalError(w http.ResponseWriter) {

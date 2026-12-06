@@ -49,7 +49,7 @@ func newConfirmEnv(t *testing.T, now func() time.Time) *resetEnv {
 		accounts.NewRateLimiterWithClock(now))
 	h := NewAccountsHandler(svc)
 	r := chi.NewRouter()
-	r.With(RequireInternalSecret(resetSecret, "")).Post("/api/v1/auth/confirm-email/{token}", h.ConfirmEmail)
+	r.With(RequireInternalSecret(resetSecret)).Post("/api/v1/auth/confirm-email/{token}", h.ConfirmEmail)
 	return &resetEnv{pool: pool, router: r, h: h}
 }
 

@@ -144,11 +144,10 @@ func (r *opRig) session(t *testing.T, a account, epoch int64) int {
 
 func (r *opRig) keyWorks(t *testing.T, a account) int {
 	t.Helper()
-	chain := auth.RequireAPIKey(r.pool, auth.MinBcryptCost, "")(
+	chain := auth.RequireMCPKey(r.pool, auth.MinBcryptCost, "")(
 		http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
 	req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
 	req.Header.Set(auth.HeaderAPIKey, a.key)
-	req.Header.Set(auth.HeaderSurface, "internal")
 	rec := httptest.NewRecorder()
 	chain.ServeHTTP(rec, req)
 	return rec.Code

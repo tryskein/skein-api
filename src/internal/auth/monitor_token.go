@@ -14,7 +14,7 @@ import (
 // "skm_" tag). These constants are deliberately SEPARATE from the ska_
 // api-key constants in apikey.go: that disjointness is the whole point of
 // the two-door auth design (spec §5 / D7). A skm_ token is NOT ska_-shape,
-// so it can never authenticate against /mcp via RequireAPIKey; an ska_ key
+// so it can never authenticate against /mcp via RequireMCPKey; an ska_ key
 // is NOT skm_-shape, so it can never authenticate against /agent/v1 via
 // RequireMonitorToken. Keeping the format knobs here (not shared with
 // apikey.go) means a future bump on either side is a one-place change and

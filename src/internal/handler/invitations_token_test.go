@@ -89,8 +89,8 @@ func newInvTokenEnvWith(t *testing.T, pwnedChecker users.PwnedChecker) *invToken
 
 	r := chi.NewRouter()
 	r.Use(middleware.Recoverer)
-	r.With(RequireInternalSecret(invTokenSecret, "")).Get("/api/v1/auth/invitations/{token}", ah.InvitationPreview)
-	r.With(RequireInternalSecret(invTokenSecret, "")).Post("/api/v1/auth/invitations/{token}/signup", ah.InvitationSignup)
+	r.With(RequireInternalSecret(invTokenSecret)).Get("/api/v1/auth/invitations/{token}", ah.InvitationPreview)
+	r.With(RequireInternalSecret(invTokenSecret)).Post("/api/v1/auth/invitations/{token}/signup", ah.InvitationSignup)
 	r.Route("/api/v1/invitations/{token}", func(r chi.Router) {
 		r.Use(ParseUserHeaders, RequireUser)
 		r.Get("/", ih.View)

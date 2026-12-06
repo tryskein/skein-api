@@ -96,8 +96,8 @@ func newSignupEnv(t *testing.T, o signupOpts) *signupEnv {
 	r := chi.NewRouter()
 	// As buildRouter: a panic is a 500, not a crashed process.
 	r.Use(middleware.Recoverer)
-	r.With(RequireInternalSecret(signupSecret, "")).Post("/api/v1/auth/signup", h.Signup)
-	r.With(RequireInternalSecret(signupSecret, "")).Get("/api/v1/auth/username-suggestions", h.UsernameSuggestions)
+	r.With(RequireInternalSecret(signupSecret)).Post("/api/v1/auth/signup", h.Signup)
+	r.With(RequireInternalSecret(signupSecret)).Get("/api/v1/auth/username-suggestions", h.UsernameSuggestions)
 	env.router = r
 	return env
 }

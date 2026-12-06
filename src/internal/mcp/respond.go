@@ -1,11 +1,10 @@
 // Package mcp wires the Streamable-HTTP MCP server (R2.1).
 //
-// The /mcp endpoint sits at the root level of skein-api, mounted at the
-// same level as /healthz and /metrics. It is gated by:
+// The /mcp endpoint is served by the MCP listener of skein-api
+// (internal/mcpentry, SKEIN_MCP_PORT). It is gated by:
 //
-//   - RequireInternalSecret — channel auth (same as /api/v1/*); the BFF
-//     adds the secret on its proxy.
-//   - auth.RequireAPIKey — user auth via X-Skein-Api-Key header.
+//   - auth.RequireMCPKey — user auth by an API key in X-Skein-Api-Key or
+//     Authorization: Bearer.
 //   - mcp.AgentRegistryMiddleware — UPSERTs the (user_id, session_id)
 //     pair into the agents table when a session id is present.
 //

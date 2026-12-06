@@ -86,15 +86,13 @@ func (c *requestStatements) call(t *testing.T, k *scopedKey, name string, args m
 	req = req.WithContext(context.WithValue(req.Context(), countedRequest{}, true))
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json, text/event-stream")
-	req.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
 	req.Header.Set(auth.HeaderAPIKey, k.plain)
-	req.Header.Set(auth.HeaderSurface, auth.SurfaceInternal)
 	req.Header.Set("Mcp-Session-Id", k.sid)
 	c.mu.Lock()
 	c.n = 0
 	c.mu.Unlock()
 	rec := httptest.NewRecorder()
-	k.s.router.ServeHTTP(rec, req)
+	k.s.mcpRouter.ServeHTTP(rec, req)
 	var out struct {
 		Error  any `json:"error"`
 		Result struct {

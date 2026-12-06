@@ -41,6 +41,13 @@ import (
 // the Watching readers composed by newNotificationReads.
 func watchingWindowRouter(t *testing.T, pool *pgxpool.Pool) chi.Router {
 	t.Helper()
+	return watchingWindowRouters(t, pool).internal
+}
+
+// watchingWindowRouters is watchingWindowRouter with both routers of the
+// build: the internal port's and the MCP listener's.
+func watchingWindowRouters(t *testing.T, pool *pgxpool.Pool) servingRouters {
+	t.Helper()
 	t.Setenv("DATABASE_URL", os.Getenv("TEST_DATABASE_URL"))
 	t.Setenv("SKEIN_INTERNAL_SECRET", wiringInternalSecret)
 	t.Setenv("ENVIRONMENT", "development")
@@ -59,7 +66,7 @@ func watchingWindowRouter(t *testing.T, pool *pgxpool.Pool) chi.Router {
 	if err != nil {
 		t.Fatalf("search.NewService: %v", err)
 	}
-	router, _ := buildRouter(
+	return buildRouter(
 		pool, cfg,
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, // REST handlers authH…dashboardH
 		nil,                               // usersStore
@@ -74,7 +81,6 @@ func watchingWindowRouter(t *testing.T, pool *pgxpool.Pool) chi.Router {
 		meH,                               // meH — the readers under test
 		nil, nil, nil, nil, nil, nil, nil, // themesH…pushH
 	)
-	return router
 }
 
 func serveMe(t *testing.T, router chi.Router, user uuid.UUID, path string) map[string]any {

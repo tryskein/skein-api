@@ -304,7 +304,7 @@ const (
 	// sk-142.7 — skein_get_monitor_script requires an api-key caller: the
 	// minted monitor credential is tied to the minting api key (cascade
 	// revoke), so a context without a resolved api_keys.id cannot mint one.
-	// In production RequireAPIKey on /mcp guarantees it's present; this code
+	// In production RequireMCPKey on /mcp guarantees it's present; this code
 	// surfaces the (cookie-session / misconfigured) edge rather than panicking
 	// on a nil key id.
 	ErrCodeAPIKeyRequired = "api_key_required"

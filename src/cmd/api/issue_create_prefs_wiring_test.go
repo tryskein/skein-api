@@ -53,7 +53,7 @@ func issueCreatePrefsRouter(t *testing.T) (chi.Router, uuid.UUID) {
 	if err != nil {
 		t.Fatalf("search.NewService: %v", err)
 	}
-	router, _ := buildRouter(
+	routers := buildRouter(
 		pool, cfg,
 		nil, nil, nil, nil, nil, nil, nil, // authH…searchH
 		handler.NewNotificationsHandler(pool), // notifH — the handler under test
@@ -68,6 +68,7 @@ func issueCreatePrefsRouter(t *testing.T) (chi.Router, uuid.UUID) {
 		nil,                                         // s3Client
 		nil, nil, nil, nil, nil, nil, nil, nil, nil, // attachmentsH…pushH
 	)
+	router := routers.internal
 	return router, user
 }
 

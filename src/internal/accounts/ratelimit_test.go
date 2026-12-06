@@ -278,10 +278,10 @@ func limitedRouter(c *clock) http.Handler {
 	svc.UseInvitations(fakeInvitations{})
 	h := handler.NewAccountsHandler(svc)
 	r := chi.NewRouter()
-	r.With(handler.RequireInternalSecret(httpLimitSecret, "")).Post("/api/v1/auth/signup", h.Signup)
-	r.With(handler.RequireInternalSecret(httpLimitSecret, "")).Post("/api/v1/auth/password-reset", h.PasswordReset)
-	r.With(handler.RequireInternalSecret(httpLimitSecret, "")).Get("/api/v1/auth/invitations/{token}", h.InvitationPreview)
-	r.With(handler.RequireInternalSecret(httpLimitSecret, "")).Post("/api/v1/auth/invitations/{token}/signup", h.InvitationSignup)
+	r.With(handler.RequireInternalSecret(httpLimitSecret)).Post("/api/v1/auth/signup", h.Signup)
+	r.With(handler.RequireInternalSecret(httpLimitSecret)).Post("/api/v1/auth/password-reset", h.PasswordReset)
+	r.With(handler.RequireInternalSecret(httpLimitSecret)).Get("/api/v1/auth/invitations/{token}", h.InvitationPreview)
+	r.With(handler.RequireInternalSecret(httpLimitSecret)).Post("/api/v1/auth/invitations/{token}/signup", h.InvitationSignup)
 	return r
 }
 

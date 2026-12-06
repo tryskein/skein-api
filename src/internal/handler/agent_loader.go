@@ -5,8 +5,6 @@ import (
 	"encoding/hex"
 	"log/slog"
 	"net/http"
-
-	"github.com/go-chi/chi/v5"
 )
 
 // AgentLoaderHandler serves the monitor loader on GET /agent/v1/monitor-loader.
@@ -58,13 +56,12 @@ func (h *AgentLoaderHandler) SHA256() string {
 // @Description  digest check (`runner_mismatch`). The loader then checks and
 // @Description  reads the token file and downloads the runner from
 // @Description  /agent/v1/monitor-script under the monitor token. The route
-// @Description  needs no monitor token; the internal secret of the whole
-// @Description  /agent/v1 group still applies, and the group stays read-only.
+// @Description  is public: it needs no credential and ignores any it is
+// @Description  sent. Served by the MCP listener; GET only.
 // @Tags         agent-monitor
 // @Produce      text/x-python
-// @Security     InternalSecretAuth
 // @Success      200  {string}  string  "Python loader source"
-// @Failure      401  {object}  map[string]any  "no internal secret"
+// @Failure      405  "method other than GET; empty body, Allow: GET"
 // @Router       /agent/v1/monitor-loader [get]
 func (h *AgentLoaderHandler) Loader(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/x-python; charset=utf-8")
@@ -72,21 +69,4 @@ func (h *AgentLoaderHandler) Loader(w http.ResponseWriter, r *http.Request) {
 	if _, err := w.Write(h.body); err != nil {
 		slog.WarnContext(r.Context(), "monitor-loader: write response failed", "error", err)
 	}
-}
-
-// MountAgentRoutes registers the agent task-monitor data plane /agent/v1 on r:
-// the one place its routes and gates are composed. The internal secret guards
-// the whole group; the monitor token (monitorToken, RequireMonitorToken in
-// production) guards every route but the loader, which the starter fetches
-// before any token is read. Every route is read-only.
-func MountAgentRoutes(r chi.Router, internalSecret string, monitorToken func(http.Handler) http.Handler, poll, script, loader http.HandlerFunc) {
-	r.Route("/agent/v1", func(r chi.Router) {
-		r.Use(RequireInternalSecret(internalSecret, ""))
-		r.Get("/monitor-loader", loader)
-		r.Group(func(r chi.Router) {
-			r.Use(monitorToken)
-			r.Get("/notifications/poll", poll)
-			r.Get("/monitor-script", script)
-		})
-	})
 }

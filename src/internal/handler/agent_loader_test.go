@@ -16,17 +16,24 @@ import (
 	"skein-api/internal/monitorcreds"
 )
 
-// The internal secret of the router under test.
-const loaderTestSecret = "loader-test-internal-secret"
-
 // A monitor token of the right shape. No request here may reach the token
 // store with it: the store has no pool, so a lookup would panic.
 var loaderTestToken = auth.MonitorTokenTag + strings.Repeat("a", auth.MonitorTokenLen-len(auth.MonitorTokenTag))
 
-// loaderTestRouter mounts the /agent/v1 group the way the server does
-// (MountAgentRoutes), with the real internal-secret and monitor-token gates.
-// The monitor-token gate refuses a request without a token by its shape,
-// before the store, so the store needs no database.
+// mountMonitorRoutes mounts the three task-monitor routes on r with the gates
+// the MCP listener gives them (mcpentry.NewRouter, which this package cannot
+// import): the loader is public, the runner and poll routes sit under the
+// monitor token, GET only. The listener's own router is tested in its
+// package; here the gates are what the handlers are reached through.
+func mountMonitorRoutes(r chi.Router, monitorToken func(http.Handler) http.Handler, poll, script, loader http.HandlerFunc) {
+	r.Get("/agent/v1/monitor-loader", loader)
+	r.With(monitorToken).Get("/agent/v1/notifications/poll", poll)
+	r.With(monitorToken).Get("/agent/v1/monitor-script", script)
+}
+
+// loaderTestRouter mounts the monitor routes (mountMonitorRoutes) with the
+// real monitor-token gate. The gate refuses a request without a token by its
+// shape, before the store, so the store needs no database.
 func loaderTestRouter(t *testing.T, loader *AgentLoaderHandler) http.Handler {
 	t.Helper()
 	store := monitorcreds.New(nil, 6*time.Hour)
@@ -35,7 +42,7 @@ func loaderTestRouter(t *testing.T, loader *AgentLoaderHandler) http.Handler {
 		w.WriteHeader(http.StatusTeapot)
 	}
 	r := chi.NewRouter()
-	MountAgentRoutes(r, loaderTestSecret, auth.RequireMonitorToken(store, "notifications:poll"),
+	mountMonitorRoutes(r, auth.RequireMonitorToken(store, "notifications:poll"),
 		unreachable, unreachable, loader.Loader)
 	return r
 }
@@ -78,13 +85,11 @@ func TestAgentLoader_SameBytesForEveryCaller(t *testing.T) {
 	h := NewAgentLoaderHandler(mcptools.ServedLoader())
 	r := loaderTestRouter(t, h)
 	first := loaderGet(r, "/agent/v1/monitor-loader", map[string]string{
-		auth.HeaderInternalSecret: loaderTestSecret,
-		auth.HeaderUserID:         "00000000-0000-0000-0000-000000000001",
+		auth.HeaderUserID: "00000000-0000-0000-0000-000000000001",
 	})
 	second := loaderGet(r, "/agent/v1/monitor-loader", map[string]string{
-		auth.HeaderInternalSecret: loaderTestSecret,
-		auth.HeaderUserID:         "00000000-0000-0000-0000-000000000002",
-		auth.HeaderAPIKey:         loaderTestToken,
+		auth.HeaderUserID: "00000000-0000-0000-0000-000000000002",
+		auth.HeaderAPIKey: loaderTestToken,
 	})
 	if first.Code != http.StatusOK || second.Code != http.StatusOK {
 		t.Fatalf("statuses = %d, %d, want 200, 200", first.Code, second.Code)
@@ -94,10 +99,10 @@ func TestAgentLoader_SameBytesForEveryCaller(t *testing.T) {
 	}
 }
 
-// Matrix row #142: through the assembled group the loader route sits under the
-// internal secret and outside the monitor token; the other routes keep the
-// token. It turns red if the loader falls under RequireMonitorToken or leaves
-// RequireInternalSecret.
+// Matrix row #142: through the assembled routes the loader route is public —
+// outside the monitor token, with or without credentials — and the other
+// routes keep the token. It turns red if the loader falls under
+// RequireMonitorToken or the runner or poll route leaves it.
 func TestAgentLoader_Gates(t *testing.T) {
 	r := loaderTestRouter(t, NewAgentLoaderHandler(mcptools.ServedLoader()))
 	cases := []struct {
@@ -106,19 +111,17 @@ func TestAgentLoader_Gates(t *testing.T) {
 		headers map[string]string
 		want    int
 	}{
-		{"loader without the internal secret", "/agent/v1/monitor-loader", nil, http.StatusUnauthorized},
-		{"loader with a wrong internal secret", "/agent/v1/monitor-loader",
-			map[string]string{auth.HeaderInternalSecret: "wrong-" + loaderTestSecret}, http.StatusUnauthorized},
-		{"loader with a monitor token but no internal secret", "/agent/v1/monitor-loader",
-			map[string]string{auth.HeaderAPIKey: loaderTestToken}, http.StatusUnauthorized},
-		{"loader with the internal secret and no monitor token", "/agent/v1/monitor-loader",
-			map[string]string{auth.HeaderInternalSecret: loaderTestSecret}, http.StatusOK},
-		{"poll with the internal secret and no monitor token", "/agent/v1/notifications/poll",
-			map[string]string{auth.HeaderInternalSecret: loaderTestSecret}, http.StatusUnauthorized},
-		{"monitor-script with the internal secret and no monitor token", "/agent/v1/monitor-script",
-			map[string]string{auth.HeaderInternalSecret: loaderTestSecret}, http.StatusUnauthorized},
-		{"poll without the internal secret", "/agent/v1/notifications/poll", nil, http.StatusUnauthorized},
-		{"monitor-script without the internal secret", "/agent/v1/monitor-script", nil, http.StatusUnauthorized},
+		{"loader without credentials", "/agent/v1/monitor-loader", nil, http.StatusOK},
+		{"loader with a monitor token", "/agent/v1/monitor-loader",
+			map[string]string{auth.HeaderAPIKey: loaderTestToken}, http.StatusOK},
+		{"loader with a value that is not a token", "/agent/v1/monitor-loader",
+			map[string]string{auth.HeaderAPIKey: "not-a-token"}, http.StatusOK},
+		{"poll without a monitor token", "/agent/v1/notifications/poll", nil, http.StatusUnauthorized},
+		{"monitor-script without a monitor token", "/agent/v1/monitor-script", nil, http.StatusUnauthorized},
+		{"poll with a value that is not a token", "/agent/v1/notifications/poll",
+			map[string]string{auth.HeaderAPIKey: "not-a-token"}, http.StatusUnauthorized},
+		{"monitor-script with a value that is not a token", "/agent/v1/monitor-script",
+			map[string]string{auth.HeaderAPIKey: "not-a-token"}, http.StatusUnauthorized},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

@@ -30,9 +30,9 @@ func TestBuildServingRouter_BrokenRegistryStopsStartup(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			built := false
-			router, drain, err := buildServingRouter([]byte(tc.doc), func(*monitorregistry.Registry, []byte) (chi.Router, func()) {
+			routers, err := buildServingRouter([]byte(tc.doc), func(*monitorregistry.Registry, []byte) servingRouters {
 				built = true
-				return chi.NewRouter(), func() {}
+				return servingRouters{internal: chi.NewRouter(), mcp: chi.NewRouter(), drainMCPStreams: func() {}}
 			})
 			if err == nil {
 				t.Fatal("startup accepted a broken registry")
@@ -41,8 +41,8 @@ func TestBuildServingRouter_BrokenRegistryStopsStartup(t *testing.T) {
 			if !errors.As(err, &verrs) || !verrs.Has(tc.rule) {
 				t.Fatalf("error %v does not carry rule %s", err, tc.rule)
 			}
-			if built || router != nil || drain != nil {
-				t.Fatalf("router built on a broken registry (built=%t router=%v)", built, router)
+			if built || routers.internal != nil || routers.mcp != nil || routers.drainMCPStreams != nil {
+				t.Fatalf("routers built on a broken registry (built=%t routers=%+v)", built, routers)
 			}
 		})
 	}
@@ -54,16 +54,17 @@ func TestBuildServingRouter_BrokenRegistryStopsStartup(t *testing.T) {
 // router builder is the loaded one.
 func TestBuildServingRouter_EmbeddedRegistryBuildsRouter(t *testing.T) {
 	var got *monitorregistry.Registry
-	router, drain, err := buildServingRouter(monitorregistry.Embedded(), func(reg *monitorregistry.Registry, _ []byte) (chi.Router, func()) {
+	routers, err := buildServingRouter(monitorregistry.Embedded(), func(reg *monitorregistry.Registry, _ []byte) servingRouters {
 		got = reg
 		r := chi.NewRouter()
 		r.Get("/healthz", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
-		return r, func() {}
+		return servingRouters{internal: r, mcp: chi.NewRouter(), drainMCPStreams: func() {}}
 	})
+	router, drain := routers.internal, routers.drainMCPStreams
 	if err != nil {
 		t.Fatalf("startup refused the embedded registry: %v", err)
 	}
-	if got == nil || router == nil || drain == nil {
+	if got == nil || router == nil || routers.mcp == nil || drain == nil {
 		t.Fatalf("startup did not reach a built router (registry=%v router=%v)", got, router)
 	}
 	if res := got.Resolve("no-such-agent"); res.Known() || res.General == nil {

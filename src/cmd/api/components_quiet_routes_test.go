@@ -47,7 +47,7 @@ func componentsQuietRouter(t *testing.T, pool *pgxpool.Pool) chi.Router {
 	if err != nil {
 		t.Fatalf("search.NewService: %v", err)
 	}
-	router, _ := buildRouter(
+	routers := buildRouter(
 		pool, cfg,
 		nil,                                   // authH
 		handler.NewProjectsHandler(pool, nil), // projectsH
@@ -60,6 +60,7 @@ func componentsQuietRouter(t *testing.T, pool *pgxpool.Pool) chi.Router {
 		nil, nil, searchSvc, nil, nil, nil,
 		nil, nil, nil, nil, nil, nil, nil,
 	)
+	router := routers.internal
 	return router
 }
 

@@ -30,16 +30,16 @@ func TestBuildRouter_ForwardingHeadersDoNotRewriteRemoteAddr(t *testing.T) {
 	for _, header := range []string{"True-Client-IP", "X-Real-IP", "X-Forwarded-For"} {
 		t.Run(header, func(t *testing.T) {
 			buf.Reset()
-			// /agent/v1 is gated by RequireInternalSecret; no secret → refusal
+			// /ui/v1 is gated by RequireInternalSecret; no secret → refusal
 			// that logs the peer.
-			req := httptest.NewRequest(http.MethodGet, "/agent/v1/notifications/poll", nil)
+			req := httptest.NewRequest(http.MethodGet, "/ui/v1/projects", nil)
 			req.RemoteAddr = peer
 			req.Header.Set(header, "203.0.113.66")
 			req.Header.Set(auth.HeaderClientIP, "192.0.2.10")
 			rec := httptest.NewRecorder()
 			r.ServeHTTP(rec, req)
 			if rec.Code != http.StatusUnauthorized {
-				t.Fatalf("GET /agent/v1/notifications/poll without secret = %d, want 401", rec.Code)
+				t.Fatalf("GET /ui/v1/projects without secret = %d, want 401", rec.Code)
 			}
 
 			entry := refusalRecord(t, buf.String())

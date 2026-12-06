@@ -33,12 +33,11 @@ func TestAgentLoaderWiring_ProductDigests(t *testing.T) {
 	served := func(path, token string) string {
 		t.Helper()
 		req := httptest.NewRequest(http.MethodGet, path, nil)
-		req.Header.Set(auth.HeaderInternalSecret, wiringInternalSecret)
 		if token != "" {
 			req.Header.Set(auth.HeaderAPIKey, token)
 		}
 		rec := httptest.NewRecorder()
-		s.router.ServeHTTP(rec, req)
+		s.mcpRouter.ServeHTTP(rec, req)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("GET %s = %d: %s", path, rec.Code, rec.Body.String())
 		}

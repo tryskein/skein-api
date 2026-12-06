@@ -455,11 +455,6 @@ func publicAPIServer(cfg *config.Config, pool *pgxpool.Pool, deps publicapi.Deps
 // @name X-Skein-Internal-Secret
 // @description Service secret shared by skein-web and skein-api. Every request to the internal API (/ui/v1 and the transitional /api/v1) must carry it; without it the answer is 401 on any path. The service routes (no user headers; called by skein-web's own calls only) also require ServiceCallMarker.
 //
-// @securityDefinitions.apikey MonitorTokenAuth
-// @in header
-// @name X-Skein-Api-Key
-// @description The skm_ monitor token a monitor command was minted with (skein_get_monitor_script), sent by the monitor's loader and runner on the routes of /agent/v1 that need it, together with InternalSecretAuth, which the proxy of skein-web adds. A token that expired, was revoked or was stopped is 401.
-//
 // @securityDefinitions.apikey ServiceCallMarker
 // @in header
 // @name X-Skein-Service-Call
@@ -834,7 +829,7 @@ func main() {
 	// The monitor registry is loaded and validated before the router is
 	// built: an invalid registry stops the process before any route exists
 	// or any listener opens.
-	router, drainMCPStreams, err := buildServingRouter(monitorregistry.Embedded(), func(reg *monitorregistry.Registry, doc []byte) (chi.Router, func()) {
+	routers, err := buildServingRouter(monitorregistry.Embedded(), func(reg *monitorregistry.Registry, doc []byte) servingRouters {
 		return buildRouterWithRegistry(doc, reg, pool, cfg, authHandler, projectsHandler, componentsHandler, issuesHandler, depsHandler, readyHandler, searchH, notificationsHandler, bulkHandler, apiKeysHandler, usersHandler, issuesMeHandler, issuesAllHandler, activityHandler, dashboardHandler, usersStore, issuesStore, depsStore, projectsStore, notifStore, remindersStore, searchSvc, s3Client, attachmentsHandler, meHandler, themesHandler, meThemeHandler, themesStore, themesPublisher, inspectCache, remindersHandler, pushHandler)
 	})
 	if err != nil {
@@ -1070,11 +1065,16 @@ func main() {
 	// URL. No WriteTimeout: it would cut MCP SSE streams and long-polls.
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
-		Handler:           router,
+		Handler:           routers.internal,
 		ReadHeaderTimeout: mcpentry.ReadHeaderTimeout,
 		ReadTimeout:       mcpentry.ReadTimeout,
 		IdleTimeout:       mcpentry.IdleTimeout,
 	}
+
+	// The MCP listener: the MCP endpoint, the task-monitor routes and the
+	// OAuth documents, on its own port (SKEIN_MCP_PORT).
+	mcpSrv := mcpentry.NewServer(routers.mcp, routers.inflight)
+	mcpSrv.HTTP.Addr = ":" + cfg.MCPPort
 	// sk-303.16 — cancel every open MCP standalone GET (SSE) stream's request
 	// context when Shutdown starts. RegisterOnShutdown funcs run in their own
 	// goroutine at the top of Shutdown(), concurrently with its own
@@ -1082,7 +1082,7 @@ func main() {
 	// Shutdown until shutdownCtx's deadline every time (stdlib does not
 	// cancel in-flight request contexts on its own; see mcppkg.Setup's doc
 	// comment for the verified mechanism).
-	srv.RegisterOnShutdown(drainMCPStreams)
+	mcpSrv.HTTP.RegisterOnShutdown(routers.drainMCPStreams)
 
 	// sk-674.18 T042 — the operator's API, its own server on its own port
 	// (nil when SKEIN_OPERATOR_API_ENABLED=false).
@@ -1118,9 +1118,11 @@ func main() {
 		os.Exit(1)
 	}
 
-	// Bind every port, then serve each in its own goroutine
-	// (startServers). A bind failure stops the process before anything
-	// serves; a Serve failure of any server later ends the wait below.
+	// Bind every port — the MCP listener's first — then serve each in its
+	// own goroutine (startServers): the internal port, and so /ready, serves
+	// nothing until the MCP port is taken. A bind failure stops the process
+	// before anything serves; a Serve failure of any server, the MCP
+	// listener's included, later ends the wait below.
 	others := []servedServer{{addr: srv.Addr, srv: srv}}
 	var stopOthers []stoppedServer
 	if opSrv != nil {
@@ -1131,7 +1133,9 @@ func main() {
 		others = append(others, servedServer{name: "public API", addr: pubSrv.Addr, srv: pubSrv})
 		stopOthers = append(stopOthers, stoppedServer{name: "public API", srv: pubSrv})
 	}
-	serverErr, err := startServers(nil, others...)
+	serverErr, err := startServers(&servedServer{
+		name: "MCP listener", addr: mcpSrv.HTTP.Addr, srv: mcpSrv.HTTP, bind: mcpentry.Bind,
+	}, others...)
 	if err != nil {
 		slog.Error("HTTP server error", "error", err.Error())
 		os.Exit(1)
@@ -1153,7 +1157,7 @@ func main() {
 	// teardown (NATS drain, runner awaits) itself; pool.Close is
 	// deliberately left to the defer on the clean path only — an abrupt
 	// Postgres disconnect is well handled server-side.
-	switch stopServers(srv, stopOthers, nil, runTeardownOnce) {
+	switch stopServers(srv, stopOthers, &mcpListenerStop{srv: mcpSrv.HTTP, gate: mcpSrv.Inflight}, runTeardownOnce) {
 	case shutdownInternalError, shutdownHandlersRunning:
 		os.Exit(1)
 	}
@@ -1342,18 +1346,17 @@ func buildSearchStack(pool *pgxpool.Pool, cfg *config.Config) (*search.Service, 
 }
 
 // buildServingRouter is the step of the startup path that turns the monitor
-// registry document into a router. It loads and validates the document
+// registry document into the routers of both ports. It loads and validates the document
 // first and calls build only when the registry is valid, so a broken
 // registry returns an error before a router is built and before main opens
 // any listener. main passes the embedded registry.json; a test passes its
 // own document.
-func buildServingRouter(registryDoc []byte, build func(*monitorregistry.Registry, []byte) (chi.Router, func())) (chi.Router, func(), error) {
+func buildServingRouter(registryDoc []byte, build func(*monitorregistry.Registry, []byte) servingRouters) (servingRouters, error) {
 	reg, err := monitorregistry.Load(registryDoc)
 	if err != nil {
-		return nil, nil, fmt.Errorf("loading monitor registry: %w", err)
+		return servingRouters{}, fmt.Errorf("loading monitor registry: %w", err)
 	}
-	router, drain := build(reg, registryDoc)
-	return router, drain, nil
+	return build(reg, registryDoc), nil
 }
 
 // buildRouter assembles the chi router. Public probes (/healthz, /ready,
@@ -1418,7 +1421,7 @@ func buildRouter(
 	inspectCache *themes.InspectCache,
 	remindersH *handler.RemindersHandler,
 	pushH *handler.PushHandler,
-) (chi.Router, func()) {
+) servingRouters {
 	return buildRouterWithRegistry(nil, nil,
 		pool, cfg, authH, projectsH, componentsH, issuesH, depsH, readyH, searchH, notifH, bulkH, apiKeysH, usersH, issuesMeH, issuesAllH, activityH, dashboardH, usersStore, issuesStore, depsStore, projectsStore, notifStore, remindersStore, searchSvc, s3Client, attachmentsH, meH, themesH, meThemeH, themesStore, themesPublisher, inspectCache, remindersH, pushH)
 }
@@ -1467,7 +1470,7 @@ func buildRouterWithRegistry(
 	inspectCache *themes.InspectCache,
 	remindersH *handler.RemindersHandler,
 	pushH *handler.PushHandler,
-) (chi.Router, func()) {
+) servingRouters {
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
 	// No middleware.RealIP: every caller of this router is the BFF (or another
@@ -1510,55 +1513,39 @@ func buildRouterWithRegistry(
 	r.Handle("/metrics", metricsHandler(cfg.InstanceName))
 
 	// sk-304 — OAuth 2.0 Protected Resource Metadata (RFC 9728) for the MCP
-	// door. Registered at the ROOT of the router, alongside /healthz and
-	// BEFORE the /mcp group, because it must be reachable WITHOUT credentials:
-	// a client reads it precisely because it does not yet know how to
-	// authenticate. Two paths, one body — see handler.ProtectedResourceMetadata
-	// for why the root document also names the /mcp identifier.
+	// endpoint. The documents are served by the MCP listener (mcpentry), not
+	// by this router; the descriptor is computed here once.
 	//
 	// The whole block is OPTIONAL (sk-304 review F1). With no authorization
-	// server configured the routes are simply not registered and
-	// oauthChallenge stays empty, so the /mcp 401 degrades to the plain 401 it
-	// always was and the door keeps working with a static api key. A
-	// deployment that never configures OAuth is not a broken deployment, and
-	// making it one would have meant the next rollout of this image taking
-	// down an API whose ConfigMap predates the variable.
+	// server configured the documents are not served and the /mcp 401 carries
+	// no challenge, so the endpoint keeps working with a static api key.
 	//
 	// When it IS configured, cfg.Load() already ran Describe over these same
 	// inputs and refused to start on a bad one, so an error here means the two
 	// validations have drifted apart — a programming error at the composition
-	// root, not an operator mistake. Panicking matches RequireInternalSecret's
-	// treatment of the same class of bug and beats silently serving a wrong
+	// root, not an operator mistake. Panicking beats silently serving a wrong
 	// document.
-	var oauthChallenge string
+	var oauthMeta *oauthmeta.Descriptor
 	if oauthmeta.Enabled(cfg.OAuthAuthorizationServers) {
-		oauthMeta, err := oauthmeta.Describe(cfg.AgentPublicURL, cfg.OAuthAuthorizationServers)
+		d, err := oauthmeta.Describe(cfg.AgentPublicURL, cfg.OAuthAuthorizationServers)
 		if err != nil {
 			panic("buildRouter: protected resource metadata: " + err.Error())
 		}
-		oauthMetaHandler := handler.ProtectedResourceMetadata(oauthMeta)
-		r.Get(oauthmeta.WellKnownRootPath, oauthMetaHandler)
-		if oauthMeta.WellKnownPath != oauthmeta.WellKnownRootPath {
-			r.Get(oauthMeta.WellKnownPath, oauthMetaHandler)
-		}
-		oauthChallenge = oauthMeta.Challenge
+		oauthMeta = d
 
-		// sk-304 review F8 — the path-aware well-known URI is COMPUTED here
-		// but HARD-CODED in skein-web (McpProxyMiddleware) and in
-		// skein-frontend's nginx.conf, neither of which can see this config.
-		// With no base path all three are the same literal and a unit test
-		// pins it (oauthmeta.WellKnownMCPPath). With a base path they diverge:
-		// the entrypoint forwards only the pathless form, so the URI this
-		// process advertises in every challenge is answered by somebody else —
-		// a 404 or, worse, an SPA's index.html. That is a silent discovery
-		// failure of exactly the sk-304 shape, and nothing in this repo can
-		// detect it, so say it out loud at startup instead of letting an
-		// operator find it through a client that just gives up.
+		// sk-304 review F8 — the path-aware well-known URI is COMPUTED from
+		// SKEIN_AGENT_PUBLIC_URL, but the routes of the edge and the nginx
+		// of skein-frontend that lead to the MCP listener are written by hand
+		// and forward only the pathless form. With a base path the URI this
+		// process advertises in every challenge is answered by somebody else
+		// — a 404 or an SPA's index.html — and nothing in this repo can
+		// detect it, so say it out loud at startup.
 		if oauthMeta.WellKnownPath != oauthmeta.WellKnownMCPPath {
 			slog.Warn("oauth metadata well-known URI is not the default path: "+
-				"SKEIN_AGENT_PUBLIC_URL carries a base path, so the public entrypoint "+
-				"(skein-web / the SPA nginx) must be configured to forward this exact "+
-				"path — both forward only the pathless form out of the box",
+				"SKEIN_AGENT_PUBLIC_URL carries a base path, so the routes of the "+
+				"edge (and the nginx of skein-frontend, if used) must forward this "+
+				"exact path to the MCP listener — they forward only the pathless "+
+				"form out of the box",
 				"wellKnownPath", oauthMeta.WellKnownPath,
 				"defaultWellKnownPath", oauthmeta.WellKnownMCPPath,
 				"resource", oauthMeta.ResourceID,
@@ -1590,11 +1577,9 @@ func buildRouterWithRegistry(
 	accountsSvc.UseInvitations(invitationsSvc)
 	accountsH := handler.NewAccountsHandler(accountsSvc)
 
-	// R2.1 — MCP Streamable HTTP endpoint. Sits at the root, NOT under
-	// the internal API prefix: MCP clients are not browser-cookie-authenticated and
-	// the BFF proxies the /mcp path on its own without going through
-	// the cookie-protected internal API. Auth here is X-Skein-Api-Key
-	// (resolves to a user) gated on top of the channel-secret check.
+	// R2.1 — the programmatic surface: the MCP endpoint, the task-monitor
+	// routes and the OAuth documents. Its components are built once here and
+	// served by the MCP listener (mcpentry.NewRouter), never by this router.
 	//
 	// R2.2a — read tools depend on the issues, dependencies, projects
 	// stores and the search service. We build mcpDeps once and capture
@@ -1693,51 +1678,26 @@ func buildRouterWithRegistry(
 		spacesSvc:                spaces.NewService(pool, spacesOptions(cfg)),
 		projectDefaultVisibility: cfg.ProjectDefaultVisibility,
 	}
-	// drainMCPStreams (sk-303.16) is wired into srv.RegisterOnShutdown by the
-	// caller (main()) — it cancels every open standalone GET (SSE) stream's
-	// request context so srv.Shutdown drains them instead of blocking on
-	// its own deadline. See mcppkg.Setup's doc comment for the mechanism.
+	// drainMCPStreams (sk-303.16) is wired into RegisterOnShutdown of the MCP
+	// listener's server by the caller (main()) — it cancels every open
+	// standalone GET (SSE) stream's request context so Shutdown drains them
+	// instead of blocking on its own deadline. See mcppkg.Setup's doc comment
+	// for the mechanism. Setup runs once per process: one MCP handler.
 	mcpHandler, drainMCPStreams := mcppkg.Setup(pool, cfg.MCPHeartbeatInterval, mcpRegisterToolsFn(mcpDepsBundle))
-	r.Route("/mcp", func(r chi.Router) {
-		// sk-304 review F5 — BOTH gates on this door answer 401 with the
-		// RFC 9728 §5.1 challenge. The channel-secret gate is the FIRST thing
-		// a request to /mcp meets, so a client that reaches skein-api with a
-		// wrong or missing internal secret gets a bare 401 unless the
-		// challenge is attached here too — and the MCP authorization spec
-		// requires the header on a 401 from an MCP server unconditionally,
-		// not "on the interesting 401s". Two doors, one behaviour. The other
-		// mounts of this middleware (the internal API prefixes /ui/v1 and,
-		// for the transitional release, /api/v1, and /agent/v1) pass an
-		// empty challenge: their 401s are not
-		// protected-resource failures and must not advertise one.
-		r.Use(handler.RequireInternalSecret(cfg.InternalSecret, oauthChallenge))
-		// sk-304 — the api-key gate's 401 carries the RFC 9728 §5.1
-		// WWW-Authenticate challenge pointing at the PATH-AWARE metadata
-		// document. Per the MCP authorization spec the header is the primary
-		// discovery route and the well-known probe only a fallback, so this
-		// removes the client's guess between the root and path-aware
-		// documents. The channel-secret gate above deliberately does NOT
-		// carry it: it is shared with the internal API and /agent/v1, whose 401s are
-		// not OAuth-protected-resource failures, and only the BFF ever
-		// trips it.
-		r.Use(auth.RequireAPIKey(pool, cfg.BcryptCost, oauthChallenge))
-		r.Mount("/", mcpHandler)
-	})
 
-	// sk-142.4 — agent task-monitor data plane. SIBLING route group to /mcp,
-	// NOT under the internal API prefix: monitor-token runners are not browser-cookie
-	// callers, and the BFF passes /agent/v1 through on its own door (T3).
-	// The channel secret (only the BFF holds it) guards the whole group;
-	// RequireMonitorToken, which accepts ONLY skm_ tokens (an ska_ api key is
-	// the wrong shape here) and stashes the validated scope claims in the
-	// request context, guards every route but the static loader, which the
-	// starter fetches before any token is read. Read-only by route set.
-	// monitorStore is built once above (mcpDepsBundle) and shared with the
-	// skein_get_monitor_script MCP tool — the mint side of this same door.
+	// sk-142.4 — agent task-monitor data plane. monitorStore is built once
+	// above (mcpDepsBundle) and shared with the skein_get_monitor_script MCP
+	// tool — the mint side of this same door.
 	agentPollHandler := handler.NewAgentPollHandler(pool, cfg.MonitorPollSafetyLag)
-	handler.MountAgentRoutes(r, cfg.InternalSecret,
-		auth.RequireMonitorToken(monitorStore, "notifications:poll"),
-		agentPollHandler.Poll, agentScriptHandler.Script, agentLoaderHandler.Loader)
+	surface := programmaticSurface{
+		mcp:           mcpHandler,
+		monitorToken:  auth.RequireMonitorToken(monitorStore, "notifications:poll"),
+		monitorLoader: http.HandlerFunc(agentLoaderHandler.Loader),
+		monitorScript: http.HandlerFunc(agentScriptHandler.Script),
+		monitorPoll:   http.HandlerFunc(agentPollHandler.Poll),
+		oauth:         oauthMeta,
+	}
+	mcpRouter, inflight := newMCPListenerRouter(pool, cfg, surface)
 
 	// The internal API of the frontend (contract for skein-web: the BFF
 	// proxies the browser's /api/v1/* here as /ui/v1/* and makes its service
@@ -2352,7 +2312,7 @@ func buildRouterWithRegistry(
 	}
 	inspectGate := handler.ThemeInspectGate(inspectLimits.MaxBodyBytes, inspectLimits.MaxInFlight)
 	mountInternalAPI := func(r chi.Router) {
-		r.Use(handler.RequireInternalSecret(cfg.InternalSecret, ""))
+		r.Use(handler.RequireInternalSecret(cfg.InternalSecret))
 		r.Use(inspectGate)
 		// U+0000 anywhere in the request is refused before any route runs:
 		// the database cannot store it.
@@ -2420,7 +2380,60 @@ func buildRouterWithRegistry(
 	r.Route(internalAPIPrefix, mountInternalAPI)
 	r.Route(transitionalInternalAPIPrefix, mountInternalAPI)
 
-	return r, drainMCPStreams
+	return servingRouters{
+		internal:        r,
+		mcp:             mcpRouter,
+		inflight:        inflight,
+		drainMCPStreams: drainMCPStreams,
+	}
+}
+
+// servingRouters are the two routers one build of the process serves: the
+// internal port's and the MCP listener's, built from one set of components.
+type servingRouters struct {
+	// internal is the router of the internal port (PORT).
+	internal chi.Router
+	// mcp is the router of the MCP listener (SKEIN_MCP_PORT).
+	mcp http.Handler
+	// inflight is the admission gate of mcp; the listener's server stops it.
+	inflight *mcpentry.Inflight
+	// drainMCPStreams closes the open GET streams of the MCP handler; it is
+	// registered on the MCP listener's server.
+	drainMCPStreams func()
+}
+
+// programmaticSurface are the components of the programmatic surface, each
+// built once per process (one MCP handler, one monitor token store).
+type programmaticSurface struct {
+	mcp           http.Handler
+	monitorToken  func(http.Handler) http.Handler
+	monitorLoader http.Handler
+	monitorScript http.Handler
+	monitorPoll   http.Handler
+	// oauth is nil when OAuth discovery is off.
+	oauth *oauthmeta.Descriptor
+}
+
+// newMCPListenerRouter builds the router of the MCP listener over the
+// programmatic surface and the admission gate it shares with the listener's
+// server.
+func newMCPListenerRouter(pool *pgxpool.Pool, cfg *config.Config, s programmaticSurface) (http.Handler, *mcpentry.Inflight) {
+	inflight := mcpentry.NewInflight()
+	deps := mcpentry.Deps{
+		Pool:          pool,
+		BcryptCost:    cfg.BcryptCost,
+		MCP:           s.mcp,
+		MonitorToken:  s.monitorToken,
+		MonitorLoader: s.monitorLoader,
+		MonitorScript: s.monitorScript,
+		MonitorPoll:   s.monitorPoll,
+		OAuth:         s.oauth,
+		Inflight:      inflight,
+	}
+	if s.oauth != nil {
+		deps.OAuthDocument = handler.ProtectedResourceMetadata(s.oauth)
+	}
+	return mcpentry.NewRouter(deps), inflight
 }
 
 // mountServiceGroup registers the service routes of the internal API: routes
