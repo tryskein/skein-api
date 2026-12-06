@@ -146,7 +146,8 @@ def _skein_loader_fetch():
         os.close(fd)
     if not token:
         raise _SkeinLoaderStop("token_file_missing", delete_token=True)
-    req = u.Request(base + "/agent/v1/monitor-script", headers={"X-Skein-Api-Key": token})
+    req = u.Request(base + "/agent/v1/monitor-script",
+                    headers={"X-Skein-Api-Key": token, "User-Agent": "skein-monitor/1"})
 
     class NoRedirect(u.HTTPRedirectHandler):
         # A redirect would leak the token and run foreign code.
