@@ -2,6 +2,25 @@
 
 All notable changes to **skein-api** (Go REST + MCP backend).
 
+## [2.4.0] - 2026-12-06
+
+- skein-api serves MCP (`/mcp`), the task monitor (`/agent/v1`) and the OAuth protected-resource documents itself, on a listener of its own: `SKEIN_MCP_PORT`, default 5104. Agents no longer pass through skein-web: one hop less, and a skein-web release no longer touches them. Public addresses, MCP tools and issued monitor commands are unchanged (sk-907.3).
+- The API key is accepted in `X-Skein-Api-Key` or as `Authorization: Bearer ska_…`, as before; the listener serves only these paths and answers 404 to everything else (sk-907.3).
+- Long MCP streams are not cut by a server write timeout, and stopping skein-api closes them cleanly (sk-907.3).
+- The log has a line for every new MCP session and every refused credential, without the credential itself (sk-907.3).
+- HTTP metrics of the listener carry `entry="mcp"` (sk-907.3).
+
+### Upgrade notes
+
+- **Kubernetes or your own ingress:** route `/mcp`, `/agent/v1` and `/.well-known/oauth-protected-resource*` to skein-api port 5104, add the port to the skein-api Service and, with a default-deny NetworkPolicy, let the ingress (and skein-frontend) reach it. Order, window and rollback: umbrella `DEPLOYMENT-NOTES.md`, section 6; example: `deploy/kubernetes` (sk-907.3).
+- **docker compose:** updating the images is enough; the nginx of skein-frontend switches the routes itself (sk-907.3).
+- Upgrade skein-api 2.4.0, skein-web 2.2.0 and skein-frontend 2.3.0 together: any mix with older versions breaks MCP and the monitors (sk-907.3).
+- `/mcp`, `/agent/v1` and the OAuth documents are no longer served on the internal port (`PORT`) (sk-907.3).
+- Open MCP sessions are cut once; clients reconnect at the same address. Monitor commands issued before the upgrade keep working (sk-907.3).
+- The 504 with `outcome:"unknown"` from the skein-web proxy is gone: a call that outlives your edge's timeout gets the edge's error (sk-907.3).
+- No host check on the MCP listener: skein-web's `SKEIN_ALLOWED_HOSTS` no longer covers `/mcp` and `/agent/v1`; decide at the edge which hosts reach them (sk-907.3).
+- Do not name a Kubernetes Service `skein-mcp`: its service link variable `SKEIN_MCP_PORT=tcp://…` stops skein-api from starting (sk-907.3).
+
 ## [2.3.1] - 2026-12-01
 
 - The monitor journal records the cursor the server actually refused, not the one sent before it (sk-1117.11).
