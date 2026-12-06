@@ -121,22 +121,29 @@ ERROR_BODY_LIMIT = 32 * 1024
 #   - exactly one Content-Length of digits and no Transfer-Encoding: exactly
 #     that many bytes; fewer, or more than the limit (not read at all), is no
 #     body;
-#   - Transfer-Encoding exactly "chunked" and no Content-Length: the chunks
-#     up to the zero chunk, then the trailer up to its empty line; the body
-#     is complete only after that empty line;
+#   - Transfer-Encoding exactly "chunked", no Content-Length, an HTTP/1.1
+#     answer: the chunks up to the zero chunk, then the trailer up to its
+#     empty line; the body is complete only after that empty line. A chunk
+#     size line may carry extensions and a trailer line is a field
+#     (name ":" value), both by the syntax of RFC 9112; any other line is no
+#     body;
 #   - neither: the bytes up to the end of the connection;
 #   - any other framing (another Transfer-Encoding, several Content-Length,
 #     both at once) is no body.
 # The body travels as a latin-1 string, byte for byte; it is never written
 # anywhere but this pipe.
 EXECUTOR_SRC = r"""
-import json, sys, urllib.error, urllib.request
+import json, re, sys, urllib.error, urllib.request
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
 opener = urllib.request.build_opener(NoRedirect)
 DIGITS = b"0123456789"
-HEX = b"0123456789abcdefABCDEF"
+TOKEN = rb"[!#$%&'*+.^_`|~0-9A-Za-z-]+"
+QUOTED = rb'"(?:[\t !#-\[\]-~\x80-\xff]|\\[\t -~\x80-\xff])*"'
+SIZE_LINE = re.compile(rb"([0-9A-Fa-f]+)(?:[ \t]*;[ \t]*" + TOKEN +
+                       rb"(?:[ \t]*=[ \t]*(?:" + TOKEN + rb"|" + QUOTED + rb"))?)*")
+FIELD_LINE = re.compile(TOKEN + rb":[\t \x21-\x7e\x80-\xff]*")
 def write(out):
     sys.stdout.write(json.dumps(out) + "\n")
     sys.stdout.flush()
@@ -152,10 +159,10 @@ def read_chunked(raw, limit):
         line = framed_line(raw, limit)
         if line is None:
             return None
-        digits = line.split(b";", 1)[0].strip(b" \t")
-        if not digits or digits.strip(HEX):
+        size_line = SIZE_LINE.fullmatch(line)
+        if size_line is None:
             return None
-        n = int(digits, 16)
+        n = int(size_line.group(1), 16)
         if n == 0:
             break
         if size + n > limit:
@@ -172,6 +179,8 @@ def read_chunked(raw, limit):
             return None
         if not line:
             return b"".join(parts)
+        if FIELD_LINE.fullmatch(line) is None:
+            return None
         room -= len(line)
 def read_body(exc, limit):
     raw = getattr(getattr(exc, "fp", None), "fp", None)
@@ -182,6 +191,8 @@ def read_body(exc, limit):
     codings = headers.get_all("Transfer-Encoding") or []
     if codings:
         if lengths or len(codings) != 1 or codings[0].strip().lower() != "chunked":
+            return None
+        if getattr(exc.fp, "version", None) != 11:
             return None
         return read_chunked(raw, limit)
     if lengths:

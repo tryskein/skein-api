@@ -623,10 +623,10 @@ class RawServer:
         self.sock.close()
 
 
-def answer_403(headers, body=b""):
+def answer_403(headers, body=b"", version=b"HTTP/1.1"):
     """respond for RawServer: a 403 with these header lines and body bytes."""
     def respond(server, conn):
-        conn.sendall(b"HTTP/1.1 403 Forbidden\r\n" + b"".join(h + b"\r\n" for h in headers) + b"\r\n" + body)
+        conn.sendall(version + b" 403 Forbidden\r\n" + b"".join(h + b"\r\n" for h in headers) + b"\r\n" + body)
     return respond
 
 
@@ -702,11 +702,11 @@ class PollRequestTest(unittest.TestCase):
             srv.stop()
         return answer, spawn.stderr()
 
-    def _assert_403_body(self, cases):
+    def _assert_403_body(self, cases, version=b"HTTP/1.1"):
         """cases: (name, header lines, sent bytes, the body expected or None)."""
         for name, headers, sent, body in cases:
             with self.subTest(case=name):
-                answer, stderr = self._exchange(answer_403(headers, sent))
+                answer, stderr = self._exchange(answer_403(headers, sent, version))
                 expected = {"status": 403, "retryAfter": None}
                 if body is not None:
                     expected["body"] = body.decode("latin-1")
@@ -801,7 +801,18 @@ class PollRequestTest(unittest.TestCase):
             ("the connection ends before the empty line", te, chunked(SIGN) + b"0\r\nX-Trace: 1\r\n", None),
             ("a chunk size that is not hexadecimal", te, b"zz\r\n" + SIGN + b"\r\n0\r\n\r\n", None),
             ("no CRLF after the chunk data", te, b"%x\r\n" % len(SIGN) + SIGN + b"0\r\n\r\n", None),
+            ("chunk extensions", te,
+             b'%x ; name = value ;quoted="a \\" ;"\r\n' % len(SIGN) + SIGN + b"\r\n0;last\r\n\r\n", SIGN),
+            ("a chunk extension without a name", te, b"%x;=value\r\n" % len(SIGN) + SIGN + b"\r\n0\r\n\r\n", None),
+            ("a trailer line without a colon", te, chunked(SIGN) + b"0\r\nX-Trace 1\r\n\r\n", None),
+            ("a trailer line without a field name", te, chunked(SIGN) + b"0\r\n: 1\r\n\r\n", None),
         ])
+
+    def test_a_chunked_403_body_of_an_http_1_0_answer_is_no_body(self):
+        self._assert_403_body([
+            ("chunked on HTTP/1.0", [b"Transfer-Encoding: chunked"], chunked(SIGN) + b"0\r\n\r\n", None),
+            ("Content-Length on HTTP/1.0", [b"Content-Length: %d" % len(SIGN)], SIGN, SIGN),
+        ], version=b"HTTP/1.0")
 
     def test_a_403_body_up_to_the_end_of_the_connection_and_invalid_framings(self):
         sign_length = b"Content-Length: %d" % len(SIGN)
