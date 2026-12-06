@@ -100,14 +100,10 @@ def stepped(clock):
     return stack
 
 
-def failure_waits(n):
-    """The waits of n transient failures in a row from the base interval:
-    doubled each time, capped at the ceiling (failure_backoff)."""
-    waits, backoff = [], float(RUNNER.POLL_INTERVAL_SEC)
-    for _ in range(n):
-        backoff = RUNNER.failure_backoff(backoff)
-        waits.append(backoff)
-    return waits
+# The waits of eight transient failures in a row of the runner rendered with
+# the default poll interval (1 s) and backoff ceiling (10 s): doubled from the
+# interval, capped at the ceiling.
+SERIES_WAITS = [2.0, 4.0, 8.0, 10.0, 10.0, 10.0, 10.0, 10.0]
 
 
 class Out(object):
@@ -644,7 +640,8 @@ class TransientEdge403Test(unittest.TestCase):
                 executor = FakeExecutor([edge_403()] * self.SERIES + after, on_request=check)
                 sink = RUNNER.JournalSink(box.journal, "journal", None, box.env)
                 err = io.StringIO()
-                with stepped(StepTime()), mock.patch("sys.stderr", err):
+                clock = StepTime()
+                with stepped(clock), mock.patch("sys.stderr", err):
                     with self.assertRaises(RUNNER.Stop) as caught:
                         RUNNER.work(executor, "http://poll.test", "skm_x", ISSUE, "", box.token, sink=sink)
                 # The executor's answers ran out: 401.
@@ -653,12 +650,15 @@ class TransientEdge403Test(unittest.TestCase):
                 lines = box.journal_lines()
                 self.assert_one_degraded_then_recovered(lines)
                 self.assert_same_cursor(executor, query)
-                # A line with the status for every failure, its wait growing
-                # to the ceiling; nothing of the body.
-                failures = [l for l in err.getvalue().splitlines() if "status=403" in l]
-                self.assertEqual(failures, ["transient poll failure status=403; backing off %.1fs" % w
-                                            for w in failure_waits(self.SERIES)])
-                self.assertEqual(failure_waits(self.SERIES)[-1], float(RUNNER.BACKOFF_CEILING_SEC))
+                # One line with the status 403 for every failure, its wait
+                # growing to the ceiling; nothing of the body.
+                self.assertEqual((RUNNER.POLL_INTERVAL_SEC, RUNNER.BACKOFF_CEILING_SEC, self.SERIES), (1, 10, 8))
+                self.assertEqual(clock.sleeps[:self.SERIES], SERIES_WAITS)
+                failures = [l for l in err.getvalue().splitlines() if "failure" in l]
+                self.assertEqual(len(failures), self.SERIES, failures)
+                for line, wait in zip(failures, SERIES_WAITS):
+                    self.assertIn("status=403", line)
+                    self.assertIn("%.1fs" % wait, line)
                 self.assert_no_marker(err.getvalue(), json.dumps(lines))
                 # The only line about the series is degraded; no outcome but
                 # the delivery of the events after the cursor, once each.
@@ -681,7 +681,8 @@ class TransientEdge403Test(unittest.TestCase):
                 self.assert_one_degraded_then_recovered(lines)
                 self.assert_same_cursor(executor, query)
                 # The wait grows to the ceiling; this path writes no stderr.
-                self.assertEqual(clock.sleeps[:self.SERIES], failure_waits(self.SERIES))
+                self.assertEqual((RUNNER.POLL_INTERVAL_SEC, RUNNER.BACKOFF_CEILING_SEC, self.SERIES), (1, 10, 8))
+                self.assertEqual(clock.sleeps[:self.SERIES], SERIES_WAITS)
                 self.assertEqual(err, "")
                 self.assert_no_marker("".join(t for _, t in out.writes), json.dumps(box.journal_lines()))
                 self.assertEqual([l["notification"]["commentId"] for l in lines if l["event"] == "notification"],

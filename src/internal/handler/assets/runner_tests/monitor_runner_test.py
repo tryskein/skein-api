@@ -2415,14 +2415,16 @@ class TransientEdge403Test(unittest.TestCase):
                 for qs in requests[:self.SERIES + 1]:
                     self.assertEqual(qs.get("since_id"), ["1"])
                 self.assertEqual(requests[self.SERIES + 1].get("since_id"), [after])
-                waits, backoff = [], 1.0
-                for _ in range(self.SERIES):
-                    backoff = mod.failure_backoff(backoff)
-                    waits.append(backoff)
-                self.assertEqual(waits[-1], 10.0, "the series must reach the ceiling")
+                # The waits of poll_sec=1, ceiling_sec=10: doubled from the
+                # interval, capped at the ceiling; one stderr line with the
+                # status 403 per failure, nothing of the body.
+                waits = [2.0, 4.0, 8.0, 10.0, 10.0, 10.0, 10.0, 10.0]
                 self.assertEqual(ft.sleeps[:self.SERIES], waits)
-                self.assertEqual([l for l in err.splitlines() if "status=403" in l],
-                                 ["transient poll failure status=403; backing off %.1fs" % w for w in waits])
+                failures = [l for l in err.splitlines() if "failure" in l]
+                self.assertEqual(len(failures), self.SERIES, failures)
+                for line, wait in zip(failures, waits):
+                    self.assertIn("status=403", line)
+                    self.assertIn("%.1fs" % wait, line)
                 self.assertNotIn(EDGE_MARKER, err)
                 self.assertNotIn(EDGE_MARKER, json.dumps(lines))
                 self.assertEqual([n["notification"]["commentId"] for n in events(lines, "notification")], delivered)
