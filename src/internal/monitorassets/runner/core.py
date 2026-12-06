@@ -675,8 +675,8 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
             # A journal-only monitor appends the user's deferred tails
             # periodically too (a detached one does it with its pages).
             sink.maybe_tails()
-        status, payload, retry_after, _ = poll_once(executor, base, token, cursor, exclude_session,
-                                                    POLL_PAGE_LIMIT if root is not None else None)
+        status, payload, retry_after, lost = poll_once(executor, base, token, cursor, exclude_session,
+                                                       POLL_PAGE_LIMIT if root is not None else None)
 
         if status == 200 and poll_page_ok(payload):
             if root is not None and rest is None:
@@ -761,22 +761,20 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
             sleep_or_hand_over(max(jitter(backoff), float(POLL_INTERVAL_SEC)), sink)
             continue
 
-        if status in (401, 403) and rest is not None and hasattr(sink, "journal"):
-            # The kept rest of a page loses its delivery with the access:
-            # "access lost" without the preview (US-12).
-            close_stored(sink.journal, (load_preflight(token_file) or {}).get("method"),
-                         [(n, OUTCOME_ACCESS_LOST) for n in rest[0]],
-                         "token_expired" if status == 401 else "visibility_lost", getattr(sink, "env", None))
-        if status in (401, 403) and hasattr(sink, "end_open_page"):
-            # A page the journal left undone gets its outcomes by the lost
-            # access before the stop.
-            sink.end_open_page("token_expired" if status == 401 else "visibility_lost")
-        if status == 401:
-            # Token died (renewal window passed, 12h cap, revoked).
-            raise Stop("token_expired", status=401, delete_token=True)
-        if status == 403:
-            # The owner lost visibility of the monitored project.
-            raise Stop("visibility_lost", status=403, delete_token=True)
+        if lost is not None:
+            # The token died (renewal window passed, 12h cap, revoked: 401)
+            # or the owner lost visibility of the monitored project (a 403
+            # with the sign); any other 403 is a transient failure below.
+            if rest is not None and hasattr(sink, "journal"):
+                # The kept rest of a page loses its delivery with the access:
+                # "access lost" without the preview (US-12).
+                close_stored(sink.journal, (load_preflight(token_file) or {}).get("method"),
+                             [(n, OUTCOME_ACCESS_LOST) for n in rest[0]], lost, getattr(sink, "env", None))
+            if hasattr(sink, "end_open_page"):
+                # A page the journal left undone gets its outcomes by the lost
+                # access before the stop.
+                sink.end_open_page(lost)
+            raise Stop(lost, status=status, delete_token=True)
 
         if status == 400 and cursor is not None:
             # The server rejected the cursor we sent. Repeating it cannot
