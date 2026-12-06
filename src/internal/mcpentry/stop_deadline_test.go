@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"testing/synctest"
 	"time"
 )
 
@@ -63,4 +64,29 @@ func TestStop_CloseIsSpentInsideTheHandlerExitGrace(t *testing.T) {
 		t.Errorf("Stop returned %v after the shutdown deadline plus HandlerExitGrace; Close's %v must be spent inside the grace",
 			over.Round(time.Millisecond), closeTook)
 	}
+}
+
+// TestStop_WithoutADeadlineTheGraceStartsWhenShutdownReturns — a ctx without
+// a deadline gets HandlerExitGrace from the moment Shutdown returned: a
+// handler that returns inside it, in virtual time, leaves Stop with Stopped
+// once it has returned.
+func TestStop_WithoutADeadlineTheGraceStartsWhenShutdownReturns(t *testing.T) {
+	const handlerTook = 2 * time.Second
+	synctest.Test(t, func(t *testing.T) {
+		gate := NewInflight()
+		admitted := make(chan struct{})
+		go gate.Gate(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
+			close(admitted)
+			time.Sleep(handlerTook)
+		})).ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/mcp", nil))
+		<-admitted
+
+		start := time.Now()
+		if got := Stop(context.Background(), barrierStopper{shutdown: cleanShutdown}, gate); got != Stopped {
+			t.Fatalf("Stop = %v, want Stopped (the handler returns %v after Shutdown, inside the grace)", got, handlerTook)
+		}
+		if took := time.Since(start); took != handlerTook {
+			t.Errorf("Stop returned %v after Shutdown, want %v: when the handler returned", took, handlerTook)
+		}
+	})
 }

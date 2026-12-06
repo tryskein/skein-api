@@ -51,10 +51,14 @@ func newGateRig(deps Deps, receiver func(w http.ResponseWriter, r *http.Request)
 }
 
 func (g *gateRig) get(ctx context.Context) int {
+	return g.serve(ctx).Code
+}
+
+func (g *gateRig) serve(ctx context.Context) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodGet, PathMonitorLoader, nil).WithContext(ctx)
 	rec := httptest.NewRecorder()
 	g.router.ServeHTTP(rec, req)
-	return rec.Code
+	return rec
 }
 
 // barrierStopper is a stop seam whose Shutdown answers as told and whose
@@ -273,7 +277,8 @@ func TestGate_CancellationAfterClose(t *testing.T) {
 }
 
 // TestGate_ClosedAfterACleanStop — matrix row 25: after a clean Stop the root
-// answers 503.
+// answers 503 {"error":"service_unavailable"} as JSON, closing the
+// connection.
 func TestGate_ClosedAfterACleanStop(t *testing.T) {
 	deps := stubDeps(t, "")
 	synctest.Test(t, func(t *testing.T) {
@@ -283,8 +288,12 @@ func TestGate_ClosedAfterACleanStop(t *testing.T) {
 		if res := Stop(ctx, barrierStopper{shutdown: cleanShutdown}, g.gate); res != Stopped {
 			t.Fatalf("Stop = %v, want Stopped", res)
 		}
-		if code := g.get(context.Background()); code != http.StatusServiceUnavailable {
-			t.Errorf("a request after Stop = %d, want 503", code)
+		rec := g.serve(context.Background())
+		if rec.Code != http.StatusServiceUnavailable || rec.Body.String() != `{"error":"service_unavailable"}` {
+			t.Errorf("a request after Stop = %d %q, want 503 {\"error\":\"service_unavailable\"}", rec.Code, rec.Body.String())
+		}
+		if ct, conn := rec.Header().Get("Content-Type"), rec.Header().Get("Connection"); ct != "application/json" || conn != "close" {
+			t.Errorf("the 503: Content-Type %q, Connection %q; want application/json and close", ct, conn)
 		}
 		if n := g.entered.Load(); n != 0 {
 			t.Errorf("the receiver was reached %d times", n)
