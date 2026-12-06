@@ -367,6 +367,45 @@ func expectOneInfo(t *testing.T, records []logRecord, msg string, want map[strin
 	expectNoneOf(t, l, forbidden, values)
 }
 
+// minCredentialBytes is the length below which a sent value is not taken as a
+// credential by sentCredentials: a value that short (such as "ska_", left of
+// a Bearer of tabs once the tabs are trimmed) is the prefix every key mask
+// carries, not a secret.
+const minCredentialBytes = 8
+
+// sentCredentials returns the credential values set puts on a request: every
+// X-Skein-Api-Key and Authorization value, and the token after the
+// Authorization scheme, each with SP/HTAB trimmed.
+func sentCredentials(set func(http.Header)) []string {
+	h := http.Header{}
+	set(h)
+	var out []string
+	keep := func(v string) {
+		if v = strings.Trim(v, " \t"); len(v) >= minCredentialBytes {
+			out = append(out, v)
+		}
+	}
+	for _, v := range h.Values(auth.HeaderAPIKey) {
+		keep(v)
+	}
+	for _, v := range h.Values("Authorization") {
+		keep(v)
+		if _, token, ok := strings.Cut(strings.Trim(v, " \t"), " "); ok {
+			keep(token)
+		}
+	}
+	return out
+}
+
+// expectNoCredentials reports every record, at any level, that holds one of
+// the values (INV-9).
+func expectNoCredentials(t *testing.T, records []logRecord, values []string) {
+	t.Helper()
+	for _, r := range records {
+		expectNoneOf(t, r, nil, values)
+	}
+}
+
 // TestMCPListener_CredentialOutcomesAndLog — matrix row 13 (SC-002, SC-010):
 // one table of requests on the assembled listener; for each, the answer and
 // the log record of that request, with every contract field of the record.
@@ -421,10 +460,12 @@ func TestMCPListener_CredentialOutcomesAndLog(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				s.logs.take()
 				sid, _ := s.open(tc.set)
-				expectOneInfo(t, parseLog(t, s.logs.take()), sessionOpeningMsg, map[string]string{
+				records := parseLog(t, s.logs.take())
+				expectOneInfo(t, records, sessionOpeningMsg, map[string]string{
 					"method": http.MethodPost, "path": "/mcp", "status": "200",
 					"authOutcome": tc.outcome, "foreignBearerDropped": tc.dropped,
-				}, "", append(values, sid))
+				}, "", append(slices.Clone(values), sid))
+				expectNoCredentials(t, records, append(sentCredentials(tc.set), keyA, keyB))
 				if got := s.whoami(sid, tc.set); got.Username != s.ownerName {
 					t.Errorf("skein_whoami in the session = %s, want the native/Bearer key's owner %s", got.Username, s.ownerName)
 				}
@@ -440,6 +481,7 @@ func TestMCPListener_CredentialOutcomesAndLog(t *testing.T) {
 		if lines := atOrAbove(records, "INFO"); len(lines) != 0 {
 			t.Errorf("tools/list in a session wrote lines of level Information or above: %v", lines)
 		}
+		expectNoCredentials(t, records, []string{keyA, keyB})
 		for _, msg := range []string{"mcp request", "mcp request completed"} {
 			got := withMsg(records, msg)
 			if len(got) != 1 || got[0]["level"] != "DEBUG" {
@@ -513,10 +555,12 @@ func TestMCPListener_CredentialOutcomesAndLog(t *testing.T) {
 					`Bearer error="invalid_request", error_description="`+tc.reason+`"`; got != want {
 					t.Errorf("WWW-Authenticate = %q, want %q", got, want)
 				}
-				expectOneInfo(t, parseLog(t, s.logs.take()), authRefusedMsg, map[string]string{
+				records := parseLog(t, s.logs.take())
+				expectOneInfo(t, records, authRefusedMsg, map[string]string{
 					"method": tc.method, "path": "/mcp", "status": "400",
 					"authOutcome": tc.outcome, "foreignBearerDropped": "false",
 				}, "", values)
+				expectNoCredentials(t, records, append(sentCredentials(tc.set), keyA, keyB))
 			})
 		}
 	})
@@ -548,10 +592,12 @@ func TestMCPListener_CredentialOutcomesAndLog(t *testing.T) {
 				if got := rec.Header().Get("WWW-Authenticate"); got != s.challenge {
 					t.Errorf("WWW-Authenticate = %q, want %q", got, s.challenge)
 				}
-				expectOneInfo(t, parseLog(t, s.logs.take()), authRefusedMsg, map[string]string{
+				records := parseLog(t, s.logs.take())
+				expectOneInfo(t, records, authRefusedMsg, map[string]string{
 					"method": http.MethodPost, "path": "/mcp", "status": "401",
 					"authOutcome": tc.outcome, "foreignBearerDropped": tc.dropped,
-				}, tc.masked, append(values, rejected))
+				}, tc.masked, append(slices.Clone(values), rejected))
+				expectNoCredentials(t, records, append(sentCredentials(tc.set), keyA, keyB, rejected))
 			})
 		}
 	})
@@ -704,6 +750,54 @@ func TestMCPListener_MonitorRoutes(t *testing.T) {
 		h.Add(auth.HeaderAPIKey, token)
 		h.Add(auth.HeaderAPIKey, token)
 	}
+
+	// Before the token reaches a protected route: the loader with the minted
+	// token answers the anonymous body and renews nothing.
+	t.Run("loader with the minted token changes nothing", func(t *testing.T) {
+		type snapshot struct {
+			credentials, watches int
+			lastUsed, expires    *time.Time
+		}
+		take := func() snapshot {
+			t.Helper()
+			ctx := context.Background()
+			var sn snapshot
+			if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM monitor_credentials WHERE user_id = $1`, s.owner).
+				Scan(&sn.credentials); err != nil {
+				t.Fatalf("count credentials: %v", err)
+			}
+			if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM issue_watchers WHERE user_id = $1`, s.owner).
+				Scan(&sn.watches); err != nil {
+				t.Fatalf("count watches: %v", err)
+			}
+			if err := s.pool.QueryRow(ctx, `SELECT last_used_at, expires_at FROM monitor_credentials
+WHERE user_id = $1 AND audience <> 'events:other'`, s.owner).Scan(&sn.lastUsed, &sn.expires); err != nil {
+				t.Fatalf("the minted credential: %v", err)
+			}
+			return sn
+		}
+		same := func(a, b *time.Time) bool { return (a == nil) == (b == nil) && (a == nil || a.Equal(*b)) }
+
+		before := take()
+		anonymous := get("/agent/v1/monitor-loader", nil)
+		withToken := get("/agent/v1/monitor-loader", tokenOnly)
+		if anonymous.Code != http.StatusOK || withToken.Code != http.StatusOK {
+			t.Fatalf("loader = %d anonymous, %d with the token; want 200", anonymous.Code, withToken.Code)
+		}
+		if !bytes.Equal(withToken.Body.Bytes(), anonymous.Body.Bytes()) {
+			t.Errorf("the loader with the minted token serves another body (%d bytes) than without it (%d bytes)",
+				withToken.Body.Len(), anonymous.Body.Len())
+		}
+		after := take()
+		if before.credentials != after.credentials || before.watches != after.watches {
+			t.Errorf("rows changed: credentials %d -> %d, watches %d -> %d",
+				before.credentials, after.credentials, before.watches, after.watches)
+		}
+		if !same(before.lastUsed, after.lastUsed) || !same(before.expires, after.expires) {
+			t.Errorf("the token changed: last_used_at %v -> %v, expires_at %v -> %v",
+				before.lastUsed, after.lastUsed, before.expires, after.expires)
+		}
+	})
 
 	t.Run("loader is public and matches the minted command", func(t *testing.T) {
 		for name, set := range map[string]func(http.Header){
