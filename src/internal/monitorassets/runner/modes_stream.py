@@ -686,8 +686,9 @@ def _save_or_hold(save, token_file, args, output, executor, base, token, cursor,
     the last saved cursor (401 and a 403 with the visibility-lost sign stop
     it; any other 403 keeps the hold; what such a poll returns is not
     delivered) and tries again every poll interval; recovered
-    once it is written. Before a stop by lost access, on_access_lost(reason)
-    gives the events without an outcome theirs."""
+    once it is written. These polls publish no poll_failing line of their
+    own: only the two working cycles do. Before a stop by lost access,
+    on_access_lost(reason) gives the events without an outcome theirs."""
     failed_at = None
     while True:
         try:

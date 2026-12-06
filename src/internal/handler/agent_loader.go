@@ -55,9 +55,19 @@ func (h *AgentLoaderHandler) SHA256() string {
 // @Description  configuration, so a server of another build fails the
 // @Description  digest check (`runner_mismatch`). The loader then checks and
 // @Description  reads the token file and downloads the runner from
-// @Description  /agent/v1/monitor-script under the monitor token. The route
-// @Description  is public: it needs no credential and ignores any it is
-// @Description  sent. Served by the MCP listener; GET only.
+// @Description  /agent/v1/monitor-script under the monitor token. Neither
+// @Description  branch of the loader (with or without `client`) reads a 403
+// @Description  of that download as lost access: a 401 is `token_expired`,
+// @Description  while a 403 whatever its body (the body of an error answer
+// @Description  is not read), a network failure, a timeout or another status
+// @Description  is `server_unreachable` (`paused`; the token, the state, the
+// @Description  journal and the kept rest stay for the next start). Only a
+// @Description  403 of /agent/v1/notifications/poll with the visibility-lost
+// @Description  sign ends the monitor as `visibility_lost`. The starter, the
+// @Description  loader and the runner send `User-Agent: skein-monitor/1` on
+// @Description  every request, this one included. The route is public: it
+// @Description  needs no credential and ignores any it is sent. Served by
+// @Description  the MCP listener; GET only.
 // @Tags         agent-monitor
 // @Produce      text/x-python
 // @Success      200  {string}  string  "Python loader source"

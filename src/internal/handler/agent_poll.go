@@ -124,9 +124,27 @@ type agentPollResponse struct {
 // @Description  Visibility is re-checked fail-closed on every poll: if the
 // @Description  token owner has lost visibility of the scoped project
 // @Description  (removed from members and not an org-admin; archival does NOT
-// @Description  gate), the poll returns 403 visibility_lost — a terminal
-// @Description  signal the runner treats as end-of-channel, distinct from the
-// @Description  401 credential-revocation path.
+// @Description  gate), the poll returns 403 with the JSON body
+// @Description  {"error":"visibility_lost"} — a terminal signal the runner
+// @Description  treats as end-of-channel (stop `visibility_lost`, token
+// @Description  deleted), distinct from the 401 credential-revocation path
+// @Description  (`token_expired`). This route is the only one on which the
+// @Description  runner reads a 403 as lost access, and only by that body: a
+// @Description  403 with any other body (an HTML page of an edge in front of
+// @Description  the instance, an empty, unreadable, cut or oversized body,
+// @Description  other JSON) is a transient failure of the poll. The runner
+// @Description  then keeps its token and cursor, retries with backoff and,
+// @Description  past the stall threshold, prints one `degraded` line with
+// @Description  `cause` `poll_failing` and `lastStatus` 403 (only its two
+// @Description  working cycles publish that line; the checks nested in them
+// @Description  have no line of their own), then `recovered` after the first
+// @Description  successful poll.
+// @Description
+// @Description  Every request of the monitor (starter, loader, runner)
+// @Description  carries `User-Agent: skein-monitor/1`, the protocol version
+// @Description  of the monitor, not the server version: an operator of the
+// @Description  edge in front of the instance can let monitor traffic
+// @Description  through by it.
 // @Description
 // @Description  `rootClosed` (sk-579): true once the monitor is recorded as
 // @Description  finished because its root issue is closed and everything it
@@ -149,7 +167,7 @@ type agentPollResponse struct {
 // @Success      200  {object}  agentPollResponse
 // @Failure      400  {object}  map[string]any  "invalid_cursor | invalid_limit"
 // @Failure      401  {object}  map[string]any  "unauthenticated: the monitor token is missing, malformed, sent more than once, expired, revoked or stopped; an API key is not accepted"
-// @Failure      403  {object}  map[string]any  "visibility_lost"
+// @Failure      403  {object}  map[string]any  "visibility_lost: the body is the JSON object whose error is visibility_lost; the runner stops only on a 403 with this body, any other 403 is a transient failure"
 // @Failure      405  "method other than GET; empty body, Allow: GET"
 // @Failure      500  {object}  map[string]any  "internal_error"
 // @Router       /agent/v1/notifications/poll [get]

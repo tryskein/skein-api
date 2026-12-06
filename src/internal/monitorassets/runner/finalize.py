@@ -219,7 +219,7 @@ def apply_file_fate(token_file, delete):
 
 def finalize_stored(token_file, issue, reason, env, secrets=()):
     """Step 1 of P-12 for a stop by lost access that has no live page (the
-    client loader got 401 or 403 for the runner): the events the state keeps
+    client loader got 401 for the runner): the events the state keeps
     get their journal lines without the preview - the rest of a page an
     exit-on-event cycle kept gets "access lost", an outcome fixed before the
     stop but not in the journal yet keeps its own - in the journal or, when

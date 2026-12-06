@@ -164,8 +164,15 @@ def remove_token_file(path, opened=None):
 # columns of the US-3 table). Diagnostics, tracebacks included, go to stderr.
 #
 # reason              event     exit  token file
-# token_expired       closed    0     deleted
-# visibility_lost     closed    0     deleted
+# token_expired       closed    0     deleted (a 401 of any route the
+#                                     token is sent to)
+# visibility_lost     closed    0     deleted (only a 403 of the poll whose
+#                                     body is the visibility-lost sign
+#                                     {"error": "visibility_lost"}; any other
+#                                     403 of the poll is a transient failure,
+#                                     and the client loader stops on any 403
+#                                     of the runner download with
+#                                     server_unreachable, keeping every file)
 # token_file_missing  closed    1     missing stays missing (its state is
 #                                     deleted); empty → deleted;
 #                                     unreadable → not touched

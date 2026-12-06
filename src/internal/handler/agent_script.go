@@ -188,7 +188,19 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  request past the limit, and prints one `degraded` line on a
 // @Description  failing run longer than the stall threshold and one
 // @Description  `recovered` line on the first success after it (both
-// @Description  non-terminal; `degraded` names its cause in `cause`).
+// @Description  non-terminal; `degraded` names its cause in `cause`). A 403
+// @Description  of the poll is such a transient failure unless its body is
+// @Description  the visibility-lost sign (the JSON object whose `error` is
+// @Description  `visibility_lost`, see /agent/v1/notifications/poll): the
+// @Description  token and the cursor stay, and the `degraded` `poll_failing`
+// @Description  line carries `lastStatus` 403. Only the two working cycles
+// @Description  (the polling loop, and the cycle of `stream` and
+// @Description  exit-on-event) publish `poll_failing` and its `recovered`;
+// @Description  the polls nested in them (the access check before a stream
+// @Description  batch, the hold on an unwritable state, the wait of a
+// @Description  detached delivery) have no line of their own. Every request
+// @Description  of the runner and of the loader carries
+// @Description  `User-Agent: skein-monitor/1`.
 // @Description  The poll cursor is saved next to the token file (state.json)
 // @Description  after every printed page: the first run of a new token, or
 // @Description  of a token whose cursor is lost, unreadable or reset, is
@@ -250,8 +262,9 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  its record (`degraded` `journal_unavailable` once, then
 // @Description  `recovered`); the cursor does not pass it. A state that
 // @Description  cannot be written holds the run (`degraded`
-// @Description  `state_unavailable`, then `recovered`; 401 and 403 still stop
-// @Description  it): the cursor moves, and exit-on-event prints `delivered`,
+// @Description  `state_unavailable`, then `recovered`; 401 and a 403 of the
+// @Description  poll with the visibility-lost sign still stop it, any other
+// @Description  403 keeps the hold): the cursor moves, and exit-on-event prints `delivered`,
 // @Description  only after the state is saved. Their stdout is UTF-8; in
 // @Description  exit-on-event the batch limit holds for the whole output of
 // @Description  the cycle, with room kept for its stop line. Every start
@@ -313,7 +326,9 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  token file that already has one). `action` is a finished
 // @Description  instruction naming the root issue. Reasons and token-file
 // @Description  fate: `token_expired` (401, `status` 401, file deleted, exit
-// @Description  0); `visibility_lost` (403, `status` 403, deleted, 0);
+// @Description  0); `visibility_lost` (only a 403 of the poll with the
+// @Description  visibility-lost sign; `status` 403, deleted, 0; any other
+// @Description  403 of the poll is a transient failure, not a stop);
 // @Description  `root_closed` (the poll reported `rootClosed`, after that
 // @Description  page's notifications; deleted, 0; in `client` mode the flag
 // @Description  is sticky and the runner reads on while the pages are full,
@@ -350,17 +365,21 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  downloads this body reads the token only after the token
 // @Description  directory and `starter.py` pass the token's privacy check
 // @Description  (else `token_file_insecure`); it maps the answer of this
-// @Description  route: 401 `token_expired`, 403 `visibility_lost` (both end
-// @Description  the monitor under its one-runner lock: kept events get
-// @Description  "access lost" without the preview, then the files go; a
-// @Description  live runner holding the lock is left to end it), a network
-// @Description  failure, a timeout or another status `server_unreachable`
-// @Description  (nothing is touched), a body of another SHA-256
+// @Description  route: 401 `token_expired` (it ends the monitor under its
+// @Description  one-runner lock: kept events get "access lost" without the
+// @Description  preview, then the files go; a live runner holding the lock
+// @Description  is left to end it); a 403 whatever its body (the body of an
+// @Description  error answer is not read: this route never answers 403
+// @Description  itself, so the 403 is an edge's), a network failure, a
+// @Description  timeout or another status `server_unreachable` (`paused`;
+// @Description  the token, the state, the journal and the kept rest are not
+// @Description  touched and no lock is taken); a body of another SHA-256
 // @Description  `runner_mismatch` (the files go under the lock). While a detached monitor waits
 // @Description  to deliver it polls from the cursor of its last fixed
 // @Description  outcome; it sends only when the last successful poll is at
-// @Description  most two poll intervals old; 401 and 403 win over waiting
-// @Description  events, which get "access lost" without the preview (in the
+// @Description  most two poll intervals old (a failed poll, a 403 without
+// @Description  the visibility-lost sign included, does not renew that); 401
+// @Description  and a 403 with the sign win over waiting events, which get "access lost" without the preview (in the
 // @Description  journal, or in the deferred tail with a stop summary when the
 // @Description  journal takes no write). A client-mode runner ends under its
 // @Description  one-runner lock: waiting events get their outcomes, a stop
