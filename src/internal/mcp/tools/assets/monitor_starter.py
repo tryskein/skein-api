@@ -30,7 +30,7 @@ try:
  d=None
  t=time.time()+60
  try:
-  r=u.build_opener(N).open(b+"/agent/v1/monitor-loader",timeout=30)
+  r=u.build_opener(N).open(u.Request(b+"/agent/v1/monitor-loader",headers={"User-Agent":"skein-monitor/1"}),timeout=30)
   if r.getcode()==200:
    d=b""
    while 1:
