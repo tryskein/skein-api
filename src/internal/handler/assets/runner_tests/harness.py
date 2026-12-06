@@ -375,6 +375,9 @@ class StreamedRun(object):
     beside it. Every stdout line must be one JSON document: a line that is
     not is a failure of the run, not a line to skip."""
 
+    # How long kill waits for the child and for both readers.
+    KILL_GUARD_SEC = 30
+
     def __init__(self, argv, env):
         self.proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
                                      universal_newlines=True)
@@ -397,6 +400,7 @@ class StreamedRun(object):
         except Exception as exc:  # noqa: BLE001 - handed to the test
             self._errors.append(exc)
         finally:
+            self.proc.stdout.close()
             with self._cond:
                 self._eof = True
                 self._cond.notify_all()
@@ -406,6 +410,8 @@ class StreamedRun(object):
             self._err.append(self.proc.stderr.read())
         except Exception as exc:  # noqa: BLE001 - handed to the test
             self._errors.append(exc)
+        finally:
+            self.proc.stderr.close()
 
     def _docs(self):
         if self._errors:
@@ -455,6 +461,16 @@ class StreamedRun(object):
             return rc, self._docs(), "".join(self._err)
 
     def kill(self):
+        """End the child if it still runs and wait for it and for both
+        readers (which close their pipes) within KILL_GUARD_SEC."""
+        deadline = time.monotonic() + self.KILL_GUARD_SEC
         if self.proc.poll() is None:
             self.proc.kill()
-            self.proc.wait()
+        try:
+            self.proc.wait(self.KILL_GUARD_SEC)
+        except subprocess.TimeoutExpired:
+            raise AssertionError("the child did not end within %s s of its kill" % self.KILL_GUARD_SEC)
+        for pump in self._pumps:
+            pump.join(max(0.0, deadline - time.monotonic()))
+            if pump.is_alive():
+                raise AssertionError("a reader of the child did not end within %s s" % self.KILL_GUARD_SEC)
