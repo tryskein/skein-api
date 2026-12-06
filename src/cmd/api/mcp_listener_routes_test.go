@@ -44,6 +44,7 @@ func TestInternalRouter_ServesNoListenerRoute(t *testing.T) {
 	methods := []string{
 		http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch,
 		http.MethodDelete, http.MethodHead, http.MethodOptions,
+		http.MethodConnect, http.MethodTrace, "QUERY",
 	}
 	for _, path := range paths {
 		for _, method := range methods {

@@ -173,14 +173,16 @@ func twoKeys(t *testing.T) (string, string) {
 const conflictReason = "X-Skein-Api-Key and Authorization carry different credentials"
 
 // TestRouterTable_PathsOutsideTheTableAre404 — matrix row 20 (INV-1, SC-005
-// on the listener): sub-paths of /mcp, the internal API, the probes, the
-// scrape path, the public API and an unknown path are 404, and no receiver is
-// reached.
+// on the listener): sub-paths of /mcp, /agent/v1 itself and an unknown path
+// under it, the internal API, the probes, the scrape path, the public API and
+// an unknown path are 404, and no receiver is reached.
 func TestRouterTable_PathsOutsideTheTableAre404(t *testing.T) {
 	s := newTableRig(t)
 	for _, path := range []string{
 		"/mcp/x", "/mcp/sub/path", "/ui/v1/projects", "/metrics", "/healthz", "/ready",
 		"/api/v1/issues", "/unknown",
+		// the monitor routes are exact: no prefix route under /agent/v1.
+		"/agent/v1", "/agent/v1/", "/agent/v1/other",
 		// dot segments are not cleaned: no monitor route matches.
 		"/agent/v1/../v1/monitor-loader", "/agent/v1/./monitor-script", "/agent/v1/notifications/../notifications/poll",
 	} {

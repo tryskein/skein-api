@@ -219,6 +219,16 @@ func TestStartServers_OrderAndOutcome(t *testing.T) {
 				if r.log.has("serve:") {
 					t.Errorf("a Serve ran although the %s bind failed: %v", port, r.log.get())
 				}
+				if len(r.listeners) == 0 {
+					t.Fatalf("no port was taken before the %s bind; the release is not observed", port)
+				}
+				for i, ln := range r.listeners {
+					select {
+					case <-ln.closed:
+					default:
+						t.Errorf("port %d taken before the %s bind is still held after the bind failed", i+1, port)
+					}
+				}
 				r.closeAll()
 			})
 		})

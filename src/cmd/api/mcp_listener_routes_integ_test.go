@@ -16,8 +16,8 @@ import (
 // TestMCPListener_DNSRebindingProtection — matrix row 23 (D6): the listener's
 // server (mcpentry.NewServer) on a real 127.0.0.1 socket, with a valid key:
 // a Host that is neither localhost nor a loopback address gets the SDK's 403;
-// localhost in any case, with or without a port, and the loopback addresses
-// do not. The SDK decides by the connection's local address, which only the
+// with localhost in any case, with or without a port, and with the loopback
+// addresses initialize is served with 200. The SDK decides by the connection's local address, which only the
 // assembled server supplies.
 func TestMCPListener_DNSRebindingProtection(t *testing.T) {
 	s := newWiringStack(t)
@@ -64,8 +64,8 @@ func TestMCPListener_DNSRebindingProtection(t *testing.T) {
 		t.Errorf("Host evil.example = %d, want 403", got)
 	}
 	for _, host := range []string{"localhost", "LOCALHOST:5104", "127.0.0.1:" + port, "[::1]"} {
-		if got := post(host); got == http.StatusForbidden {
-			t.Errorf("Host %q = 403, want the request served", host)
+		if got := post(host); got != http.StatusOK {
+			t.Errorf("Host %q = %d, want initialize served with 200", host, got)
 		}
 	}
 }
