@@ -2121,7 +2121,8 @@ class TransientEdge403DeliveryTest(unittest.TestCase):
         world = World(self, two_channels())
         r = world.runner
         insert, enter = fake_channel.two_step(world.bin)
-        executor = PollAnswers([(403, EDGE_HTML)])
+        edge, page = (403, EDGE_HTML), (200, EMPTY_PAGE)
+        executor = PollAnswers([page])
         cancel = r.PollCancel(executor, "http://x", TOKEN, "", world.clock, interval=1)
         mon = world.monitor(cancel=cancel)
         start = cancel.last_ok
@@ -2130,37 +2131,58 @@ class TransientEdge403DeliveryTest(unittest.TestCase):
         commit = {"executor": {"type": "argv", "argv": ["enter"], "feed": "stdin", "timeoutSec": 2},
                   "outcomes": [{"match": {"exitCode": 0}, "outcome": "turn-started"}]}
         mon.sink.drivers["A"] = r.TwoStepDriver(world.reg.channel("A"), mon.spy, step, commit)
-        # How long each insert takes on the clock: the poll before Enter is
-        # due after each of the first two.
-        insert_takes = [1.5, 1.5, 0]
-        polls_at_insert = []
+        # How long each insert takes on the clock: the first ends inside the
+        # window (two intervals), the second past it.
+        insert_takes = [1.5, 2.5, 0]
+        # (program, polls so far, age of the last successful poll) of each
+        # call of the channel.
+        calls = []
 
         def before(program):
-            if program == "insert":
-                polls_at_insert.append(len(executor.urls))
+            calls.append((program, len(executor.urls), world.clock.now() - cancel.last_ok))
 
         def after(program):
+            # The first poll after each of the first two inserts - the one
+            # before Enter - is the edge's 403, the next ones pages.
             if program == "insert":
-                world.clock.t += insert_takes.pop(0)
+                takes = insert_takes.pop(0)
+                world.clock.t += takes
+                if takes:
+                    executor.answers = [edge, page]
         mon.spy.before = before
         mon.spy.after = after
+
+        def bounded():
+            # A page that waits without end on the virtual clock is red,
+            # with what the scenario reached.
+            if world.clock.now() - start > 600:
+                raise Crash("the page waits without end: calls %r, polls %d, deliveries %r"
+                            % (calls, len(executor.urls), mon.deliveries()))
+        world.clock.on_sleep = bounded
         err = io.StringIO()
         with mock.patch("sys.stderr", err):
-            # Inside the window: the 403 before Enter failed, Enter goes.
+            # Inside the window: the 403 before Enter is a failed poll, Enter
+            # goes; the page ends after the next poll, a page.
             mon.page([note(1)])
-            self.assertEqual(len(executor.urls), 1)
-            self.assertEqual(cancel.last_ok, start)
-            self.assertEqual((len(insert.calls()), len(enter.calls())), (1, 1))
-            # The insert inside the window, the 403 before Enter past it:
-            # the attempt begun gets "unknown", without Enter and a stop.
+            self.assertEqual([c[0] for c in calls], ["insert", "enter"])
+            self.assertEqual(calls[1][1], 1, "Enter did not follow the 403")
+            self.assertLessEqual(calls[1][2], 2)
+            # The insert inside the window, the 403 before Enter past it: the
+            # attempt begun gets "unknown", without Enter and without a stop.
             mon.page([note(2)], cursor={"ts": "2026-01-01T00:00:01Z", "id": 8})
-            self.assertEqual(len(executor.urls), 2)
-            self.assertEqual((len(insert.calls()), len(enter.calls())), (2, 1))
+            self.assertEqual([c[0] for c in calls[2:]], ["insert"])
+            self.assertLessEqual(calls[2][2], 2)
             self.assertIsNone(cancel.known())
             # Past the window: a new attempt waits for a page.
-            executor.answers = [(403, EDGE_HTML), (200, EMPTY_PAGE)]
+            world.clock.t += 3
+            polls = len(executor.urls)
+            executor.answers = [edge, page]
             mon.page([note(3)], cursor={"ts": "2026-01-01T00:00:02Z", "id": 9})
-        self.assertEqual(polls_at_insert[2], 4, "the third insert did not wait for the page")
+        self.assertEqual([c[0] for c in calls[3:]], ["insert", "enter"])
+        # The third insert came after the 403 and the page of this phase:
+        # within two intervals of a successful poll it made, not before it.
+        self.assertGreaterEqual(calls[3][1], polls + 2, "the third insert did not wait for the page")
+        self.assertLessEqual(calls[3][2], 2)
         self.assertEqual((len(insert.calls()), len(enter.calls())), (3, 2))
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "turn-started"), (2, "unknown"), (3, "turn-started")])
         self.assertEqual(world.prog("chan-b").calls(), [])
