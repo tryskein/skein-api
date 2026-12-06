@@ -98,6 +98,89 @@ func nativeKey(plain string) func(http.Header) {
 	return func(h http.Header) { h.Set(auth.HeaderAPIKey, plain) }
 }
 
+// specMask is the key mask as INV-9 of the spec writes it:
+// `ska_xxxx…<4 characters>`, the last four characters of the key.
+func specMask(key string) string {
+	return "ska_xxxx…" + key[len(key)-4:]
+}
+
+// ddlTimeout bounds the DDL of a test fixture on the shared api_keys table:
+// CREATE/DROP TRIGGER waits for a table lock, and a held lock must fail the
+// test instead of hanging it.
+const ddlTimeout = 30 * time.Second
+
+// loggedOutcomes sends one request per classification outcome, numbered as
+// the spec numbers them (US-2), over keys that were never issued, and returns
+// the authOutcome value of the one Information line each request writes, as
+// read after the service's log sanitizer. It fails the test unless the seven
+// values are readable and pairwise distinct (SC-010).
+func loggedOutcomes(t *testing.T, pool *pgxpool.Pool) map[int]string {
+	t.Helper()
+	keyA, _, _, err := auth.GenerateAPIKey(auth.MinBcryptCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyB, _, _, err := auth.GenerateAPIKey(auth.MinBcryptCost)
+	if err != nil {
+		t.Fatal(err)
+	}
+	requests := []struct {
+		outcome int
+		status  int
+		set     func(http.Header)
+	}{
+		{outcomeNone, http.StatusUnauthorized, nil},
+		{outcomeNative, http.StatusUnauthorized, nativeKey(keyA)},
+		{outcomeBearer, http.StatusUnauthorized, func(h http.Header) { h.Set("Authorization", "Bearer "+keyA) }},
+		{outcomeBothMatching, http.StatusUnauthorized, func(h http.Header) {
+			h.Set(auth.HeaderAPIKey, keyA)
+			h.Set("Authorization", "Bearer "+keyA)
+		}},
+		{outcomeConflict, http.StatusBadRequest, func(h http.Header) {
+			h.Set(auth.HeaderAPIKey, keyA)
+			h.Set("Authorization", "Bearer "+keyB)
+		}},
+		{outcomeAuthzRepeated, http.StatusBadRequest, func(h http.Header) {
+			h.Add("Authorization", "Bearer "+keyA)
+			h.Add("Authorization", "Bearer "+keyA)
+		}},
+		{outcomeNativeRepeat, http.StatusBadRequest, func(h http.Header) {
+			h.Add(auth.HeaderAPIKey, keyA)
+			h.Add(auth.HeaderAPIKey, keyB)
+		}},
+	}
+	rig := newMCPKeyRig(pool, "", http.StatusOK)
+	seen := map[int][]string{}
+	values := map[int]string{}
+	for _, r := range requests {
+		buf := captureProductLog(t)
+		if got := rig.call(r.set); got.Code != r.status {
+			t.Fatalf("outcome %d: status = %d, want %d", r.outcome, got.Code, r.status)
+		}
+		lines := logLines(buf)
+		if len(lines) != 1 || !hasTextAttr(lines[0], "level", "INFO") {
+			t.Fatalf("outcome %d: want exactly one Information line, got:\n%s", r.outcome, buf.String())
+		}
+		v, ok := textAttr(lines[0], "authOutcome")
+		if !ok {
+			t.Fatalf("outcome %d: line lacks authOutcome: %s", r.outcome, lines[0])
+		}
+		seen[r.outcome] = []string{v}
+		values[r.outcome] = v
+	}
+	checkOutcomes(t, seen)
+	return values
+}
+
+// TestRequireMCPKey_SevenOutcomesTellApartInLog — SC-010: each of the seven
+// outcomes is readable in the log after the sanitizer, and no two share a
+// value.
+func TestRequireMCPKey_SevenOutcomesTellApartInLog(t *testing.T) {
+	if got := loggedOutcomes(t, testsupport.NewTestPool(t)); len(got) != 7 {
+		t.Fatalf("logged outcomes = %d, want 7", len(got))
+	}
+}
+
 func lastUsedAt(t *testing.T, pool *pgxpool.Pool, keyID uuid.UUID) *time.Time {
 	t.Helper()
 	var ts *time.Time
@@ -209,11 +292,11 @@ func TestRequireMCPKey_FailedStatusReadIs500(t *testing.T) {
 	if err := json.Unmarshal([]byte(lines[0]), &rec); err != nil {
 		t.Fatalf("the Error line is not JSON: %v: %s", err, lines[0])
 	}
-	if rec["level"] != "ERROR" || rec["msg"] != "mcp auth failed: key lookup or status read error" {
-		t.Errorf("line = level %v msg %v, want the Error line of a failed lookup", rec["level"], rec["msg"])
+	if rec["level"] != "ERROR" {
+		t.Errorf("level = %v, want ERROR", rec["level"])
 	}
-	if rec["masked"] != auth.MaskAPIKey(plain) {
-		t.Errorf("masked = %v, want %q", rec["masked"], auth.MaskAPIKey(plain))
+	if want := specMask(plain); rec["masked"] != want {
+		t.Errorf("masked = %v, want %q", rec["masked"], want)
 	}
 	if strings.Contains(lines[0], plain) {
 		t.Errorf("the Error line carries the key: %s", lines[0])
@@ -296,14 +379,14 @@ func TestRequireMCPKey_DBRejectionCarriesChallenge(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GenerateAPIKey: %v", err)
 	}
+	native := loggedOutcomes(t, pool)[outcomeNative]
 
 	for _, c := range []struct {
-		name   string
-		key    string
-		reason auth.APIKeyRejection
+		name string
+		key  string
 	}{
-		{"prefix not found", unknown, auth.RejectUnknown},
-		{"hash mismatch", tamper(issued), auth.RejectMismatch},
+		{"prefix not found", unknown},
+		{"hash mismatch", tamper(issued)},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			buf := captureProductLog(t)
@@ -323,12 +406,12 @@ func TestRequireMCPKey_DBRejectionCarriesChallenge(t *testing.T) {
 			line := lines[0]
 			for _, want := range [][2]string{
 				{"level", "INFO"},
-				{"msg", "mcp auth refused"},
+				{"method", http.MethodPost},
+				{"path", "/mcp"},
 				{"status", "401"},
-				{"authOutcome", string(auth.CredentialsNative)},
+				{"authOutcome", native},
 				{"foreignBearerDropped", "false"},
-				{"masked", auth.MaskAPIKey(c.key)},
-				{"reason", string(c.reason)},
+				{"masked", specMask(c.key)},
 			} {
 				if !hasTextAttr(line, want[0], want[1]) {
 					t.Errorf("line lacks %s=%s: %s", want[0], want[1], line)
@@ -459,19 +542,31 @@ func TestRequireMCPKey_LastUsedStamp(t *testing.T) {
 		plain, id := issueKey(t, pool, u)
 		// A trigger that fails the stamp of this one key only.
 		name := "test_touch_fail_" + strings.ReplaceAll(id.String(), "-", "")
-		if _, err := pool.Exec(ctx, fmt.Sprintf(`
+		ddl := func(sql string) error {
+			dctx, cancel := context.WithTimeout(context.Background(), ddlTimeout)
+			defer cancel()
+			_, err := pool.Exec(dctx, sql)
+			return err
+		}
+		if err := ddl(fmt.Sprintf(`
 CREATE FUNCTION %[1]s() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN RAISE EXCEPTION 'last_used_at write refused by the test'; END $$`, name)); err != nil {
 			t.Fatalf("create function: %v", err)
 		}
-		t.Cleanup(func() { _, _ = pool.Exec(context.Background(), fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, name)) })
-		if _, err := pool.Exec(ctx, fmt.Sprintf(`
+		t.Cleanup(func() {
+			if err := ddl(fmt.Sprintf(`DROP FUNCTION IF EXISTS %s()`, name)); err != nil {
+				t.Errorf("drop function %s: %v", name, err)
+			}
+		})
+		if err := ddl(fmt.Sprintf(`
 CREATE TRIGGER %[1]s BEFORE UPDATE OF last_used_at ON api_keys
 FOR EACH ROW WHEN (OLD.id = '%[2]s') EXECUTE FUNCTION %[1]s()`, name, id)); err != nil {
 			t.Fatalf("create trigger: %v", err)
 		}
 		t.Cleanup(func() {
-			_, _ = pool.Exec(context.Background(), fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON api_keys`, name))
+			if err := ddl(fmt.Sprintf(`DROP TRIGGER IF EXISTS %s ON api_keys`, name)); err != nil {
+				t.Errorf("drop trigger %s: %v", name, err)
+			}
 		})
 
 		buf := captureProductLog(t)
@@ -488,7 +583,7 @@ FOR EACH ROW WHEN (OLD.id = '%[2]s') EXECUTE FUNCTION %[1]s()`, name, id)); err 
 		}
 		var warns int
 		for _, l := range logLines(buf) {
-			if hasTextAttr(l, "level", "WARN") && hasTextAttr(l, "msg", "failed to touch api key last_used_at") {
+			if hasTextAttr(l, "level", "WARN") {
 				warns++
 			}
 		}
@@ -552,38 +647,50 @@ func TestRequireMCPKey_SessionOpeningLine(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
 	u, _ := testsupport.SeedUser(t, pool, "user")
 	plain, _ := issueKey(t, pool, u)
+	outcomes := loggedOutcomes(t, pool)
 
-	t.Run("without a session id", func(t *testing.T) {
-		buf := captureProductLog(t)
-		// 202: the line must carry the status the next handler wrote.
-		rig := newMCPKeyRig(pool, "", http.StatusAccepted)
-		if got := rig.call(func(h http.Header) { h.Set("Authorization", "Bearer "+plain) }); got.Code != http.StatusAccepted {
-			t.Fatalf("status = %d, want 202", got.Code)
-		}
-		lines := logLines(buf)
-		if len(lines) != 1 {
-			t.Fatalf("log lines = %d, want exactly one:\n%s", len(lines), buf.String())
-		}
-		line := lines[0]
-		for _, want := range [][2]string{
-			{"level", "INFO"},
-			{"msg", "mcp session opening"},
-			{"method", http.MethodPost},
-			{"path", "/mcp"},
-			{"status", "202"},
-			{"authOutcome", string(auth.CredentialsBearer)},
-			{"foreignBearerDropped", "false"},
-		} {
-			if !hasTextAttr(line, want[0], want[1]) {
-				t.Errorf("line lacks %s=%s: %s", want[0], want[1], line)
+	for _, c := range []struct {
+		name    string
+		outcome int
+		set     func(http.Header)
+	}{
+		{"Bearer, without a session id", outcomeBearer, func(h http.Header) { h.Set("Authorization", "Bearer "+plain) }},
+		{"both headers matching, without a session id", outcomeBothMatching, func(h http.Header) {
+			h.Set(auth.HeaderAPIKey, plain)
+			h.Set("Authorization", "Bearer "+plain)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			buf := captureProductLog(t)
+			// 202: the line must carry the status the next handler wrote.
+			rig := newMCPKeyRig(pool, "", http.StatusAccepted)
+			if got := rig.call(c.set); got.Code != http.StatusAccepted {
+				t.Fatalf("status = %d, want 202", got.Code)
 			}
-		}
-		for _, banned := range []string{"sessionId", "masked", plain, "***"} {
-			if strings.Contains(line, banned) {
-				t.Errorf("line carries %q: %s", banned, line)
+			lines := logLines(buf)
+			if len(lines) != 1 {
+				t.Fatalf("log lines = %d, want exactly one:\n%s", len(lines), buf.String())
 			}
-		}
-	})
+			line := lines[0]
+			for _, want := range [][2]string{
+				{"level", "INFO"},
+				{"method", http.MethodPost},
+				{"path", "/mcp"},
+				{"status", "202"},
+				{"authOutcome", outcomes[c.outcome]},
+				{"foreignBearerDropped", "false"},
+			} {
+				if !hasTextAttr(line, want[0], want[1]) {
+					t.Errorf("line lacks %s=%s: %s", want[0], want[1], line)
+				}
+			}
+			for _, banned := range []string{"sessionId", "masked", plain, "***"} {
+				if strings.Contains(line, banned) {
+					t.Errorf("line carries %q: %s", banned, line)
+				}
+			}
+		})
+	}
 
 	t.Run("with a session id", func(t *testing.T) {
 		buf := captureProductLog(t)

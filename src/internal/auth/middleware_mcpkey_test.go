@@ -83,6 +83,52 @@ func logLines(buf *bytes.Buffer) []string {
 	return lines
 }
 
+// textAttr returns the value of key in a text (logfmt) line, unquoted.
+func textAttr(line, key string) (string, bool) {
+	rest := " " + line
+	i := strings.Index(rest, " "+key+"=")
+	if i < 0 {
+		return "", false
+	}
+	rest = rest[i+len(key)+2:]
+	if strings.HasPrefix(rest, `"`) {
+		if v, err := strconv.QuotedPrefix(rest); err == nil {
+			if u, err := strconv.Unquote(v); err == nil {
+				return u, true
+			}
+		}
+		return "", false
+	}
+	if j := strings.IndexByte(rest, ' '); j >= 0 {
+		rest = rest[:j]
+	}
+	return rest, true
+}
+
+// checkOutcomes fails the test unless every logged outcome value is readable
+// (present, not blanked by the sanitizer) and the values agree with the
+// spec's numbering: the same number gives the same value, different numbers
+// give different values.
+func checkOutcomes(t *testing.T, seen map[int][]string) {
+	t.Helper()
+	byValue := map[string]int{}
+	for n, values := range seen {
+		for _, v := range values {
+			if v == "" || v == "***" {
+				t.Errorf("outcome %d logged as %q, want a readable value", n, v)
+				continue
+			}
+			if v != values[0] {
+				t.Errorf("outcome %d logged as both %q and %q", n, values[0], v)
+			}
+		}
+		if other, dup := byValue[values[0]]; dup && other != n {
+			t.Errorf("outcomes %d and %d are both logged as %q", other, n, values[0])
+		}
+		byValue[values[0]] = n
+	}
+}
+
 // hasTextAttr reports whether a text (logfmt) line carries key=value, the
 // value written bare or quoted.
 func hasTextAttr(line, key, value string) bool {
@@ -119,22 +165,36 @@ func (h mcpHeaders) request() *http.Request {
 	return req
 }
 
+// The outcomes of the credential classification, numbered as the spec
+// numbers them (US-2). The spec fixes no value for them in the log, only that
+// the seven are told apart there: tests compare logged values with each other
+// by these numbers, never with the package's constants.
+const (
+	outcomeNone          = 1
+	outcomeNative        = 2
+	outcomeBearer        = 3
+	outcomeBothMatching  = 4
+	outcomeConflict      = 5
+	outcomeAuthzRepeated = 6
+	outcomeNativeRepeat  = 7
+)
+
 // invalidRequestCases are the three refused outcomes, each with its reason
 // literal as the spec writes it.
 var invalidRequestCases = []struct {
 	name    string
 	headers mcpHeaders
-	outcome auth.CredentialOutcome
+	outcome int // spec outcome number
 	reason  string
 }{
 	{"conflict", mcpHeaders{native: []string{credKeyA}, authz: []string{"Bearer " + credKeyB}},
-		auth.CredentialsConflict, "X-Skein-Api-Key and Authorization carry different credentials"},
+		outcomeConflict, "X-Skein-Api-Key and Authorization carry different credentials"},
 	{"Authorization repeated", mcpHeaders{authz: []string{"Bearer " + credKeyA, "Bearer " + credKeyA}},
-		auth.CredentialsAuthorizationRepeated, "Authorization was sent more than once"},
+		outcomeAuthzRepeated, "Authorization was sent more than once"},
 	{"native header in two fields", mcpHeaders{native: []string{credKeyA, credKeyB}},
-		auth.CredentialsNativeRepeated, "X-Skein-Api-Key was sent more than once"},
+		outcomeNativeRepeat, "X-Skein-Api-Key was sent more than once"},
 	{"native header as a comma list", mcpHeaders{native: []string{credKeyA + ", " + credKeyA}},
-		auth.CredentialsNativeRepeated, "X-Skein-Api-Key was sent more than once"},
+		outcomeNativeRepeat, "X-Skein-Api-Key was sent more than once"},
 }
 
 func TestRequireMCPKey_InvalidCredentialsAre400WithoutKeyCheck(t *testing.T) {
@@ -204,19 +264,20 @@ func TestRequireMCPKey_OneInformationLinePerRefusal(t *testing.T) {
 		name    string
 		headers mcpHeaders
 		status  int
-		outcome auth.CredentialOutcome
+		outcome int // spec outcome number
 		dropped bool
 	}
 	cases := []refusal{
-		{"no credentials", mcpHeaders{}, http.StatusUnauthorized, auth.CredentialsNone, false},
-		{"foreign bearer only", mcpHeaders{authz: []string{"Bearer " + mcpForeignToken}}, http.StatusUnauthorized, auth.CredentialsNone, true},
+		{"no credentials", mcpHeaders{}, http.StatusUnauthorized, outcomeNone, false},
+		{"foreign bearer only", mcpHeaders{authz: []string{"Bearer " + mcpForeignToken}}, http.StatusUnauthorized, outcomeNone, true},
 		{"native repeat with a foreign Authorization", mcpHeaders{native: []string{credKeyA, credKeyB}, authz: []string{"Bearer " + mcpForeignToken}},
-			http.StatusBadRequest, auth.CredentialsNativeRepeated, true},
+			http.StatusBadRequest, outcomeNativeRepeat, true},
 	}
 	for _, c := range invalidRequestCases {
 		cases = append(cases, refusal{c.name, c.headers, http.StatusBadRequest, c.outcome, false})
 	}
 
+	seen := map[int][]string{}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			buf := captureProductLog(t)
@@ -234,17 +295,20 @@ func TestRequireMCPKey_OneInformationLinePerRefusal(t *testing.T) {
 			line := lines[0]
 			for _, want := range [][2]string{
 				{"level", "INFO"},
-				{"msg", "mcp auth refused"},
 				{"method", http.MethodPost},
 				{"path", "/mcp"},
 				{"status", strconv.Itoa(c.status)},
-				{"authOutcome", string(c.outcome)},
 				{"foreignBearerDropped", strconv.FormatBool(c.dropped)},
 			} {
 				if !hasTextAttr(line, want[0], want[1]) {
 					t.Errorf("line lacks %s=%s: %s", want[0], want[1], line)
 				}
 			}
+			outcome, ok := textAttr(line, "authOutcome")
+			if !ok {
+				t.Fatalf("line lacks authOutcome: %s", line)
+			}
+			seen[c.outcome] = append(seen[c.outcome], outcome)
 			for _, banned := range []string{
 				"sessionId", mcpTestSessionID, "masked", "***",
 				credKeyA, credKeyB, mcpForeignToken, "mcp auth failed",
@@ -255,4 +319,5 @@ func TestRequireMCPKey_OneInformationLinePerRefusal(t *testing.T) {
 			}
 		})
 	}
+	checkOutcomes(t, seen)
 }
