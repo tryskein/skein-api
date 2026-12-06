@@ -66,15 +66,17 @@ type Deps struct {
 //   - /mcp and /mcp/, every method: auth.RequireMCPKey, then Deps.MCP.
 //   - the root OAuth protected-resource document and the computed
 //     path-aware one (only with Deps.OAuth): every method reaches the
-//     document wrapper, which serves GET and answers 404 otherwise.
+//     document wrapper, which serves GET and answers 404 otherwise. The
+//     computed one is matched by computedDocument, not by a chi route.
 //   - /agent/v1/monitor-loader (public), /agent/v1/monitor-script and
 //     /agent/v1/notifications/poll (monitor token): GET only, any other
 //     method is 405. Authorization is removed on these routes at once.
 //
 // Root middleware, in order: the admission gate (Deps.Inflight), RequestID,
 // HTTP metrics with entry="mcp", Recoverer, authz.RequestCache, removal of
-// service headers and cookies, and last the fork for methods chi does not
-// route (methodOutsideChi).
+// service headers and cookies, the computed OAuth document
+// (computedDocument, only with Deps.OAuth and a path other than the root
+// one), and last the fork for methods chi does not route (methodOutsideChi).
 func NewRouter(d Deps) http.Handler {
 	switch {
 	case d.Pool == nil:
@@ -92,13 +94,8 @@ func NewRouter(d Deps) http.Handler {
 	}
 
 	var challenge string
-	var docPaths []string
 	if d.OAuth != nil {
 		challenge = d.OAuth.Challenge
-		docPaths = append(docPaths, oauthmeta.WellKnownRootPath)
-		if d.OAuth.WellKnownPath != oauthmeta.WellKnownRootPath {
-			docPaths = append(docPaths, routingForm(d.OAuth.WellKnownPath))
-		}
 	}
 	mcp := auth.RequireMCPKey(d.Pool, d.BcryptCost, challenge)(d.MCP)
 
@@ -111,16 +108,16 @@ func NewRouter(d Deps) http.Handler {
 	r.Use(middleware.Recoverer)
 	r.Use(authz.RequestCache)
 	r.Use(stripInbound)
+	if d.OAuth != nil && d.OAuth.WellKnownPath != oauthmeta.WellKnownRootPath {
+		r.Use(computedDocument(d.OAuth.WellKnownPath, oauthDocument(d.OAuthDocument)))
+	}
 	r.Use(methodOutsideChi(mcp))
 
 	r.Handle(PathMCP, mcp)
 	r.Handle(PathMCPSlash, mcp)
 
 	if d.OAuth != nil {
-		doc := oauthDocument(d.OAuthDocument)
-		for _, p := range docPaths {
-			r.Handle(p, doc)
-		}
+		r.Handle(oauthmeta.WellKnownRootPath, oauthDocument(d.OAuthDocument))
 	}
 
 	monitor := r.With(stripAuthorization)
@@ -183,13 +180,37 @@ func methodOutsideChi(mcp http.Handler) func(http.Handler) http.Handler {
 	}
 }
 
+// computedDocument serves the path-aware OAuth document at escaped, the
+// descriptor's path, for every method (doc answers 404 to all but GET).
+//
+// The path is matched here and not by a chi route: the base path in it is
+// the operator's, and its routing form (routingForm) can hold what a chi
+// pattern cannot — a space splits "METHOD path", "{" opens a parameter, "*"
+// is a wildcard. A matched request is labelled in the metrics with escaped,
+// the one value this path ever takes.
+func computedDocument(escaped string, doc http.Handler) func(http.Handler) http.Handler {
+	key := routingForm(escaped)
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if routingPath(r) != key {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if rctx := chi.RouteContext(r.Context()); rctx != nil {
+				rctx.RoutePatterns = append(rctx.RoutePatterns, escaped)
+			}
+			doc.ServeHTTP(w, r)
+		})
+	}
+}
+
 // routingForm returns the path a request for the escaped path escaped is
 // routed by (routingPath): the decoded path when escaped is the default
 // encoding of it, the escaped path as written otherwise. The descriptor's
 // path keeps the operator's percent-encoding (the challenge names it so), but
 // Go decodes a request's path before routing whenever the encoding is the
-// default one, as for "%20" or the bytes of a non-ASCII letter; registering
-// the escaped form would leave that document unreachable.
+// default one, as for "%20" or the bytes of a non-ASCII letter; matching the
+// escaped form would leave that document unreachable.
 func routingForm(escaped string) string {
 	u, err := url.Parse(escaped)
 	if err != nil {

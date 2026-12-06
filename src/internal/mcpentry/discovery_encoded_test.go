@@ -15,13 +15,16 @@ var resourceMetadataParam = regexp.MustCompile(`resource_metadata="([^"]+)"`)
 // names the metadata URL with the base path as the operator wrote it
 // (percent-encoded), and a GET of exactly that URL is answered with the
 // document. Go decodes such a path before routing, so the listener must
-// match the document in the form the path reaches routing in.
+// match the document in the form the path reaches routing in, whatever
+// characters that form holds.
 func TestDiscovery_EncodedBasePathIsServedWhereTheChallengePoints(t *testing.T) {
 	for _, base := range []string{
 		"https://edge.test/agent%20gw",  // decodes to a space: routed decoded
 		"https://edge.test/agent%2Fgw",  // an encoded slash: routed raw
 		"https://edge.test/plain/gw",    // no encoding at all
 		"https://edge.test/caf%C3%A9/x", // UTF-8 bytes
+		"https://edge.test/a%7Bb%7D",    // decodes to braces, a chi parameter
+		"https://edge.test/all*/x",      // an asterisk, a chi wildcard
 	} {
 		t.Run(base, func(t *testing.T) {
 			r := NewRouter(stubDeps(t, base))
