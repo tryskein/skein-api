@@ -5,11 +5,16 @@ opens one more: `SKEIN_OPERATOR_API_PORT`, package `internal/operator`):
 
 - the internal port (`PORT`): the REST API of the web UI `/ui/v1`, reached only
   through skein-web, which authenticates itself with `SKEIN_INTERNAL_SECRET`;
-- the MCP listener (`SKEIN_MCP_PORT`, package `internal/mcpentry`): the MCP
-  server `/mcp`, the agent task-monitor API `/agent/v1` and the OAuth
-  protected-resource documents. Agents reach it through the public edge
-  directly, with an API key or a monitor token; skein-web is not on this path
-  and no internal secret is involved;
+- the MCP listener (`SKEIN_MCP_PORT`, default `5104`, package
+  `internal/mcpentry`): the MCP server `/mcp`, the agent task-monitor API
+  `/agent/v1` and the OAuth protected-resource documents. Agents reach it
+  through the public edge directly, with an API key or a monitor token;
+  skein-web is not on this path and no internal secret is involved. Which
+  credential each route takes (API key, monitor token or none) is stated by the
+  listener's API document: its security schemes and `/mcp` in
+  `src/internal/mcpentry/doc.go`, the routes of `/agent/v1` and the OAuth
+  documents in the swag annotations of `src/internal/handler/agent_*.go` and
+  `src/internal/handler/oauth_metadata.go`;
 - the public REST API `/api/v1`, authenticated by an API key, on a port of its
   own (`SKEIN_PUBLIC_API_PORT`, package `internal/publicapi`). Read
   `docs/public-api.md` before changing the public API: rights, `force`,

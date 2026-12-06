@@ -831,9 +831,9 @@ refused click stores nothing: nothing is cut to fit.
   through your edge. The `skein_get_monitor_script` MCP tool templates it into
   the bootstrap command handed to an agent, and `<this URL>/mcp` is the
   `resource` identifier published in the OAuth protected-resource metadata
-  document. The edge behind this URL must route `/mcp`, `/agent/v1` and
-  `/.well-known/oauth-protected-resource` to the MCP listener, not to the
-  internal port, which serves none of them.
+  document. The edge behind this URL must route `/mcp`, `/agent/v1` and the
+  OAuth document paths (listed under `SKEIN_OAUTH_AUTHORIZATION_SERVERS`) to
+  the MCP listener, not to the internal port, which serves none of them.
 - **Required:** **yes** · **Default:** none · **Format:** absolute `http(s)` URL
   with a host, e.g. `https://skein-mcp.example.com`.
 - **If unset, relative, or non-http(s):** startup aborts
@@ -933,7 +933,7 @@ refused click stores nothing: nothing is cut to fit.
 - **Purpose:** TCP port of the MCP listener (`:SKEIN_MCP_PORT`, all
   interfaces). The listener is always on; it serves the MCP endpoint `/mcp`,
   the agent task-monitor API `/agent/v1` and the OAuth discovery documents
-  `/.well-known/oauth-protected-resource[/mcp]`.
+  (their paths are listed under `SKEIN_OAUTH_AUTHORIZATION_SERVERS`).
 - **Required:** no · **Default:** `5104` · **Format:** integer in
   `[1, 65535]`.
 - **If unset:** `5104`.
@@ -986,9 +986,24 @@ refused click stores nothing: nothing is cut to fit.
 
 - **Purpose:** issuer identifiers of the OAuth 2.0 authorization servers that
   mint access tokens for this resource — the `authorization_servers` array of the
-  RFC 9728 protected-resource metadata document served at
-  `/.well-known/oauth-protected-resource[/mcp]` on the MCP listener
+  RFC 9728 protected-resource metadata document served on the MCP listener
   (`SKEIN_MCP_PORT`); the internal port serves neither document.
+- **Document paths:** the same document is served at two paths:
+  - `/.well-known/oauth-protected-resource`;
+  - the RFC 9728 well-known path of the resource `SKEIN_AGENT_PUBLIC_URL` +
+    `/mcp`: `/.well-known/oauth-protected-resource` followed by the path of
+    that URL and `/mcp`. The `resource_metadata` of a `/mcp` 401 challenge
+    names this path.
+
+  With no base path in `SKEIN_AGENT_PUBLIC_URL` (e.g.
+  `https://skein-mcp.example.com`) the second path is
+  `/.well-known/oauth-protected-resource/mcp`. With a base path (e.g.
+  `https://skein-mcp.example.com/edge/gw`) it is
+  `/.well-known/oauth-protected-resource/edge/gw/mcp`; then
+  `/.well-known/oauth-protected-resource/mcp` is 404, and startup logs a
+  warning with the path, because the edge must forward that exact path to the
+  listener (the nginx of skein-frontend forwards only the path without a base
+  path).
 - **Required:** no · **Default:** none (discovery disabled) · **Format:**
   comma-separated absolute `http(s)` issuer URLs with no query, fragment or
   userinfo, e.g. `https://iden.example.com/realms/skein`.

@@ -258,7 +258,9 @@ func fetchDocument(t *testing.T, r http.Handler, target, publicURL string, set f
 // US-6): a POST /mcp without credentials gets 401 whose challenge names the
 // metadata URL; a GET of the URL taken from that challenge is the document,
 // and so is the root document. With a base path the challenge names the
-// computed path and the build logs the Warn with it.
+// computed path and the build logs the Warn with it. The root and computed
+// document paths are 200; the fixed /.well-known/oauth-protected-resource/mcp
+// is 200 only where it is the computed path, and 404 with a base path.
 func TestListenerOAuth_ChallengeLeadsToTheDocument(t *testing.T) {
 	for _, tc := range []struct {
 		name, publicURL, wantMetadataURL string
@@ -306,6 +308,28 @@ func TestListenerOAuth_ChallengeLeadsToTheDocument(t *testing.T) {
 			m := regexp.MustCompile(`resource_metadata="([^"]+)"`).FindStringSubmatch(challenge)
 			fetchDocument(t, r, m[1], tc.publicURL, nil)
 			fetchDocument(t, r, oauthmeta.WellKnownRootPath, tc.publicURL, nil)
+
+			// The three document paths, each with its status: the fixed
+			// /mcp path is the computed one only without a base path.
+			metadata, err := url.Parse(tc.wantMetadataURL)
+			if err != nil {
+				t.Fatal(err)
+			}
+			fixed := http.StatusOK
+			if tc.basePath {
+				fixed = http.StatusNotFound
+			}
+			for path, want := range map[string]int{
+				oauthmeta.WellKnownRootPath: http.StatusOK,
+				metadata.Path:               http.StatusOK,
+				oauthmeta.WellKnownMCPPath:  fixed,
+			} {
+				rec := httptest.NewRecorder()
+				r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+				if rec.Code != want {
+					t.Errorf("GET %s = %d, want %d", path, rec.Code, want)
+				}
+			}
 		})
 	}
 }

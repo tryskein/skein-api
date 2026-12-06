@@ -21,9 +21,12 @@ skein-api serves these ports (the operator API, off by default, opens one more:
   [skein-web](https://github.com/tryskein/skein-web), which forwards their
   requests with a shared internal secret; this port is not exposed;
 - the MCP listener (`SKEIN_MCP_PORT`, default `5104`) serves `/mcp`,
-  `/agent/v1` and the OAuth protected-resource documents
-  (`/.well-known/oauth-protected-resource[/mcp]`). Agents reach it through the
-  public edge (the nginx of
+  `/agent/v1` and the OAuth protected-resource documents: one at
+  `/.well-known/oauth-protected-resource`, one at the well-known path of the
+  resource `SKEIN_AGENT_PUBLIC_URL` + `/mcp` (with no base path in that URL,
+  `/.well-known/oauth-protected-resource/mcp`; see
+  `SKEIN_OAUTH_AUTHORIZATION_SERVERS` in `docs/env-reference.md`). Agents reach it
+  through the public edge (the nginx of
   [skein-frontend](https://github.com/tryskein/skein-frontend), or your own
   ingress) with an API key or a monitor token; skein-web is not on this path;
 - the public REST API (`SKEIN_PUBLIC_API_PORT`, default `5103`), on by default
