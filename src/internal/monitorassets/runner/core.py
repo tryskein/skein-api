@@ -100,31 +100,125 @@ SEEN_IDS_CAP = 2000
 # time.monotonic(); the step only bounds how late a finished answer is
 # noticed.
 REQUEST_WAIT_STEP_SEC = 0.05
+# The most bytes of the body of a 403 answer the executor delivers: a longer
+# body, in any framing, is no body.
+ERROR_BODY_LIMIT = 32 * 1024
 
 # The request executor: a tiny stdlib loop run as `python3 -c`. One JSON line
-# in ({"url", "token", "timeout"}) → one JSON line out ({"status", "body"} on
-# 2xx, {"status", "retryAfter"} on an HTTP error, {"status": 0, "error"} on
-# anything else). The token travels over the pipe — never argv or env.
-# Redirects are not followed: urllib would resend X-Skein-Api-Key to any
-# host and scheme; a 3xx comes back as an HTTP error status instead.
+# in ({"url", "token", "timeout", "userAgent", "bodyLimit"}) → one JSON line
+# out ({"status", "body"} on 2xx, {"status", "retryAfter"} on an HTTP error,
+# {"status": 0, "error"} on anything else). The token travels over the pipe —
+# never argv or env. Redirects are not followed: urllib would resend
+# X-Skein-Api-Key to any host and scheme; a 3xx comes back as an HTTP error
+# status instead.
+#
+# A 403 answers with two lines: the head {"status": 403, "retryAfter",
+# "head": true}, flushed as soon as the status is known, then the result
+# {"status": 403, "retryAfter"[, "body"]} once the body is read. The body is
+# read by the framing of the answer's headers straight from the response's
+# buffered socket file (HTTPResponse.fp), since http.client cannot tell an
+# early end of the connection from the end of the body:
+#   - exactly one Content-Length of digits and no Transfer-Encoding: exactly
+#     that many bytes; fewer, or more than the limit (not read at all), is no
+#     body;
+#   - Transfer-Encoding exactly "chunked" and no Content-Length: the chunks
+#     up to the zero chunk, then the trailer up to its empty line; the body
+#     is complete only after that empty line;
+#   - neither: the bytes up to the end of the connection;
+#   - any other framing (another Transfer-Encoding, several Content-Length,
+#     both at once) is no body.
+# The body travels as a latin-1 string, byte for byte; it is never written
+# anywhere but this pipe.
 EXECUTOR_SRC = r"""
 import json, sys, urllib.error, urllib.request
 class NoRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args):
         return None
 opener = urllib.request.build_opener(NoRedirect)
+DIGITS = b"0123456789"
+HEX = b"0123456789abcdefABCDEF"
+def write(out):
+    sys.stdout.write(json.dumps(out) + "\n")
+    sys.stdout.flush()
+def framed_line(raw, room):
+    line = raw.readline(room + 3)
+    if len(line) > room + 2 or not line.endswith(b"\r\n"):
+        return None
+    return line[:-2]
+def read_chunked(raw, limit):
+    parts = []
+    size = 0
+    while True:
+        line = framed_line(raw, limit)
+        if line is None:
+            return None
+        digits = line.split(b";", 1)[0].strip(b" \t")
+        if not digits or digits.strip(HEX):
+            return None
+        n = int(digits, 16)
+        if n == 0:
+            break
+        if size + n > limit:
+            return None
+        data = raw.read(n)
+        if len(data) != n or raw.read(2) != b"\r\n":
+            return None
+        parts.append(data)
+        size += n
+    room = limit
+    while True:
+        line = framed_line(raw, room)
+        if line is None:
+            return None
+        if not line:
+            return b"".join(parts)
+        room -= len(line)
+def read_body(exc, limit):
+    raw = getattr(getattr(exc, "fp", None), "fp", None)
+    headers = exc.headers
+    if raw is None or headers is None:
+        return None
+    lengths = headers.get_all("Content-Length") or []
+    codings = headers.get_all("Transfer-Encoding") or []
+    if codings:
+        if lengths or len(codings) != 1 or codings[0].strip().lower() != "chunked":
+            return None
+        return read_chunked(raw, limit)
+    if lengths:
+        value = lengths[0].strip().encode("latin-1")
+        if len(lengths) != 1 or not value or value.strip(DIGITS):
+            return None
+        n = int(value)
+        if n > limit:
+            return None
+        data = raw.read(n)
+        return data if len(data) == n else None
+    data = raw.read(limit + 1)
+    return data if len(data) <= limit else None
 for line in sys.stdin:
     req = json.loads(line)
     try:
-        r = urllib.request.Request(req["url"], headers={"X-Skein-Api-Key": req["token"]})
+        r = urllib.request.Request(req["url"], headers={"X-Skein-Api-Key": req["token"],
+                                                        "User-Agent": req["userAgent"]})
         with opener.open(r, timeout=req["timeout"]) as resp:
             out = {"status": resp.status, "body": resp.read().decode("utf-8", "replace")}
     except urllib.error.HTTPError as exc:
         out = {"status": exc.code, "retryAfter": exc.headers.get("Retry-After") if exc.headers else None}
+        if exc.code == 403:
+            write(dict(out, head=True))
+            try:
+                body = read_body(exc, req["bodyLimit"])
+            except Exception:
+                body = None
+            if body is not None:
+                out["body"] = body.decode("latin-1")
+            try:
+                exc.close()
+            except Exception:
+                pass
     except Exception as exc:
         out = {"status": 0, "error": type(exc).__name__}
-    sys.stdout.write(json.dumps(out) + "\n")
-    sys.stdout.flush()
+    write(out)
 """
 
 
@@ -190,7 +284,10 @@ class Executor:
         reader.start()
 
     def stop(self):
-        """Kill and reap the executor, if any."""
+        """Kill and reap the executor, if any. What it has written and the
+        request has not taken goes with it, so the next request cannot get
+        another request's lines."""
+        self.pending = []
         proc, self.proc = self.proc, None
         if proc is None:
             return
@@ -210,11 +307,21 @@ class Executor:
 
     def request(self, url, token):
         """Run one request; returns the executor's answer dict, or a status-0
-        failure dict when the executor died or the request outlived its limit."""
+        failure dict when the executor died or the request outlived its limit.
+
+        The deadline bounds the WHOLE request, transfer of the answer
+        included. A 403 is the exception: its head, once the request has it,
+        keeps the 403 whatever becomes of its body. When the deadline comes,
+        the request takes once, without waiting, what the executor has
+        already written: a head among it is the 403 (its result too, when
+        that is there and valid); a head the executor writes later is not
+        waited for, and the answer is request_limit as for any status. A 403
+        whose result does not come or is not valid is the 403 without body."""
         if self.proc is None or self.proc.poll() is not None:
             self.stop()
             self._start()
-        line = json.dumps({"url": url, "token": token, "timeout": REQUEST_LIMIT_SEC}) + "\n"
+        line = json.dumps({"url": url, "token": token, "timeout": REQUEST_LIMIT_SEC,
+                           "userAgent": MONITOR_USER_AGENT, "bodyLimit": ERROR_BODY_LIMIT}) + "\n"
         try:
             self.proc.stdin.write(line.encode("utf-8"))
             self.proc.stdin.flush()
@@ -224,17 +331,52 @@ class Executor:
         deadline = time.monotonic() + REQUEST_LIMIT_SEC
         if self.lines is not None:
             return self._answer_of_thread(deadline)
+        return self._answer_of_pipe(deadline)
+
+    def _ended(self, answer):
+        """The answer of a request that stops its executor."""
+        self.stop()
+        return answer
+
+    def _answer_of_pipe(self, deadline):
+        # The bytes of the answer: what an earlier request left after its
+        # last line first, then the pipe. Kept in one buffer (no quadratic
+        # copying); the clock is checked before every read and once more
+        # before an answer other than a 403 head is accepted.
         fd = self.proc.stdout.fileno()
-        # The answer is one line; collect chunks and join once (no quadratic
-        # copying). The deadline bounds the WHOLE request, transfer of the
-        # answer included: it is checked on every iteration and once more
-        # before an answer is accepted.
-        chunks = self.pending
+        data = bytearray(b"".join(self.pending))
         self.pending = []
+        head = None
+        drained = False
         while True:
+            newline = data.find(b"\n")
+            if newline >= 0:
+                answer = _executor_answer(bytes(data[:newline]))
+                del data[:newline + 1]
+                if head is None and _is_403_head(answer):
+                    head = answer
+                    continue
+                if head is not None:
+                    result = _403_result(answer)
+                    if result is None:
+                        return self._ended(_403_without_body(head))
+                    self.pending = [bytes(data)] if data else []
+                    return result
+                if time.monotonic() >= deadline:
+                    return self._ended({"status": 0, "error": "request_limit"})
+                if answer is None:
+                    return self._ended({"status": 0, "error": "executor_garbled"})
+                self.pending = [bytes(data)] if data else []
+                return answer
+            if drained:
+                if head is not None:
+                    return self._ended(_403_without_body(head))
+                return self._ended({"status": 0, "error": "request_limit"})
             if time.monotonic() >= deadline:
-                self.stop()
-                return {"status": 0, "error": "request_limit"}
+                # The deadline: take once what is already written.
+                drained = True
+                _read_available(fd, data)
+                continue
             try:
                 chunk = os.read(fd, 65536)
             except BlockingIOError:
@@ -242,48 +384,87 @@ class Executor:
                 continue
             if not chunk:
                 # EOF: the executor died mid-request.
-                self.stop()
-                return {"status": 0, "error": "executor_died"}
-            newline = chunk.find(b"\n")
-            if newline < 0:
-                chunks.append(chunk)
-                continue
-            chunks.append(chunk[:newline])
-            self.pending = [chunk[newline + 1:]] if newline + 1 < len(chunk) else []
-            if time.monotonic() >= deadline:
-                self.stop()
-                return {"status": 0, "error": "request_limit"}
-            try:
-                answer = json.loads(b"".join(chunks).decode("utf-8"))
-            except ValueError:
-                answer = None
-            if isinstance(answer, dict):
-                return answer
-            self.stop()
-            return {"status": 0, "error": "executor_garbled"}
-
+                if head is not None:
+                    return self._ended(_403_without_body(head))
+                return self._ended({"status": 0, "error": "executor_died"})
+            data.extend(chunk)
 
     def _answer_of_thread(self, deadline):
-        try:
-            line = self.lines.get(timeout=max(deadline - time.monotonic(), 0))
-        except queue.Empty:
-            self.stop()
-            return {"status": 0, "error": "request_limit"}
-        # A queued line may be returned after the deadline has passed.
-        if time.monotonic() >= deadline:
-            self.stop()
-            return {"status": 0, "error": "request_limit"}
-        if line is None:
-            self.stop()
-            return {"status": 0, "error": "executor_died"}
-        try:
-            answer = json.loads(line.decode("utf-8"))
-        except ValueError:
-            answer = None
-        if isinstance(answer, dict):
+        head = None
+        while True:
+            try:
+                if head is not None and time.monotonic() >= deadline:
+                    # The deadline after a head: only a line already queued.
+                    line = self.lines.get_nowait()
+                else:
+                    line = self.lines.get(timeout=max(deadline - time.monotonic(), 0))
+            except queue.Empty:
+                if head is not None:
+                    return self._ended(_403_without_body(head))
+                return self._ended({"status": 0, "error": "request_limit"})
+            answer = _executor_answer(line) if line is not None else None
+            if head is not None:
+                result = _403_result(answer)
+                if result is None:
+                    return self._ended(_403_without_body(head))
+                return result
+            if _is_403_head(answer):
+                head = answer
+                continue
+            # A queued line may be returned after the deadline has passed.
+            if time.monotonic() >= deadline:
+                return self._ended({"status": 0, "error": "request_limit"})
+            if line is None:
+                return self._ended({"status": 0, "error": "executor_died"})
+            if answer is None:
+                return self._ended({"status": 0, "error": "executor_garbled"})
             return answer
-        self.stop()
-        return {"status": 0, "error": "executor_garbled"}
+
+
+def _executor_answer(line):
+    """The JSON object of one line of the executor, or None."""
+    try:
+        answer = json.loads(line.decode("utf-8"))
+    except ValueError:
+        return None
+    return answer if isinstance(answer, dict) else None
+
+
+def _is_403_head(answer):
+    """Whether an answer of the executor is the head of a 403."""
+    return answer is not None and answer.get("head") is True and answer.get("status") == 403
+
+
+def _403_result(answer):
+    """The result line that follows a 403 head, as the request's answer; None
+    when it is not the result of that 403 (another status, a body that is
+    not a string)."""
+    if answer is None or answer.get("status") != 403:
+        return None
+    body = answer.get("body")
+    if "body" in answer and not isinstance(body, str):
+        return None
+    result = {"status": 403, "retryAfter": answer.get("retryAfter")}
+    if body is not None:
+        result["body"] = body
+    return result
+
+
+def _403_without_body(head):
+    """The answer of a 403 whose result did not come or is not valid."""
+    return {"status": 403, "retryAfter": head.get("retryAfter")}
+
+
+def _read_available(fd, data):
+    """Append to data what the pipe holds now, without waiting."""
+    while True:
+        try:
+            chunk = os.read(fd, 65536)
+        except BlockingIOError:
+            return
+        if not chunk:
+            return
+        data.extend(chunk)
 
 
 def pipe_reads_without_blocking():

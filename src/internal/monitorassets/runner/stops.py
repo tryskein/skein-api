@@ -12,6 +12,12 @@ import signal
 import stat
 import sys
 
+# The User-Agent of every request the runner and the client branch of the
+# loader send: the protocol version of the monitor, the same for every client
+# and every server version, so an operator of the edge in front of the
+# instance can tell monitor traffic by it.
+MONITOR_USER_AGENT = "skein-monitor/1"
+
 def emit(obj):
     """Write one JSON object as a single flushed stdout line (the Monitor contract)."""
     text = json.dumps(obj, separators=(",", ":"))
