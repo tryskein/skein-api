@@ -1602,6 +1602,9 @@ func TestLoad_MCPPort(t *testing.T) {
 		{"the public port while the public API is off", map[string]string{
 			"SKEIN_PUBLIC_API_ENABLED": "false", "SKEIN_PUBLIC_API_PORT": "5104",
 		}, "5104"},
+		{"the operator port equal to PORT while the operator API is off", map[string]string{
+			"SKEIN_OPERATOR_API_ENABLED": "false", "PORT": "5100", "SKEIN_OPERATOR_API_PORT": "5100",
+		}, "5104"},
 	}
 	for _, c := range loads {
 		t.Run("loads: "+c.name, func(t *testing.T) {
@@ -1623,6 +1626,12 @@ func TestLoad_MCPPort(t *testing.T) {
 		{"not a number", map[string]string{"SKEIN_MCP_PORT": "mcp"}},
 		{"below the range", map[string]string{"SKEIN_MCP_PORT": "0"}},
 		{"above the range", map[string]string{"SKEIN_MCP_PORT": "65536"}},
+
+		// PORT is one of the compared listener ports: the same form applies.
+		{"PORT not a number", map[string]string{"PORT": "http"}},
+		{"PORT below the range", map[string]string{"PORT": "0"}},
+		{"PORT above the range", map[string]string{"PORT": "65536"}},
+		{"the operator port equals PORT", merge(operatorOn, map[string]string{"PORT": "5100", "SKEIN_OPERATOR_API_PORT": "5100"})},
 
 		{"equals PORT", map[string]string{"PORT": "5104", "SKEIN_MCP_PORT": "5104"}},
 		{"equals PORT spelled 05104", map[string]string{"PORT": "05104", "SKEIN_MCP_PORT": "5104"}},

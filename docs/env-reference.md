@@ -944,6 +944,13 @@ refused click stores nothing: nothing is cut to fit.
   - the targets of the routes (ingress, HTTPRoute, gateway) that send `/mcp`,
     `/agent/v1` and `/.well-known/oauth-protected-resource` to skein-api;
   - your own nginx or other reverse proxy in front of skein-api, if any.
+- **Kubernetes Service names:** unless the pod spec sets
+  `enableServiceLinks: false`, the kubelet adds environment variables for each
+  active Service, among them `{SVCNAME}_PORT=tcp://<cluster IP>:<port>`, with
+  the Service name upper-cased and dashes turned into underscores. A Service
+  named `skein-mcp` therefore puts `SKEIN_MCP_PORT=tcp://…` into the skein-api
+  pod, which is not a port number, and skein-api does not start. Do not give a
+  Service that name, or set `enableServiceLinks: false` on the skein-api pod.
 
 #### `MCP_HEARTBEAT_INTERVAL`
 
