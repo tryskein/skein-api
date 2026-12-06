@@ -15,15 +15,17 @@
 #   3. the runner is downloaded with the token, no redirect followed, with a
 #      timeout; only the bytes whose SHA-256 is SKEIN_RUNNER_SHA256 run, in
 #      this namespace (the runner's working start, US-7);
-#   4. 401 is token_expired, 403 visibility_lost; a network failure, a
-#      timeout or another status is server_unreachable, which touches
-#      nothing (the kept rest and the token stay for the next run).
+#   4. 401 is token_expired; 403, whatever its body, a network failure, a
+#      timeout or another status is server_unreachable, decided on the
+#      headers received: the body of an error answer is never read, and
+#      server_unreachable touches nothing and takes no lock (the token, the
+#      state with its kept rest and the journal stay for the next run).
 #
-# A stop that touches files (lost access, runner_mismatch, a token file to
-# delete) takes the one-runner lock first. A live runner of the token holds
+# A stop that touches files (an expired token, runner_mismatch, a token file
+# to delete) takes the one-runner lock first. A live runner of the token holds
 # it: the loader prints its reason and touches nothing - the owner ends the
 # monitor on its own poll. Otherwise, holding the lock: the events the state
-# keeps get their lines (lost access only), then the files their fate, then
+# keeps get their lines (an expired token only), then the files their fate, then
 # the lock is released as the last step; a competing start sees the final
 # fate.
 
@@ -41,7 +43,7 @@ LOADER_DOWNLOAD_TIMEOUT_SEC = 30
 # event and exit code.
 LOADER_STOPS = {"runner_mismatch": ("closed", 1), "server_unreachable": ("paused", 1)}
 # Stops whose waiting events get "access lost" before the files go.
-LOADER_ACCESS_STOPS = ("token_expired", "visibility_lost")
+LOADER_ACCESS_STOPS = ("token_expired",)
 
 
 def loader_client_trusted(token_file):
@@ -183,17 +185,18 @@ def _loader_client_fetch(base, token, want):
         # A redirect would leak the token and run foreign code.
         def redirect_request(self, *args):
             return None
-    req = urllib.request.Request(base.rstrip("/") + "/agent/v1/monitor-script", headers={"X-Skein-Api-Key": token})
+    req = urllib.request.Request(base.rstrip("/") + "/agent/v1/monitor-script",
+                                 headers={"X-Skein-Api-Key": token, "User-Agent": MONITOR_USER_AGENT})
     try:
         with urllib.request.build_opener(NoRedirect).open(req, timeout=LOADER_DOWNLOAD_TIMEOUT_SEC) as resp:
             if resp.getcode() != 200:
                 raise Stop("server_unreachable")
             body = resp.read(LOADER_RUNNER_MAX + 1)
     except urllib.error.HTTPError as exc:
+        # Decided on the status line alone: the body of an error answer is
+        # not read (a 403 of any body is server_unreachable, D-6).
         if exc.code == 401:
             raise Stop("token_expired", status=401, delete_token=True)
-        if exc.code == 403:
-            raise Stop("visibility_lost", status=403, delete_token=True)
         raise Stop("server_unreachable")
     except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError):
         raise Stop("server_unreachable")
