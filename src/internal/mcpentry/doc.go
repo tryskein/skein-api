@@ -26,8 +26,8 @@ package mcpentry
 
 // mcpTransportPost documents POST on the MCP endpoint. swag reads operations
 // only from the comments of function declarations, and the endpoint's handler
-// is the MCP SDK's, which carries none; this declaration exists for the
-// document alone and is never called.
+// is the MCP SDK's, which carries none; this declaration and the two below
+// exist for the document alone and are never called.
 //
 // @Summary      MCP Streamable HTTP: send a JSON-RPC message
 // @Description  The client-to-server half of the MCP Streamable HTTP transport
@@ -36,45 +36,77 @@ package mcpentry
 // @Description  Authorization: Bearer; it is checked before the MCP SDK sees
 // @Description  the request. Every other method on /mcp, standard or not,
 // @Description  passes the same key check before the SDK answers it.
-// @Description  The answers listed here other than 200 are given before the
-// @Description  SDK (400, 401, 500) or for a dead session after admission
-// @Description  (404); the body of 200 is the transport's.
+// @Description  Answers come from three layers: the listener (503 while it
+// @Description  stops), the key check (400, 401, 500) and the SDK transport
+// @Description  (everything else).
+// @Description  A well-formed session id this replica does not hold is
+// @Description  served (sessions are not bound to a replica); 404 is only for
+// @Description  a malformed id or a session that was ended.
 // @Tags         mcp-transport
 // @Accept       json
 // @Produce      json,text/event-stream
 // @Security     NativeKeyAuth
 // @Security     BearerKeyAuth
 // @Param        Mcp-Session-Id  header  string  false  "Session id the server returned on initialize; absent on initialize itself"
-// @Success      200  "JSON-RPC response, or an SSE stream of them"
-// @Failure      400  {object}  map[string]any  "invalid_request: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key. Header WWW-Authenticate: Bearer error=\"invalid_request\""
+// @Success      200  "a request: the JSON-RPC response, or an SSE stream of messages ending with it"
+// @Success      202  "a notification or a response to a server request: accepted, no body"
+// @Failure      400  {object}  map[string]any  "invalid_request before the SDK: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key (header WWW-Authenticate: Bearer error=\"invalid_request\"); or from the SDK: a Content-Type other than application/json, a body that is not a JSON-RPC message, an unsupported MCP-Protocol-Version"
 // @Failure      401  {object}  map[string]any  "unauthenticated: no key, or a key that is unknown, revoked, expired or whose owner is deactivated. Header WWW-Authenticate with the RFC 9728 challenge when OAuth discovery is configured"
-// @Failure      404  {object}  map[string]any  "JSON-RPC error -32001: the Mcp-Session-Id does not identify a live session"
+// @Failure      404  {object}  map[string]any  "the Mcp-Session-Id is malformed or names a session that was ended"
 // @Failure      500  {object}  map[string]any  "internal_error: the key could not be looked up"
+// @Failure      503  {object}  map[string]any  "service_unavailable: the listener is stopping and admits no new request (header Connection: close); retry against another replica"
 // @Router       /mcp [post]
 // @Router       /mcp/ [post]
 func mcpTransportPost() {}
 
-// mcpTransportStreamAndEnd documents GET and DELETE on the MCP endpoint; see
-// mcpTransportPost for why it exists.
+// mcpTransportStream documents GET on the MCP endpoint; see mcpTransportPost.
 //
-// @Summary      MCP Streamable HTTP: open the server stream or end the session
-// @Description  GET opens the standalone SSE stream of server-to-client
-// @Description  messages of a session; DELETE ends the session
-// @Description  (https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#streamable-http).
-// @Description  The key check is the same as on POST and precedes the MCP
-// @Description  SDK. A session that is not live is not 404 here: the SDK
-// @Description  answers it in the transport's own way.
+// @Summary      MCP Streamable HTTP: open the server-to-client stream
+// @Description  Opens the standalone SSE stream of server-to-client messages
+// @Description  (https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#listening-for-messages-from-the-server).
+// @Description  The API key is taken from X-Skein-Api-Key or from
+// @Description  Authorization: Bearer; it is checked before the MCP SDK sees
+// @Description  the request. Every other method on /mcp, standard or not,
+// @Description  passes the same key check before the SDK answers it.
+// @Description  Answers come from three layers: the listener (503 while it
+// @Description  stops), the key check (400, 401, 500) and the SDK transport
+// @Description  (everything else).
 // @Tags         mcp-transport
-// @Produce      json,text/event-stream
+// @Produce      text/event-stream
+// @Security     NativeKeyAuth
+// @Security     BearerKeyAuth
+// @Param        Mcp-Session-Id  header  string  false  "Session id the server returned on initialize; without it the SDK opens the stream under a new id"
+// @Success      200  "the SSE stream; it lasts until the client closes it or the listener stops"
+// @Failure      400  {object}  map[string]any  "invalid_request before the SDK: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key (header WWW-Authenticate: Bearer error=\"invalid_request\"); or from the SDK: an unsupported MCP-Protocol-Version, or the stream's session could not be registered"
+// @Failure      401  {object}  map[string]any  "unauthenticated: no key, or a key that is unknown, revoked, expired or whose owner is deactivated. Header WWW-Authenticate with the RFC 9728 challenge when OAuth discovery is configured"
+// @Failure      500  {object}  map[string]any  "internal_error: the key could not be looked up"
+// @Failure      503  {object}  map[string]any  "service_unavailable: the listener is stopping and admits no new request (header Connection: close); retry against another replica"
+// @Router       /mcp [get]
+// @Router       /mcp/ [get]
+func mcpTransportStream() {}
+
+// mcpTransportEnd documents DELETE on the MCP endpoint; see mcpTransportPost.
+//
+// @Summary      MCP Streamable HTTP: end the session
+// @Description  Ends the session named by Mcp-Session-Id
+// @Description  (https://modelcontextprotocol.io/specification/2025-06-18/basic/transports#session-management).
+// @Description  The API key is taken from X-Skein-Api-Key or from
+// @Description  Authorization: Bearer; it is checked before the MCP SDK sees
+// @Description  the request. Every other method on /mcp, standard or not,
+// @Description  passes the same key check before the SDK answers it.
+// @Description  Answers come from three layers: the listener (503 while it
+// @Description  stops), the key check (400, 401, 500) and the SDK transport
+// @Description  (everything else).
+// @Tags         mcp-transport
+// @Produce      json
 // @Security     NativeKeyAuth
 // @Security     BearerKeyAuth
 // @Param        Mcp-Session-Id  header  string  true  "Session id the server returned on initialize"
-// @Success      200  "GET: the SSE stream; DELETE: the session is ended"
-// @Failure      400  {object}  map[string]any  "invalid_request: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key. Header WWW-Authenticate: Bearer error=\"invalid_request\""
+// @Success      200  "the session is ended; a later request with its id is 404"
+// @Failure      400  {object}  map[string]any  "invalid_request before the SDK: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key (header WWW-Authenticate: Bearer error=\"invalid_request\"); or from the SDK: an unsupported MCP-Protocol-Version"
 // @Failure      401  {object}  map[string]any  "unauthenticated: no key, or a key that is unknown, revoked, expired or whose owner is deactivated. Header WWW-Authenticate with the RFC 9728 challenge when OAuth discovery is configured"
-// @Failure      500  {object}  map[string]any  "internal_error: the key could not be looked up"
-// @Router       /mcp [get]
-// @Router       /mcp/ [get]
+// @Failure      500  {object}  map[string]any  "internal_error: the key could not be looked up, or the SDK could not end the session"
+// @Failure      503  {object}  map[string]any  "service_unavailable: the listener is stopping and admits no new request (header Connection: close); retry against another replica"
 // @Router       /mcp [delete]
 // @Router       /mcp/ [delete]
-func mcpTransportStreamAndEnd() {}
+func mcpTransportEnd() {}

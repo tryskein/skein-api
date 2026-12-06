@@ -39,8 +39,8 @@ import (
 const WellKnownRootPath = "/.well-known/oauth-protected-resource"
 
 // MCPPath is the path of the MCP Streamable-HTTP door, relative to the public
-// base URL. It must stay in sync with the r.Route("/mcp", …) registration in
-// cmd/api/main.go: this constant decides what the metadata document CLAIMS the
+// base URL. It must stay in sync with the /mcp route of the MCP listener
+// (mcpentry.PathMCP in internal/mcpentry/router.go): this constant decides what the metadata document CLAIMS the
 // resource identifier is, and a claim that does not match the real door is the
 // very bug this package fixes.
 const MCPPath = "/mcp"

@@ -6,9 +6,8 @@ package publicapi
 // refusal is an RFC 9457 problem and none reaches the operation.
 //
 // The public entry trusts no identity header: the caller is the owner of the
-// key, the holder of a lock comes from X-Skein-Worker-Id only, and the
-// surface gate of /mcp (sk-163) does not apply here (INV-10). X-Skein-User-*,
-// X-Skein-Surface and Mcp-Session-Id are never read.
+// key and the holder of a lock comes from X-Skein-Worker-Id only (INV-10).
+// X-Skein-User-*, X-Skein-Surface and Mcp-Session-Id are never read.
 
 import (
 	"context"

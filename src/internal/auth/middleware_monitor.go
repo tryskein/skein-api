@@ -138,7 +138,7 @@ func RequireMonitorToken(store *monitorcreds.Store, audience string) func(http.H
 // writeMonitorInternalError writes a generic 500. Matches the body
 // RequireMCPKey emits on a DB lookup error so the two doors are
 // indistinguishable on internal failure. Kept local so this middleware
-// never touches middleware_apikey.go.
+// shares no code with the API key door (middleware_mcpkey.go).
 func writeMonitorInternalError(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusInternalServerError)

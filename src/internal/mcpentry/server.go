@@ -14,8 +14,9 @@ import (
 // lifts the read deadline once the body is consumed (at once for a request
 // without one), before a long-running response, so MCP SSE streams and
 // monitor long-polls are not cut by it. IdleTimeout bounds a kept-alive
-// connection between requests. Neither server has a WriteTimeout: it would
-// cut those streams.
+// connection between requests. The MCP listener has no WriteTimeout: it would
+// cut those streams. The internal port has none either; the limits the two
+// share are those of reading.
 const (
 	ReadHeaderTimeout = 10 * time.Second
 	ReadTimeout       = 30 * time.Second

@@ -1062,7 +1062,9 @@ func main() {
 	// The connection limits are shared with the MCP listener
 	// (mcpentry.ReadHeaderTimeout and the rest; see their doc comment).
 	// Request bodies here are small JSON; attachments go to S3 by presigned
-	// URL. No WriteTimeout: it would cut MCP SSE streams and long-polls.
+	// URL. No WriteTimeout: the shared limits are those of reading, and this
+	// port has never had a write limit; the MCP streams and the monitor's
+	// long-polls are served by the MCP listener, not here.
 	srv := &http.Server{
 		Addr:              ":" + cfg.Port,
 		Handler:           routers.internal,

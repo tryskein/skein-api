@@ -233,7 +233,7 @@ func TestNonMCP401_CarriesNoChallenge(t *testing.T) {
 			r.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
 
 			if rec.Code != http.StatusUnauthorized {
-				t.Skipf("GET %s = %d, not a 401 — nothing to assert here", path, rec.Code)
+				t.Fatalf("GET %s = %d, want 401; body %s", path, rec.Code, rec.Body.String())
 			}
 			if got := rec.Header().Get("WWW-Authenticate"); got != "" {
 				t.Fatalf("GET %s 401 carries WWW-Authenticate %q; the /mcp metadata document "+

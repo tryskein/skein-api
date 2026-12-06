@@ -16,7 +16,7 @@ import (
 // the presented plaintext, (2) LookupByPrefix → (key_id, user_id, role,
 // hash), (3) bcrypt-verifying the plaintext against that row's hash. The
 // resolved user_id IS the caller identity used for every downstream
-// visibility/permission check (internal/auth/middleware_apikey.go). There
+// visibility/permission check (auth.RequireMCPKey, internal/auth/middleware_mcpkey.go). There
 // is no parameter, header, or field by which a caller can ask to act AS a
 // different user — identity is derived solely from which stored row the
 // prefix matches.
