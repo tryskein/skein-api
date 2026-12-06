@@ -976,6 +976,17 @@ class StartWithoutTheLockTest(unittest.TestCase):
                 world.journal().lifecycle("monitor_started")
                 server = server_answering(self, [answer])
                 r = world.runner
+                # The state of the runner that holds the lock: a saved cursor
+                # and the rest of a page after it.
+                cursor = {"ts": "2026-01-01T00:00:04Z", "id": 4}
+                rest = [{"id": 5, "type": "comment_added", "commentId": "c5"},
+                        {"id": 6, "type": "comment_added", "commentId": "c6"}]
+                r.save_remainder(world.token, cursor, rest, {"ts": "2026-01-01T00:00:06Z", "id": 6}, False)
+                state_path = r.state_file_path(world.token)
+                with open(state_path, "rb") as fh:
+                    state_before = fh.read()
+                with open(world.token, "rb") as fh:
+                    token_before = fh.read()
                 held = r.PosixPlatform.acquire_runner_lock(world.token, 0, world.env)
                 self.addCleanup(held.release)
                 before = self.snapshot(world.root)
@@ -989,6 +1000,14 @@ class StartWithoutTheLockTest(unittest.TestCase):
                 self.assertEqual((last["event"], last["reason"], code), ("duplicate", "already_running", 0))
                 self.assertEqual(server.requests, [])
                 self.assertEqual(self.snapshot(world.root), before)
+                # The owner's cursor and rest, the token and the journal, byte
+                # for byte.
+                with open(state_path, "rb") as fh:
+                    self.assertEqual(fh.read(), state_before)
+                with open(world.token, "rb") as fh:
+                    self.assertEqual(fh.read(), token_before)
+                self.assertEqual(r.load_cursor(world.token), cursor)
+                self.assertEqual(r.load_remainder(world.token, cursor)[0], rest)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX detached child, /proc")
