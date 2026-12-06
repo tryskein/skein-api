@@ -15,6 +15,7 @@ Standard library of Python 3.6 only.
 """
 
 import base64
+import io
 import json
 import os
 import shutil
@@ -2083,6 +2084,91 @@ class BatchOutcomeAndReceiptTest(unittest.TestCase):
 
         self.assertEqual(driver.send.call_count, 1)
         self.assertEqual(world.clock.now(), end)
+
+
+# The body an edge in front of Skein answers its own 403 with: no
+# visibility-lost sign, a failed poll for the access boundary.
+EDGE_MARKER = "EDGE-403-MARKER"
+EDGE_HTML = "<html><body><h1>403 Forbidden</h1>%s</body></html>" % EDGE_MARKER
+EMPTY_PAGE = json.dumps({"notifications": [], "cursor": CURSOR})
+
+
+class PollAnswers(object):
+    """The request executor of a real PollCancel: the answers (status, body)
+    in turn, the last one repeating; every request is recorded."""
+
+    def __init__(self, answers):
+        self.answers = list(answers)
+        self.urls = []
+
+    def request(self, url, token):
+        self.urls.append(url)
+        status, body = self.answers.pop(0) if len(self.answers) > 1 else self.answers[0]
+        return {"status": status, "body": body, "retryAfter": None}
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
+class TransientEdge403DeliveryTest(unittest.TestCase):
+    """Matrix row 24 (US-3, SC-002, SC-004, D-4 path 5): the real cancel
+    signal of client mode against an edge's 403 without the visibility-lost
+    sign, through the action of a two-step channel. Within two poll
+    intervals of the last successful poll the action goes; past them an
+    attempt already begun gets "unknown" without Enter, and a new one waits
+    for a page. No stop, no "access lost", no line about the 403; the events
+    go once each."""
+
+    def test_the_window_of_the_last_page_decides_the_action(self):
+        world = World(self, two_channels())
+        r = world.runner
+        insert, enter = fake_channel.two_step(world.bin)
+        executor = PollAnswers([(403, EDGE_HTML)])
+        cancel = r.PollCancel(executor, "http://x", TOKEN, "", world.clock, interval=1)
+        mon = world.monitor(cancel=cancel)
+        start = cancel.last_ok
+        step = {"executor": {"type": "argv", "argv": ["insert"], "feed": "stdin", "timeoutSec": 2},
+                "outcomes": [{"match": {"exitCode": 0}, "outcome": "input-written"}]}
+        commit = {"executor": {"type": "argv", "argv": ["enter"], "feed": "stdin", "timeoutSec": 2},
+                  "outcomes": [{"match": {"exitCode": 0}, "outcome": "turn-started"}]}
+        mon.sink.drivers["A"] = r.TwoStepDriver(world.reg.channel("A"), mon.spy, step, commit)
+        # How long each insert takes on the clock: the poll before Enter is
+        # due after each of the first two.
+        insert_takes = [1.5, 1.5, 0]
+        polls_at_insert = []
+
+        def before(program):
+            if program == "insert":
+                polls_at_insert.append(len(executor.urls))
+
+        def after(program):
+            if program == "insert":
+                world.clock.t += insert_takes.pop(0)
+        mon.spy.before = before
+        mon.spy.after = after
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            # Inside the window: the 403 before Enter failed, Enter goes.
+            mon.page([note(1)])
+            self.assertEqual(len(executor.urls), 1)
+            self.assertEqual(cancel.last_ok, start)
+            self.assertEqual((len(insert.calls()), len(enter.calls())), (1, 1))
+            # The insert inside the window, the 403 before Enter past it:
+            # the attempt begun gets "unknown", without Enter and a stop.
+            mon.page([note(2)], cursor={"ts": "2026-01-01T00:00:01Z", "id": 8})
+            self.assertEqual(len(executor.urls), 2)
+            self.assertEqual((len(insert.calls()), len(enter.calls())), (2, 1))
+            self.assertIsNone(cancel.known())
+            # Past the window: a new attempt waits for a page.
+            executor.answers = [(403, EDGE_HTML), (200, EMPTY_PAGE)]
+            mon.page([note(3)], cursor={"ts": "2026-01-01T00:00:02Z", "id": 9})
+        self.assertEqual(polls_at_insert[2], 4, "the third insert did not wait for the page")
+        self.assertEqual((len(insert.calls()), len(enter.calls())), (3, 2))
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "turn-started"), (2, "unknown"), (3, "turn-started")])
+        self.assertEqual(world.prog("chan-b").calls(), [])
+        self.assertIsNone(cancel.known())
+        self.assertTrue(os.path.exists(mon.token))
+        self.assertEqual(err.getvalue(), "")
+        self.assertFalse([l for l in mon.lines() if l.get("status") == 403 or l.get("lastStatus") == 403])
+        self.assertNotIn(EDGE_MARKER, json.dumps(mon.lines()))
 
 
 if __name__ == "__main__":

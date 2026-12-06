@@ -290,6 +290,31 @@ class KeptRestTest(unittest.TestCase):
         self.assertEqual(outcome_lines(box), [(5, "access-lost"), (6, "access-lost")])
         self.assertFalse(any(line.get("summary") == "stopped_journal_unavailable" for line in box.journal_lines()))
 
+    def test_a_stream_monitor_closes_the_kept_rest_on_either_lost_access(self):
+        # Matrix row 28: the stream loop takes 401 and Skein's 403 (with a
+        # member beside the sign too) alike: the kept rest gets "access lost"
+        # without the preview, the stop line is closed with the status, and
+        # the token goes with its state.
+        for name, answer, status, reason in ms.TERMINAL:
+            with self.subTest(answer=name):
+                box = ms.Box(self)
+                page = ms.page([5, 6], 6, root_closed=True)
+                for event in page["notifications"]:
+                    event["bodyPreview"] = "preview before access was lost"
+                RUNNER.save_remainder(box.token, None, page["notifications"], page["cursor"], True)
+                out = ms.Out()
+                stop = cycle(box, ms.FakeExecutor([answer], strict=True), box.output(None, "stream", out=out),
+                             "stream")
+                self.assertEqual((stop.reason, stop.status, stop.delete_token), (reason, status, True))
+                self.assertEqual([(l["event"], l["reason"], l["status"]) for l in out.lines()],
+                                 [("closed", reason, status)])
+                lost = [line for line in box.journal_lines() if line.get("event") == "delivery"]
+                self.assertEqual([(line["notificationId"], line["status"], line["reason"]) for line in lost],
+                                 [(5, "access-lost", reason), (6, "access-lost", reason)])
+                self.assertFalse(any("bodyPreview" in line for line in lost))
+                self.assertFalse(os.path.exists(box.token))
+                self.assertFalse(os.path.exists(RUNNER.state_file_path(box.token)))
+
     def test_a_kept_full_page_at_a_saved_cursor_is_followed_by_the_next_page(self):
         box = ms.Box(self)
         saved = ms.page([], 7)["cursor"]

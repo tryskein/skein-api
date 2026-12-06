@@ -11,12 +11,15 @@ Run on its own: python3 internal/handler/assets/runner_tests/modes_stream_test.p
 Standard library of Python 3.6 only.
 """
 
+import contextlib
 import io
 import json
 import os
+import random
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -56,6 +59,57 @@ class FakeClock(object):
         self.now += max(sec, 0)
 
 
+class StepTime(object):
+    """The time module of the runner on a clock the test steps: monotonic
+    stands still between sleeps, each sleep moves it on and is recorded;
+    everything else is the real module."""
+
+    def __init__(self):
+        self.now = 1000.0
+        self.sleeps = []
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, sec):
+        self.sleeps.append(sec)
+        self.now += max(sec, 0)
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+class PinnedRandom(object):
+    """The random module of the runner with random() pinned to 1.0: a
+    jittered wait is the whole wait."""
+
+    def random(self):
+        return 1.0
+
+    def __getattr__(self, name):
+        return getattr(random, name)
+
+
+def stepped(clock):
+    """The patches of a run on the stepped clock with the test's stall
+    threshold and pinned jitter."""
+    stack = contextlib.ExitStack()
+    stack.enter_context(mock.patch.object(RUNNER, "time", clock))
+    stack.enter_context(mock.patch.object(RUNNER, "random", PinnedRandom()))
+    stack.enter_context(mock.patch.object(RUNNER, "STALL_THRESHOLD_SEC", STALL))
+    return stack
+
+
+def failure_waits(n):
+    """The waits of n transient failures in a row from the base interval:
+    doubled each time, capped at the ceiling (failure_backoff)."""
+    waits, backoff = [], float(RUNNER.POLL_INTERVAL_SEC)
+    for _ in range(n):
+        backoff = RUNNER.failure_backoff(backoff)
+        waits.append(backoff)
+    return waits
+
+
 class Out(object):
     """stdout that records every write (one write is one batch) and the time
     of the fake clock it happened at."""
@@ -78,25 +132,61 @@ class Out(object):
         return [json.loads(l) for _, t in self.writes for l in t.splitlines() if l]
 
 
+# The body an edge in front of Skein answers its own 403 with: it carries no
+# visibility-lost sign, so on every poll path it is a transient failure
+# (D-4). The marker must not reach any line of the monitor.
+EDGE_MARKER = "EDGE-403-MARKER"
+EDGE_HTML = "<html><body><h1>403 Forbidden</h1>%s</body></html>" % EDGE_MARKER
+# The visibility-lost sign with another member beside it: still the sign.
+SIGN_EXTRA = '{"error":"visibility_lost","detail":"the project is hidden"}'
+# The stall threshold of the tests on a stepped clock: far below the length
+# of their failure series.
+STALL = 30
+
+
+class Answer(object):
+    """An executor answer FakeExecutor returns as it is."""
+
+    def __init__(self, status, body=""):
+        self.value = {"status": status, "body": body, "retryAfter": None}
+
+
+def edge_403():
+    return Answer(403, EDGE_HTML)
+
+
+# The terminal answers of the access paths: (name, executor answer, status,
+# reason) - 401, Skein's 403 and Skein's 403 with a member beside the sign.
+TERMINAL = (("401", 401, 401, "token_expired"),
+            ("403 sign", 403, 403, "visibility_lost"),
+            ("403 sign with another member", Answer(403, SIGN_EXTRA), 403, "visibility_lost"))
+
+
 class FakeExecutor(object):
     """Answers each poll with the next page and records its request. A status
     is answered without a body, except 403: that is Skein's, with the
-    visibility-lost sign."""
+    visibility-lost sign; an Answer goes as it is. on_request(n), when
+    given, runs before the n-th answer (counted from 1)."""
 
-    def __init__(self, answers, strict=False):
+    def __init__(self, answers, strict=False, on_request=None):
         self.answers = list(answers)
         self.strict = strict
+        self.on_request = on_request
         self.urls = []
         self.tokens = []
 
     def request(self, url, token):
         self.urls.append(url)
         self.tokens.append(token)
+        if self.on_request is not None:
+            self.on_request(len(self.urls))
         if not self.answers:
             if self.strict:
                 raise AssertionError("unexpected poll after the scripted answers")
             return {"status": 401}
         answer = self.answers.pop(0)
+        if isinstance(answer, Answer):
+            return dict(answer.value)
         if isinstance(answer, dict):
             return {"status": 200, "body": json.dumps(answer)}
         if answer == 403:
@@ -144,6 +234,55 @@ class Box(object):
                 code = RUNNER.finish(stop, ISSUE, self.token, write=output.stop_line)
                 return stop, code
         raise AssertionError("the loop returned")
+
+    def stepped_cycle(self, executor, output, method, clock):
+        """cycle() on the stepped clock (stepped); returns the stop, the exit
+        code and what the run wrote to stderr."""
+        doc = {"method": method, "preflightId": PREFLIGHT_ID}
+        err = io.StringIO()
+        with stepped(clock), mock.patch("sys.stderr", err):
+            try:
+                RUNNER.run_stream_loop(executor, "http://poll.test", "skm_x", ISSUE, "", self.token, doc, output)
+            except RUNNER.Stop as stop:
+                code = RUNNER.finish(stop, ISSUE, self.token, write=output.stop_line)
+                return stop, code, err.getvalue()
+        raise AssertionError("the loop returned")
+
+    def state_bytes(self):
+        """The state file as it is on disk, or None without one."""
+        try:
+            with open(RUNNER.state_file_path(self.token), "rb") as fh:
+                return fh.read()
+        except FileNotFoundError:
+            return None
+
+    def access_lost(self):
+        """The journal lines that gave an event "access lost"."""
+        return [l for l in self.journal_lines()
+                if l.get("event") == "delivery" and l.get("status") == RUNNER.OUTCOME_ACCESS_LOST]
+
+
+# The seeds of the state a transient 403 must leave as it is: the rest of a
+# page an exit-on-event cycle kept, or the outcomes of a page fixed before.
+# Each: (name, seed(box), the answers after the failure series, the events
+# delivered after it, the query of the poll after the first valid page).
+SEED_CURSOR = {"ts": "2026-01-01T00:00:01Z", "id": 1}
+
+
+def seed_rest(box):
+    RUNNER.save_remainder(box.token, SEED_CURSOR, [event(5), event(6)], page([], 6)["cursor"], False)
+
+
+def seed_outcome(box):
+    RUNNER.save_page_outcomes(box.token, SEED_CURSOR, {"3": "queued"}, set(), {"3"})
+
+
+SEEDS = (
+    # The valid poll only keeps the access boundary: the kept rest goes
+    # first, then the poll after its cursor.
+    ("kept rest", seed_rest, [page([1], 1), page([7], 7)], [5, 6, 7], "since_id=6"),
+    ("fixed outcome", seed_outcome, [page([4], 4), page([5], 5)], [4, 5], "since_id=4"),
+)
 
 
 def size(text, unit="chars"):
@@ -444,6 +583,210 @@ class StateUnavailableTest(unittest.TestCase):
                 report_lost.assert_called_once_with(reason)
 
 
+class TransientEdge403Test(unittest.TestCase):
+    """Matrix rows 18 (its JournalSink run), 20, 21 and 22 (D-4, SC-002,
+    SC-004, INV-3): a 403 an edge answers without the visibility-lost sign
+    is a transient failure on poll paths 1-4. No stop, no "access lost";
+    the token, the cursor, a kept rest and fixed outcomes stay; the working
+    loops say degraded poll_failing once after the threshold and recovered
+    after the first page, which delivers the events after the cursor once."""
+
+    SERIES = 8
+
+    def watch(self, box, last):
+        """on_request recording, before every answer from the second to
+        last, what the series changed of the token, the state and the
+        outcomes; the test asserts the record empty."""
+        seeded = box.state_bytes()
+        problems = []
+
+        def check(n):
+            if not 2 <= n <= last:
+                return
+            if not os.path.exists(box.token):
+                problems.append((n, "token gone"))
+            if box.state_bytes() != seeded:
+                problems.append((n, "state changed", box.state_bytes()))
+            if box.access_lost():
+                problems.append((n, "access lost", box.access_lost()))
+        return check, problems
+
+    def assert_one_degraded_then_recovered(self, lines):
+        degraded = [l for l in lines if l.get("event") == "degraded"]
+        self.assertEqual([(l["cause"], l["lastStatus"]) for l in degraded], [("poll_failing", 403)], lines)
+        # Only once the series outlasted the threshold.
+        self.assertGreater(degraded[0]["failingForSec"], STALL)
+        recovered = [l for l in lines if l.get("event") == "recovered"]
+        self.assertEqual(len(recovered), 1, lines)
+        self.assertNotIn("cause", recovered[0])
+        self.assertLess(lines.index(degraded[0]), lines.index(recovered[0]))
+
+    def assert_same_cursor(self, executor, query):
+        # Every poll of the series and the first valid one asked at the
+        # seeded cursor; the poll after the page asked after it.
+        series = executor.urls[:self.SERIES + 1]
+        self.assertEqual(set(series), {series[0]})
+        self.assertIn("since_id=1", series[0])
+        self.assertIn(query, executor.urls[self.SERIES + 1])
+
+    def assert_no_marker(self, *texts):
+        for text in texts:
+            self.assertNotIn(EDGE_MARKER, text)
+
+    def test_path1_a_journal_monitor_rides_out_a_series(self):
+        # Row 18, the JournalSink run of work(); the legacy run is in
+        # monitor_runner_test.py (TransientEdge403Test).
+        for name, seed, after, delivered, query in SEEDS:
+            with self.subTest(seed=name):
+                box = Box(self)
+                seed(box)
+                check, problems = self.watch(box, self.SERIES + 1)
+                executor = FakeExecutor([edge_403()] * self.SERIES + after, on_request=check)
+                sink = RUNNER.JournalSink(box.journal, "journal", None, box.env)
+                err = io.StringIO()
+                with stepped(StepTime()), mock.patch("sys.stderr", err):
+                    with self.assertRaises(RUNNER.Stop) as caught:
+                        RUNNER.work(executor, "http://poll.test", "skm_x", ISSUE, "", box.token, sink=sink)
+                # The executor's answers ran out: 401.
+                self.assertEqual(caught.exception.reason, "token_expired")
+                self.assertEqual(problems, [])
+                lines = box.journal_lines()
+                self.assert_one_degraded_then_recovered(lines)
+                self.assert_same_cursor(executor, query)
+                # A line with the status for every failure, its wait growing
+                # to the ceiling; nothing of the body.
+                failures = [l for l in err.getvalue().splitlines() if "status=403" in l]
+                self.assertEqual(failures, ["transient poll failure status=403; backing off %.1fs" % w
+                                            for w in failure_waits(self.SERIES)])
+                self.assertEqual(failure_waits(self.SERIES)[-1], float(RUNNER.BACKOFF_CEILING_SEC))
+                self.assert_no_marker(err.getvalue(), json.dumps(lines))
+                # The only line about the series is degraded; no outcome but
+                # the delivery of the events after the cursor, once each.
+                self.assertEqual([l["notificationId"] for l in lines if l.get("event") == "delivery"], delivered)
+
+    def test_path2_a_stream_monitor_rides_out_a_series(self):
+        # Row 20, stream.
+        for name, seed, after, delivered, query in SEEDS:
+            with self.subTest(seed=name):
+                box = Box(self)
+                seed(box)
+                check, problems = self.watch(box, self.SERIES + 1)
+                executor = FakeExecutor([edge_403()] * self.SERIES + after, on_request=check)
+                out = Out()
+                clock = StepTime()
+                stop, _, err = box.stepped_cycle(executor, box.output(None, "stream", out=out), "stream", clock)
+                self.assertEqual(stop.reason, "token_expired")
+                self.assertEqual(problems, [])
+                lines = out.lines()
+                self.assert_one_degraded_then_recovered(lines)
+                self.assert_same_cursor(executor, query)
+                # The wait grows to the ceiling; this path writes no stderr.
+                self.assertEqual(clock.sleeps[:self.SERIES], failure_waits(self.SERIES))
+                self.assertEqual(err, "")
+                self.assert_no_marker("".join(t for _, t in out.writes), json.dumps(box.journal_lines()))
+                self.assertEqual([l["notification"]["commentId"] for l in lines if l["event"] == "notification"],
+                                 ["c-%d" % i for i in delivered])
+                self.assertEqual(box.access_lost(), [])
+
+    def test_path2_exit_on_event_keeps_the_service_line_in_the_journal(self):
+        # Row 20, exit-on-event: the line limit leaves room for the delivered
+        # line only, so degraded goes to the journal alone.
+        limit = len(RUNNER.lifecycle_line({"event": "paused", "reason": "delivered"}))
+        degraded = {"event": "degraded", "cause": "poll_failing", "issue": ISSUE, "lastStatus": 403}
+        self.assertIsNone(RUNNER.lifecycle_line(degraded, limit), "the limit must not take the degraded line")
+        box = Box(self)
+        check, problems = self.watch(box, self.SERIES + 1)
+        executor = FakeExecutor([edge_403()] * self.SERIES + [page([1], 1)], strict=True, on_request=check)
+        out = Out()
+        output = box.output({"line": {"max": limit, "unit": "chars"}}, "exit-on-event", out=out)
+        stop, code, err = box.stepped_cycle(executor, output, "exit-on-event", StepTime())
+        self.assertEqual((stop.reason, code), ("delivered", 0))
+        self.assertEqual(problems, [])
+        self.assertNotIn("degraded", [l["event"] for l in out.lines()])
+        self.assertEqual(out.lines()[-1], {"event": "paused", "reason": "delivered"})
+        journal = box.journal_lines()
+        self.assert_one_degraded_then_recovered(journal)
+        self.assertEqual([l["notificationId"] for l in journal if l.get("event") == "delivery"], [1])
+        self.assertEqual(err, "")
+        self.assert_no_marker("".join(t for _, t in out.writes), json.dumps(journal))
+        self.assertTrue(os.path.exists(box.token))
+        self.assertEqual(RUNNER.load_cursor(box.token)["id"], 1)
+
+    def test_path3_a_transient_403_at_the_boundary_holds_the_batch_back(self):
+        # Row 21: the batch after the pace pause waits for a fresh poll; a
+        # 403 without the sign is not one.
+        box = Box(self)
+        clock = FakeClock()
+        out = Out(clock)
+        at_next_round = {}
+
+        def check(n):
+            if n == 3:
+                at_next_round["printed"] = [l["notification"]["commentId"] for l in out.lines()
+                                            if l["event"] == "notification"]
+        executor = FakeExecutor([page([1, 2], 2), edge_403(), page([1, 2], 2), page([1, 2], 2)],
+                                on_request=check)
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            stop, _ = box.cycle(executor, box.output(BoundaryAfterThePaceTest.LIMITS, "stream", clock=clock, out=out),
+                                "stream")
+        self.assertEqual(stop.reason, "token_expired")
+        # The boundary poll answered 403: the batch did not go and the
+        # freshness was not renewed by it; the next round's page let it go.
+        self.assertEqual(at_next_round["printed"], ["c-1"])
+        self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"],
+                         ["c-1", "c-2"])
+        self.assertNotIn("since_id", executor.urls[1])
+        self.assertNotIn("since_id", executor.urls[2])
+        # No line about the 403 anywhere.
+        self.assertEqual([l["event"] for l in out.lines() if l["event"] in ("degraded", "recovered")], [])
+        journal = box.journal_lines()
+        self.assertEqual([l for l in journal if l.get("event") in ("degraded", "recovered")], [])
+        self.assertEqual(box.access_lost(), [])
+        self.assertEqual(err.getvalue(), "")
+        self.assert_no_marker("".join(t for _, t in out.writes), json.dumps(journal))
+
+    def failing_save(self, failures):
+        real = RUNNER.save_cursor
+        left = [failures]
+
+        def save(token_file, cursor):
+            if left[0] > 0:
+                left[0] -= 1
+                raise OSError(28, "No space left on device")
+            real(token_file, cursor)
+        return mock.patch.object(RUNNER, "save_cursor", save)
+
+    def test_path4_a_transient_403_in_the_hold_keeps_holding(self):
+        # Row 22: the hold polls the boundary at the saved cursor; a 403
+        # without the sign leaves it holding, the write then comes back.
+        box = Box(self)
+        out = Out()
+        in_the_hold = {}
+
+        def check(n):
+            if n == 3:
+                in_the_hold.update(cursor=RUNNER.load_cursor(box.token), token=os.path.exists(box.token),
+                                   lost=box.access_lost(), events=[l["event"] for l in out.lines()])
+        executor = FakeExecutor([page([1], 1), edge_403(), page([1], 1)], strict=True, on_request=check)
+        err = io.StringIO()
+        with self.failing_save(2), mock.patch("sys.stderr", err):
+            stop, code = box.cycle(executor, box.output(None, "exit-on-event", out=out), "exit-on-event")
+        self.assertEqual(in_the_hold, {"cursor": None, "token": True, "lost": [],
+                                       "events": ["notification", "degraded"]})
+        self.assertEqual((stop.reason, code), ("delivered", 0))
+        self.assertEqual([(l["event"], l.get("cause")) for l in out.lines()],
+                         [("notification", None), ("degraded", "state_unavailable"),
+                          ("recovered", "state_unavailable"), ("paused", None)])
+        self.assertNotIn("poll_failing", [l.get("cause") for l in box.journal_lines()])
+        self.assertEqual(RUNNER.load_cursor(box.token)["id"], 1)
+        self.assertEqual(box.access_lost(), [])
+        # Only the line of the state; nothing about the 403.
+        self.assertEqual(len(err.getvalue().splitlines()), 1, err.getvalue())
+        self.assertIn("cannot save the monitor state", err.getvalue())
+        self.assert_no_marker(err.getvalue(), "".join(t for _, t in out.writes))
+
+
 class LimitedStopWriterTest(unittest.TestCase):
     def test_an_early_stop_uses_the_stream_line_budget(self):
         required = {"event": "paused", "reason": "stopped"}
@@ -490,31 +833,37 @@ class AccessLostInTheHoldTest(unittest.TestCase):
     LIMITS = {"line": {"max": 400, "unit": "chars"}, "batch": {"max": 700, "unit": "bytes"}}
 
     def test_a_401_in_the_hold_closes_the_stored_and_the_waiting_events(self):
-        box = Box(self)
-        answer = page(list(range(1, 9)), 8)
-        for n in answer["notifications"]:
-            n["bodyPreview"] = "привет " * 10
-        first = Out()
-        stop, _ = box.cycle(FakeExecutor([answer]), box.output(self.LIMITS, "exit-on-event", out=first),
-                            "exit-on-event")
-        self.assertEqual(stop.reason, "delivered")
-        printed = [l["notification"]["commentId"] for l in first.lines() if l["event"] == "notification"]
-        self.assertIsNotNone(RUNNER.load_remainder(box.token, RUNNER.load_cursor(box.token)))
+        # Matrix row 30: 401 and Skein's 403 (with a member beside the sign
+        # too) in the hold alike.
+        for name, refusal, status, reason in TERMINAL:
+            with self.subTest(answer=name):
+                box = Box(self)
+                answer = page(list(range(1, 9)), 8)
+                for n in answer["notifications"]:
+                    n["bodyPreview"] = "привет " * 10
+                first = Out()
+                stop, _ = box.cycle(FakeExecutor([answer]), box.output(self.LIMITS, "exit-on-event", out=first),
+                                    "exit-on-event")
+                self.assertEqual(stop.reason, "delivered")
+                printed = [l["notification"]["commentId"] for l in first.lines() if l["event"] == "notification"]
+                self.assertIsNotNone(RUNNER.load_remainder(box.token, RUNNER.load_cursor(box.token)))
 
-        def refuse(*args):
-            raise OSError(28, "No space left on device")
-        second = Out()
-        with mock.patch.object(RUNNER, "save_remainder", refuse):
-            stop, _ = box.cycle(FakeExecutor([answer, 401]), box.output(self.LIMITS, "exit-on-event", out=second),
-                                "exit-on-event")
-        self.assertEqual(stop.reason, "token_expired")
-        printed += [l["notification"]["commentId"] for l in second.lines() if l["event"] == "notification"]
-        self.assertLess(len(printed), 8)
-        lost = [l for l in box.journal_lines()
-                if l.get("event") == "delivery" and l.get("status") == RUNNER.OUTCOME_ACCESS_LOST]
-        self.assertEqual(sorted(l["notificationId"] for l in lost), [i for i in range(1, 9) if "c-%d" % i not in printed])
-        self.assertFalse(any("bodyPreview" in l for l in lost))
-        self.assertFalse(os.path.exists(box.token))
+                def refuse(*args):
+                    raise OSError(28, "No space left on device")
+                second = Out()
+                with mock.patch.object(RUNNER, "save_remainder", refuse):
+                    stop, _ = box.cycle(FakeExecutor([answer, refusal]),
+                                        box.output(self.LIMITS, "exit-on-event", out=second), "exit-on-event")
+                self.assertEqual((stop.reason, stop.status), (reason, status))
+                self.assertEqual(second.lines()[-1]["reason"], reason)
+                printed += [l["notification"]["commentId"] for l in second.lines() if l["event"] == "notification"]
+                self.assertLess(len(printed), 8)
+                lost = [l for l in box.journal_lines()
+                        if l.get("event") == "delivery" and l.get("status") == RUNNER.OUTCOME_ACCESS_LOST]
+                self.assertEqual(sorted(l["notificationId"] for l in lost),
+                                 [i for i in range(1, 9) if "c-%d" % i not in printed])
+                self.assertFalse(any("bodyPreview" in l for l in lost))
+                self.assertFalse(os.path.exists(box.token))
 
 
 class KeptRestAnyMethodTest(unittest.TestCase):
@@ -558,12 +907,22 @@ class KeptRestAnyMethodTest(unittest.TestCase):
         self.assertIn("since_id=6", executor.urls[1])
 
     def test_lost_access_on_the_first_poll_closes_the_kept_rest(self):
-        box = Box(self)
-        self.keep_rest(box)
-        stop = self.run_journal(box, FakeExecutor([401], strict=True))
-        self.assertEqual(stop.reason, "token_expired")
-        self.assertEqual(self.journal_ids(box, RUNNER.OUTCOME_ACCESS_LOST), [5, 6])
-        self.assertFalse(any("bodyPreview" in l for l in box.journal_lines() if l.get("event") == "delivery"))
+        # Matrix row 26: 401 and Skein's 403 (with a member beside the sign
+        # too) alike.
+        for name, answer, status, reason in TERMINAL:
+            with self.subTest(answer=name):
+                box = Box(self)
+                self.keep_rest(box)
+                stop = self.run_journal(box, FakeExecutor([answer], strict=True))
+                self.assertEqual((stop.reason, stop.status, stop.delete_token), (reason, status, True))
+                self.assertEqual(self.journal_ids(box, RUNNER.OUTCOME_ACCESS_LOST), [5, 6])
+                self.assertFalse(any("bodyPreview" in l for l in box.journal_lines()
+                                     if l.get("event") == "delivery"))
+                written = []
+                RUNNER.finish(stop, ISSUE, box.token, write=written.append)
+                self.assertEqual([(l["event"], l["reason"], l["status"]) for l in written],
+                                 [("closed", reason, status)])
+                self.assertFalse(os.path.exists(box.token))
 
 
 class BoundaryAfterThePaceTest(unittest.TestCase):
@@ -575,19 +934,26 @@ class BoundaryAfterThePaceTest(unittest.TestCase):
               "rate": {"burst": 1, "intervalSec": 5}}
 
     def test_a_401_after_the_pause_stops_before_the_next_batch(self):
-        box = Box(self)
-        clock = FakeClock()
-        out = Out(clock)
-        executor = FakeExecutor([page([1, 2], 2), 401])
-        stop, _ = box.cycle(executor, box.output(self.LIMITS, "stream", clock=clock, out=out), "stream")
-        self.assertEqual(stop.reason, "token_expired")
-        self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"], ["c-1"])
-        lost = [l for l in box.journal_lines()
-                if l.get("event") == "delivery" and l.get("status") == RUNNER.OUTCOME_ACCESS_LOST]
-        self.assertEqual([l["notificationId"] for l in lost], [2])
-        self.assertFalse(any("bodyPreview" in l for l in lost))
-        # The boundary poll asked at the page's own cursor.
-        self.assertNotIn("since_id", executor.urls[1])
+        # Matrix row 29: 401 and Skein's 403 (with a member beside the sign
+        # too) at the boundary alike.
+        for name, answer, status, reason in TERMINAL:
+            with self.subTest(answer=name):
+                box = Box(self)
+                clock = FakeClock()
+                out = Out(clock)
+                executor = FakeExecutor([page([1, 2], 2), answer])
+                stop, _ = box.cycle(executor, box.output(self.LIMITS, "stream", clock=clock, out=out), "stream")
+                self.assertEqual((stop.reason, stop.status), (reason, status))
+                self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"],
+                                 ["c-1"])
+                self.assertEqual([(l["event"], l.get("reason")) for l in out.lines()][-1], ("closed", reason))
+                lost = [l for l in box.journal_lines()
+                        if l.get("event") == "delivery" and l.get("status") == RUNNER.OUTCOME_ACCESS_LOST]
+                self.assertEqual([l["notificationId"] for l in lost], [2])
+                self.assertFalse(any("bodyPreview" in l for l in lost))
+                self.assertFalse(os.path.exists(box.token))
+                # The boundary poll asked at the page's own cursor.
+                self.assertNotIn("since_id", executor.urls[1])
 
     def test_a_fresh_poll_after_the_pause_lets_the_batch_go(self):
         box = Box(self)

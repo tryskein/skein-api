@@ -464,13 +464,18 @@ def runner_env(base_url, extra=None):
                 os.environ[k] = v
 
 
-def run_in_process(mod, fake_time, rnd=1.0):
+def run_in_process(mod, fake_time, rnd=1.0, streams=None):
     """Run mod.run() under fake time/random; returns (rc, stdout JSON lines).
-    rc is None when the run was stopped by the test (it never returned)."""
+    rc is None when the run was stopped by the test (it never returned).
+    streams, when a dict, gets the stdout and stderr buffers ("out", "err")
+    before the run starts, so a hook can read them while it runs and the
+    test after it."""
     mod.time = fake_time
     mod.random = FakeRandom(rnd)
     out = io.StringIO()
     err = io.StringIO()
+    if streams is not None:
+        streams.update(out=out, err=err)
     rc = None
     with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         try:
@@ -575,6 +580,10 @@ REQUEST_TOKEN = "skm_" + "t" * 43
 SIGN = b'{"error":"visibility_lost"}'
 # The body limit of a 403 answer (D-5): 32 KiB.
 BODY_LIMIT = 32 * 1024
+
+# How long a wait of the stream seam (LiveRunner.wait_until) may take before
+# it fails the test: far above every threshold the subprocess scenarios set.
+SEAM_GUARD_SEC = 60
 
 
 class RawServer:
@@ -2194,13 +2203,22 @@ class LoaderRunnerHandoverTest(StopLineAssertions, unittest.TestCase):
 
 
 class LiveRunner:
-    """A runner subprocess on a given token path, its stdout streamed."""
+    """A runner subprocess on a given token path, its stdout and stderr
+    streamed while it runs (the stream seam of the subprocess scenarios).
 
-    def __init__(self, url, token_path, site_env=None):
+    render: the substitutions of the rendered body (harness.render_parts:
+    poll_sec, stall_sec, limit_sec, ...). wait_for waits for a stdout line;
+    wait_until for a condition over the lines of stdout and stderr read so
+    far; stop ends the process when the test has seen its outcome. A wait
+    that reaches its guard timeout fails the test: it is never an
+    outcome."""
+
+    def __init__(self, url, token_path, site_env=None, **render):
         tmpdir = make_tmpdir(prefix="skein-live-")
         self.runner_path = os.path.join(tmpdir, "runner.py")
+        render.setdefault("poll_sec", 1)
         with open(self.runner_path, "w") as fh:
-            fh.write(render_runner(poll_sec=1))
+            fh.write(render_runner(**render))
         env = dict(os.environ)
         env.pop("SKEIN_EXCLUDE_SESSION", None)
         env.update({"SKEIN_PUBLIC_URL": url, "SKEIN_TOKEN_FILE": token_path, "SKEIN_ISSUE": ROOT})
@@ -2211,6 +2229,8 @@ class LiveRunner:
         self.lines = []
         self.queue = queue.Queue()
         self.err = []
+        self.out_done = threading.Event()
+        self.err_done = threading.Event()
         threading.Thread(target=self._pump, daemon=True).start()
         threading.Thread(target=self._pump_err, daemon=True).start()
 
@@ -2220,10 +2240,45 @@ class LiveRunner:
             self.lines.append(obj)
             self.queue.put(obj)
         self.queue.put(None)
+        self.out_done.set()
 
     def _pump_err(self):
         for line in self.proc.stderr:
             self.err.append(line.rstrip("\n"))
+        self.err_done.set()
+
+    def wait_until(self, cond, timeout=SEAM_GUARD_SEC):
+        """Wait until cond() - over self.lines and self.err as read so far -
+        gives a true value, and return it. The end of both streams without
+        it, or the guard timeout, fails the test."""
+        deadline = time.monotonic() + timeout
+        while True:
+            ended = self.out_done.is_set() and self.err_done.is_set()
+            value = cond()
+            if value:
+                return value
+            if ended:
+                raise AssertionError("the runner ended before the awaited lines; stdout %r, stderr %r"
+                                     % (self.lines, self.err))
+            if time.monotonic() >= deadline:
+                raise AssertionError("the guard timeout of the seam ran out; stdout %r, stderr %r"
+                                     % (self.lines, self.err))
+            _real_sleep(0.02)
+
+    def events(self, event):
+        """A condition of wait_until: the stdout lines of this event read so
+        far."""
+        return lambda: [line for line in self.lines if line.get("event") == event]
+
+    def stderr_with(self, text):
+        """A condition of wait_until: the stderr lines read so far that
+        contain text."""
+        return lambda: [line for line in self.err if text in line]
+
+    def stop(self):
+        """End the process the test has seen enough of; the pumps drain."""
+        self.kill()
+        _real_sleep(0.1)
 
     def wait_for(self, pred, timeout=20):
         deadline = time.monotonic() + timeout
@@ -2262,6 +2317,309 @@ def fresh_token(dirpath, name="tok"):
         fh.write("skm_" + "e" * 43)
     os.chmod(path, 0o600)
     return path
+
+
+# ---------------------------------------------------------------------------
+# A 403 an edge in front of Skein answers (D-2, D-4 path 1, SC-002 - SC-004,
+# SC-008): no visibility-lost sign, a transient failure.
+# ---------------------------------------------------------------------------
+
+# The marker in every body that is not the sign: it must reach no line of the
+# monitor, stdout or stderr.
+EDGE_MARKER = "EDGE-403-MARKER"
+EDGE_HTML = ("<html><body><h1>403 Forbidden</h1>%s</body></html>" % EDGE_MARKER).encode("ascii")
+SEED_CURSOR = {"ts": "2026-01-01T00:00:01Z", "id": 1}
+
+
+def comment(nid):
+    return {"id": nid, "type": "comment.created", "commentId": "c-%d" % nid}
+
+
+def page_of(ids, cursor_id):
+    return {"notifications": [comment(i) for i in ids],
+            "cursor": {"ts": "2026-01-01T00:00:%02dZ" % cursor_id, "id": cursor_id}}
+
+
+class TransientEdge403Test(unittest.TestCase):
+    """Matrix rows 18 (the legacy run; its JournalSink run is in
+    modes_stream_test.py) and 19: on the working loop of a monitor without
+    client a 403 without the sign is a transient failure - no stop, no
+    "access lost", the token, the cursor and the state stay; one degraded
+    poll_failing with lastStatus 403 after the threshold, a stderr line with
+    the status per failure, the wait growing to the ceiling; recovered and
+    the events after the cursor, once each, after the first page."""
+
+    T = 30
+    SERIES = 8
+
+    def run_series(self, seed, pages, last_request):
+        """A legacy run: SERIES edge 403s, then the pages by since_id, until
+        the server saw last_request polls. Returns (rc, lines, stderr text,
+        fake time, requests, problems the series made, whether the token
+        stayed, the runner module)."""
+        mod = load_runner(poll_sec=1, ceiling_sec=10, limit_sec=15, stall_sec=self.T)
+        problems = []
+
+        def respond(h, qs):
+            if len(h.server.requests) <= self.SERIES:
+                h.send_raw(403, EDGE_HTML)
+                return
+            since = (qs.get("since_id") or [None])[0]
+            h.send_json(200, pages.get(since) or page_of([], int(since)))
+
+        srv = ScriptedServer(respond)
+        streams = {}
+        try:
+            with runner_env(srv.url()) as token_path:
+                seed(mod, token_path)
+                seeded = state_bytes(mod, token_path)
+
+                def on_sleep(ft):
+                    if len(srv.requests) <= self.SERIES:
+                        if not os.path.exists(token_path):
+                            problems.append("token gone")
+                        if state_bytes(mod, token_path) != seeded:
+                            problems.append("state changed")
+                    if len(srv.requests) >= last_request:
+                        raise StopRun()
+                ft = FakeTime(on_sleep=on_sleep)
+                rc, lines = run_in_process(mod, ft, streams=streams)
+                kept = os.path.exists(token_path)
+        finally:
+            srv.stop()
+        return rc, lines, streams["err"].getvalue(), ft, srv.requests, problems, kept, mod
+
+    def test_a_series_neither_stops_nor_changes_the_state_and_resumes_after_the_cursor(self):
+        rest = [comment(5), comment(6)]
+        cases = (
+            # The kept rest of a page: the first page only keeps the
+            # boundary, the rest goes first, then the poll after its cursor.
+            ("kept rest", lambda mod, tok: mod.save_remainder(tok, SEED_CURSOR, rest, page_of([], 6)["cursor"], False),
+             {"1": page_of([], 1), "6": page_of([7], 7)}, ["c-5", "c-6", "c-7"], "6"),
+            ("fixed outcome", lambda mod, tok: mod.save_page_outcomes(tok, SEED_CURSOR, {"3": "queued"}, set(), {"3"}),
+             {"1": page_of([4], 4), "4": page_of([5], 5)}, ["c-4", "c-5"], "4"),
+        )
+        for name, seed, pages, delivered, after in cases:
+            with self.subTest(seed=name):
+                rc, lines, err, ft, requests, problems, kept, mod = self.run_series(seed, pages, self.SERIES + 3)
+                self.assertIsNone(rc, "run() returned during the series")
+                self.assertEqual(problems, [])
+                self.assertTrue(kept, "the token went")
+                self.assertFalse([l for l in lines if l.get("event") in STOP_EVENTS], lines)
+                degraded = events(lines, "degraded")
+                self.assertEqual([(l["cause"], l["lastStatus"]) for l in degraded], [("poll_failing", 403)], lines)
+                self.assertGreater(degraded[0]["failingForSec"], self.T)
+                self.assertEqual(len(events(lines, "recovered")), 1, lines)
+                # Every poll of the series and the first page at the seeded
+                # cursor; the next one after the page's cursor.
+                for qs in requests[:self.SERIES + 1]:
+                    self.assertEqual(qs.get("since_id"), ["1"])
+                self.assertEqual(requests[self.SERIES + 1].get("since_id"), [after])
+                waits, backoff = [], 1.0
+                for _ in range(self.SERIES):
+                    backoff = mod.failure_backoff(backoff)
+                    waits.append(backoff)
+                self.assertEqual(waits[-1], 10.0, "the series must reach the ceiling")
+                self.assertEqual(ft.sleeps[:self.SERIES], waits)
+                self.assertEqual([l for l in err.splitlines() if "status=403" in l],
+                                 ["transient poll failure status=403; backing off %.1fs" % w for w in waits])
+                self.assertNotIn(EDGE_MARKER, err)
+                self.assertNotIn(EDGE_MARKER, json.dumps(lines))
+                self.assertEqual([n["notification"]["commentId"] for n in events(lines, "notification")], delivered)
+
+    def test_live_start_after_a_403_then_the_sign_in_the_same_series(self):
+        # Row 19: no saved cursor; the first answer is an edge 403, the
+        # next a live page; later an edge 403 again, then Skein's 403.
+        def respond(h, qs):
+            n = len(h.server.requests)
+            if n in (1, 3):
+                h.send_raw(403, EDGE_HTML)
+            elif n == 2:
+                h.send_json(200, page_of([], 5))
+            else:
+                h.send_raw(403, SIGN)
+
+        srv = ScriptedServer(respond)
+        try:
+            mod = load_runner(poll_sec=1, ceiling_sec=10, limit_sec=15, stall_sec=600)
+            with runner_env(srv.url()) as token_path:
+                rc, lines = run_in_process(mod, FakeTime(budget=3600))
+                kept = os.path.exists(token_path)
+        finally:
+            srv.stop()
+        self.assertEqual(rc, 0, "the sign after an edge 403 did not stop the runner: %r" % lines)
+        self.assertEqual(len(srv.requests), 4)
+        # The edge 403 kept the live start: the page after it starts live,
+        # the polls after it go from its cursor.
+        self.assertNotIn("since_id", srv.requests[0])
+        self.assertNotIn("since_id", srv.requests[1])
+        self.assertEqual(srv.requests[2].get("since_id"), ["5"])
+        self.assertEqual(srv.requests[3].get("since_id"), ["5"])
+        stops = [l for l in lines if l.get("event") in STOP_EVENTS]
+        self.assertEqual([(l["event"], l["reason"], l["status"]) for l in stops], [("closed", "visibility_lost", 403)])
+        self.assertIs(stops[0], lines[-1])
+        self.assertFalse(kept, "the token stayed after the sign")
+
+
+def state_bytes(mod, token_path):
+    """The state file of the token as it is on disk, or None."""
+    try:
+        with open(mod.state_file_path(token_path), "rb") as fh:
+            return fh.read()
+    except FileNotFoundError:
+        return None
+
+
+def edge_url(server):
+    """The base URL of a RawServer (its url() is the poll URL)."""
+    return "http://127.0.0.1:%d" % server.sock.getsockname()[1]
+
+
+def http_answer(status, body, content_type=b"application/json", length=None):
+    """The bytes of an HTTP answer; length overrides the Content-Length."""
+    reason = {200: b"OK", 401: b"Unauthorized", 403: b"Forbidden"}[status]
+    return (b"HTTP/1.1 %d %s\r\nContent-Type: %s\r\nContent-Length: %d\r\nConnection: close\r\n\r\n"
+            % (status, reason, content_type, len(body) if length is None else length)) + body
+
+
+def wait_requests(server, count, timeout=SEAM_GUARD_SEC):
+    """Wait until the server has seen count requests; the guard timeout
+    fails the test."""
+    deadline = time.monotonic() + timeout
+    while len(server.requests) < count:
+        if time.monotonic() >= deadline:
+            raise AssertionError("the guard timeout ran out at %d requests" % len(server.requests))
+        _real_sleep(0.05)
+
+
+@subprocess_runner
+class StopOnTheSignTest(StopLineAssertions, unittest.TestCase):
+    """Matrix row 25 (SC-003, path 1, subprocess): the sign with another
+    member stops visibility_lost and deletes the token; a body whose
+    "error" repeats has no sign - the runner polls on (the next request
+    reaches the server) and prints no stop line; 401 as before."""
+
+    def live(self, respond):
+        srv = ScriptedServer(respond)
+        self.addCleanup(srv.stop)
+        tmpdir = make_tmpdir(prefix="skein-sign-")
+        token_path = place_token(tmpdir, "skm_" + "s" * 43)
+        runner = LiveRunner(srv.url(), token_path, poll_sec=1, ceiling_sec=2, stall_sec=600)
+        self.addCleanup(runner.kill)
+        return srv, runner, token_path
+
+    def test_the_sign_with_another_member_and_401_stop(self):
+        for body, status, reason in ((b'{"error":"visibility_lost","detail":"hidden"}', 403, "visibility_lost"),
+                                     (b'{"error":"unauthenticated"}', 401, "token_expired")):
+            with self.subTest(status=status):
+                srv, runner, token_path = self.live(lambda h, qs, b=body, s=status: h.send_raw(s, b))
+                self.assertEqual(runner.wait_exit(), 0)
+                self.assert_single_stop_line(runner.lines, reason, "closed", status)
+                self.assertFalse(os.path.exists(token_path))
+
+    def test_a_repeated_error_member_is_no_sign(self):
+        for body in (b'{"error":"visibility_lost","error":"forbidden"}',
+                     b'{"error":"forbidden","error":"visibility_lost"}'):
+            with self.subTest(body=body):
+                srv, runner, token_path = self.live(lambda h, qs, b=body: h.send_raw(403, b))
+                # The end of the scenario: the next poll reaches the server.
+                wait_requests(srv, 2)
+                runner.stop()
+                self.assertFalse([l for l in runner.lines if "reason" in l], runner.lines)
+                self.assertTrue(os.path.exists(token_path))
+                self.assertTrue([l for l in runner.err if "status=403" in l], runner.err)
+
+
+@subprocess_runner
+class EdgeBodyTest(unittest.TestCase):
+    """Matrix rows 34 and 35 (SC-008, NF "no body in the output"): the real
+    executor and poll_once against 403 bodies that are not the sign. Each is
+    a transient failure: degraded with lastStatus 403, no stop and no
+    internal_error, then a page and recovered; the marker of the body
+    reaches neither stdout nor stderr."""
+
+    def live(self, server, **render):
+        tmpdir = make_tmpdir(prefix="skein-edge-")
+        token_path = place_token(tmpdir, "skm_" + "h" * 43)
+        runner = LiveRunner(edge_url(server), token_path, **render)
+        self.addCleanup(runner.kill)
+        return runner, token_path
+
+    def assert_no_marker(self, runner):
+        self.assertNotIn(EDGE_MARKER, json.dumps(runner.lines))
+        self.assertNotIn(EDGE_MARKER, "\n".join(runner.err))
+
+    def test_a_held_body_is_the_403_that_crosses_the_threshold(self):
+        # Row 34: an edge 403 opens the series; the next 403 sends its head
+        # and holds its body past the request limit, which is longer than
+        # the stall threshold: that answer crosses it.
+        body = b"<html>" + EDGE_MARKER.encode("ascii") + b"</html>"
+
+        def respond(server, conn):
+            n = len(server.heads)
+            if n == 1:
+                conn.sendall(http_answer(403, EDGE_HTML, b"text/html"))
+            elif n == 2:
+                conn.sendall(http_answer(403, b"", b"text/html", length=len(body)))
+                server.release.wait(SEAM_GUARD_SEC)
+                try:
+                    conn.sendall(body)
+                except OSError:
+                    pass
+            else:
+                server.release.wait(SEAM_GUARD_SEC)
+                conn.sendall(http_answer(200, json.dumps(EMPTY).encode("ascii")))
+        server = RawServer(respond)
+        self.addCleanup(server.stop)
+        runner, token_path = self.live(server, poll_sec=1, ceiling_sec=2, stall_sec=2, limit_sec=5)
+        # The second line about a failure is the held answer's: before its
+        # body is released, with its status, not 0; the degraded line it
+        # gave carries the same.
+        failures = runner.wait_until(lambda: runner.stderr_with("transient poll failure")()[1:2])
+        self.assertIn("status=403", failures[0])
+        degraded = runner.wait_until(runner.events("degraded"))
+        self.assertEqual([(l["cause"], l["lastStatus"]) for l in degraded], [("poll_failing", 403)])
+        self.assertFalse(server.release.is_set())
+        self.assertEqual(runner.events("recovered")(), [])
+        server.release.set()
+        runner.wait_until(runner.events("recovered"))
+        runner.stop()
+        self.assertFalse([l for l in runner.lines if "reason" in l], runner.lines)
+        self.assertTrue(os.path.exists(token_path))
+        self.assert_no_marker(runner)
+
+    def test_bodies_that_are_not_the_sign(self):
+        # Row 35: each body carries the whole sign and the marker.
+        marker = EDGE_MARKER.encode("ascii")
+        over = SIGN + b" " * BODY_LIMIT + marker
+        bodies = (
+            ("over the limit", http_answer(403, over)),
+            ("cut after the sign", http_answer(403, SIGN + marker, length=len(SIGN) + len(marker) + 100)),
+            ("not UTF-8", http_answer(403, SIGN[:-1] + b',"m":"\xff' + marker + b'"}')),
+            ("NaN beside the sign", http_answer(403, SIGN[:-1] + b',"n":NaN,"m":"' + marker + b'"}')),
+        )
+
+        def respond(server, conn):
+            n = len(server.heads)
+            if n <= len(bodies):
+                conn.sendall(bodies[n - 1][1])
+            else:
+                conn.sendall(http_answer(200, json.dumps(EMPTY).encode("ascii")))
+        server = RawServer(respond)
+        self.addCleanup(server.stop)
+        # The threshold (1 s) is crossed within the series: the waits are 1
+        # to 2 s each.
+        runner, token_path = self.live(server, poll_sec=1, ceiling_sec=2, stall_sec=1, limit_sec=5)
+        runner.wait_until(runner.events("recovered"))
+        degraded = runner.events("degraded")()
+        self.assertEqual([(l["cause"], l["lastStatus"]) for l in degraded], [("poll_failing", 403)])
+        runner.stop()
+        self.assertGreater(len(server.heads), len(bodies))
+        self.assertEqual(len([t for t in runner.err if "transient poll failure status=403" in t]), len(bodies))
+        self.assertFalse([l for l in runner.lines if "reason" in l], runner.lines)
+        self.assertNotIn("internal_error", json.dumps(runner.lines))
+        self.assertTrue(os.path.exists(token_path))
+        self.assert_no_marker(runner)
 
 
 @subprocess_runner

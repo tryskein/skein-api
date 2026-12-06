@@ -11,6 +11,7 @@ Run on its own: python3 internal/handler/assets/runner_tests/finalize_test.py
 Standard library of Python 3.6 only.
 """
 
+import io
 import json
 import os
 import sys
@@ -28,15 +29,29 @@ from deliver_test import ADDRESS, CURSOR, ISSUE, QUEUED, REFUSE, TABLE, TOKEN, W
 GONE_TABLE = TABLE + [{"match": {"exitCode": 6}, "outcome": "addressee-gone"}]
 
 
+# The body an edge in front of Skein answers its own 403 with: no
+# visibility-lost sign, a failed poll for the access boundary (D-4 path 5).
+EDGE_MARKER = "EDGE-403-MARKER"
+EDGE_HTML = "<html><body><h1>403 Forbidden</h1>%s</body></html>" % EDGE_MARKER
+# Skein's 403 with a member beside the sign: still the sign.
+SIGN_EXTRA = {"error": "visibility_lost", "detail": "the project is hidden"}
+# The terminal answers of the poll: (name, server answer, status, reason).
+TERMINAL = (("401", 401, 401, "token_expired"),
+            ("403 sign", 403, 403, "visibility_lost"),
+            ("403 sign with another member", (403, SIGN_EXTRA), 403, "visibility_lost"))
+
+
 def server_answering(test, statuses, page=None):
     """A poll server answering the given statuses in turn (the last one
     repeats); a 200 carries page, a 403 is Skein's, with the visibility-lost
-    sign."""
+    sign; a (status, object) answers that object."""
     answers = list(statuses)
 
     def respond(h, qs):
         status = answers.pop(0) if len(answers) > 1 else answers[0]
-        if status == 200:
+        if isinstance(status, tuple):
+            h.send_json(*status)
+        elif status == 200:
             h.send_json(status, page)
         elif status == 403:
             h.send_json(status, json.loads(harness.SKEIN_403_BODY))
@@ -70,11 +85,13 @@ class AccessBoundaryTest(unittest.TestCase):
     most two intervals old."""
 
     def test_no_call_after_a_stop_answer_and_waiting_events_lose_access(self):
-        for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
-            with self.subTest(status=status):
+        # Matrix row 31: 401 and Skein's 403 (with a member beside the sign
+        # too) alike, through the end under the lock.
+        for name, answer, status, reason in TERMINAL:
+            with self.subTest(answer=name):
                 world = World(self, [chan("A", "chan-a"), chan("B", "chan-b")])
                 world.prog("chan-a").respond([REFUSE])
-                server = server_answering(self, [status])
+                server = server_answering(self, [answer])
                 mon = world.monitor(cancel=poll_cancel(self, world, server))
                 with self.assertRaises(world.runner.Stop) as ctx:
                     mon.page([note(1), note(2)])
@@ -90,6 +107,19 @@ class AccessBoundaryTest(unittest.TestCase):
                                  {"1": "access-lost", "2": "access-lost"})
                 self.assertEqual([row["reason"] for row in mon.lines() if row.get("event") == "delivery"],
                                  [reason, reason])
+                # The end under the lock: the stop line with the status, the
+                # token and its state gone; no further call of a channel.
+                lock = world.runner.take_runner_lock(mon.token, world.env)
+                stop_lines = []
+                world.runner.finish_client(ctx.exception, ISSUE, mon.token, sink=mon.sink, write=stop_lines.append)
+                lock.release()
+                self.assertEqual([(l["event"], l["reason"], l["status"]) for l in stop_lines],
+                                 [("closed", reason, status)])
+                self.assertEqual(mon.lines()[-1]["reason"], reason)
+                self.assertFalse(os.path.exists(mon.token))
+                self.assertFalse(os.path.exists(world.runner.state_file_path(mon.token)))
+                self.assertEqual(len(world.prog("chan-a").calls()), 1)
+                self.assertEqual(world.prog("chan-b").calls(), [])
 
     def test_the_age_of_the_last_successful_poll(self):
         world = World(self, [chan("A", "chan-a")])
@@ -586,53 +616,57 @@ class JournalOutageThenStopTest(unittest.TestCase):
     and a line written later keeps the decision to drop the preview."""
 
     def test_a_stop_by_lost_access_closes_the_page_the_journal_left(self):
-        world = World(self, [chan("A", "chan-a")])
-        limit = single_fit(world)
-        world = World(self, [chan("A", "chan-a", limit=limit), chan("B", "chan-b")])
-        mon = world.monitor()
-        page = {"notifications": [note(1), note(2)], "cursor": {"ts": "2026-01-01T00:00:09Z", "id": 9}}
-        world.runner.save_page_outcomes(mon.token, CURSOR, {"3": "queued"}, set(), {"3"})
-        server = server_answering(self, [200, 401], page=page)
-        executor = world.runner.Executor()
-        self.addCleanup(executor.stop)
-        outage = world.runner.JournalUnavailable("write_failed", mon.journal.path)
-        poll_once = world.runner.poll_once
+        # Matrix row 27: the stop reaches work() (path 1) as 401 or as
+        # Skein's 403; the page the journal left gets its outcomes alike.
+        for name, answer, status, reason in TERMINAL[:2]:
+            with self.subTest(answer=name):
+                world = World(self, [chan("A", "chan-a")])
+                limit = single_fit(world)
+                world = World(self, [chan("A", "chan-a", limit=limit), chan("B", "chan-b")])
+                mon = world.monitor()
+                page = {"notifications": [note(1), note(2)], "cursor": {"ts": "2026-01-01T00:00:09Z", "id": 9}}
+                world.runner.save_page_outcomes(mon.token, CURSOR, {"3": "queued"}, set(), {"3"})
+                server = server_answering(self, [200, answer], page=page)
+                executor = world.runner.Executor()
+                self.addCleanup(executor.stop)
+                outage = world.runner.JournalUnavailable("write_failed", mon.journal.path)
+                poll_once = world.runner.poll_once
 
-        def poll(*args, **kwargs):
-            answer = poll_once(*args, **kwargs)
-            if answer[0] == 401:
-                world.clock.t += 1
-            return answer
+                def poll(*args, **kwargs):
+                    result = poll_once(*args, **kwargs)
+                    if result[3] is not None:
+                        world.clock.t += 1
+                    return result
 
-        with mock.patch.object(mon.journal, "delivery", side_effect=outage), \
-                mock.patch.object(world.runner, "poll_once", side_effect=poll), \
-                mock.patch.object(world.runner.time, "sleep", lambda s: None):
-            with self.assertRaises(world.runner.Stop) as ctx:
-                world.runner.work(executor, server.url(), TOKEN, ISSUE, "", mon.token, sink=mon.sink)
-        self.assertEqual(ctx.exception.reason, "token_expired")
-        outcomes, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
-        self.assertEqual(outcomes, {"1": "queued", "2": "access-lost", "3": "queued"})
-        self.assertEqual(journaled, set())
-        self.assertEqual(world.runner.load_page_redacted(mon.token, CURSOR), {"1", "2", "3"})
-        # Event 1 went to the channel; event 2 waited.
-        self.assertEqual(len(world.prog("chan-a").calls()), 1)
-        world.runner.ledger_tails_at_start(world.env)
-        tail = [l for l in mon.lines() if l.get("lineId")]
-        self.assertEqual([(l["event"], l.get("notificationId"), l.get("status")) for l in tail],
-                         [("delivery", 2, "access-lost"), ("delivery", 1, "queued"), ("summary", None, None)])
-        for row in tail[:2]:
-            self.assertEqual(row["method"], "detached")
-            self.assertEqual(row["reason"], "token_expired")
-            for field in ("channel", "addressee", "channelAnswer"):
-                self.assertIsNone(row[field])
-        self.assertEqual((tail[-1]["summary"], tail[-1]["reason"], tail[-1]["events"]),
-                         ("stopped_journal_unavailable", "token_expired", 2))
-        self.assertFalse([l for l in tail if "bodyPreview" in l], "a line after the loss of access has the preview")
-        world.clock.t += 24 * 3600 - 0.5
-        ledger = mon.sink.ledger
-        ledger.record(["later"], "own-echo")
-        self.assertIsNone(ledger.outcome_of("1")[0])
-        self.assertEqual(ledger.outcome_of("2")[0], "access-lost")
+                with mock.patch.object(mon.journal, "delivery", side_effect=outage), \
+                        mock.patch.object(world.runner, "poll_once", side_effect=poll), \
+                        mock.patch.object(world.runner.time, "sleep", lambda s: None):
+                    with self.assertRaises(world.runner.Stop) as ctx:
+                        world.runner.work(executor, server.url(), TOKEN, ISSUE, "", mon.token, sink=mon.sink)
+                self.assertEqual((ctx.exception.reason, ctx.exception.status), (reason, status))
+                outcomes, journaled = world.runner.load_page_outcomes(mon.token, CURSOR)
+                self.assertEqual(outcomes, {"1": "queued", "2": "access-lost", "3": "queued"})
+                self.assertEqual(journaled, set())
+                self.assertEqual(world.runner.load_page_redacted(mon.token, CURSOR), {"1", "2", "3"})
+                # Event 1 went to the channel; event 2 waited.
+                self.assertEqual(len(world.prog("chan-a").calls()), 1)
+                world.runner.ledger_tails_at_start(world.env)
+                tail = [l for l in mon.lines() if l.get("lineId")]
+                self.assertEqual([(l["event"], l.get("notificationId"), l.get("status")) for l in tail],
+                                 [("delivery", 2, "access-lost"), ("delivery", 1, "queued"), ("summary", None, None)])
+                for row in tail[:2]:
+                    self.assertEqual(row["method"], "detached")
+                    self.assertEqual(row["reason"], reason)
+                    for field in ("channel", "addressee", "channelAnswer"):
+                        self.assertIsNone(row[field])
+                self.assertEqual((tail[-1]["summary"], tail[-1]["reason"], tail[-1]["events"]),
+                                 ("stopped_journal_unavailable", reason, 2))
+                self.assertFalse([l for l in tail if "bodyPreview" in l], "a line after the loss of access has the preview")
+                world.clock.t += 24 * 3600 - 0.5
+                ledger = mon.sink.ledger
+                ledger.record(["later"], "own-echo")
+                self.assertIsNone(ledger.outcome_of("1")[0])
+                self.assertEqual(ledger.outcome_of("2")[0], "access-lost")
 
     def test_closing_the_page_preserves_written_outcomes_and_does_not_repeat_them(self):
         world = World(self, [chan("A", "chan-a")])
@@ -658,36 +692,40 @@ class JournalOutageThenStopTest(unittest.TestCase):
         self.assertEqual(world.prog("chan-a").calls(), [])
 
     def test_a_line_written_after_the_journal_is_back_keeps_the_dropped_preview(self):
-        world = World(self, [chan("A", "chan-a")])
-        insert, enter = fake_channel.two_step(world.bin)
-        server = server_answering(self, [401])
-        mon = world.monitor(cancel=poll_cancel(self, world, server))
-        step = {"executor": {"type": "argv", "argv": ["insert"], "feed": "stdin", "timeoutSec": 2},
-                "outcomes": [{"match": {"exitCode": 0}, "outcome": "input-written"}]}
-        commit = {"executor": {"type": "argv", "argv": ["enter"], "feed": "stdin", "timeoutSec": 2},
-                  "outcomes": [{"match": {"exitCode": 0}, "outcome": "turn-started"}]}
-        mon.sink.drivers["A"] = world.runner.TwoStepDriver(world.reg.channel("A"), mon.spy, step, commit)
+        # Matrix row 32: the stop reaches the delivery through PollCancel
+        # (path 5) as 401 or as Skein's 403, with the same effect.
+        for name, answer, status, reason in TERMINAL[:2]:
+            with self.subTest(answer=name):
+                world = World(self, [chan("A", "chan-a")])
+                insert, enter = fake_channel.two_step(world.bin)
+                server = server_answering(self, [answer])
+                mon = world.monitor(cancel=poll_cancel(self, world, server))
+                step = {"executor": {"type": "argv", "argv": ["insert"], "feed": "stdin", "timeoutSec": 2},
+                        "outcomes": [{"match": {"exitCode": 0}, "outcome": "input-written"}]}
+                commit = {"executor": {"type": "argv", "argv": ["enter"], "feed": "stdin", "timeoutSec": 2},
+                          "outcomes": [{"match": {"exitCode": 0}, "outcome": "turn-started"}]}
+                mon.sink.drivers["A"] = world.runner.TwoStepDriver(world.reg.channel("A"), mon.spy, step, commit)
 
-        def after(program):
-            if program == "insert":
-                world.clock.t += 2   # the poll before Enter answers 401
-        mon.spy.after = after
-        world.runner.save_page_outcomes(mon.token, CURSOR, {"8": "queued", "9": "queued"}, {"8", "9"})
-        outage = world.runner.JournalUnavailable("write_failed", mon.journal.path)
-        with mock.patch.object(mon.journal, "delivery", side_effect=outage):
-            # Review round 3 of wave 7, row 21: the stop by lost access wins
-            # although the journal refuses the outcome's line; the line goes
-            # to the deferred tail with the stop.
-            with self.assertRaises(world.runner.Stop) as caught:
-                mon.page([note(1), note(8), None, {}])
-        self.assertEqual(caught.exception.reason, "token_expired")
-        self.assertEqual(enter.calls(), [])
-        # The journal is back: the deferred tail brings the line, without
-        # the preview.
-        world.runner.append_tails(world.env)
-        self.assertEqual(mon.deliveries(), [(1, "unknown", None, False)])
-        mon.sink.end_open_page("token_expired")
-        self.assertEqual(mon.deliveries(), [(1, "unknown", None, False)])
+                def after(program):
+                    if program == "insert":
+                        world.clock.t += 2   # the poll before Enter loses access
+                mon.spy.after = after
+                world.runner.save_page_outcomes(mon.token, CURSOR, {"8": "queued", "9": "queued"}, {"8", "9"})
+                outage = world.runner.JournalUnavailable("write_failed", mon.journal.path)
+                with mock.patch.object(mon.journal, "delivery", side_effect=outage):
+                    # Review round 3 of wave 7, row 21: the stop by lost access wins
+                    # although the journal refuses the outcome's line; the line goes
+                    # to the deferred tail with the stop.
+                    with self.assertRaises(world.runner.Stop) as caught:
+                        mon.page([note(1), note(8), None, {}])
+                self.assertEqual((caught.exception.reason, caught.exception.status), (reason, status))
+                self.assertEqual(enter.calls(), [])
+                # The journal is back: the deferred tail brings the line, without
+                # the preview.
+                world.runner.append_tails(world.env)
+                self.assertEqual(mon.deliveries(), [(1, "unknown", None, False)])
+                mon.sink.end_open_page(reason)
+                self.assertEqual(mon.deliveries(), [(1, "unknown", None, False)])
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX runner")
@@ -863,6 +901,94 @@ class BoundaryPollTest(unittest.TestCase):
         clock.t += 10
         cancel.check()
         self.assertEqual(cancel.next_poll, clock.t + 10)
+
+
+class TransientEdge403BoundaryTest(unittest.TestCase):
+    """Matrix row 23 (D-4 path 5, SC-002, US-3): the real cancel signal
+    against an edge's 403 without the visibility-lost sign. It is a failed
+    poll: the last successful poll stays, a send is allowed up to exactly
+    two intervals after it and not past them until a page comes, the next
+    poll waits an interval, and nothing about the 403 is written."""
+
+    def test_the_window_holds_exactly_two_intervals_until_a_page(self):
+        world = World(self, [chan("A", "chan-a")])
+        clock = world.clock
+        executor = _Answers(clock, [(403, EDGE_HTML), (403, EDGE_HTML), (200, '{"notifications": []}')])
+        cancel = world.runner.PollCancel(executor, "http://x", TOKEN, "", clock, interval=10)
+        mon = world.monitor(cancel=cancel)
+        start = cancel.last_ok
+        err = io.StringIO()
+        with mock.patch("sys.stderr", err):
+            clock.t = start + 10
+            self.assertIsNone(cancel.check())
+            self.assertEqual(len(executor.urls), 1)
+            self.assertEqual(cancel.last_ok, start)
+            self.assertTrue(cancel.may_send(), "inside the window")
+            clock.t = start + 19.5
+            self.assertIsNone(cancel.check())
+            self.assertEqual(len(executor.urls), 1, "a poll before the interval passed")
+            clock.t = start + 20
+            self.assertTrue(cancel.may_send(), "exactly two intervals")
+            self.assertIsNone(cancel.check())
+            self.assertEqual(len(executor.urls), 2)
+            self.assertEqual(cancel.last_ok, start)
+            self.assertTrue(cancel.may_send(), "exactly two intervals, after the failed poll")
+            clock.t = start + 20.5
+            self.assertFalse(cancel.may_send(), "past the window")
+            self.assertIsNone(cancel.check())
+            self.assertEqual(len(executor.urls), 2, "a poll before the interval passed")
+            self.assertFalse(cancel.may_send(), "past the window without a page")
+            clock.t = start + 30
+            self.assertIsNone(cancel.check())
+            self.assertEqual(len(executor.urls), 3)
+            self.assertEqual(cancel.last_ok, start + 30)
+            self.assertTrue(cancel.may_send(), "a page renewed the boundary")
+        self.assertIsNone(cancel.known())
+        self.assertEqual(err.getvalue(), "")
+        self.assertFalse([l for l in mon.lines() if l.get("status") == 403 or l.get("lastStatus") == 403])
+        self.assertNotIn(EDGE_MARKER, json.dumps(mon.lines()))
+        self.assertTrue(os.path.exists(mon.token))
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX one-runner lock")
+class StartWithoutTheLockTest(unittest.TestCase):
+    """Matrix row 33 (SC-003, P-5, P-12): a working start of client mode
+    whose one-runner lock another runner holds ends already_running before
+    any poll, whatever the server would answer (401 or Skein's 403): it
+    writes and removes nothing of the token's or the journal's."""
+
+    def snapshot(self, root):
+        files = {}
+        for dirpath, _, names in os.walk(root):
+            for name in names:
+                path = os.path.join(dirpath, name)
+                with open(path, "rb") as fh:
+                    files[os.path.relpath(path, root)] = fh.read()
+        return files
+
+    def test_a_start_without_the_lock_touches_nothing(self):
+        import takeover_test as tt
+        for name, answer in (("401", (401, {"error": "unauthenticated"})),
+                             ("403 sign", (403, json.loads(harness.SKEIN_403_BODY)))):
+            with self.subTest(answer=name):
+                world = tt.World(self)
+                self.assertEqual(world.preflight(), 1)
+                world.journal().lifecycle("monitor_started")
+                server = server_answering(self, [answer])
+                r = world.runner
+                held = r.PosixPlatform.acquire_runner_lock(world.token, 0, world.env)
+                self.addCleanup(held.release)
+                before = self.snapshot(world.root)
+                env = dict(world.env, SKEIN_PUBLIC_URL=server.url(), SKEIN_MONITOR_PREFLIGHT="1")
+                with mock.patch.dict(os.environ, env, clear=True), \
+                        mock.patch.object(r, "TAKEOVER_WAIT_SEC", 0), \
+                        mock.patch("sys.stdout", io.StringIO()) as out, \
+                        mock.patch("sys.stderr", io.StringIO()):
+                    code = r.run_foreground(world.token, tt.ISSUE, env, world.settings)
+                last = json.loads(out.getvalue().splitlines()[-1])
+                self.assertEqual((last["event"], last["reason"], code), ("duplicate", "already_running", 0))
+                self.assertEqual(server.requests, [])
+                self.assertEqual(self.snapshot(world.root), before)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX detached child, /proc")
