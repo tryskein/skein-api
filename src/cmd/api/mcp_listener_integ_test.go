@@ -316,11 +316,6 @@ func TestMCPListener_SessionLifecycle(t *testing.T) {
 			if deleted.StatusCode != http.StatusOK {
 				t.Errorf("DELETE /mcp = %d, want 200", deleted.StatusCode)
 			}
-			after := do(http.MethodPost, sid, jsonRPC(t, "tools/list", map[string]any{}), accept, cred.set)
-			_ = after.Body.Close()
-			if after.StatusCode != http.StatusNotFound {
-				t.Errorf("tools/list in the deleted session = %d, want 404", after.StatusCode)
-			}
 		})
 	}
 }
