@@ -368,6 +368,8 @@ class LostAccessTest(unittest.TestCase):
                 rc, lines, err = box.run(server(self, answer).url())
                 self.assertEqual(len(lines), 1, err)
                 self.assertEqual(lines[0]["reason"], reason)
+                if code == 401:
+                    self.assertEqual(lines[0]["status"], 401)
                 self.assertEqual(box.snapshot(), before)
                 self.assertEqual(box.deliveries(), [])
 
@@ -910,6 +912,8 @@ class LiveOwnerTraceTest(unittest.TestCase):
                 before = box.snapshot()
                 _, lines, err = box.run(server(self, answer).url())
                 self.assertEqual(lines[0]["reason"], reason, err)
+                if code == 401:
+                    self.assertEqual(lines[0]["status"], 401)
                 self.assertEqual(box.snapshot(), before)
 
     def test_without_an_owner_the_loader_ends_it_under_the_lock(self):
