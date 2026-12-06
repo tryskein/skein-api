@@ -21,6 +21,7 @@ import sys
 import tempfile
 import time
 import unittest
+from urllib.parse import parse_qs, urlparse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -191,6 +192,35 @@ class FakeExecutor(object):
 
     def stop(self):
         pass
+
+
+class ByCursor(FakeExecutor):
+    """Answers each poll by the since_id it asks (None without one): the
+    answers of that cursor in turn, the last one repeating; the poll number
+    last and every later one is answered 401."""
+
+    def __init__(self, by_since, last, on_request=None):
+        FakeExecutor.__init__(self, [], on_request=on_request)
+        self.by_since = dict((k, list(v)) for k, v in by_since.items())
+        self.last = last
+
+    @staticmethod
+    def since(url):
+        values = parse_qs(urlparse(url).query).get("since_id")
+        return values[0] if values else None
+
+    def request(self, url, token):
+        self.urls.append(url)
+        self.tokens.append(token)
+        if self.on_request is not None:
+            self.on_request(len(self.urls))
+        answers = self.by_since.get(self.since(url))
+        if len(self.urls) >= self.last or not answers:
+            return {"status": 401}
+        answer = answers.pop(0) if len(answers) > 1 else answers[0]
+        if isinstance(answer, Answer):
+            return dict(answer.value)
+        return {"status": 200, "body": json.dumps(answer)}
 
 
 class Box(object):
@@ -747,9 +777,12 @@ class TransientEdge403Test(unittest.TestCase):
                 snapshots[n] = {"printed": [l["notification"]["commentId"] for l in out.lines()
                                             if l["event"] == "notification"],
                                 "state": box.state_bytes(), "journal": box.journal_lines()}
-        # The last page is the boundary poll before the batch of event 7.
-        executor = FakeExecutor([page([9], 9), edge_403(), page([8], 8), page([7], 7), page([7], 7)],
-                                on_request=check)
+        # The answers by the cursor asked: at cursor 1 a page, the 403, then
+        # another page for every later poll (each only keeps the boundary
+        # of the rest); after the rest (cursor 6) event 7; after it (cursor
+        # 7) nothing new. The tenth poll is answered 401.
+        executor = ByCursor({"1": [page([9], 9), edge_403(), page([8], 8)], "6": [page([7], 7)],
+                             "7": [page([], 7)]}, last=10, on_request=check)
         err = io.StringIO()
         with mock.patch("sys.stderr", err):
             stop, _ = box.cycle(executor, box.output(BoundaryAfterThePaceTest.LIMITS, "stream", clock=clock, out=out),
@@ -766,9 +799,12 @@ class TransientEdge403Test(unittest.TestCase):
         # kept the boundary gave nothing.
         self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"],
                          ["c-5", "c-6", "c-7"])
-        for url in executor.urls[:3]:
-            self.assertIn("since_id=1", url)
-        self.assertIn("since_id=6", executor.urls[3])
+        # Every poll asked at cursor 1 until the rest went, then after it.
+        asked = [executor.since(url) for url in executor.urls]
+        first_after = asked.index("6")
+        self.assertEqual(set(asked[:first_after]), {"1"})
+        self.assertGreaterEqual(first_after, 3)
+        self.assertEqual(len(executor.urls), 10)
         # No line about the 403 anywhere.
         self.assertEqual([l["event"] for l in out.lines() if l["event"] in ("degraded", "recovered")], [])
         journal = box.journal_lines()
