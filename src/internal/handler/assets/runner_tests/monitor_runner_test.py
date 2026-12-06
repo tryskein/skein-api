@@ -27,6 +27,7 @@ import queue
 import shutil
 import signal
 import socket
+import stat
 import struct
 import subprocess
 import sys
@@ -39,8 +40,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from unittest import mock
 from urllib.parse import urlparse, parse_qs
 
-from harness import (EMPTY, ROOT, SITE_DIR, LoaderServer, PushServer,
-                     ScriptedServer, load_runner, render_runner, served_loader,
+from harness import (EMPTY, ROOT, SITE_DIR, SKEIN_403_BODY, LoaderServer, PushServer,
+                     ScriptedServer, StreamedRun, load_runner, render_runner, served_loader,
                      subprocess_runner)
 
 _TMPDIRS = []
@@ -1872,18 +1873,79 @@ def closed_port_url():
     return "http://127.0.0.1:%d" % port
 
 
-def run_loader(url, token="skm_" + "d" * 43, token_as_dir=False, no_url=False,
-               site_env=None, signal_when=None, sig=None, extra_env=None, runner=None, **placement):
+LOADER_TOKEN = "skm_" + "d" * 43
+# A state with a non-empty kept rest, as a monitor that stopped mid-batch
+# leaves it next to its token.
+LOADER_STATE = {"version": 1, "cursor": {"ts": "2026-01-01T00:00:00Z", "id": 7},
+                "remainder": {"events": [{"id": 8, "type": "comment_added",
+                                          "entity": {"type": "issue", "id": ROOT}, "commentId": "c-8"}],
+                              "next": {"ts": "2026-01-01T00:00:01Z", "id": 9}, "rootClosed": False}}
+# The body of a 403 an edge in front of Skein answers with.
+EDGE_403_HTML = b"<html><body><h1>403 Forbidden</h1></body></html>"
+# How long a held answer of a loader test may take before the test fails:
+# the guard, not a measured duration.
+LOADER_GUARD_SEC = 60
+# The request timeout of the stdout branch of the loader as it ships, and the
+# one the held-body test gives it: past the guard, so the test can never
+# end by the client timing out.
+LOADER_FETCH_TIMEOUT = "open(req, timeout=30)"
+LOADER_FETCH_TIMEOUT_PAST_GUARD = "open(req, timeout=%d)" % (LOADER_GUARD_SEC * 10)
+
+
+def loader_token_dir():
+    """A token directory (skein-mon-*) with the token and a state that keeps
+    a rest; returns the token path."""
+    directory = os.path.join(make_tmpdir(prefix="skein-loader-dir-"), "skein-mon-zz-77-0123456789abcdef")
+    os.mkdir(directory, 0o700)
+    for name, data in (("tok", LOADER_TOKEN.encode()), ("state.json", json.dumps(LOADER_STATE).encode())):
+        path = os.path.join(directory, name)
+        with open(path, "wb") as fh:
+            fh.write(data)
+        os.chmod(path, 0o600)
+    return os.path.join(directory, "tok")
+
+
+def dir_snapshot(token_path):
+    """Every file of the token's directory with its bytes and mode; None when
+    the directory is gone."""
+    directory = os.path.dirname(token_path)
+    if not os.path.isdir(directory):
+        return None
+    out = {}
+    for name in sorted(os.listdir(directory)):
+        path = os.path.join(directory, name)
+        with open(path, "rb") as fh:
+            out[name] = (fh.read(), stat.S_IMODE(os.lstat(path).st_mode))
+    return out
+
+
+def loader_env(url, token_path, runner=None):
+    """The environment a bootstrap without client gives the loader."""
+    env = dict(os.environ)
+    env.pop("SKEIN_EXCLUDE_SESSION", None)
+    env["SKEIN_ISSUE"] = ROOT
+    env["SKEIN_PUBLIC_URL"] = url
+    env["SKEIN_TOKEN_FILE"] = token_path
+    if runner is None:
+        runner = render_runner(poll_sec=1).encode()
+    env["SKEIN_RUNNER_SHA256"] = hashlib.sha256(runner).hexdigest()
+    return env
+
+
+def run_loader(url, token=LOADER_TOKEN, token_as_dir=False, no_url=False,
+               site_env=None, signal_when=None, sig=None, extra_env=None, runner=None, token_file=None,
+               **placement):
     """Run the served loader (harness.served_loader) from a file, as the
     starter of a bootstrap without client executes its downloaded bytes; returns
     (rc, lines, stderr, token path).
     signal_when: a threading.Event set once the process may be signalled.
     runner: the body whose digest the bootstrap names (SKEIN_RUNNER_SHA256);
-    by default the rendered runner the handover tests serve. placement goes
-    to place_token."""
+    by default the rendered runner the handover tests serve. token_file: a
+    token already in place (loader_token_dir); otherwise placement goes to
+    place_token."""
     loader = served_loader()
     tmpdir = make_tmpdir(prefix="skein-loader-")
-    token_path = place_token(tmpdir, token, token_as_dir, **placement)
+    token_path = token_file or place_token(tmpdir, token, token_as_dir, **placement)
     env = dict(os.environ)
     env.pop("SKEIN_EXCLUDE_SESSION", None)
     env["SKEIN_ISSUE"] = ROOT
@@ -2029,7 +2091,10 @@ class LoaderStopTest(StopLineAssertions, unittest.TestCase):
             "connection refused": (None, {}),
             "500": (lambda h: h.send_body(500, b"boom"), {}),
             "429": (lambda h: h.send_body(429, b"slow"), {}),
-            "403": (lambda h: h.send_body(403, b"forbidden by proxy"), {}),
+            # US-4: a 403 of any body, the visibility-lost sign of Skein
+            # included, is server_unreachable.
+            "403 with an edge page": (lambda h: h.send_body(403, EDGE_403_HTML), {}),
+            "403 with the sign of a lost access": (lambda h: h.send_body(403, SKEIN_403_BODY.encode()), {}),
             "404": (lambda h: h.send_body(404, b"nope"), {}),
             "timeout": (lambda h: h.send_body(200, body),
                         {"PYTHONPATH": os.path.abspath(SITE_DIR), "SKEIN_TEST_SITE": "1",
@@ -2039,16 +2104,89 @@ class LoaderStopTest(StopLineAssertions, unittest.TestCase):
         for case, (script, site) in cases.items():
             with self.subTest(case=case):
                 srv = LoaderServer(script) if script else None
+                tok = loader_token_dir()
+                before = dir_snapshot(tok)
                 try:
-                    rc, lines, err, tok = run_loader(srv.url() if srv else closed_port_url(), site_env=site)
+                    rc, lines, err, _ = run_loader(srv.url() if srv else closed_port_url(), site_env=site,
+                                                   token_file=tok)
                 finally:
                     if srv:
                         srv.stop()
                 self.assert_single_stop_line(lines, "server_unreachable", "paused")
                 self.assertEqual(rc, 1)
-                self.assertTrue(os.path.exists(tok))
+                # The token and the state with its kept rest stay as they were.
+                self.assertEqual(dir_snapshot(tok), before)
                 self.assertFalse(os.path.exists(marker), "a body that was not fully received was executed")
                 self.assertNotIn("Traceback", "".join(json.dumps(l) for l in lines))
+        with self.subTest(case="401 on the same directory"):
+            # The control: 401 still ends the monitor with its file fate.
+            srv = LoaderServer(lambda h: h.send_body(401, b'{"error":"unauthenticated"}'))
+            tok = loader_token_dir()
+            try:
+                rc, lines, err, _ = run_loader(srv.url(), token_file=tok)
+            finally:
+                srv.stop()
+            self.assert_single_stop_line(lines, "token_expired", "closed", 401)
+            self.assertEqual(rc, 0, err)
+            self.assertIsNone(dir_snapshot(tok), "the token directory was kept")
+
+    def test_the_runner_download_carries_the_user_agent_and_the_key(self):
+        # SC-001, client 3 of 4: the request for the runner carries
+        # User-Agent skein-monitor/1 and, beside it, the monitor token.
+        seen = []
+
+        def capture(h):
+            seen.append((h.headers.get("User-Agent"), h.headers.get("X-Skein-Api-Key")))
+            h.send_body(503, b"")
+        srv = LoaderServer(capture)
+        try:
+            rc, lines, err, _ = run_loader(srv.url())
+        finally:
+            srv.stop()
+        self.assert_single_stop_line(lines, "server_unreachable", "paused")
+        self.assertEqual(seen, [("skein-monitor/1", LOADER_TOKEN)])
+
+    def test_a_403_whose_body_is_held_stops_on_its_headers(self):
+        # US-4, D-6: the loader decides a 403 on its headers. The body is held
+        # until the test has read the stop line from the loader's stdout; the
+        # request timeout is past the guard, so only the headers can end it.
+        loader = served_loader()
+        self.assertEqual(loader.count(LOADER_FETCH_TIMEOUT), 1)
+        loader = loader.replace(LOADER_FETCH_TIMEOUT, LOADER_FETCH_TIMEOUT_PAST_GUARD)
+        release = threading.Event()
+        self.addCleanup(release.set)
+        body = SKEIN_403_BODY.encode()
+
+        def held(h):
+            h.send_response(403)
+            h.send_header("Content-Type", "application/json")
+            h.send_header("Content-Length", str(len(body)))
+            h.end_headers()
+            h.wfile.flush()
+            # Held past the guard: a loader that waits for the body cannot
+            # print its line before the test fails.
+            release.wait(LOADER_GUARD_SEC * 2)
+            try:
+                h.wfile.write(body)
+                h.wfile.flush()
+            except OSError:
+                pass
+        srv = LoaderServer(held)
+        self.addCleanup(srv.stop)
+        tok = loader_token_dir()
+        before = dir_snapshot(tok)
+        loader_path = os.path.join(make_tmpdir(prefix="skein-loader-"), "loader.py")
+        with open(loader_path, "w") as fh:
+            fh.write(loader)
+        run = StreamedRun([sys.executable, loader_path], loader_env(srv.url(), tok))
+        self.addCleanup(run.kill)
+        line = run.wait_line(lambda doc: "reason" in doc, LOADER_GUARD_SEC)
+        release.set()
+        rc, lines, err = run.finish(LOADER_GUARD_SEC)
+        self.assertEqual((line["event"], line["reason"]), ("paused", "server_unreachable"))
+        self.assert_single_stop_line(lines, "server_unreachable", "paused")
+        self.assertEqual(rc, 1, err)
+        self.assertEqual(dir_snapshot(tok), before)
 
     def test_stopped_by_signal_while_downloading(self):
         for sig in (signal.SIGTERM, signal.SIGINT):

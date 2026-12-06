@@ -29,6 +29,7 @@ import io
 import json
 import os
 import shutil
+import signal
 import sys
 import tempfile
 import unittest
@@ -331,6 +332,50 @@ class StarterInPrepareModeTest(unittest.TestCase):
         self.assertNotEqual(code, 0)
         self.assertEqual([(l["event"], l["reason"]) for l in lines], [("prepare_failed", "misconfigured")])
         self.assertFalse(os.path.exists(token_dir))
+
+    def run_prepare_against(self, url, loader_sha):
+        """The Windows prepare in this process against a loader server, as
+        US-5 sees an old prepare reach an updated server: (exit code, lines,
+        whether the token directory exists). Only the prepare_failed line and
+        the directory are observed; py -3, the stdin of PowerShell and the
+        paths and ACLs of Windows are not."""
+        root = tempfile.mkdtemp(prefix="skein-prepare-win-")
+        self.addCleanup(shutil.rmtree, root, True)
+        token_dir = os.path.join(root, "skein-mon-sk-1-0011223344556677")
+        with open(PREPARE_WINDOWS_SRC) as fh:
+            script = fh.read().replace("__SKEIN_STARTER__", json.dumps(STARTER), 1)
+        # The starter installs its own signal handlers in this process.
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+        out = io.StringIO()
+        code = 0
+        with mock.patch.dict(os.environ, {"SKEIN_TOKEN_DIR": token_dir, "SKEIN_PUBLIC_URL": url,
+                                          "SKEIN_LOADER_SHA256": loader_sha}), \
+                mock.patch.object(sys, "version_info", (3, 12, 4, "final", 0)), \
+                mock.patch.object(sys, "stdout", out):
+            try:
+                exec(compile(script, "prepare", "exec"), {"__name__": "__main__"})
+            except SystemExit as exc:
+                code = exc.code
+        lines = [json.loads(l) for l in out.getvalue().splitlines() if l.strip()]
+        return code, lines, os.path.exists(token_dir)
+
+    def test_the_server_answers_of_the_loader_download_are_prepare_failed_lines(self):
+        # US-5: a 403 of the loader route is prepare_failed server_unreachable;
+        # bytes of another loader are prepare_failed runner_mismatch.
+        page = b"<html><body><h1>Forbidden</h1></body></html>"
+        foreign = b"print('another loader')\n"
+        for name, answer, reason in (
+                ("403", lambda h: h.send_body(403, page), "server_unreachable"),
+                ("another loader", lambda h: h.send_body(200, foreign), "runner_mismatch")):
+            with self.subTest(case=name):
+                srv = harness.LoaderServer(lambda h: h.send_body(500, b""), loader=answer)
+                self.addCleanup(srv.stop)
+                code, lines, made = self.run_prepare_against(srv.url(), "ab" * 32)
+                self.assertEqual(srv.loader_hits, 1)
+                self.assertNotEqual(code, 0)
+                self.assertEqual([(l["event"], l["reason"]) for l in lines], [("prepare_failed", reason)])
+                self.assertFalse(made, "the token directory was created")
 
 if __name__ == "__main__":
     unittest.main()

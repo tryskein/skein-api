@@ -118,6 +118,35 @@ class Box(object):
                               stderr=subprocess.PIPE, env=env, universal_newlines=True, timeout=90)
         return proc.returncode, [json.loads(l) for l in proc.stdout.splitlines() if l.strip()], proc.stderr
 
+    def stream(self, url, extra=None):
+        """The working command, its stdout read line by line while it runs."""
+        run = harness.StreamedRun([sys.executable, self.starter_file], self.env(url, extra=extra))
+        self.test.addCleanup(run.kill)
+        return run
+
+    def seed_journal(self):
+        """A journal line of this monitor, written where the runner writes
+        it, so the journal outside the token directory is not empty."""
+        journal = harness.load_runner().Journal(self.token, ISSUE, secrets=[TOKEN],
+                                                env={"XDG_STATE_HOME": self.state_home, "HOME": self.root})
+        journal.lifecycle("monitor_started")
+        self.test.assertEqual([l["event"] for l in self.journal()], ["monitor_started"])
+
+    def everything(self):
+        """Every file of the token directory and of the state home (the
+        journal, the locks) with its bytes and mode."""
+        out = {}
+        for base in (self.dir, self.state_home):
+            for dirpath, _, names in os.walk(base):
+                for name in names:
+                    path = os.path.join(dirpath, name)
+                    with open(path, "rb") as fh:
+                        out[path] = (fh.read(), stat.S_IMODE(os.lstat(path).st_mode))
+        return out
+
+    def lock_files(self):
+        return sorted(glob.glob(os.path.join(self.state_home, "skein-monitor", "locks", "*")))
+
     def files(self):
         try:
             return sorted(os.listdir(self.dir))
@@ -363,6 +392,129 @@ class LostAccessTest(unittest.TestCase):
         self.assertIn(reasons, (["token_expired", "token_expired"], ["token_expired", "token_file_missing"]))
         self.assertIsNone(box.files())
         self.assertEqual([l["status"] for l in box.deliveries() if l["notificationId"] == 8], ["access-lost"])
+
+
+# The body of a 403 an edge in front of Skein answers with.
+EDGE_403_HTML = b"<html><body><h1>403 Forbidden</h1></body></html>"
+# How long a held answer may take before the test fails: the guard, not a
+# measured duration.
+GUARD_SEC = 60
+# The download timeout of the client branch as it ships, and the one the
+# held-body tests give it: past the guard, so they can never end by the
+# client timing out.
+DOWNLOAD_TIMEOUT = "LOADER_DOWNLOAD_TIMEOUT_SEC = 30"
+DOWNLOAD_TIMEOUT_PAST_GUARD = "LOADER_DOWNLOAD_TIMEOUT_SEC = %d" % (GUARD_SEC * 10)
+
+
+def held_403(release, body):
+    """A 403 whose headers go at once and whose body waits for release,
+    past the guard."""
+    def answer(h):
+        h.send_response(403)
+        h.send_header("Content-Type", "application/json")
+        h.send_header("Content-Length", str(len(body)))
+        h.end_headers()
+        h.wfile.flush()
+        release.wait(GUARD_SEC * 2)
+        try:
+            h.wfile.write(body)
+            h.wfile.flush()
+        except OSError:
+            pass
+    return answer
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX client loader")
+class ClientNetworkTest(unittest.TestCase):
+    """SC-001, SC-005 and INV-6 on the client branch: what its request
+    carries, and that a 403 of any body or a redirect touches nothing - not
+    the token, not the state with its kept rest, not the journal outside
+    the token directory, and no lock is taken."""
+
+    @harness.subprocess_runner
+    def test_the_runner_download_carries_the_user_agent_and_the_key(self):
+        # SC-001, client 4 of 4.
+        seen = []
+
+        def capture(h):
+            seen.append((h.headers.get("User-Agent"), h.headers.get("X-Skein-Api-Key")))
+            h.send_body(503, b"")
+        box = Box(self)
+        rc, lines, err = box.run(server(self, capture).url())
+        self.assertEqual(lines[0]["reason"], "server_unreachable", err)
+        self.assertEqual(seen, [("skein-monitor/1", TOKEN)])
+
+    @harness.subprocess_runner
+    def test_a_403_of_any_body_keeps_the_token_the_state_and_the_journal(self):
+        for name, answer in (("edge page", lambda h: h.send_body(403, EDGE_403_HTML)),
+                             ("sign of a lost access", skein_403)):
+            with self.subTest(body=name):
+                box = Box(self)
+                box.seed_journal()
+                before = box.everything()
+                rc, lines, err = box.run(server(self, answer).url())
+                self.assertEqual((rc, [(l["event"], l["reason"]) for l in lines]),
+                                 (1, [("paused", "server_unreachable")]), err)
+                self.assertEqual(box.everything(), before)
+                # The free lock was not taken: taking it creates its file.
+                self.assertEqual(box.lock_files(), [])
+        with self.subTest(body="401 on the same directory"):
+            # The control: 401 still ends the monitor with its file fate.
+            box = Box(self)
+            box.seed_journal()
+            rc, lines, err = box.run(server(self, status(401)).url())
+            self.assertEqual((rc, lines[0]["reason"], lines[0]["status"]), (0, "token_expired", 401), err)
+            self.assertIsNone(box.files())
+            self.assertEqual([l["status"] for l in box.deliveries() if l["notificationId"] == 8], ["access-lost"])
+            last = box.journal()[-1]
+            self.assertEqual((last["event"], last["reason"]), ("closed", "token_expired"))
+
+    @harness.subprocess_runner
+    def test_a_403_whose_body_is_held_stops_on_its_headers(self):
+        # US-4, D-6: the stop line comes before the body is released; the
+        # body is released only after the test read that line from stdout.
+        loader = harness.served_loader()
+        self.assertEqual(loader.count(DOWNLOAD_TIMEOUT), 1)
+        patient = loader.replace(DOWNLOAD_TIMEOUT, DOWNLOAD_TIMEOUT_PAST_GUARD).encode("utf-8")
+        for lock in ("free", "held by a live owner"):
+            with self.subTest(lock=lock):
+                release = threading.Event()
+                self.addCleanup(release.set)
+                srv = harness.LoaderServer(held_403(release, harness.SKEIN_403_BODY.encode("ascii")),
+                                           loader=lambda h: h.send_body(200, patient))
+                self.addCleanup(srv.stop)
+                box = Box(self)
+                box.seed_journal()
+                if lock != "free":
+                    hold_lock(self, box)
+                before = box.everything()
+                run = box.stream(srv.url(), extra={"SKEIN_LOADER_SHA256": sha(patient)})
+                line = run.wait_line(lambda doc: "reason" in doc, GUARD_SEC)
+                release.set()
+                rc, lines, err = run.finish(GUARD_SEC)
+                self.assertEqual((line["event"], line["reason"]), ("paused", "server_unreachable"))
+                self.assertEqual((rc, len(lines)), (1, 1), err)
+                self.assertEqual(srv.script_hits, 1)
+                self.assertEqual(box.everything(), before)
+                if lock == "free":
+                    self.assertEqual(box.lock_files(), [])
+
+    @harness.subprocess_runner
+    def test_a_redirect_of_the_runner_download_is_not_followed(self):
+        # INV-6: the token never goes to the Location host.
+        target = server(self, status(200))
+        moved = server(self, lambda h: (h.send_response(302),
+                                        h.send_header("Location", target.url() + "/agent/v1/monitor-script"),
+                                        h.send_header("Content-Length", "0"),
+                                        h.end_headers()))
+        box = Box(self)
+        box.seed_journal()
+        before = box.everything()
+        rc, lines, err = box.run(moved.url())
+        self.assertEqual((rc, lines[0]["reason"]), (1, "server_unreachable"), err)
+        self.assertEqual(moved.script_hits, 1)
+        self.assertEqual(target.script_hits, 0, "the loader followed the redirect")
+        self.assertEqual(box.everything(), before)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX client loader")

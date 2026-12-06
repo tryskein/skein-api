@@ -143,14 +143,18 @@ def site_dir(test, source):
 
 def loader_server(test, body=MODE_LOADER, loader=None, script=None, poll=None):
     """A fake server of the loader. Every request for the loader is checked
-    to carry no monitor token (the starter reads none)."""
+    to carry no monitor token (the starter reads none); the User-Agent of
+    each is kept in srv.user_agents."""
     answer = loader or (lambda h: h.send_body(200, body))
     tokens = []
+    agents = []
 
     def serve(handler):
         tokens.append(handler.headers.get("X-Skein-Api-Key"))
+        agents.append(handler.headers.get("User-Agent"))
         answer(handler)
     srv = harness.LoaderServer(script or (lambda h: h.send_body(500, b"")), poll, serve)
+    srv.user_agents = agents
 
     def no_token():
         test.assertEqual([t for t in tokens if t is not None], [], "a loader request carried a monitor token")
@@ -222,11 +226,18 @@ class StarterRefusalTest(unittest.TestCase):
         other = loader_server(self)
         error = loader_server(self, loader=lambda h: h.send_body(500, b"no"))
         moved = loader_server(self, loader=redirect_to(other.url()))
+        # The public loader route answered by an edge: 401 and 403 with an
+        # HTML page are server_unreachable as every other non-200 (US-5).
+        page = b"<html><body><h1>Forbidden</h1></body></html>"
+        refused = loader_server(self, loader=lambda h: h.send_body(401, page))
+        forbidden = loader_server(self, loader=lambda h: h.send_body(403, page))
         site = os.path.join(harness.SITE_DIR)
         for form in FORMS:
             cases = [
                 ("network", closed_url(), None),
                 ("other code", error.url(), None),
+                ("401 with an HTML page", refused.url(), None),
+                ("403 with an HTML page", forbidden.url(), None),
                 ("redirect", moved.url(), None),
                 ("timeout", srv.url(), {"PYTHONPATH": site, "SKEIN_TEST_SITE": "1",
                                         "SKEIN_TEST_URLOPEN_TIMEOUT": "1"}),
@@ -286,6 +297,16 @@ class StarterRefusalTest(unittest.TestCase):
 
 class StarterExecutionTest(unittest.TestCase):
     """Matrix row #144: what the starter runs."""
+
+    def test_the_loader_request_carries_the_monitor_user_agent(self):
+        # SC-001, client 2 of 4: User-Agent skein-monitor/1 in both forms;
+        # loader_server checks that no request carries a token.
+        for form in FORMS:
+            with self.subTest(form=form):
+                srv = loader_server(self)
+                rc, lines, out, err = run_starter(form, TokenDir(self), srv.url(), sha(MODE_LOADER))
+                self.assertEqual(lines[0]["event"], "loader_ran", (out, err))
+                self.assertEqual(srv.user_agents, ["skein-monitor/1"])
 
     def test_the_loader_comes_only_from_the_public_url_and_no_redirect(self):
         other = loader_server(self)

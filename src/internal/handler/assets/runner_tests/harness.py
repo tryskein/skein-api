@@ -15,7 +15,9 @@ import os
 import socket
 import socketserver
 import struct
+import subprocess
 import threading
+import time
 import types
 import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -364,3 +366,95 @@ class PushServer(ThreadingHTTPServer):
     def stop(self):
         self.shutdown()
         self.server_close()
+
+
+class StreamedRun(object):
+    """A child process (a loader, a starter) whose stdout is read line by
+    line while it runs, so a test sees a stop line before the process ends
+    and before anything it holds is released; stderr is read to its end
+    beside it. Every stdout line must be one JSON document: a line that is
+    not is a failure of the run, not a line to skip."""
+
+    def __init__(self, argv, env):
+        self.proc = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env,
+                                     universal_newlines=True)
+        self._cond = threading.Condition()
+        self._out = []
+        self._err = []
+        self._errors = []
+        self._eof = False
+        self._pumps = [threading.Thread(target=self._pump_out), threading.Thread(target=self._pump_err)]
+        for pump in self._pumps:
+            pump.daemon = True
+            pump.start()
+
+    def _pump_out(self):
+        try:
+            for raw in self.proc.stdout:
+                with self._cond:
+                    self._out.append(raw)
+                    self._cond.notify_all()
+        except Exception as exc:  # noqa: BLE001 - handed to the test
+            self._errors.append(exc)
+        finally:
+            with self._cond:
+                self._eof = True
+                self._cond.notify_all()
+
+    def _pump_err(self):
+        try:
+            self._err.append(self.proc.stderr.read())
+        except Exception as exc:  # noqa: BLE001 - handed to the test
+            self._errors.append(exc)
+
+    def _docs(self):
+        if self._errors:
+            raise AssertionError("reading the child's streams failed: %r" % self._errors)
+        docs = []
+        for raw in self._out:
+            if raw.strip():
+                try:
+                    docs.append(json.loads(raw))
+                except ValueError:
+                    raise AssertionError("a stdout line is not JSON: %r" % raw)
+        return docs
+
+    def wait_line(self, accept, guard):
+        """The first stdout line accept takes, waited for at most guard
+        seconds; an AssertionError when stdout ends or the guard runs out
+        first."""
+        deadline = time.monotonic() + guard
+        with self._cond:
+            while True:
+                for doc in self._docs():
+                    if accept(doc):
+                        return doc
+                if self._eof:
+                    raise AssertionError("stdout ended without the awaited line: %r" % self._out)
+                left = deadline - time.monotonic()
+                if left <= 0:
+                    raise AssertionError("no awaited line within %s s: %r" % (guard, self._out))
+                self._cond.wait(left)
+
+    def finish(self, guard):
+        """Wait for the end of both streams and of the process, at most
+        guard seconds (then the child is killed and the run fails); returns
+        (exit code, stdout documents, stderr)."""
+        deadline = time.monotonic() + guard
+        try:
+            for pump in self._pumps:
+                pump.join(max(0.0, deadline - time.monotonic()))
+                if pump.is_alive():
+                    raise AssertionError("the child's streams did not end within %s s" % guard)
+            rc = self.proc.wait(max(0.0, deadline - time.monotonic()))
+        except subprocess.TimeoutExpired:
+            raise AssertionError("the child did not exit within %s s" % guard)
+        finally:
+            self.kill()
+        with self._cond:
+            return rc, self._docs(), "".join(self._err)
+
+    def kill(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
