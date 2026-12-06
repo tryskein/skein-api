@@ -1,0 +1,2029 @@
+{
+  "entries": [
+    {
+      "date": "2026-12-06T11:39:15Z",
+      "digest": "sha256:b36ecac92312943bb4ee3d795f2742c88bcc682c99729e751ea0f6fb023d89d0",
+      "fingerprint": {
+        "file": "cmd/api/shutdown.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f0dcaa7f889382efd0e4a9c670bcb293b1951601cc72d9f1d1d9ddf916973d11",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 45,
+            "line": 84,
+            "start": 44
+          },
+          "replacement": "2",
+          "scope": "stopServersBy",
+          "tree": "src/cmd/api/shutdown.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cmd/api/shutdown.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb36ecac92312943bb4ee3d795f2742c88bcc682c99729e751ea0f6fb023d89d0",
+      "readable": {
+        "file": "cmd/api/shutdown.go",
+        "line": 85,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "equivalent: capacity of a channel that has a single sender; a larger buffer changes nothing observable",
+      "run": "api-mutation-20261206-100858-8263-p1"
+    },
+    {
+      "date": "2026-12-06T11:39:19Z",
+      "digest": "sha256:5c79bdcea4d9146df71a722c4e7fd383f266b27452155d836ae531cea0631202",
+      "fingerprint": {
+        "file": "cmd/api/shutdown.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f0dcaa7f889382efd0e4a9c670bcb293b1951601cc72d9f1d1d9ddf916973d11",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\tslog.Error(\"MCP listener handlers did not return; skipping teardown\",\n\t\t\t\t\t\"grace\", mcpentry.HandlerExitGrace.String())\n\t\t\t\treturn shutdownHandlersRunning\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 100,
+            "start": 42
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "stopServersBy",
+          "tree": "src/cmd/api/shutdown.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cmd/api/shutdown.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5c79bdcea4d9146df71a722c4e7fd383f266b27452155d836ae531cea0631202",
+      "readable": {
+        "file": "cmd/api/shutdown.go",
+        "line": 101,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\tslog.Error(\"MCP listener handlers did not return; skipping teardown\",\n\t\t\t\t\t\"grace\", mcpentry.HandlerExitGrace.String())\n\t\t\t\treturn shutdownHandlersRunning\n\t\t\t}"
+      },
+      "reason": "unproductive: the HandlersRunning result of Stop arrives at the deadline together with the exit timer, which wins; a deterministic test needs a seam in the product",
+      "run": "api-mutation-20261206-100858-8263-p1"
+    },
+    {
+      "date": "2026-12-06T11:39:16Z",
+      "digest": "sha256:a9486489b74dbcf7ddceeadbb92dc9247e90d8b2c4ffb56f07ea303621dcb703",
+      "fingerprint": {
+        "file": "cmd/api/shutdown.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f0dcaa7f889382efd0e4a9c670bcb293b1951601cc72d9f1d1d9ddf916973d11",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "shutdownClean",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 22,
+            "line": 115,
+            "start": 9
+          },
+          "replacement": "*new(shutdownResult)",
+          "scope": "stopServersBy",
+          "tree": "src/cmd/api/shutdown.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cmd/api/shutdown.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra9486489b74dbcf7ddceeadbb92dc9247e90d8b2c4ffb56f07ea303621dcb703",
+      "readable": {
+        "file": "cmd/api/shutdown.go",
+        "line": 116,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(shutdownResult)",
+        "source": "shutdownClean"
+      },
+      "reason": "equivalent: the zero value of the result type is the constant the function returns",
+      "run": "api-mutation-20261206-100858-8263-p1"
+    },
+    {
+      "date": "2026-12-06T11:39:16Z",
+      "digest": "sha256:1972b5ca2155c35ce17b5c16411e654393d27dd9ea3a208c48fa39dfa7308ab4",
+      "fingerprint": {
+        "file": "cmd/api/startup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:222daa42c650a361ae2013accc484da4a1cb25f0d3aad998654e1e81de281a13",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "+",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 49,
+            "line": 56,
+            "start": 48
+          },
+          "replacement": "-",
+          "scope": "startServers",
+          "tree": "src/cmd/api/startup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cmd/api/startup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1972b5ca2155c35ce17b5c16411e654393d27dd9ea3a208c48fa39dfa7308ab4",
+      "readable": {
+        "file": "cmd/api/startup.go",
+        "line": 57,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "-",
+        "source": "+"
+      },
+      "reason": "equivalent: only the capacity hint of make changes; length and contents are the same",
+      "run": "api-mutation-20261206-100858-8263-p1"
+    },
+    {
+      "date": "2026-12-06T11:39:16Z",
+      "digest": "sha256:50716010602dfe5ad195f27156c3209b47780fbcee7d4fb2fd13f82eb42f1f0c",
+      "fingerprint": {
+        "file": "cmd/api/startup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:222daa42c650a361ae2013accc484da4a1cb25f0d3aad998654e1e81de281a13",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 50,
+            "line": 56,
+            "start": 49
+          },
+          "replacement": "0",
+          "scope": "startServers",
+          "tree": "src/cmd/api/startup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cmd/api/startup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r50716010602dfe5ad195f27156c3209b47780fbcee7d4fb2fd13f82eb42f1f0c",
+      "readable": {
+        "file": "cmd/api/startup.go",
+        "line": 57,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "equivalent: only the capacity hint of make changes; length and contents are the same",
+      "run": "api-mutation-20261206-100858-8263-p1"
+    },
+    {
+      "date": "2026-12-06T11:39:16Z",
+      "digest": "sha256:de1edf9c6defd9dde9f679b851ace0679f7dcb125b972a0bf2c23e3121e2cbb8",
+      "fingerprint": {
+        "file": "cmd/api/startup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:222daa42c650a361ae2013accc484da4a1cb25f0d3aad998654e1e81de281a13",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 50,
+            "line": 56,
+            "start": 49
+          },
+          "replacement": "2",
+          "scope": "startServers",
+          "tree": "src/cmd/api/startup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cmd/api/startup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rde1edf9c6defd9dde9f679b851ace0679f7dcb125b972a0bf2c23e3121e2cbb8",
+      "readable": {
+        "file": "cmd/api/startup.go",
+        "line": 57,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "equivalent: only the capacity hint of make changes; length and contents are the same",
+      "run": "api-mutation-20261206-100858-8263-p1"
+    },
+    {
+      "date": "2026-12-06T11:39:16Z",
+      "digest": "sha256:ab7493af435b4db627b74a0d415a28f0f5c6ead10fa47e2ad807dd16905d2d59",
+      "fingerprint": {
+        "file": "cmd/api/startup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:222daa42c650a361ae2013accc484da4a1cb25f0d3aad998654e1e81de281a13",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "err != nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 41,
+            "line": 86,
+            "start": 31
+          },
+          "replacement": "true",
+          "scope": "startServers",
+          "tree": "src/cmd/api/startup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cmd/api/startup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rab7493af435b4db627b74a0d415a28f0f5c6ead10fa47e2ad807dd16905d2d59",
+      "readable": {
+        "file": "cmd/api/startup.go",
+        "line": 87,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "err != nil"
+      },
+      "reason": "equivalent: http.Server.Serve never returns nil, so dropping err != nil changes no outcome",
+      "run": "api-mutation-20261206-100858-8263-p1"
+    },
+    {
+      "date": "2026-12-06T11:39:17Z",
+      "digest": "sha256:32b5bc7463af8ca45dcc20142f8c2596102e52b81d66bd2ed7c6d0967db367e8",
+      "fingerprint": {
+        "file": "internal/auth/credentials.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:91b9d81ef34709017d1b1d2deb2054aaab7a908a497454394b6db0e6e525e5a9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 12,
+            "line": 115,
+            "start": 11
+          },
+          "replacement": "1",
+          "scope": "IsSkeinKeyValue",
+          "tree": "src/internal/auth/credentials.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/auth/credentials.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r32b5bc7463af8ca45dcc20142f8c2596102e52b81d66bd2ed7c6d0967db367e8",
+      "readable": {
+        "file": "internal/auth/credentials.go",
+        "line": 116,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "equivalent: the first byte checked is the ASCII prefix already validated by the key shape check",
+      "run": "api-mutation-20261206-100858-8263-p2"
+    },
+    {
+      "date": "2026-12-06T11:39:17Z",
+      "digest": "sha256:9951f5f5d8ac7827ce1be7c42dd26a988ae2692b34d5a7943baa22a08fe21930",
+      "fingerprint": {
+        "file": "internal/auth/credentials.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:91b9d81ef34709017d1b1d2deb2054aaab7a908a497454394b6db0e6e525e5a9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 19,
+            "line": 149,
+            "start": 14
+          },
+          "replacement": "true",
+          "scope": "bearerToken",
+          "tree": "src/internal/auth/credentials.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/auth/credentials.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9951f5f5d8ac7827ce1be7c42dd26a988ae2692b34d5a7943baa22a08fe21930",
+      "readable": {
+        "file": "internal/auth/credentials.go",
+        "line": 150,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "equivalent: every ok=false return carries an empty token, which IsSkeinKeyValue rejects at the only caller",
+      "run": "api-mutation-20261206-100858-8263-p2"
+    },
+    {
+      "date": "2026-12-06T11:39:17Z",
+      "digest": "sha256:5b5ede0a2f801d064c84cb4499b3050b5efc826212b1a68e33bb095aa1be0eb0",
+      "fingerprint": {
+        "file": "internal/auth/credentials.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:91b9d81ef34709017d1b1d2deb2054aaab7a908a497454394b6db0e6e525e5a9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 19,
+            "line": 152,
+            "start": 14
+          },
+          "replacement": "true",
+          "scope": "bearerToken",
+          "tree": "src/internal/auth/credentials.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/auth/credentials.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5b5ede0a2f801d064c84cb4499b3050b5efc826212b1a68e33bb095aa1be0eb0",
+      "readable": {
+        "file": "internal/auth/credentials.go",
+        "line": 153,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "equivalent: every ok=false return carries an empty token, which IsSkeinKeyValue rejects at the only caller",
+      "run": "api-mutation-20261206-100858-8263-p2"
+    },
+    {
+      "date": "2026-12-06T11:39:17Z",
+      "digest": "sha256:77b23251daf9aa18b5649bf9fb583c28461bb508f3df450fd9560b60898e8951",
+      "fingerprint": {
+        "file": "internal/auth/credentials.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:91b9d81ef34709017d1b1d2deb2054aaab7a908a497454394b6db0e6e525e5a9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "token != \"\"",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 27,
+            "line": 155,
+            "start": 16
+          },
+          "replacement": "true",
+          "scope": "bearerToken",
+          "tree": "src/internal/auth/credentials.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/auth/credentials.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r77b23251daf9aa18b5649bf9fb583c28461bb508f3df450fd9560b60898e8951",
+      "readable": {
+        "file": "internal/auth/credentials.go",
+        "line": 156,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "token != \"\""
+      },
+      "reason": "equivalent: every ok=false return carries an empty token, which IsSkeinKeyValue rejects at the only caller",
+      "run": "api-mutation-20261206-100858-8263-p2"
+    },
+    {
+      "date": "2026-12-06T11:39:17Z",
+      "digest": "sha256:4bdf69af390fa573ee58f80c332f5bb7df8c9b2b68d693af42ae963fbba99402",
+      "fingerprint": {
+        "file": "internal/auth/credentials.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:91b9d81ef34709017d1b1d2deb2054aaab7a908a497454394b6db0e6e525e5a9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 41,
+            "line": 176,
+            "start": 39
+          },
+          "replacement": "true",
+          "scope": "ClassifyMCPCredentials",
+          "tree": "src/internal/auth/credentials.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/auth/credentials.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4bdf69af390fa573ee58f80c332f5bb7df8c9b2b68d693af42ae963fbba99402",
+      "readable": {
+        "file": "internal/auth/credentials.go",
+        "line": 177,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ok"
+      },
+      "reason": "equivalent: every ok=false return carries an empty token, which IsSkeinKeyValue rejects at the only caller",
+      "run": "api-mutation-20261206-100858-8263-p2"
+    },
+    {
+      "date": "2026-12-06T11:39:19Z",
+      "digest": "sha256:2adf668e2ba74913653e6dc7aa5883e07272b7fde4516b390d84a7c69b8f086f",
+      "fingerprint": {
+        "file": "internal/auth/middleware_mcpkey.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e95f6010bd324856b0cfc1cf9df5a2b8c738d7e1063260e522d458fab571a6e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tpanic(\"RequireMCPKey: pool is nil\")\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 61,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "RequireMCPKey",
+          "tree": "src/internal/auth/middleware_mcpkey.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/auth/middleware_mcpkey.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2adf668e2ba74913653e6dc7aa5883e07272b7fde4516b390d84a7c69b8f086f",
+      "readable": {
+        "file": "internal/auth/middleware_mcpkey.go",
+        "line": 62,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tpanic(\"RequireMCPKey: pool is nil\")\n\t}"
+      },
+      "reason": "unproductive: panic on a nil constructor dependency, a wiring defect caught at startup",
+      "run": "api-mutation-20261206-100858-8263-p2"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:180679d97976d73061bb37a651dbac33b29ae7305caf2f3053f07a38e8937fe9",
+      "fingerprint": {
+        "file": "internal/auth/middleware_mcpkey.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e95f6010bd324856b0cfc1cf9df5a2b8c738d7e1063260e522d458fab571a6e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tslog.Warn(\"write invalid credentials response failed\", \"error\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 171,
+            "start": 41
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "writeInvalidCredentialsRequest",
+          "tree": "src/internal/auth/middleware_mcpkey.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/auth/middleware_mcpkey.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r180679d97976d73061bb37a651dbac33b29ae7305caf2f3053f07a38e8937fe9",
+      "readable": {
+        "file": "internal/auth/middleware_mcpkey.go",
+        "line": 172,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tslog.Warn(\"write invalid credentials response failed\", \"error\", err)\n\t}"
+      },
+      "reason": "unproductive: handling of a failed response write to a client that has gone; only a debug line changes",
+      "run": "api-mutation-20261206-100858-8263-p2"
+    },
+    {
+      "date": "2026-12-06T11:39:18Z",
+      "digest": "sha256:afdefa0b545aee194f4f63d3c089bc9140fc09decd409425fc09aa2ecaebd22f",
+      "fingerprint": {
+        "file": "internal/config/config.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f4384d9f90adb246ae5631a2670d4d497a89452debe4b29f3228af88be8cdbd",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "err != nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 16,
+            "line": 1221,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "validateListenPorts",
+          "tree": "src/internal/config/config.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/config/config.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rafdefa0b545aee194f4f63d3c089bc9140fc09decd409425fc09aa2ecaebd22f",
+      "readable": {
+        "file": "internal/config/config.go",
+        "line": 1222,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "err != nil"
+      },
+      "reason": "equivalent: on an Atoi error n is 0, which n < 1 already rejects",
+      "run": "api-mutation-20261206-100858-8263-p3"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:1224f076fe3abb54aab2e5cf2e4c1ba9518d32972d9e73b176d3e24e9823ea64",
+      "fingerprint": {
+        "file": "internal/mcpentry/inflight.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d9ab5d5f0d7dc3b67855641f9c97b2cacb6db59a6e1422d8c5afd21a843b857c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tslog.Debug(\"write mcp listener 503 failed\", \"error\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 113,
+            "start": 78
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "writeShuttingDown",
+          "tree": "src/internal/mcpentry/inflight.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/inflight.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1224f076fe3abb54aab2e5cf2e4c1ba9518d32972d9e73b176d3e24e9823ea64",
+      "readable": {
+        "file": "internal/mcpentry/inflight.go",
+        "line": 114,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tslog.Debug(\"write mcp listener 503 failed\", \"error\", err)\n\t}"
+      },
+      "reason": "unproductive: handling of a failed response write to a client that has gone; only a debug line changes",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:7c2f535e8e625f3d89e22c9d41684f73e1e0699cb96638c1597223350480a9d9",
+      "fingerprint": {
+        "file": "internal/mcpentry/inflight.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d9ab5d5f0d7dc3b67855641f9c97b2cacb6db59a6e1422d8c5afd21a843b857c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!=",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 73,
+            "line": 113,
+            "start": 71
+          },
+          "replacement": "==",
+          "scope": "writeShuttingDown",
+          "tree": "src/internal/mcpentry/inflight.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/inflight.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7c2f535e8e625f3d89e22c9d41684f73e1e0699cb96638c1597223350480a9d9",
+      "readable": {
+        "file": "internal/mcpentry/inflight.go",
+        "line": 114,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": "==",
+        "source": "!="
+      },
+      "reason": "unproductive: handling of a failed response write to a client that has gone; only a debug line changes",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:18Z",
+      "digest": "sha256:07ecb47bf44daf262b688099777377766af9c670d1a0a54e5b08db9d5c7c3e33",
+      "fingerprint": {
+        "file": "internal/mcpentry/oauth.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2e4c823a6433f76a8a398f1fceb99db516e19a34f24b212dc311ad78fcf8b738",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 17,
+            "line": 44,
+            "start": 16
+          },
+          "replacement": "-1",
+          "scope": "oauthDocument",
+          "tree": "src/internal/mcpentry/oauth.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/oauth.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r07ecb47bf44daf262b688099777377766af9c670d1a0a54e5b08db9d5c7c3e33",
+      "readable": {
+        "file": "internal/mcpentry/oauth.go",
+        "line": 45,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "equivalent: the document handler always writes 200 explicitly, so the recorded status is never 0",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:18Z",
+      "digest": "sha256:0841be0d577a5dc65075992c4dadd950257f5e0ca185a580713f5d4bdfa3c3cf",
+      "fingerprint": {
+        "file": "internal/mcpentry/oauth.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2e4c823a6433f76a8a398f1fceb99db516e19a34f24b212dc311ad78fcf8b738",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tstatus = http.StatusOK\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 44,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "oauthDocument",
+          "tree": "src/internal/mcpentry/oauth.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/oauth.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0841be0d577a5dc65075992c4dadd950257f5e0ca185a580713f5d4bdfa3c3cf",
+      "readable": {
+        "file": "internal/mcpentry/oauth.go",
+        "line": 45,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tstatus = http.StatusOK\n\t\t}"
+      },
+      "reason": "equivalent: the document handler always writes 200 explicitly, so the recorded status is never 0",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:18Z",
+      "digest": "sha256:36546ad8992c5b3ac9f317cf612ec98762050bcde512b9c4ec3f4675f847541f",
+      "fingerprint": {
+        "file": "internal/mcpentry/oauth.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2e4c823a6433f76a8a398f1fceb99db516e19a34f24b212dc311ad78fcf8b738",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 17,
+            "line": 44,
+            "start": 16
+          },
+          "replacement": "1",
+          "scope": "oauthDocument",
+          "tree": "src/internal/mcpentry/oauth.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/oauth.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r36546ad8992c5b3ac9f317cf612ec98762050bcde512b9c4ec3f4675f847541f",
+      "readable": {
+        "file": "internal/mcpentry/oauth.go",
+        "line": 45,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "equivalent: the document handler always writes 200 explicitly, so the recorded status is never 0",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:18Z",
+      "digest": "sha256:7a771257833bc9d8a6fee2bd97e688773905854e9596164cb7b7835ecbb772e0",
+      "fingerprint": {
+        "file": "internal/mcpentry/oauth.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2e4c823a6433f76a8a398f1fceb99db516e19a34f24b212dc311ad78fcf8b738",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "==",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 15,
+            "line": 44,
+            "start": 13
+          },
+          "replacement": "!=",
+          "scope": "oauthDocument",
+          "tree": "src/internal/mcpentry/oauth.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/oauth.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7a771257833bc9d8a6fee2bd97e688773905854e9596164cb7b7835ecbb772e0",
+      "readable": {
+        "file": "internal/mcpentry/oauth.go",
+        "line": 45,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": "!=",
+        "source": "=="
+      },
+      "reason": "equivalent: the document handler always writes 200 explicitly, so the recorded status is never 0",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:193f24cd8a2c1e577412289fb872f6acb15fe017ab9ece3e8fb9b909c0c1a369",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc9d642624ee4657611e38f9d9f1efe59f19209eb2f0eb7e1a18dee737d2e259",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "d.MonitorLoader == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 29,
+            "line": 87,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r193f24cd8a2c1e577412289fb872f6acb15fe017ab9ece3e8fb9b909c0c1a369",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 88,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "d.MonitorLoader == nil"
+      },
+      "reason": "unproductive: the condition of a panic on a nil monitor handler, a wiring defect caught at startup",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:471909c6b2a4db788a912b84d3758141661f57e29b3149c2b0251d1f13798bd5",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc9d642624ee4657611e38f9d9f1efe59f19209eb2f0eb7e1a18dee737d2e259",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "d.MonitorPoll == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 79,
+            "line": 87,
+            "start": 59
+          },
+          "replacement": "false",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r471909c6b2a4db788a912b84d3758141661f57e29b3149c2b0251d1f13798bd5",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 88,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "d.MonitorPoll == nil"
+      },
+      "reason": "unproductive: the condition of a panic on a nil monitor handler, a wiring defect caught at startup",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:551bd8d89d140e36d88dcf9abdc4f47d4652294117e71bbc57e022bb083e2b50",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc9d642624ee4657611e38f9d9f1efe59f19209eb2f0eb7e1a18dee737d2e259",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "d.MonitorLoader == nil || d.MonitorScript == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 55,
+            "line": 87,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r551bd8d89d140e36d88dcf9abdc4f47d4652294117e71bbc57e022bb083e2b50",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 88,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "d.MonitorLoader == nil || d.MonitorScript == nil"
+      },
+      "reason": "unproductive: the condition of a panic on a nil monitor handler, a wiring defect caught at startup",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:6c20ae3839d325919f5c6b9e6d9984e5e0ab4be53d706abdbf0780ebd58dc2f2",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc9d642624ee4657611e38f9d9f1efe59f19209eb2f0eb7e1a18dee737d2e259",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "d.MonitorScript == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 55,
+            "line": 87,
+            "start": 33
+          },
+          "replacement": "false",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6c20ae3839d325919f5c6b9e6d9984e5e0ab4be53d706abdbf0780ebd58dc2f2",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 88,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "d.MonitorScript == nil"
+      },
+      "reason": "unproductive: the condition of a panic on a nil monitor handler, a wiring defect caught at startup",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:75914de08dc27f7fd4ee0a7ce77277fbfb735ce77f4adc8f5781b3a3dc3080dc",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc9d642624ee4657611e38f9d9f1efe59f19209eb2f0eb7e1a18dee737d2e259",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "||",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 58,
+            "line": 87,
+            "start": 56
+          },
+          "replacement": "&&",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r75914de08dc27f7fd4ee0a7ce77277fbfb735ce77f4adc8f5781b3a3dc3080dc",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 88,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "&&",
+        "source": "||"
+      },
+      "reason": "unproductive: the condition of a panic on a nil monitor handler, a wiring defect caught at startup",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:ac3ebbb91476378f0b304ce57899d872350b108dabef618e8394b4636f18c1f7",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc9d642624ee4657611e38f9d9f1efe59f19209eb2f0eb7e1a18dee737d2e259",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "||",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 32,
+            "line": 87,
+            "start": 30
+          },
+          "replacement": "&&",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rac3ebbb91476378f0b304ce57899d872350b108dabef618e8394b4636f18c1f7",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 88,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "&&",
+        "source": "||"
+      },
+      "reason": "unproductive: the condition of a panic on a nil monitor handler, a wiring defect caught at startup",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:20Z",
+      "digest": "sha256:c63cdf9879913b89f54cc99508d75e6797dd51c7cf5cc9ccf02c8e1581dbab0a",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc9d642624ee4657611e38f9d9f1efe59f19209eb2f0eb7e1a18dee737d2e259",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "r.Use(authz.RequestCache)",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 27,
+            "line": 108,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc63cdf9879913b89f54cc99508d75e6797dd51c7cf5cc9ccf02c8e1581dbab0a",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 109,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "r.Use(authz.RequestCache)"
+      },
+      "reason": "unproductive: responses do not change, only the number of database reads per request; checking it needs a fake pgx.Rows in the stub",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:12d290e46a742452fb198ed6ff480d0a0ac9ec948f210a840507c5bf56ca634d",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc9d642624ee4657611e38f9d9f1efe59f19209eb2f0eb7e1a18dee737d2e259",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t// The descriptor validated the path (oauthmeta.Describe); a path it\n\t\t// accepted that does not parse is a wiring defect.\n\t\tpanic(\"mcpentry: unparsable OAuth document path \" + escaped + \": \" + err.Error())\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 215,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "routingForm",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r12d290e46a742452fb198ed6ff480d0a0ac9ec948f210a840507c5bf56ca634d",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 216,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t// The descriptor validated the path (oauthmeta.Describe); a path it\n\t\t// accepted that does not parse is a wiring defect.\n\t\tpanic(\"mcpentry: unparsable OAuth document path \" + escaped + \": \" + err.Error())\n\t}"
+      },
+      "reason": "unproductive: a path accepted by oauthmeta.Describe always parses; without the branch it still panics, only the message differs",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:18Z",
+      "digest": "sha256:99718b6be79c4cc23d057d17876c45f33a050911c01beaf8677150b1838832f8",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc9d642624ee4657611e38f9d9f1efe59f19209eb2f0eb7e1a18dee737d2e259",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn \"/\"\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 229,
+            "start": 22
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "routingPath",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r99718b6be79c4cc23d057d17876c45f33a050911c01beaf8677150b1838832f8",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 230,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn \"/\"\n\t}"
+      },
+      "reason": "equivalent: neither an empty path nor / is a route of the table; both answer 404",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:282f3677b723c8d981f2cbbf575d70cdfe64f9ae1ae5cdad2465758960587180",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "10",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 24,
+            "line": 20,
+            "start": 22
+          },
+          "replacement": "11",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r282f3677b723c8d981f2cbbf575d70cdfe64f9ae1ae5cdad2465758960587180",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 21,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "11",
+        "source": "10"
+      },
+      "reason": "unproductive: the exact value of an HTTP server timeout constant",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:beccd68d63a235d1a997e96f76927e27132ece5b925bb6165d3a21493f475904",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "*",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 26,
+            "line": 20,
+            "start": 25
+          },
+          "replacement": "/",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbeccd68d63a235d1a997e96f76927e27132ece5b925bb6165d3a21493f475904",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 21,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "/",
+        "source": "*"
+      },
+      "reason": "unproductive: the exact value of an HTTP server timeout constant",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:bf5eb81516dcd372e4c93d27cadc6e0eb584d9c9bd643ea3bf084cf424426839",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "10",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 24,
+            "line": 20,
+            "start": 22
+          },
+          "replacement": "9",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbf5eb81516dcd372e4c93d27cadc6e0eb584d9c9bd643ea3bf084cf424426839",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 21,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "9",
+        "source": "10"
+      },
+      "reason": "unproductive: the exact value of an HTTP server timeout constant",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:4d6ba7a17de8ff5053d8e8c60513cb9db8f99edb8ae6ac68c0770c1dcae210b8",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "*",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 26,
+            "line": 21,
+            "start": 25
+          },
+          "replacement": "/",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4d6ba7a17de8ff5053d8e8c60513cb9db8f99edb8ae6ac68c0770c1dcae210b8",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 22,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "/",
+        "source": "*"
+      },
+      "reason": "unproductive: the exact value of an HTTP server timeout constant",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:8046b696e8d4f86c0479aa4423343ac49a3736bb5ff9d13ee10b8269cbf77ab2",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "30",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 24,
+            "line": 21,
+            "start": 22
+          },
+          "replacement": "29",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8046b696e8d4f86c0479aa4423343ac49a3736bb5ff9d13ee10b8269cbf77ab2",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 22,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "29",
+        "source": "30"
+      },
+      "reason": "unproductive: the exact value of an HTTP server timeout constant",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:e833400eab7cc1472c64ed13ebc5a7f2ac7a1d008c0f7a605d455175e028dc82",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "30",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 24,
+            "line": 21,
+            "start": 22
+          },
+          "replacement": "31",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re833400eab7cc1472c64ed13ebc5a7f2ac7a1d008c0f7a605d455175e028dc82",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 22,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "31",
+        "source": "30"
+      },
+      "reason": "unproductive: the exact value of an HTTP server timeout constant",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:24332029fba6f82f6554adb673bfd78c24f06def3581f7bf9716c6ec2442ceeb",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "120",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 25,
+            "line": 22,
+            "start": 22
+          },
+          "replacement": "119",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r24332029fba6f82f6554adb673bfd78c24f06def3581f7bf9716c6ec2442ceeb",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 23,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "119",
+        "source": "120"
+      },
+      "reason": "unproductive: the exact value of an HTTP server timeout constant",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:2ec6bfb29d78a0be80670909fd999801a4dc7c49802dec763cee133f2aeb5e7d",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "120",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 25,
+            "line": 22,
+            "start": 22
+          },
+          "replacement": "121",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2ec6bfb29d78a0be80670909fd999801a4dc7c49802dec763cee133f2aeb5e7d",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 23,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "121",
+        "source": "120"
+      },
+      "reason": "unproductive: the exact value of an HTTP server timeout constant",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:8b05a3d4a2d5bdfb32ca26bfd90a54e732d91f31010a774a7cc5870ddbe3d1c6",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "*",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 27,
+            "line": 22,
+            "start": 26
+          },
+          "replacement": "/",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8b05a3d4a2d5bdfb32ca26bfd90a54e732d91f31010a774a7cc5870ddbe3d1c6",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 23,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "/",
+        "source": "*"
+      },
+      "reason": "unproductive: the exact value of an HTTP server timeout constant",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:445a3fbb84c0aa93494f1f708fc2105059154cbfd913f0ceb19783e9c08cab94",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 27,
+            "line": 30,
+            "start": 26
+          },
+          "replacement": "4",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r445a3fbb84c0aa93494f1f708fc2105059154cbfd913f0ceb19783e9c08cab94",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 31,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "4",
+        "source": "5"
+      },
+      "reason": "unproductive: the grace constant; its 5 s value is asserted by the cmd/api shutdown test, outside this package",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:21Z",
+      "digest": "sha256:be5d59daa036f1665d4797ffcb2800b796d532ab4944f8df3eedceebba62bff7",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 27,
+            "line": 30,
+            "start": 26
+          },
+          "replacement": "6",
+          "scope": null,
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbe5d59daa036f1665d4797ffcb2800b796d532ab4944f8df3eedceebba62bff7",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 31,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "6",
+        "source": "5"
+      },
+      "reason": "unproductive: the grace constant; its 5 s value is asserted by the cmd/api shutdown test, outside this package",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:19Z",
+      "digest": "sha256:ecc99eafb39e491b6b47cf24d35a72022b9e6501a06326c26cae3de01f252fd4",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tpanic(\"mcpentry.NewServer: handler is nil\")\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 66,
+            "start": 20
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "NewServer",
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "recc99eafb39e491b6b47cf24d35a72022b9e6501a06326c26cae3de01f252fd4",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 67,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tpanic(\"mcpentry.NewServer: handler is nil\")\n\t}"
+      },
+      "reason": "unproductive: panic on a nil constructor dependency, a wiring defect caught at startup",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:19Z",
+      "digest": "sha256:6f2a008009160d9106ba70991ac11ae32050b8f4a9070bd80f1a874f36db2081",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tpanic(\"mcpentry.NewServer: inflight is nil\")\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 69,
+            "start": 21
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "NewServer",
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6f2a008009160d9106ba70991ac11ae32050b8f4a9070bd80f1a874f36db2081",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 70,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tpanic(\"mcpentry.NewServer: inflight is nil\")\n\t}"
+      },
+      "reason": "unproductive: panic on a nil constructor dependency, a wiring defect caught at startup",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:16Z",
+      "digest": "sha256:a5df67348c69db4a4ea4edad064f87045cba4ef756a5dab9e3bf6e03736eb291",
+      "fingerprint": {
+        "file": "internal/mcpentry/server.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:14fbcb3f3671a8f82b73b906711ebafc7837bfbfacfc652e60dedd8041bdcffe",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "Stopped",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 16,
+            "line": 121,
+            "start": 9
+          },
+          "replacement": "*new(StopResult)",
+          "scope": "Stop",
+          "tree": "src/internal/mcpentry/server.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/server.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra5df67348c69db4a4ea4edad064f87045cba4ef756a5dab9e3bf6e03736eb291",
+      "readable": {
+        "file": "internal/mcpentry/server.go",
+        "line": 122,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(StopResult)",
+        "source": "Stopped"
+      },
+      "reason": "equivalent: the zero value of the result type is the constant the function returns",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:18Z",
+      "digest": "sha256:b4aee2f3a53326ecf11f5bf0ab3c0be24f0434a8008175729f3e5f7b5be97cc4",
+      "fingerprint": {
+        "file": "internal/mcpentry/strip.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b0eacf99d7058d9a0d5fcf842ab05f59abd2439ef477a401c3c364606304dbf8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "break",
+          "gaps": [],
+          "mutator": "INVERT_LOOP_CTRL",
+          "position": {
+            "end": 9,
+            "line": 68,
+            "start": 4
+          },
+          "replacement": "continue",
+          "scope": "withoutHeaders",
+          "tree": "src/internal/mcpentry/strip.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/strip.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb4aee2f3a53326ecf11f5bf0ab3c0be24f0434a8008175729f3e5f7b5be97cc4",
+      "readable": {
+        "file": "internal/mcpentry/strip.go",
+        "line": 69,
+        "mutator": "INVERT_LOOP_CTRL",
+        "replacement": "continue",
+        "source": "break"
+      },
+      "reason": "equivalent: the loop only sets a flag; break and continue end with the same flag",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-06T11:39:19Z",
+      "digest": "sha256:95bafa98854c71be6d2f0a19151225a27d8b3916f70b911b9043f3f06a020d66",
+      "fingerprint": {
+        "file": "internal/mcpentry/strip.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b0eacf99d7058d9a0d5fcf842ab05f59abd2439ef477a401c3c364606304dbf8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn r\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 71,
+            "start": 14
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "withoutHeaders",
+          "tree": "src/internal/mcpentry/strip.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/strip.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r95bafa98854c71be6d2f0a19151225a27d8b3916f70b911b9043f3f06a020d66",
+      "readable": {
+        "file": "internal/mcpentry/strip.go",
+        "line": 72,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn r\n\t}"
+      },
+      "reason": "equivalent: a copy of the request with the same headers reaches the handler; the caller's map is not changed",
+      "run": "api-mutation-20261206-100858-8263-p4"
+    }
+  ],
+  "format": 1
+}
