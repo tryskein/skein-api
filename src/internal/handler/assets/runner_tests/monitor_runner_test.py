@@ -591,13 +591,18 @@ class RawServer:
         self.sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.sock.bind(("127.0.0.1", 0))
         self.sock.listen(8)
-        threading.Thread(target=self._accept, daemon=True).start()
+        self.stopping = False
+        self.accepter = threading.Thread(target=self._accept, daemon=True)
+        self.accepter.start()
 
     def _accept(self):
         while True:
             try:
                 conn, _ = self.sock.accept()
             except OSError:
+                return
+            if self.stopping:
+                conn.close()
                 return
             threading.Thread(target=self._serve, args=(conn,), daemon=True).start()
 
@@ -619,8 +624,16 @@ class RawServer:
         return "http://127.0.0.1:%d/agent/v1/notifications/poll" % self.sock.getsockname()[1]
 
     def stop(self):
+        """Release held answers, wake the accepting thread with a connection
+        of its own, wait for it to end, then close the listening socket."""
         self.release.set()
+        self.stopping = True
+        with socket.create_connection(self.sock.getsockname(), timeout=10):
+            pass
+        self.accepter.join(10)
         self.sock.close()
+        if self.accepter.is_alive():
+            raise AssertionError("the accepting thread of RawServer did not stop")
 
 
 def answer_403(headers, body=b"", version=b"HTTP/1.1"):
