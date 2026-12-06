@@ -20,6 +20,7 @@ import contextlib
 import io
 import json
 import os
+import select
 import shutil
 import socket
 import sys
@@ -263,6 +264,57 @@ class Lines(object):
         self.lines.append(n)
 
 
+class BoundaryPipe(object):
+    """The os module of the runner, its reads of a pipe refused (nothing
+    there yet) until open; refused_with_data counts the refused reads while
+    the pipe already held bytes."""
+
+    def __init__(self):
+        self.open = False
+        self.refused_with_data = 0
+
+    def read(self, fd, n):
+        if not self.open:
+            if select.select([fd], [], [], 0)[0]:
+                self.refused_with_data += 1
+            raise BlockingIOError()
+        return os.read(fd, n)
+
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+
+class BoundaryClock(object):
+    """The time module of the runner: monotonic stands still while the
+    request waits for its executor; once the executor's pipe holds bytes,
+    the next wait opens the pipe and moves the clock past the deadline. The
+    wall clock is only the guard."""
+
+    def __init__(self, proc, pipe, limit):
+        self.proc = proc
+        self.pipe = pipe
+        self.limit = limit
+        self.now = 1000.0
+        self.passed = False
+        self.guard = time.monotonic() + HOLD_SEC
+
+    def monotonic(self):
+        return self.now
+
+    def sleep(self, seconds):
+        if time.monotonic() >= self.guard:
+            raise AssertionError("the executor wrote nothing within the guard timeout")
+        if not self.passed:
+            fd = self.proc().stdout.fileno()
+            if select.select([fd], [], [], 0.01)[0] and self.pipe.refused_with_data:
+                self.pipe.open = True
+                self.passed = True
+                self.now += self.limit + 1
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
 class DeadlineAndWorkTest(unittest.TestCase):
     """Matrix row 39: a 403 head the executor has written when the request
     reaches its limit is the 403, its body held by the server; one cycle of
@@ -271,23 +323,42 @@ class DeadlineAndWorkTest(unittest.TestCase):
     visibility_lost."""
 
     def test_a_head_with_a_held_body_at_the_limit_is_the_403(self):
-        limit = 2
+        # The request reads the executor's pipe only once its deadline has
+        # come: until the executor has written the 403 head, every read of
+        # the request finds nothing (BoundaryPipe) and its clock stands
+        # still (BoundaryClock); then the clock passes the deadline and the
+        # request takes what the pipe holds. The server holds the rest of
+        # the body until the test allows it, which it does only after the
+        # request answered.
+        allow = threading.Event()
+        closing = []
+        fixture_errors = []
 
         def respond(server, conn):
             conn.sendall(answer_403([b"Content-Length: 100"], SIGN))
-            server.release.wait(HOLD_SEC)
-        runner = harness.load_runner(limit_sec=limit)
+            if not allow.wait(HOLD_SEC):
+                fixture_errors.append("the guard timeout ran out holding the body")
+            elif not closing:
+                try:
+                    conn.sendall(b" " * (100 - len(SIGN)))
+                except OSError:
+                    pass
+        runner = harness.load_runner(limit_sec=15)
         server = RawServer(self, respond)
+        self.addCleanup(allow.set)
+        self.addCleanup(closing.append, True)
         executor = runner.Executor()
-        started = time.monotonic()
-        try:
-            result = runner.poll_once(executor, server.base(), TOKEN, None)
-        finally:
-            elapsed = time.monotonic() - started
-            held = not server.release.is_set()
-            executor.stop()
-        self.assertTrue(held)
-        self.assertLess(elapsed, limit + 10, "the request waited for the held body")
+        self.addCleanup(executor.stop)
+        pipe = BoundaryPipe()
+        clock = BoundaryClock(lambda: executor.proc, pipe, runner.REQUEST_LIMIT_SEC)
+        runner.os = pipe
+        runner.time = clock
+        result = runner.poll_once(executor, server.base(), TOKEN, None)
+        self.assertEqual(fixture_errors, [])
+        self.assertFalse(allow.is_set(), "the body was allowed before the request answered")
+        self.assertTrue(clock.passed, "the request answered before its deadline")
+        # The head was written before the deadline and read only after it.
+        self.assertEqual(pipe.refused_with_data, 1)
         self.assertEqual(result, (403, None, None, None))
 
     def one_cycle(self, data):
