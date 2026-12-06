@@ -4,8 +4,10 @@
 # with the cursor of its last fixed outcome, so events already waiting are
 # not queued again and the token stays renewed. A send is allowed only when
 # the last successful poll is at most two poll intervals old and no answer
-# since said stop. 401 (expired, revoked, monitor_stop) and 403 (visibility
-# lost) win over waiting events: events not yet handed to a channel get
+# since said stop; a failed poll, a 403 without the visibility-lost sign
+# included, renews nothing. A lost access as poll_once decides it - 401
+# (expired, revoked, monitor_stop), or 403 with the visibility-lost sign -
+# wins over waiting events: events not yet handed to a channel get
 # "access lost" (for the monitor) without the preview, in the journal or,
 # when the journal takes no write, in the deferred tail with the stop
 # summary; an attempt already begun keeps the outcome its driver fixed
@@ -45,7 +47,8 @@ FINALIZE_POINTS = {}
 TOKEN_DIR_FDS = set()
 # Stops after which the agent still has access: reported by the channel.
 RECEIPT_STOPS = ("root_closed", "stopped", "internal_error")
-# What the poll answers mean for a waiting delivery.
+# The status of the Stop of each access-lost reason (access_stop); which
+# answer lost the access is decided by poll_once, not by its status.
 _ACCESS_STOPS = {401: "token_expired", 403: "visibility_lost"}
 
 
@@ -72,7 +75,8 @@ class PollCancel(object):
         self.interval = POLL_INTERVAL_SEC if interval is None else interval
         self.cursor = None
         self.last_ok = clock.now()
-        # (reason, status) once a poll answered 401 or 403.
+        # (reason, status) once a poll lost the access (the decision of
+        # poll_once: a 401, or a 403 with the visibility-lost sign).
         self.stop = None
         # The earliest time of the next poll after a failed one.
         self.next_poll = None
@@ -86,15 +90,17 @@ class PollCancel(object):
         now = self.clock.now()
         if (self.stop is None and now - self.last_ok >= self.interval
                 and (self.next_poll is None or now >= self.next_poll)):
-            status, payload, retry_after, _ = poll_once(self.executor, self.base, self.token, self.cursor,
-                                                        self.exclude_session)
+            status, payload, retry_after, lost = poll_once(self.executor, self.base, self.token, self.cursor,
+                                                           self.exclude_session)
             if status == 200 and poll_page_ok(payload):
                 # The events of this answer are not queued: the page being
                 # delivered holds them, the cursor does not move.
                 self.note_ok()
-            elif status in _ACCESS_STOPS:
-                self.stop = (_ACCESS_STOPS[status], status)
+            elif lost is not None:
+                self.stop = (lost, status)
             else:
+                # A failed poll, a 403 without the sign included: last_ok
+                # stays, so a send is allowed only within its window.
                 wait = self.interval
                 if status == 429:
                     wait = max(wait, retry_after_seconds(retry_after, self.interval))
