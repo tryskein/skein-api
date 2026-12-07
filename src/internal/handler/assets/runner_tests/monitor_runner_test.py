@@ -1512,8 +1512,13 @@ class RequestLimitTest(unittest.TestCase):
         # request of the same executor; once the executor is stopped, the next
         # request answers from the new executor only.
         runner, clock, executor, procs = stepped_executor(self, 1, thread=False)
-        procs[0].publish(OK_200 + HEAD_403)
+        # The bytes after an answer, a 403 with its result included, reach
+        # the next request of the same executor.
+        procs[0].publish(HEAD_403 + result_403(SIGN.decode("latin-1")) + OK_200 + OK_200 + HEAD_403)
+        self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), SIGN_403)
         self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), {"status": 200, "body": "{}"})
+        self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), {"status": 200, "body": "{}"})
+        self.assertIs(executor.proc, procs[0])
         executor.stop()
         clock.steps = [lambda: procs[-1].publish(OK_200)]
         self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), {"status": 200, "body": "{}"})
