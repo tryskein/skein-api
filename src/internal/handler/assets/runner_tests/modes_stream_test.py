@@ -997,20 +997,37 @@ class KeptRestAnyMethodTest(unittest.TestCase):
     def test_lost_access_on_the_first_poll_closes_the_kept_rest(self):
         # Matrix row 26: 401 and Skein's 403 (with a member beside the sign
         # too) alike.
+        # The lines name the method of the saved preflight and the reason of
+        # the stop; with the journal down they go to the deferred tail of the
+        # sink's environment and reach the journal at the next start.
         for name, answer, status, reason in TERMINAL:
-            with self.subTest(answer=name):
-                box = Box(self)
-                self.keep_rest(box)
-                stop = self.run_journal(box, FakeExecutor([answer], strict=True))
-                self.assertEqual((stop.reason, stop.status, stop.delete_token), (reason, status, True))
-                self.assertEqual(self.journal_ids(box, RUNNER.OUTCOME_ACCESS_LOST), [5, 6])
-                self.assertFalse(any("bodyPreview" in l for l in box.journal_lines()
-                                     if l.get("event") == "delivery"))
-                written = []
-                RUNNER.finish(stop, ISSUE, box.token, write=written.append)
-                self.assertEqual([(l["event"], l["reason"], l["status"]) for l in written],
-                                 [("closed", reason, status)])
-                self.assertFalse(os.path.exists(box.token))
+            for journal_down in (False, True):
+                with self.subTest(answer=name, journal_down=journal_down):
+                    box = Box(self)
+                    self.keep_rest(box)
+                    RUNNER.save_preflight(box.token, {"version": RUNNER.PREFLIGHT_VERSION,
+                                                      "preflightId": PREFLIGHT_ID, "method": "exit-on-event"})
+                    if journal_down:
+                        outage = RUNNER.JournalUnavailable("write_failed", box.journal.path)
+                        with mock.patch.object(box.journal, "delivery", side_effect=outage):
+                            stop = self.run_journal(box, FakeExecutor([answer], strict=True))
+                        self.assertEqual(box.journal_lines(), [])
+                        RUNNER.ledger_tails_at_start(box.env)
+                    else:
+                        stop = self.run_journal(box, FakeExecutor([answer], strict=True))
+                    self.assertEqual((stop.reason, stop.status, stop.delete_token), (reason, status, True))
+                    lost = [l for l in box.journal_lines() if l.get("event") == "delivery"]
+                    self.assertEqual([(l["notificationId"], l["status"], l["method"], l["reason"]) for l in lost],
+                                     [(n, RUNNER.OUTCOME_ACCESS_LOST, "exit-on-event", reason) for n in (5, 6)])
+                    self.assertFalse(any("bodyPreview" in l for l in lost))
+                    summaries = [(l["reason"], l["events"]) for l in box.journal_lines()
+                                 if l.get("summary") == "stopped_journal_unavailable"]
+                    self.assertEqual(summaries, [(reason, 2)] if journal_down else [])
+                    written = []
+                    RUNNER.finish(stop, ISSUE, box.token, write=written.append)
+                    self.assertEqual([(l["event"], l["reason"], l["status"]) for l in written],
+                                     [("closed", reason, status)])
+                    self.assertFalse(os.path.exists(box.token))
 
 
 class BoundaryAfterThePaceTest(unittest.TestCase):
