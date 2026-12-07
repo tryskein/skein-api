@@ -331,6 +331,11 @@ type accessSink struct {
 	access  map[uuid.UUID][]signals.AccessChanged
 }
 
+// perUserSubjectPattern covers every per-user subject (signal, reminder,
+// access_changed: `skein.user.{uid}.<kind>`); the sink keeps the signals
+// and the access_changed events.
+const perUserSubjectPattern = "skein.user.*.*"
+
 func startSink(t *testing.T) *accessSink {
 	t.Helper()
 	opts := natstest.DefaultTestOptions
@@ -354,21 +359,32 @@ func startSink(t *testing.T) *accessSink {
 		id, _ := uuid.Parse(parts[2])
 		return id
 	}
-	if _, err := sub.Subscribe(signals.SignalSubjectPattern, func(m *nats.Msg) {
-		var body signals.Signal
-		_ = json.Unmarshal(m.Data, &body)
-		s.mu.Lock()
-		s.signals[uidOf(m.Subject)] = append(s.signals[uidOf(m.Subject)], body)
-		s.mu.Unlock()
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := sub.Subscribe(signals.AccessChangedSubjectPattern, func(m *nats.Msg) {
-		var body signals.AccessChanged
-		_ = json.Unmarshal(m.Data, &body)
-		s.mu.Lock()
-		s.access[uidOf(m.Subject)] = append(s.access[uidOf(m.Subject)], body)
-		s.mu.Unlock()
+	// ONE subscription for both subjects: nats.go runs each asynchronous
+	// subscription on its own goroutine, so with two of them nothing orders
+	// an access_changed against the sentinel signal settle waits for. One
+	// subscription receives the publisher's messages in publish order.
+	if _, err := sub.Subscribe(perUserSubjectPattern, func(m *nats.Msg) {
+		uid := uidOf(m.Subject)
+		switch m.Subject {
+		case signals.SignalSubject(uid):
+			var body signals.Signal
+			if err := json.Unmarshal(m.Data, &body); err != nil {
+				t.Errorf("decode %s: %v", m.Subject, err)
+				return
+			}
+			s.mu.Lock()
+			s.signals[uid] = append(s.signals[uid], body)
+			s.mu.Unlock()
+		case signals.AccessChangedSubject(uid):
+			var body signals.AccessChanged
+			if err := json.Unmarshal(m.Data, &body); err != nil {
+				t.Errorf("decode %s: %v", m.Subject, err)
+				return
+			}
+			s.mu.Lock()
+			s.access[uid] = append(s.access[uid], body)
+			s.mu.Unlock()
+		}
 	}); err != nil {
 		t.Fatal(err)
 	}
@@ -381,8 +397,9 @@ func startSink(t *testing.T) *accessSink {
 }
 
 // settle publishes a sentinel signal and waits for it: NATS Core keeps the
-// order of one publisher towards one subscriber, so everything published
-// before it has arrived.
+// order of one publisher towards one subscription, and the sink has one
+// subscription for signals and access_changed alike, so everything
+// published before the sentinel has arrived.
 func (s *accessSink) settle(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	sentinel := uuid.New()
