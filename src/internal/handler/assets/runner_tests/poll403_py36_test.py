@@ -201,6 +201,15 @@ class DecoderTest(unittest.TestCase):
         nested = 16000
         deep = b'{"error":"visibility_lost","x":' + b"[" * nested + b"]" * nested + b"}"
         self.assertLessEqual(len(deep), self.runner.ERROR_BODY_LIMIT)
+
+        def padded(size):
+            # The sign with a padding member: the whole body is size bytes.
+            head, tail = b'{"error":"visibility_lost","pad":"', b'"}'
+            return head + b"p" * (size - len(head) - len(tail)) + tail
+        at_limit = padded(self.runner.ERROR_BODY_LIMIT)
+        over_limit = padded(self.runner.ERROR_BODY_LIMIT + 1)
+        self.assertEqual((len(at_limit), len(over_limit)),
+                         (self.runner.ERROR_BODY_LIMIT, self.runner.ERROR_BODY_LIMIT + 1))
         not_the_sign = (
             ("a repeated error, the sign first", b'{"error":"visibility_lost","error":"rejected"}'),
             ("a repeated error, the sign last", b'{"error":"rejected","error":"visibility_lost"}'),
@@ -210,6 +219,7 @@ class DecoderTest(unittest.TestCase):
             ("deep nesting in another member", deep),
             ("an array of pairs", b'[["error","visibility_lost"]]'),
             ("an array holding the sign", b"[" + SIGN + b"]"),
+            ("the sign one byte over the body limit", over_limit),
         )
         for name, body in not_the_sign:
             with self.subTest(case=name):
@@ -220,6 +230,7 @@ class DecoderTest(unittest.TestCase):
             ("the sign with a long integer", b'{"error":"visibility_lost","n":' + b"9" * 4301 + b"}"),
             ("the sign with a float", b'{"error":"visibility_lost","f":1e400}'),
             ("the sign after another member", b'{"x":1,' + member + b"}"),
+            ("the sign at exactly the body limit", at_limit),
         )
         for name, body in the_sign:
             with self.subTest(case=name):
