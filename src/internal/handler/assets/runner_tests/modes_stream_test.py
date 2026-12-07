@@ -249,13 +249,15 @@ class Box(object):
         except FileNotFoundError:
             return []
 
-    def cycle(self, executor, output, method):
+    def cycle(self, executor, output, method, env=None):
         """One run of the loop until its stop; returns the stop, after
-        finish() printed its line through the output."""
+        finish() printed its line through the output. env goes to the loop
+        (its deferred tails)."""
         doc = {"method": method, "preflightId": PREFLIGHT_ID}
         with mock.patch.object(RUNNER.time, "sleep", lambda s: None):
             try:
-                RUNNER.run_stream_loop(executor, "http://poll.test", "skm_x", ISSUE, "", self.token, doc, output)
+                RUNNER.run_stream_loop(executor, "http://poll.test", "skm_x", ISSUE, "", self.token, doc, output,
+                                       env=env)
             except RUNNER.Stop as stop:
                 code = RUNNER.finish(stop, ISSUE, self.token, write=output.stop_line)
                 return stop, code
@@ -1042,6 +1044,33 @@ class BoundaryAfterThePaceTest(unittest.TestCase):
                 # monitor's token.
                 self.assertNotIn("since_id", executor.urls[1])
                 self.assertEqual(executor.tokens, ["skm_x", "skm_x"])
+
+    def test_a_refused_journal_at_the_boundary_defers_the_access_lost_lines(self):
+        # The same boundary with a journal that takes no access-lost line:
+        # the line goes to the deferred tail with its stop summary.
+        for name, answer, status, reason in TERMINAL:
+            with self.subTest(answer=name):
+                box = Box(self)
+                clock = FakeClock()
+                out = Out(clock)
+                executor = FakeExecutor([page([1, 2], 2), answer])
+                write_delivery = box.journal.delivery
+
+                def deliver(notification, outcome, *args, **kwargs):
+                    if outcome == RUNNER.OUTCOME_ACCESS_LOST:
+                        raise RUNNER.JournalUnavailable("write_failed", box.journal.path)
+                    return write_delivery(notification, outcome, *args, **kwargs)
+
+                with mock.patch.object(box.journal, "delivery", side_effect=deliver):
+                    stop, _ = box.cycle(executor, box.output(self.LIMITS, "stream", clock=clock, out=out), "stream",
+                                        env=box.env)
+                self.assertEqual((stop.reason, stop.status), (reason, status))
+                self.assertEqual(box.access_lost(), [])
+                RUNNER.ledger_tails_at_start(box.env)
+                self.assertEqual([(l["notificationId"], l["reason"]) for l in box.access_lost()], [(2, reason)])
+                summary, = [l for l in box.journal_lines() if l.get("summary") == "stopped_journal_unavailable"]
+                self.assertEqual((summary["reason"], summary["events"]), (reason, 1))
+                self.assertFalse(os.path.exists(box.token))
 
     def test_a_fresh_poll_after_the_pause_lets_the_batch_go(self):
         box = Box(self)
