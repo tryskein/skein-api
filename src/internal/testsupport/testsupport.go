@@ -106,9 +106,31 @@ ON CONFLICT (id) DO NOTHING`,
 	}
 	t.Cleanup(func() {
 		// The user's space participation goes with the row (000074).
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, id)
+		RemoveSeededUser(t, pool, id)
 	})
 	return id, uname
+}
+
+// RemoveSeededUser is the cleanup of a user a test seeded: it deletes the
+// user's notifications, then the user.
+//
+// The users row does not always go: events.actor_user_id is ON DELETE
+// RESTRICT, so a user who acted in the test (an issue created through the
+// store, a comment) is kept by their events, and the delete fails. Their
+// notifications would then stay too, and with them the rows still owed a
+// push: the push runner claims a bounded batch, oldest first, from the one
+// shared queue, so leftovers of other tests sit ahead of a later test's
+// own row (sk-651). The notifications are the test's own data and are
+// deleted first, whether or not the users row can follow; a failure to
+// delete them fails the test. The users row keeps the old best-effort
+// delete.
+func RemoveSeededUser(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `DELETE FROM notifications WHERE user_id = $1`, id); err != nil {
+		t.Errorf("cleanup: delete the notifications of seeded user %s: %v", id, err)
+	}
+	_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
 }
 
 // SeedSpace creates a regular space owned by owner, who is its participant
