@@ -58,17 +58,21 @@ package handler
 //
 // # WHERE each of the two parts is checked — sk-348
 //
-// The parts are laid out by what the test ACTUALLY controls, and are
-// checked in different places.
+// Both parts are checked on an ISOLATED SNAPSHOT of the test's own
+// fixture (see newFixtureShadow): only there does the test control every
+// row the planner's statistics come from.
 //
-// The WEAK PART ("the index fitted the query") — on the REAL table.
-// This is a property of the pair "query and index": the filter is by a
-// freshly created author, and how many foreign rows sit beside it does
-// not affect the index's applicability.
+// The WEAK PART ("the index fitted the query") was first checked on the
+// real table, on the reasoning that the filter is by a freshly created
+// author and foreign rows do not affect the index's applicability. They
+// do affect which index the planner CHOOSES: the choice is a cost
+// estimate from the statistics of issues, and on the shared database
+// those describe the neighbouring packages' rows too. sk-546: in a run of
+// ./internal/mcp/... ./internal/handler/... the cross-project filter
+// took another index, while the package alone stayed green.
 //
 // The STRONG PART ("the read is ordered, there is no sort above it") —
-// on an ISOLATED SNAPSHOT of its own fixture (see newFixtureShadow). On
-// the shared database it is unprovable, and that is MEASURED, not
+// on the shared database it is unprovable, and that is MEASURED, not
 // assumed.
 //
 // What exactly was measured (2026-09-03, this task, a separate Postgres,
@@ -339,16 +343,23 @@ func indexNamesIn(n planNode) []string {
 // query: the outer issues read goes by the index of migration 000046,
 // not by a scan.
 //
-// Asked of ALL intercepted queries and ON THE REAL TABLE. Applicability
-// of the index to the query is a property of the pair "query and index":
-// the filter is by a freshly created author, and foreign rows of
-// neighbouring packages do not affect it.
-func assertUsesUnreviewedIndex(t *testing.T, target planTarget, surface string,
+// Asked of ALL intercepted queries and, like the strong part, ONLY on the
+// isolated snapshot of the fixture (schema is its schema): which index
+// the planner takes for the outer read is chosen from the statistics of
+// issues, and on the shared database those are the neighbouring
+// packages' rows as much as this fixture's (sk-546).
+func assertUsesUnreviewedIndex(t *testing.T, target planTarget, schema, surface string,
 	st capturedStmt,
 ) {
 	t.Helper()
 	for _, site := range outerIssueSites(t, target, surface, st) {
 		n := site.node
+		// The same guard as in assertOrderedRead: a plan of the real table
+		// must not pass for the snapshot's.
+		if n.Schema != schema {
+			t.Fatalf("%s: plan built against schema %q, want isolated snapshot %q\nSQL: %s",
+				surface, n.Schema, schema, st.sql)
+		}
 		if n.NodeType == "Seq Scan" {
 			t.Errorf("%s: outer issues is read by a sequential scan. At this "+
 				"volume that means the index shape did not fit the query shape, and the "+
@@ -959,8 +970,8 @@ func TestUnreviewed_ReadsUseTheIndexes(t *testing.T) {
 					orderedSeen++
 				}
 				surface := fmt.Sprintf("%s, query %d", s.name, i+1)
-				// Weak part — of every query and on the REAL table.
-				assertUsesUnreviewedIndex(t, pool, surface, st)
+				// Weak part — of every query, on the snapshot (sk-546).
+				assertUsesUnreviewedIndex(t, shadow.conn, shadow.schema, surface, st)
 				if ordered {
 					// Strong part — only of ordered queries and only
 					// on the snapshot (why — in the file header).
