@@ -835,9 +835,9 @@ SELECT id, email, username, name, role, created_at, last_login_at, deactivated_a
 }
 
 // UpdateUser applies a partial patch to the user. Role transitions
-// admin → user run a SERIALIZABLE re-check of count(active admins) > 1
-// inside the transaction so a concurrent update cannot race us into a
-// zero-admin state. Password rotation re-hashes with cfg.BcryptCost.
+// admin → user lock the active admin rows and re-check count(active
+// admins) > 1 inside the transaction (lockActiveAdminsInTx) so a
+// concurrent update cannot race us into a zero-admin state. Password rotation re-hashes with cfg.BcryptCost.
 //
 // Returns ErrUserNotFound, ErrLastAdmin, ErrUsernameTaken, ErrInvalidRole,
 // or ErrInvalidPassword as appropriate.
@@ -868,7 +868,8 @@ func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, in UpdateUserInput
 	// sk-731): the last-admin recheck below runs inside the transaction,
 	// so a serialization abort is retried and the retry re-reads the admin
 	// count — the loser of a race either applies or meets the real
-	// ErrLastAdmin. Exhausted retries are spaces.ErrConcurrentChange.
+	// ErrLastAdmin. The admin row locks make the loser's retry start after
+	// the winner's commit. Exhausted retries are spaces.ErrConcurrentChange.
 	err := spaces.WithRetry(ctx, s.pool, func(tx pgx.Tx) error {
 		old, err := loadUserInTx(ctx, tx, id)
 		if err != nil {
@@ -918,6 +919,21 @@ func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, in UpdateUserInput
 				}
 			}
 		}
+		// Last-admin protection: demoting an active admin locks every
+		// active admin row first (lockActiveAdminsInTx), so a concurrent
+		// demotion or deactivation of an admin waits for this one to commit
+		// and its retry re-reads the count; the count itself comes from the
+		// same transaction that commits the demotion.
+		if in.Role != nil && *in.Role != "admin" && old.Role == "admin" && old.DeactivatedAt == nil {
+			adminCount, err := lockActiveAdminsInTx(ctx, tx)
+			if err != nil {
+				return err
+			}
+			if adminCount <= 1 {
+				return ErrLastAdmin
+			}
+		}
+
 		// E-14, row 45: the projects the user sees before a demotion — after
 		// it, those he saw only by the admin's reach are lost (INV-12).
 		var seenBefore []uuid.UUID
@@ -943,20 +959,6 @@ func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, in UpdateUserInput
 		// error handler below at that time. Today neither column is mutated
 		// here, so both codes are unreachable via this path and mapping them
 		// now would be dead code.
-
-		// Last-admin protection: if we're demoting an active admin, the
-		// re-check must run inside the SAME tx so a concurrent demote of
-		// the only other admin can't slip in between our outer check and
-		// our COMMIT.
-		if in.Role != nil && *in.Role != "admin" && old.Role == "admin" && old.DeactivatedAt == nil {
-			adminCount, err := countActiveAdminsInTx(ctx, tx)
-			if err != nil {
-				return err
-			}
-			if adminCount <= 1 {
-				return ErrLastAdmin
-			}
-		}
 
 		// Build SET clause from non-nil fields. We use COALESCE so the SQL
 		// stays a single statement; the WHERE id = $1 is fine because we
@@ -1070,9 +1072,10 @@ func (s *Store) DeactivateInTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, act
 		return false, 0, nil
 	}
 	// Last-admin protection — only relevant when we're disabling an
-	// active admin row.
+	// active admin row; serialised with every other admin demotion and
+	// deactivation by the admin row locks (lockActiveAdminsInTx).
 	if old.Role == "admin" {
-		adminCount, err := countActiveAdminsInTx(ctx, tx)
+		adminCount, err := lockActiveAdminsInTx(ctx, tx)
 		if err != nil {
 			return false, 0, err
 		}
@@ -1478,18 +1481,31 @@ SELECT id, email, username, name, role, created_at, last_login_at, deactivated_a
 	return dto, nil
 }
 
-// countActiveAdminsInTx is the in-transaction variant — required for the
-// last-admin race protection. Reading from the same tx that's about to
-// commit the demotion guarantees serializability against concurrent
-// demotions.
-func countActiveAdminsInTx(ctx context.Context, tx pgx.Tx) (int, error) {
-	var n int
-	err := tx.QueryRow(ctx, `
-SELECT count(*) FROM users WHERE role = 'admin' AND deactivated_at IS NULL`).Scan(&n)
+// lockActiveAdminsInTx locks the row of every active admin (FOR NO KEY
+// UPDATE, in id order) and returns how many there are — the last-admin
+// check of a demotion and of a deactivation (sk-1144).
+//
+// The lock serialises the operations that can remove an active admin.
+// Without it two of them, each removing a different admin, only conflict
+// as SERIALIZABLE write skew: the loser is aborted with 40001 while the
+// winner is still open, retries at once, reads the same uncommitted state
+// and can be aborted again until WithRetry gives up with
+// spaces.ErrConcurrentChange. With it the second operation waits on the
+// first one's row lock; once the first commits, the wait ends in 40001
+// (the row changed after its snapshot), and the retry starts after that
+// commit and reads the real count. The lock mode leaves inserts that
+// reference users (foreign keys take FOR KEY SHARE) unblocked.
+func lockActiveAdminsInTx(ctx context.Context, tx pgx.Tx) (int, error) {
+	rows, err := tx.Query(ctx, `
+SELECT id FROM users WHERE role = 'admin' AND deactivated_at IS NULL ORDER BY id FOR NO KEY UPDATE`)
 	if err != nil {
-		return 0, fmt.Errorf("counting active admins in tx: %w", err)
+		return 0, fmt.Errorf("locking active admins: %w", err)
 	}
-	return n, nil
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return 0, fmt.Errorf("locking active admins: %w", err)
+	}
+	return len(ids), nil
 }
 
 // signalAccessChanged — "Global role change, deactivation, reactivation"

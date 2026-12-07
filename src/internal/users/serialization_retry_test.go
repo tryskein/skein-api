@@ -11,13 +11,19 @@ package users
 // the real ErrLastAdmin in its own recheck.
 //
 // The race is made deterministic, not left to scheduling: a holder
-// transaction takes the events table in EXCLUSIVE mode, so both mutations
-// do their reads and their users UPDATE and then wait on their event
-// INSERT. Only when both wait is the holder released: each has read the
-// row the other wrote, and SERIALIZABLE aborts one of them (write skew).
-// The loser's next BEGIN waits for the peer mutation to commit. Without
-// that second barrier, it can exhaust all three attempts while the winning
-// commit is still pending, which is allowed by the bounded-retry contract.
+// transaction takes the events table in EXCLUSIVE mode, so the first
+// mutation does its reads and its users UPDATE and then waits on its event
+// INSERT; the second waits on the first one's admin row locks (sk-1144).
+// Only when both wait is the holder released: the first commits, and the
+// second's wait ends in a serialization failure, which is retried. The
+// loser's next BEGIN also waits for the peer mutation to commit, a second
+// barrier kept from before the admin row locks.
+//
+// sk-1144 — the loser of an admin race used to retry while the winner was
+// still open, read the same uncommitted state and be aborted again until
+// the retries ran out (spaces.ErrConcurrentChange).
+// TestUserMutations_RaceWithOpenAdminRemovalWaits keeps the winner open
+// on purpose: the loser has to wait for it, not burn its attempts.
 
 import (
 	"context"
@@ -81,6 +87,11 @@ func raceBehindEventsLock(t *testing.T, pool *pgxpool.Pool, a, b func(context.Co
 	cfg := pool.Config()
 	cfg.MaxConns = 2
 	cfg.ConnConfig.Tracer = tracer
+	// The barrier below counts the workers' lock waits by this name: one
+	// mutation waits on the holder, the other on the holder or, once it
+	// reaches the admin row locks, on the first mutation.
+	appName := "users-race-" + uuid.NewString()
+	cfg.ConnConfig.RuntimeParams["application_name"] = appName
 	workers, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		t.Fatalf("worker pool: %v", err)
@@ -104,7 +115,6 @@ func raceBehindEventsLock(t *testing.T, pool *pgxpool.Pool, a, b func(context.Co
 		_ = holder.Rollback(cleanupCtx)
 		wg.Wait()
 	}()
-	pid := holder.Conn().PgConn().PID()
 	if _, err := holder.Exec(ctx, `LOCK TABLE events IN EXCLUSIVE MODE`); err != nil {
 		t.Fatalf("holder lock: %v", err)
 	}
@@ -130,7 +140,7 @@ func raceBehindEventsLock(t *testing.T, pool *pgxpool.Pool, a, b func(context.Co
 	for {
 		var waiting int
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_stat_activity
- WHERE wait_event_type = 'Lock' AND $1::int = ANY(pg_blocking_pids(pid))`, pid).Scan(&waiting); err != nil {
+ WHERE wait_event_type = 'Lock' AND application_name = $1`, appName).Scan(&waiting); err != nil {
 			t.Fatalf("count waiters: %v", err)
 		}
 		if waiting >= 2 {
@@ -139,7 +149,7 @@ func raceBehindEventsLock(t *testing.T, pool *pgxpool.Pool, a, b func(context.Co
 		select {
 		case <-ticker.C:
 		case <-ctx.Done():
-			t.Fatalf("%d of the 2 mutations wait behind the events lock; want both", waiting)
+			t.Fatalf("%d of the 2 mutations wait on a lock; want both", waiting)
 		}
 	}
 	if err := holder.Rollback(ctx); err != nil {
@@ -219,6 +229,107 @@ func TestUserMutations_SerializationConflictIsRetriedNotLastAdmin(t *testing.T) 
 			}
 			if n, err := store.CountActiveAdmins(ctx); err != nil || n != 1 {
 				t.Fatalf("active admins after the race = %d (err %v), want 1", n, err)
+			}
+		})
+	}
+}
+
+// TestUserMutations_RaceWithOpenAdminRemovalWaits — sk-1144. Of the last
+// two active admins, one is being demoted by a SERIALIZABLE transaction
+// that has read the admin count and written its demotion but not yet
+// committed. Removing the other admin meanwhile — a demotion or a
+// deactivation — must wait for that transaction: once it commits, one
+// admin is left, so the answer is ErrLastAdmin and that admin stays.
+//
+// Before the admin row locks it did not wait: it read the same two admins,
+// wrote its own change and answered while the other was still open, and
+// SERIALIZABLE had to abort one of the two. The aborted one retried at
+// once against a peer that was still open, and two such removals racing
+// on a loaded CI runner spent all three attempts of one side
+// (spaces.ErrConcurrentChange in
+// TestUpdateUser_LastAdminConcurrentDemote_OneSucceedsOneGetsLastAdmin).
+func TestUserMutations_RaceWithOpenAdminRemovalWaits(t *testing.T) {
+	pool := newTestPool(t)
+	store := newTestStore(t, pool)
+	requireSerialPackages(t)
+	demote := "user"
+
+	cases := []struct {
+		name   string
+		mutate func(context.Context, Actor, uuid.UUID) error
+	}{
+		{"deactivate", func(ctx context.Context, actor Actor, target uuid.UUID) error {
+			return store.Deactivate(ctx, target, actor)
+		}},
+		{"demote", func(ctx context.Context, actor Actor, target uuid.UUID) error {
+			_, err := store.UpdateUser(ctx, target, UpdateUserInput{Role: &demote}, actor)
+			return err
+		}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			defer cancel()
+			if _, err := pool.Exec(ctx, `UPDATE users SET deactivated_at = now() WHERE role='admin' AND deactivated_at IS NULL`); err != nil {
+				t.Fatalf("squash existing admins: %v", err)
+			}
+			t.Cleanup(func() {
+				_, _ = pool.Exec(context.Background(), `UPDATE users SET deactivated_at = NULL WHERE role='admin'`)
+			})
+			first, firstName := seedUserDirect(t, pool, "admin")
+			second, _ := seedUserDirect(t, pool, "admin")
+
+			// The open demotion of first: the same reads and write as a
+			// demotion, held uncommitted.
+			holder, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+			if err != nil {
+				t.Fatalf("holder begin: %v", err)
+			}
+			defer func() { _ = holder.Rollback(context.Background()) }()
+			var admins int
+			if err := holder.QueryRow(ctx, `SELECT count(*) FROM users WHERE role = 'admin' AND deactivated_at IS NULL`).Scan(&admins); err != nil || admins != 2 {
+				t.Fatalf("holder admin count = %d (err %v), want 2", admins, err)
+			}
+			if _, err := holder.Exec(ctx, `UPDATE users SET role = 'user' WHERE id = $1`, first); err != nil {
+				t.Fatalf("holder demotion: %v", err)
+			}
+			holderPID := holder.Conn().PgConn().PID()
+
+			result := make(chan error, 1)
+			go func() { result <- tc.mutate(ctx, adminActor(first, firstName), second) }()
+
+			// The mutation must block on the holder; an answer before the
+			// holder commits is the defect (retries spent against it).
+			ticker := time.NewTicker(20 * time.Millisecond)
+			defer ticker.Stop()
+			for blocked := false; !blocked; {
+				select {
+				case err := <-result:
+					t.Fatalf("%s answered %v while the concurrent demotion was still open; want it to wait for that commit", tc.name, err)
+				case <-ticker.C:
+				case <-ctx.Done():
+					t.Fatalf("%s neither answered nor waited on the open demotion", tc.name)
+				}
+				if err := pool.QueryRow(ctx, `SELECT count(*) > 0 FROM pg_stat_activity
+ WHERE wait_event_type = 'Lock' AND $1::int = ANY(pg_blocking_pids(pid))`, holderPID).Scan(&blocked); err != nil {
+					t.Fatalf("look for the waiter: %v", err)
+				}
+			}
+			if err := holder.Commit(ctx); err != nil {
+				t.Fatalf("holder commit: %v", err)
+			}
+
+			select {
+			case err := <-result:
+				if !errors.Is(err, ErrLastAdmin) {
+					t.Fatalf("%s of the last admin after the concurrent demotion committed: got %v, want ErrLastAdmin", tc.name, err)
+				}
+			case <-ctx.Done():
+				t.Fatalf("%s did not finish after the concurrent demotion committed", tc.name)
+			}
+			var stillAdmin bool
+			if err := pool.QueryRow(ctx, `SELECT role = 'admin' AND deactivated_at IS NULL FROM users WHERE id = $1`, second).Scan(&stillAdmin); err != nil || !stillAdmin {
+				t.Fatalf("the last admin is active admin = %v (err %v), want true", stillAdmin, err)
 			}
 		})
 	}
