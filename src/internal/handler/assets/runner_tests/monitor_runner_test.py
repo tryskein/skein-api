@@ -1305,6 +1305,23 @@ class RequestReaderThreadTest(unittest.TestCase):
                 process.stdin.close.assert_called_once_with()
                 process.stdout.close.assert_called_once_with()
 
+    def test_the_pipe_distinguishes_eof_and_garbled_answers(self):
+        # The pipe path (POSIX) answers the end of the executor and a line
+        # that is not an answer as the reader thread does, and stops the
+        # executor.
+        for stdout, failure in ((None, "executor_died"), (b"[]\n", "executor_garbled"),
+                                (b"\xff\n", "executor_garbled")):
+            with self.subTest(failure=failure, stdout=stdout):
+                runner, clock, executor, procs = stepped_executor(self, 1, thread=False)
+                if stdout is None:
+                    procs[0].end()
+                else:
+                    procs[0].publish(stdout)
+                self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"),
+                                 {"status": 0, "error": failure})
+                self.assertIsNone(executor.proc)
+                self.assertTrue(procs[0].killed)
+
     def test_the_reader_thread_only_waits_for_the_remaining_budget(self):
         runner = load_runner()
         runner.time = FakeTime()
