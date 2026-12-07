@@ -68,7 +68,7 @@ def skein_403(retry_after=None):
     the status with the visibility-lost body."""
     return {"status": 403, "retryAfter": retry_after, "body": SKEIN_403_BODY}
 
-# Whether the tests run under mutmut. `mutmut run` (3.8.1) puts the variable
+# Whether the tests run under mutmut. `mutmut run` (3.10.0) puts the variable
 # MUTANT_UNDER_TEST into its own environment before it collects any test
 # (`_run` calls `set_mutant_under_test("mutant_generation")` first, and
 # `set_mutant_under_test` of mutation/trampoline.py writes the name to
