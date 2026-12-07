@@ -236,9 +236,10 @@ rows present, `auth.Bootstrap` creates nothing regardless of what is set here
 |---|---|
 | set, `SKEIN_INITIAL_ADMIN_EMAIL` unset | startup aborts in `config.Load()`: `SKEIN_INITIAL_API_KEY requires SKEIN_INITIAL_ADMIN_EMAIL: …` |
 | set, not of the format above | startup aborts in `config.Load()`: `SKEIN_INITIAL_API_KEY: invalid api key format: …`, without the value |
+| set with `SKEIN_INITIAL_ADMIN_EMAIL`, `SKEIN_INITIAL_ADMIN_PASSWORD` unset | startup aborts in `auth.Bootstrap`: `SKEIN_INITIAL_ADMIN_PASSWORD is required when SKEIN_INITIAL_ADMIN_EMAIL is set` |
 | set, `SKEIN_INSTANCE_ADMIN_ENABLED=false` | startup aborts in `config.Load()`: contradictory settings (see the contradictions table under installation settings) |
 | set with the admin variables, empty `users` table | the admin and the key are created together, or neither is |
-| set with the admin variables, users present | nothing is created; a warning is logged; startup goes on |
+| set with the admin variables, users present (also on a replica that lost the race for an empty table) | nothing is created; a warning is logged; startup goes on |
 
 ## Search and embeddings
 

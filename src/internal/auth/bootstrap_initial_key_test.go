@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/crypto/bcrypt"
 
 	"skein-api/internal/apikeys"
@@ -254,45 +255,57 @@ func TestBootstrap_InitialAPIKeyIgnoredWhenUsersExist(t *testing.T) {
 	}
 }
 
-// TestBootstrap_AdministratorAndKeyCommitTogether — the administrator and the
-// key are written in one transaction: when the key cannot be written, no
-// administrator (and no personal space) is left behind, so the next start
-// finds an empty database and creates both.
+// TestBootstrap_AdministratorAndKeyCommitTogether — a failed write of the
+// key rolls the administrator back and stops startup, whatever the database
+// error is. A unique violation is no exception: with no user committed by a
+// competing replica it is not a lost race, so Bootstrap must not report
+// success. Once the key can be written, the next start creates both.
 func TestBootstrap_AdministratorAndKeyCommitTogether(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-	defer cancel()
-	pool, _ := newEmptyBootstrapDatabase(t, ctx)
-	// The database refuses every key insert — a failure of the key's write
-	// after the administrator's rows are in the transaction.
-	if _, err := pool.Exec(ctx, `
+	for _, tc := range []struct {
+		name, raise, sqlState string
+	}{
+		{"generic error", `RAISE EXCEPTION 'api key insert refused by the test'`, "P0001"},
+		{"unique violation", `RAISE unique_violation USING MESSAGE = 'api key insert collides in the test'`, "23505"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+			defer cancel()
+			pool, _ := newEmptyBootstrapDatabase(t, ctx)
+			// The database refuses every key insert — a failure of the key's
+			// write after the administrator's rows are in the transaction.
+			if _, err := pool.Exec(ctx, `
 CREATE FUNCTION refuse_api_key() RETURNS trigger LANGUAGE plpgsql AS
-$$ BEGIN RAISE EXCEPTION 'api key insert refused by the test'; END $$;
+$$ BEGIN `+tc.raise+`; END $$;
 CREATE TRIGGER refuse_api_key BEFORE INSERT ON api_keys FOR EACH ROW EXECUTE FUNCTION refuse_api_key();`); err != nil {
-		t.Fatal(err)
-	}
-	cfg := initialKeyBootstrap()
-	if err := Bootstrap(ctx, pool, cfg); err == nil {
-		t.Fatal("Bootstrap succeeded while the key could not be written")
-	}
-	count := func(table string) int {
-		t.Helper()
-		var n int
-		if err := pool.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil {
-			t.Fatal(err)
-		}
-		return n
-	}
-	if users, spaces := count("users"), count("spaces WHERE kind = 'personal'"); users != 0 || spaces != 0 {
-		t.Fatalf("after the failed key write: users=%d spaces=%d, want 0/0", users, spaces)
-	}
+				t.Fatal(err)
+			}
+			cfg := initialKeyBootstrap()
+			err := Bootstrap(ctx, pool, cfg)
+			var pgErr *pgconn.PgError
+			if !errors.As(err, &pgErr) || pgErr.Code != tc.sqlState {
+				t.Fatalf("Bootstrap with the key write refused = %v, want the database error %s", err, tc.sqlState)
+			}
+			count := func(table string) int {
+				t.Helper()
+				var n int
+				if err := pool.QueryRow(ctx, `SELECT count(*) FROM `+table).Scan(&n); err != nil {
+					t.Fatal(err)
+				}
+				return n
+			}
+			if users, spaces := count("users"), count("spaces WHERE kind = 'personal'"); users != 0 || spaces != 0 {
+				t.Fatalf("after the failed key write: users=%d spaces=%d, want 0/0", users, spaces)
+			}
 
-	if _, err := pool.Exec(ctx, `DROP TRIGGER refuse_api_key ON api_keys`); err != nil {
-		t.Fatal(err)
-	}
-	if err := Bootstrap(ctx, pool, cfg); err != nil {
-		t.Fatalf("next start: %v", err)
-	}
-	if users, keys := count("users"), count("api_keys"); users != 1 || keys != 1 {
-		t.Errorf("next start: users=%d keys=%d, want 1/1", users, keys)
+			if _, err := pool.Exec(ctx, `DROP TRIGGER refuse_api_key ON api_keys`); err != nil {
+				t.Fatal(err)
+			}
+			if err := Bootstrap(ctx, pool, cfg); err != nil {
+				t.Fatalf("next start: %v", err)
+			}
+			if users, keys := count("users"), count("api_keys"); users != 1 || keys != 1 {
+				t.Errorf("next start: users=%d keys=%d, want 1/1", users, keys)
+			}
+		})
 	}
 }

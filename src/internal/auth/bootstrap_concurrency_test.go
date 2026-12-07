@@ -92,11 +92,13 @@ func newEmptyBootstrapDatabase(t *testing.T, ctx context.Context) (*pgxpool.Pool
 // TestBootstrap_ConcurrentReplicasCreateOneCompleteAdministrator — two
 // replicas start on one empty database at the same instant: exactly one
 // administrator appears, complete, and with SKEIN_INITIAL_API_KEY exactly one
-// key (a losing replica creates none).
+// key. The losing replica creates none and, having found the users table
+// populated, logs that the variable was ignored.
 func TestBootstrap_ConcurrentReplicasCreateOneCompleteAdministrator(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
 	pool, cfg := newEmptyBootstrapDatabase(t, ctx)
+	logs := captureLog(t)
 
 	ready := make(chan struct{}, 2)
 	release := make(chan struct{})
@@ -157,6 +159,13 @@ func TestBootstrap_ConcurrentReplicasCreateOneCompleteAdministrator(t *testing.T
 	}
 	if err := Verify(hash, bootstrap.AdminPassword); err != nil {
 		t.Fatalf("administrator cannot authenticate: %v", err)
+	}
+	output := logs.String()
+	if n := strings.Count(output, "SKEIN_INITIAL_API_KEY is ignored"); n != 1 {
+		t.Errorf("warnings that the initial key was ignored: %d, want 1 (the losing replica); log:\n%s", n, output)
+	}
+	if strings.Contains(output, initialKeyBody) {
+		t.Errorf("the log carries the key:\n%s", output)
 	}
 	if err := Bootstrap(ctx, pool, bootstrap); err != nil {
 		t.Fatalf("subsequent startup is not idempotent: %v", err)
