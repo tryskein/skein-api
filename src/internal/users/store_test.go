@@ -552,8 +552,9 @@ SELECT type, field FROM events
 // transaction is retried (spaces.WithRetry): the retry re-reads the admin
 // count and its recheck returns ErrLastAdmin — the abort itself is never
 // taken for the last admin (serialization_retry_test.go). Since sk-1144
-// the demotion locks the active admin rows, so the second one waits for
-// the first to commit and its retry reads the committed count.
+// the demotions take the admin removal lock (lockAdminRemovals), so the
+// second one waits for the first to commit and its retry reads the
+// committed count.
 //
 // The race is best-effort — depending on scheduling either txn may finish
 // first or the in-tx recheck may catch the second one before COMMIT (also

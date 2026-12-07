@@ -13,11 +13,12 @@ package users
 // The race is made deterministic, not left to scheduling: a holder
 // transaction takes the events table in EXCLUSIVE mode, so the first
 // mutation does its reads and its users UPDATE and then waits on its event
-// INSERT; the second waits on the first one's admin row locks (sk-1144).
-// Only when both wait is the holder released: the first commits, and the
-// second's wait ends in a serialization failure, which is retried. The
-// loser's next BEGIN also waits for the peer mutation to commit, a second
-// barrier kept from before the admin row locks.
+// INSERT; the second waits for the first on the admin removal lock
+// (lockAdminRemovals, sk-1144). Only when both wait is the holder
+// released: the first commits, and the second, whose snapshot predates
+// that commit, fails once with a serialization failure, which is retried.
+// The loser's next BEGIN also waits for the peer mutation to commit, a
+// second barrier kept from before the admin removal lock.
 //
 // sk-1144 — the loser of an admin race used to retry while the winner was
 // still open, read the same uncommitted state and be aborted again until
@@ -46,6 +47,11 @@ type userMutationRaceParticipant struct {
 	begins        atomic.Int32
 	committed     chan struct{}
 	peerCommitted <-chan struct{}
+	// atCommit is closed when the participant's first COMMIT starts, which
+	// then waits for holdCommit; both nil when the commit is not held.
+	atCommit    chan struct{}
+	holdCommit  <-chan struct{}
+	reachedOnce sync.Once
 }
 
 type userMutationRaceTracer struct {
@@ -54,7 +60,17 @@ type userMutationRaceTracer struct {
 
 func (tr *userMutationRaceTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	p, _ := ctx.Value(userMutationRaceKey{}).(*userMutationRaceParticipant)
-	if p != nil && strings.HasPrefix(data.SQL, "begin") && p.begins.Add(1) > 1 {
+	if p != nil && p.holdCommit != nil && strings.HasPrefix(data.SQL, "commit") {
+		held := false
+		p.reachedOnce.Do(func() { held = true; close(p.atCommit) })
+		if held {
+			select {
+			case <-p.holdCommit:
+			case <-ctx.Done():
+			}
+		}
+	}
+	if p != nil && p.peerCommitted != nil && strings.HasPrefix(data.SQL, "begin") && p.begins.Add(1) > 1 {
 		// This runs before the new transaction's first statement and after
 		// the failed attempt has rolled back, so it holds no loser locks
 		// and cannot capture a snapshot that predates the peer's commit.
@@ -88,8 +104,8 @@ func raceBehindEventsLock(t *testing.T, pool *pgxpool.Pool, a, b func(context.Co
 	cfg.MaxConns = 2
 	cfg.ConnConfig.Tracer = tracer
 	// The barrier below counts the workers' lock waits by this name: one
-	// mutation waits on the holder, the other on the holder or, once it
-	// reaches the admin row locks, on the first mutation.
+	// mutation waits on the holder, the other on the first mutation's
+	// admin removal lock.
 	appName := "users-race-" + uuid.NewString()
 	cfg.ConnConfig.RuntimeParams["application_name"] = appName
 	workers, err := pgxpool.NewWithConfig(ctx, cfg)
@@ -179,13 +195,7 @@ func threeActiveAdmins(t *testing.T, pool *pgxpool.Pool) [3]struct {
 	name string
 } {
 	t.Helper()
-	ctx := context.Background()
-	if _, err := pool.Exec(ctx, `UPDATE users SET deactivated_at = now() WHERE role='admin' AND deactivated_at IS NULL`); err != nil {
-		t.Fatalf("squash existing admins: %v", err)
-	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `UPDATE users SET deactivated_at = NULL WHERE role='admin'`)
-	})
+	onlySeededAdminsActive(t, pool)
 	var out [3]struct {
 		id   uuid.UUID
 		name string
@@ -234,34 +244,32 @@ func TestUserMutations_SerializationConflictIsRetriedNotLastAdmin(t *testing.T) 
 	}
 }
 
-// TestUserMutations_RaceWithOpenAdminRemovalWaits — sk-1144. Of the last
-// two active admins, one is being demoted by a SERIALIZABLE transaction
-// that has read the admin count and written its demotion but not yet
-// committed. Removing the other admin meanwhile — a demotion or a
-// deactivation — must wait for that transaction: once it commits, one
-// admin is left, so the answer is ErrLastAdmin and that admin stays.
+// TestUserMutations_RaceWithOpenAdminRemovalWaits — sk-1144. The last two
+// active admins are removed at once: the first by a demotion that has done
+// all its work and is held just before its COMMIT, the second — a demotion
+// or a deactivation — started meanwhile. The second must wait for the
+// first: once it commits, one admin is left, so the second is refused with
+// ErrLastAdmin and that admin stays active.
 //
-// Before the admin row locks it did not wait: it read the same two admins,
-// wrote its own change and answered while the other was still open, and
-// SERIALIZABLE had to abort one of the two. The aborted one retried at
-// once against a peer that was still open, and two such removals racing
-// on a loaded CI runner spent all three attempts of one side
-// (spaces.ErrConcurrentChange in
+// Before lockAdminRemovals the second did not wait: it read the same two
+// admins and answered while the first was still open, and SERIALIZABLE had
+// to abort one of the two. The aborted one retried at once against a peer
+// that was still open, and two such removals racing on a loaded CI runner
+// spent all three attempts of one side (spaces.ErrConcurrentChange in
 // TestUpdateUser_LastAdminConcurrentDemote_OneSucceedsOneGetsLastAdmin).
 func TestUserMutations_RaceWithOpenAdminRemovalWaits(t *testing.T) {
 	pool := newTestPool(t)
-	store := newTestStore(t, pool)
 	requireSerialPackages(t)
 	demote := "user"
 
 	cases := []struct {
 		name   string
-		mutate func(context.Context, Actor, uuid.UUID) error
+		mutate func(context.Context, *Store, Actor, uuid.UUID) error
 	}{
-		{"deactivate", func(ctx context.Context, actor Actor, target uuid.UUID) error {
+		{"deactivate", func(ctx context.Context, store *Store, actor Actor, target uuid.UUID) error {
 			return store.Deactivate(ctx, target, actor)
 		}},
-		{"demote", func(ctx context.Context, actor Actor, target uuid.UUID) error {
+		{"demote", func(ctx context.Context, store *Store, actor Actor, target uuid.UUID) error {
 			_, err := store.UpdateUser(ctx, target, UpdateUserInput{Role: &demote}, actor)
 			return err
 		}},
@@ -270,57 +278,86 @@ func TestUserMutations_RaceWithOpenAdminRemovalWaits(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
-			if _, err := pool.Exec(ctx, `UPDATE users SET deactivated_at = now() WHERE role='admin' AND deactivated_at IS NULL`); err != nil {
-				t.Fatalf("squash existing admins: %v", err)
-			}
-			t.Cleanup(func() {
-				_, _ = pool.Exec(context.Background(), `UPDATE users SET deactivated_at = NULL WHERE role='admin'`)
-			})
+			onlySeededAdminsActive(t, pool)
 			first, firstName := seedUserDirect(t, pool, "admin")
-			second, _ := seedUserDirect(t, pool, "admin")
+			second, secondName := seedUserDirect(t, pool, "admin")
 
-			// The open demotion of first: the same reads and write as a
-			// demotion, held uncommitted.
-			holder, err := pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.Serializable})
+			cfg := pool.Config()
+			cfg.MaxConns = 2
+			cfg.ConnConfig.Tracer = &userMutationRaceTracer{}
+			appName := "users-race-" + uuid.NewString()
+			cfg.ConnConfig.RuntimeParams["application_name"] = appName
+			workers, err := pgxpool.NewWithConfig(ctx, cfg)
 			if err != nil {
-				t.Fatalf("holder begin: %v", err)
+				t.Fatalf("worker pool: %v", err)
 			}
-			defer func() { _ = holder.Rollback(context.Background()) }()
-			var admins int
-			if err := holder.QueryRow(ctx, `SELECT count(*) FROM users WHERE role = 'admin' AND deactivated_at IS NULL`).Scan(&admins); err != nil || admins != 2 {
-				t.Fatalf("holder admin count = %d (err %v), want 2", admins, err)
-			}
-			if _, err := holder.Exec(ctx, `UPDATE users SET role = 'user' WHERE id = $1`, first); err != nil {
-				t.Fatalf("holder demotion: %v", err)
-			}
-			holderPID := holder.Conn().PgConn().PID()
+			defer workers.Close()
+			store := newTestStore(t, workers)
 
-			result := make(chan error, 1)
-			go func() { result <- tc.mutate(ctx, adminActor(first, firstName), second) }()
+			release := make(chan struct{})
+			releaseOnce := sync.OnceFunc(func() { close(release) })
+			holder := &userMutationRaceParticipant{atCommit: make(chan struct{}), holdCommit: release}
+			var wg sync.WaitGroup
+			// Released and joined before the subtest's cleanups restore the
+			// admins, on every path.
+			defer func() {
+				releaseOnce()
+				cancel()
+				wg.Wait()
+			}()
 
-			// The mutation must block on the holder; an answer before the
-			// holder commits is the defect (retries spent against it).
+			firstErr, secondErr := make(chan error, 1), make(chan error, 1)
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				_, err := store.UpdateUser(context.WithValue(ctx, userMutationRaceKey{}, holder), first,
+					UpdateUserInput{Role: &demote}, adminActor(second, secondName))
+				firstErr <- err
+			}()
+			select {
+			case <-holder.atCommit:
+			case err := <-firstErr:
+				t.Fatalf("the first demotion ended before its commit: %v", err)
+			case <-ctx.Done():
+				t.Fatal("the first demotion did not reach its commit")
+			}
+
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				secondErr <- tc.mutate(ctx, store, adminActor(first, firstName), second)
+			}()
+
+			// The second must not answer while the first is uncommitted. It
+			// is let through once it waits on a lock: the first holds no
+			// other wait, so that wait is for the first one's end.
 			ticker := time.NewTicker(20 * time.Millisecond)
 			defer ticker.Stop()
-			for blocked := false; !blocked; {
+			for waiting := false; !waiting; {
 				select {
-				case err := <-result:
-					t.Fatalf("%s answered %v while the concurrent demotion was still open; want it to wait for that commit", tc.name, err)
+				case err := <-secondErr:
+					t.Fatalf("%s answered %v while the concurrent demotion was still uncommitted; want it to wait for that commit", tc.name, err)
 				case <-ticker.C:
 				case <-ctx.Done():
-					t.Fatalf("%s neither answered nor waited on the open demotion", tc.name)
+					t.Fatalf("%s neither answered nor waited for the uncommitted demotion", tc.name)
 				}
 				if err := pool.QueryRow(ctx, `SELECT count(*) > 0 FROM pg_stat_activity
- WHERE wait_event_type = 'Lock' AND $1::int = ANY(pg_blocking_pids(pid))`, holderPID).Scan(&blocked); err != nil {
+ WHERE wait_event_type = 'Lock' AND application_name = $1`, appName).Scan(&waiting); err != nil {
 					t.Fatalf("look for the waiter: %v", err)
 				}
 			}
-			if err := holder.Commit(ctx); err != nil {
-				t.Fatalf("holder commit: %v", err)
-			}
+			releaseOnce()
 
 			select {
-			case err := <-result:
+			case err := <-firstErr:
+				if err != nil {
+					t.Fatalf("the first demotion: got %v, want it applied", err)
+				}
+			case <-ctx.Done():
+				t.Fatal("the first demotion did not finish after its commit was released")
+			}
+			select {
+			case err := <-secondErr:
 				if !errors.Is(err, ErrLastAdmin) {
 					t.Fatalf("%s of the last admin after the concurrent demotion committed: got %v, want ErrLastAdmin", tc.name, err)
 				}
@@ -329,8 +366,29 @@ func TestUserMutations_RaceWithOpenAdminRemovalWaits(t *testing.T) {
 			}
 			var stillAdmin bool
 			if err := pool.QueryRow(ctx, `SELECT role = 'admin' AND deactivated_at IS NULL FROM users WHERE id = $1`, second).Scan(&stillAdmin); err != nil || !stillAdmin {
-				t.Fatalf("the last admin is active admin = %v (err %v), want true", stillAdmin, err)
+				t.Fatalf("the last admin is an active admin = %v (err %v), want true", stillAdmin, err)
 			}
 		})
 	}
+}
+
+// onlySeededAdminsActive deactivates every active admin, so that only the
+// admins the test seeds afterwards are active, and on cleanup reactivates
+// exactly the rows it deactivated.
+func onlySeededAdminsActive(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	rows, err := pool.Query(context.Background(), `
+UPDATE users SET deactivated_at = now() WHERE role = 'admin' AND deactivated_at IS NULL RETURNING id`)
+	if err != nil {
+		t.Fatalf("squash existing admins: %v", err)
+	}
+	squashed, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		t.Fatalf("squash existing admins: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), `UPDATE users SET deactivated_at = NULL WHERE id = ANY($1)`, squashed); err != nil {
+			t.Errorf("restore the squashed admins: %v", err)
+		}
+	})
 }
