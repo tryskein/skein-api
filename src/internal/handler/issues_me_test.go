@@ -57,9 +57,7 @@ VALUES ($1, $2, $3, $4, $5, 'fake-bcrypt-hash-for-test', now(), '{}'::jsonb)`,
 		id, uname+"@test.local", uname, uname, role); err != nil {
 		t.Fatalf("seed user: %v", err)
 	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, id)
-	})
+	t.Cleanup(func() { testsupport.RemoveSeededUser(t, pool, id) })
 	return id, uname
 }
 

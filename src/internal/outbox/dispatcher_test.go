@@ -36,7 +36,54 @@ import (
 // (publishedAt) and CountUnpublishedEventsForProject(pid) — so a
 // concurrent package's events cannot perturb the assertion.
 
-func newTestPool(t *testing.T) *pgxpool.Pool { return testsupport.NewTestPool(t) }
+// newTestPool opens the shared test database and hands it over with an idle
+// push queue: drainDuePush has run, so no row is due before the test seeds
+// its own.
+func newTestPool(t *testing.T) *pgxpool.Pool {
+	pool := testsupport.NewTestPool(t)
+	drainDuePush(t, pool)
+	return pool
+}
+
+// pushDrainMaxTicks bounds drainDuePush: a backlog the runner cannot get
+// through in this many batches is a defect to look at, not to wait out.
+const pushDrainMaxTicks = 200
+
+// drainDuePush ticks a push runner over the shared queue until a tick claims
+// nothing, so the test that follows starts with no push row due.
+//
+// Why (sk-651): the runner claims a bounded batch, oldest-due first, from the
+// ONE notifications queue of the database. The push tests seed a row and
+// assert on what one Tick did with it. A due row left by an earlier test or
+// package sits ahead of that row; past a batch of them the Tick never reaches
+// it. A test that expects a send then fails on "sent 0", and a test that
+// expects NO send (a held row, a row not yet due, a lost lease) passes
+// without the runner ever having looked at its row. Draining first makes the
+// test's own rows the whole of what is due, so a single Tick answers for
+// them. Rows the drain does not claim are the ones the runner must leave
+// alone anyway: leased under a live lease, or scheduled for later. Such a
+// row that falls due afterwards is ordered by the time it fell due (an
+// expired lease is put back with now() when the test's own Tick reclaims
+// it), so it lands behind the test's rows unless it falls due in the few
+// milliseconds between the drain and the test's insert; a batch is missed
+// only if a whole batch of them does.
+func drainDuePush(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	runner := newRunner(pool, &fakePushSender{enabled: true})
+	// One tick past the bound: the drain is over only when a tick claims
+	// nothing, so a backlog of exactly pushDrainMaxTicks batches needs that
+	// last, empty tick to be seen as drained.
+	for range pushDrainMaxTicks + 1 {
+		claimed, err := runner.Tick(context.Background())
+		if err != nil {
+			t.Fatalf("drain the push queue: %v", err)
+		}
+		if claimed == 0 {
+			return
+		}
+	}
+	t.Fatalf("push rows still due after %d drain batches", pushDrainMaxTicks)
+}
 
 // seedUser / seedProject wrap the shared factory, preserving the prior
 // (id) / (id) return shapes the outbox tests use (they don't need the

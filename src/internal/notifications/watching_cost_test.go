@@ -41,8 +41,18 @@ const watchingCostInWindow = 50
 // is what the planner picks.
 const watchingCostIssues = 300000
 
+// watchingCostUsers is the size of the users population the world brings
+// with it. The reads probe users by key (the caller's checks in
+// skein_project_access_set): on a table of a few pages a Seq Scan is the
+// planner's right choice, so without its own population the plan would
+// follow whatever number of users the other tests of the shared database
+// left alive. 2 500 is the scale of the dataset the access relation was
+// tuned on (000075).
+const watchingCostUsers = 2500
+
 // watchingCostWorld is one project with watchingCostIssues issues
-// (prefix-1 … prefix-N) and its owner, who acts in every event.
+// (prefix-1 … prefix-N), its owner, who acts in every event, and
+// watchingCostUsers background users.
 type watchingCostWorld struct {
 	projectID uuid.UUID
 	owner     uuid.UUID
@@ -51,9 +61,25 @@ type watchingCostWorld struct {
 
 func seedWatchingCostWorld(t *testing.T, pool *pgxpool.Pool) watchingCostWorld {
 	t.Helper()
+	prefix := "wc" + strings.ReplaceAll(uuid.Must(uuid.NewRandom()).String()[:8], "-", "")
+	// The background users first: cleanups run last-registered first, so
+	// they are removed after the project's issues and the corpus users'
+	// rows are gone, and each removal does not check its references against
+	// the 300 000 issues.
+	if _, err := pool.Exec(context.Background(), `
+INSERT INTO users (id, email, username, name, role, password_hash, created_at, metadata)
+SELECT gen_random_uuid(), $1 || 'u' || g || '@test.local', $1 || 'u' || g, 'watching cost', 'user',
+       'fake-bcrypt-hash-for-test', now(), '{}'::jsonb
+  FROM generate_series(1, $2) g`, prefix, watchingCostUsers); err != nil {
+		t.Fatalf("seed background users: %v", err)
+	}
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), `DELETE FROM users WHERE username LIKE $1 || 'u%'`, prefix); err != nil {
+			t.Errorf("cleanup: delete the background users %s*: %v", prefix, err)
+		}
+	})
 	owner := seedTestUser(t, pool, "user")
 	projectID := seedTestProject(t, pool, owner)
-	prefix := "wc" + strings.ReplaceAll(uuid.Must(uuid.NewRandom()).String()[:8], "-", "")
 	if _, err := pool.Exec(context.Background(), `
 INSERT INTO issues (id, project_id, parent_id, version, title, description, type, priority, status,
                     pinned, source, assignee, design, acceptance_criteria, notes,

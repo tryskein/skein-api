@@ -106,9 +106,31 @@ ON CONFLICT (id) DO NOTHING`,
 	}
 	t.Cleanup(func() {
 		// The user's space participation goes with the row (000074).
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE id = $1`, id)
+		RemoveSeededUser(t, pool, id)
 	})
 	return id, uname
+}
+
+// RemoveSeededUser is the cleanup of a user a test seeded: it deletes the
+// user's notifications, then the user.
+//
+// The users row does not always go: events.actor_user_id is ON DELETE
+// RESTRICT, so a user who acted in the test (an issue created through the
+// store, a comment) is kept by their events, and the delete fails. Their
+// notifications would then stay too, and with them the rows still owed a
+// push: the push runner claims a bounded batch, oldest first, from the one
+// shared queue, so leftovers of other tests sit ahead of a later test's
+// own row (sk-651). The notifications are the test's own data and are
+// deleted first, whether or not the users row can follow; a failure to
+// delete them fails the test. The users row keeps the old best-effort
+// delete.
+func RemoveSeededUser(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `DELETE FROM notifications WHERE user_id = $1`, id); err != nil {
+		t.Errorf("cleanup: delete the notifications of seeded user %s: %v", id, err)
+	}
+	_, _ = pool.Exec(ctx, `DELETE FROM users WHERE id = $1`, id)
 }
 
 // SeedSpace creates a regular space owned by owner, who is its participant
@@ -250,21 +272,9 @@ func SeedProjectInSpace(t *testing.T, pool *pgxpool.Pool, owner, spaceID uuid.UU
 	if namePrefix == "" {
 		namePrefix = "tsproj"
 	}
-	id := uuid.Must(uuid.NewRandom())
-	suffix := strings.ReplaceAll(id.String()[:13], "-", "")
-	name := namePrefix + "_" + suffix
-	prefix := namePrefix + suffix[:6]
 	ctx := context.Background()
+	id, prefix := insertSeedProject(t, pool, owner, spaceID, namePrefix, randomProjectID)
 	_, err := pool.Exec(ctx, `
-INSERT INTO projects (id, name, id_prefix, default_id_mode, description,
-                      git_repos, archived_at,
-                      created_by, created_at, updated_at, metadata, space_id)
-VALUES ($1, $2, $3, 'counter', '', '[]'::jsonb, NULL, $4, now(), now(), '{}'::jsonb, $5)`,
-		id, name, prefix, owner, spaceID)
-	if err != nil {
-		t.Fatalf("seed project: %v", err)
-	}
-	_, err = pool.Exec(ctx, `
 INSERT INTO project_members (project_id, user_id, role, added_at, added_by)
 VALUES ($1, $2, 'owner', now(), $2)`, id, owner)
 	if err != nil {
@@ -308,6 +318,48 @@ DELETE FROM issues
 		_, _ = pool.Exec(ctx, `DELETE FROM projects WHERE id = $1`, id)
 	})
 	return id, prefix
+}
+
+// seedProjectPrefixDraws bounds the redraws of insertSeedProject. One
+// redraw already makes a second collision about as likely as the first;
+// the bound only keeps a broken index from looping forever.
+const seedProjectPrefixDraws = 16
+
+func randomProjectID() uuid.UUID { return uuid.Must(uuid.NewRandom()) }
+
+// insertSeedProject inserts the projects row of SeedProjectInSpace and
+// returns its id and id_prefix. The prefix is namePrefix plus six random
+// hex characters, so its space is 2^24 per namePrefix, and the whole
+// integration run shares one database: a fresh draw can equal the prefix
+// of a project still alive there (idx_projects_id_prefix_lower, unique and
+// case-insensitive). Such a draw is not inserted (ON CONFLICT on that
+// index) and a new one is made, so the seed never fails on a prefix it
+// did not choose; any other constraint still fails the test. newID draws
+// the project id the name and the prefix derive from.
+func insertSeedProject(t *testing.T, pool *pgxpool.Pool, owner, spaceID uuid.UUID, namePrefix string, newID func() uuid.UUID) (uuid.UUID, string) {
+	t.Helper()
+	ctx := context.Background()
+	for range seedProjectPrefixDraws {
+		id := newID()
+		suffix := strings.ReplaceAll(id.String()[:13], "-", "")
+		name := namePrefix + "_" + suffix
+		prefix := namePrefix + suffix[:6]
+		ct, err := pool.Exec(ctx, `
+INSERT INTO projects (id, name, id_prefix, default_id_mode, description,
+                      git_repos, archived_at,
+                      created_by, created_at, updated_at, metadata, space_id)
+VALUES ($1, $2, $3, 'counter', '', '[]'::jsonb, NULL, $4, now(), now(), '{}'::jsonb, $5)
+ON CONFLICT (lower(id_prefix)) DO NOTHING`,
+			id, name, prefix, owner, spaceID)
+		if err != nil {
+			t.Fatalf("seed project: %v", err)
+		}
+		if ct.RowsAffected() == 1 {
+			return id, prefix
+		}
+	}
+	t.Fatalf("seed project: %d drawn id prefixes %q+6 hex were all taken", seedProjectPrefixDraws, namePrefix)
+	return uuid.Nil, ""
 }
 
 // SeedIssue inserts an issues row with the given (already-prefixed) id
