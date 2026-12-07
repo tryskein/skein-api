@@ -1197,6 +1197,9 @@ class RequestReaderThreadTest(unittest.TestCase):
             ("head and result queued at the deadline", [HEAD_403, result_403(SIGN.decode("latin-1"))],
              ["deadline"], SIGN_403),
             ("only the head queued at the deadline", [HEAD_403], ["deadline"], NO_BODY_403),
+            # Before the deadline the request waits on the queue for the
+            # result of a head, not only takes what is already queued.
+            ("the head, then the result while the request waits", [HEAD_403], ["wait", "result"], SIGN_403),
             ("the head, then the end of the executor", [HEAD_403, None], [], NO_BODY_403),
             ("the head, then a garbled result", [HEAD_403, b"[]\n"], [], NO_BODY_403),
             ("the head, then another status", [HEAD_403, OK_200], [], NO_BODY_403),
@@ -1207,7 +1210,9 @@ class RequestReaderThreadTest(unittest.TestCase):
                 runner, clock, executor, procs = stepped_executor(self, 1, thread=True)
                 for line in lines:
                     executor.lines.put(line)
-                clock.steps = [clock.past_deadline for _ in steps]
+                step_of = {"deadline": clock.past_deadline, "wait": lambda: None,
+                           "result": lambda: executor.lines.put(result_403(SIGN.decode("latin-1")))}
+                clock.steps = [step_of[step] for step in steps]
                 self.assertEqual(executor.request("http://127.0.0.1/poll", "skm_test"), expected)
                 kept = expected == SIGN_403
                 self.assertEqual(executor.proc is procs[0], kept)
@@ -1315,7 +1320,9 @@ class RequestReaderThreadTest(unittest.TestCase):
     def test_the_reader_passes_complete_lines_and_end_of_file(self):
         runner = load_runner()
         payload = b'{"status":200}\n'
-        for end in (b"", OSError("pipe ended"), ValueError("pipe closed")):
+        # A last line cut before its newline is dropped and still ends the
+        # queue.
+        for end in (b"", OSError("pipe ended"), ValueError("pipe closed"), b'{"status":200}'):
             with self.subTest(end=end):
                 stream = mock.Mock()
                 stream.readline.side_effect = [payload, end]

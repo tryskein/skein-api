@@ -28,6 +28,7 @@ import os
 import re
 import sys
 import unittest
+import urllib.parse
 from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -221,10 +222,14 @@ class ExitOnEventTest(unittest.TestCase):
                                      "rootClosed": True}])
         with mock.patch.object(world.runner.time, "sleep", lambda s: None):
             with self.assertRaises(world.runner.Stop) as caught:
-                world.runner.work(executor, "http://poll.test", dt.TOKEN, dt.ISSUE, "", mon.token, sink=mon.sink,
-                                  root=world.runner.RootClosed(mon.token))
+                world.runner.work(executor, "http://poll.test", dt.TOKEN, dt.ISSUE, SESSION, mon.token,
+                                  sink=mon.sink, root=world.runner.RootClosed(mon.token))
         self.assertEqual(caught.exception.reason, "root_closed")
         self.assertEqual(caught.exception.detail["undelivered"], 2)
+        # A client-mode poll carries the exclusion and names its page size.
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(executor.urls[0]).query)
+        self.assertEqual(query["exclude_session"], [SESSION])
+        self.assertEqual(query["limit"], [str(FULL)])
 
     def test_a_lost_final_answer_comes_again_from_the_saved_cursor(self):
         box = ms.Box(self)
@@ -384,6 +389,8 @@ class WithoutClientTest(unittest.TestCase):
                 RUNNER.work(executor, "http://poll.test", "skm_x", ISSUE, "", box.token)
         self.assertEqual(caught.exception.reason, "root_closed")
         self.assertEqual(len(executor.urls), 1)
+        # Without the root a poll names no page size.
+        self.assertNotIn("limit", urllib.parse.parse_qs(urllib.parse.urlsplit(executor.urls[0]).query))
         lines = [json.loads(l) for l in out.getvalue().splitlines() if l]
         ids = [l["notification"]["commentId"] for l in lines if l.get("event") == "notification"]
         self.assertEqual(ids, ["c-%d" % i for i in range(1, FULL + 1)])
