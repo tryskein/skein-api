@@ -871,16 +871,17 @@ func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, in UpdateUserInput
 	// count — the loser of a race either applies or meets the real
 	// ErrLastAdmin. Exhausted retries are spaces.ErrConcurrentChange.
 	err := spaces.WithRetry(ctx, s.pool, func(tx pgx.Tx) error {
-		// A patch that can demote an admin waits for every other admin
-		// removal first (lockAdminRemovals), before anything else.
-		if in.Role != nil && *in.Role != "admin" {
-			if err := lockAdminRemovals(ctx, tx); err != nil {
-				return err
-			}
-		}
 		old, err := loadUserInTx(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		// Demoting an active admin waits for every other admin removal
+		// (lockAdminRemovals) before it takes any lock; the plain read
+		// above takes none.
+		if in.Role != nil && *in.Role != "admin" && old.Role == "admin" && old.DeactivatedAt == nil {
+			if err := lockAdminRemovals(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if byKey(ctx, actor) && in.Role != nil && (*in.Role == "admin") != (old.Role == "admin") {
 			return fmt.Errorf("%w: assigning or removing the instance admin role", ErrNotByAPIKey)
@@ -1079,8 +1080,9 @@ func (s *Store) DeactivateInTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, act
 	}
 	// Last-admin protection — only relevant when we're disabling an
 	// active admin row, and behind lockAdminRemovals. A caller that takes
-	// other locks before this call takes lockAdminRemovals before them
-	// (DeleteAccount); taking it again here is a no-op.
+	// other locks before this call takes lockAdminRemovals before them when
+	// the account is an active admin in its snapshot (DeleteAccount), so
+	// taking it again here is a no-op.
 	if old.Role == "admin" {
 		if err := lockAdminRemovals(ctx, tx); err != nil {
 			return false, 0, err
@@ -1494,8 +1496,8 @@ SELECT id, email, username, name, role, created_at, last_login_at, deactivated_a
 // adminRemovalLock is the key of the advisory lock of lockAdminRemovals.
 const adminRemovalLock = "skein.admin_removal"
 
-// lockAdminRemovals makes the operations that can remove an active admin —
-// a demotion, a deactivation, an account deletion — go one after the other
+// lockAdminRemovals makes the operations that remove an active admin —
+// its demotion, deactivation or account deletion — go one after the other
 // (sk-1144): a transaction-scoped advisory lock, released by the commit or
 // rollback.
 //
