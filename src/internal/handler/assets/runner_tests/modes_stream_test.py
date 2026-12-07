@@ -567,10 +567,11 @@ class StateUnavailableTest(unittest.TestCase):
         self.assertEqual([(l["event"], l.get("cause")) for l in out.lines()],
                          [("notification", None), ("degraded", "state_unavailable"),
                           ("recovered", "state_unavailable"), ("closed", None)])
-        # The hold polled at the saved place (none: a new token), the run went
-        # on from the saved cursor.
+        # The hold polled at the saved place (none: a new token) with the
+        # monitor's token, the run went on from the saved cursor.
         self.assertNotIn("since_id", executor.urls[1])
         self.assertIn("since_id=1", executor.urls[2])
+        self.assertEqual(executor.tokens, ["skm_x", "skm_x", "skm_x"])
 
     def test_exit_on_event_prints_delivered_only_for_a_saved_cycle(self):
         box = Box(self)
