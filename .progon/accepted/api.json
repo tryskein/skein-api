@@ -2023,6 +2023,1310 @@
       },
       "reason": "equivalent: a copy of the request with the same headers reaches the handler; the caller's map is not changed",
       "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-07T22:18:01Z",
+      "digest": "sha256:24634c48152023d30ccf7444ad6fd409072c741a1dfe2d9d1c510095fbfa7d6f",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:50fb68142dcd959a9c1cee4e6b16e753437cde993f70aba4ae7a469136e500a1",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "        self.pending = []",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 4,
+            "whole_lines": true
+          },
+          "replacement": "        self.pending = None",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁstop",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r24634c48152023d30ccf7444ad6fd409072c741a1dfe2d9d1c510095fbfa7d6f",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 301,
+        "mutator": "mutmut",
+        "replacement": "        self.pending = None",
+        "source": "        self.pending = []"
+      },
+      "reason": "equivalent: Executor.stop() leaves pending None, but the next request finds proc None and calls _start(), which sets pending to [] before _answer_of_pipe reads it",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:03Z",
+      "digest": "sha256:4595511f318de7956348d9ef80346085563cd99049f150977f8d8bbe3a50e4e7",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "        data = bytearray(b\"\".join(self.pending))",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 7,
+            "whole_lines": true
+          },
+          "replacement": "        data = bytearray(b\"XXXX\".join(self.pending))",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r4595511f318de7956348d9ef80346085563cd99049f150977f8d8bbe3a50e4e7",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 359,
+        "mutator": "mutmut",
+        "replacement": "        data = bytearray(b\"XXXX\".join(self.pending))",
+        "source": "        data = bytearray(b\"\".join(self.pending))"
+      },
+      "reason": "equivalent: pending holds at most one bytes object (set only as [bytes(data)] or []), so the join separator never appears in the result",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:04Z",
+      "digest": "sha256:43ff2a87dc323f45e0a5959d2b3b09c46799fdd817f6195e6929fc4780a7fdc1",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "        self.pending = []",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 8,
+            "whole_lines": true
+          },
+          "replacement": "        self.pending = None",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r43ff2a87dc323f45e0a5959d2b3b09c46799fdd817f6195e6929fc4780a7fdc1",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 360,
+        "mutator": "mutmut",
+        "replacement": "        self.pending = None",
+        "source": "        self.pending = []"
+      },
+      "reason": "equivalent: every way out of _answer_of_pipe sets pending again (an answer keeps its rest, an end goes through _ended -> stop(), which empties it); only an os.read error other than EAGAIN, which a live pipe does not give, would leave None",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:06Z",
+      "digest": "sha256:71f6bb6addb914f8afcb2f25579e29464514a52f9ade9760691f4054413ae468",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "        searched = 0",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 9,
+            "whole_lines": true
+          },
+          "replacement": "        searched = 1",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r71f6bb6addb914f8afcb2f25579e29464514a52f9ade9760691f4054413ae468",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 361,
+        "mutator": "mutmut",
+        "replacement": "        searched = 1",
+        "source": "        searched = 0"
+      },
+      "reason": "equivalent for the executor: these differ only on an empty line (a newline at byte 0, otherwise json.loads skips the leading whitespace); the executor writes each answer as json.dumps(...) + newline and never an empty line",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:05Z",
+      "digest": "sha256:7d96ec9e16e7dc9de5f239de2598e331620bf235206f48e6fb1fdb9dc7774a63",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "        searched = 0",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 9,
+            "whole_lines": true
+          },
+          "replacement": "        searched = None",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r7d96ec9e16e7dc9de5f239de2598e331620bf235206f48e6fb1fdb9dc7774a63",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 361,
+        "mutator": "mutmut",
+        "replacement": "        searched = None",
+        "source": "        searched = 0"
+      },
+      "reason": "equivalent: searched is only where the newline search starts; None or no start searches from byte 0, which finds the same first newline (bytes already searched hold none), only slower",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:07Z",
+      "digest": "sha256:a667de26a727ed7da0104642e8108016e35090531b92a2a21abf89cabf5e203e",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "        drained = False",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 11,
+            "whole_lines": true
+          },
+          "replacement": "        drained = None",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "ra667de26a727ed7da0104642e8108016e35090531b92a2a21abf89cabf5e203e",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 363,
+        "mutator": "mutmut",
+        "replacement": "        drained = None",
+        "source": "        drained = False"
+      },
+      "reason": "equivalent: drained is only tested for truth; None is falsy like False",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:05Z",
+      "digest": "sha256:3cc886d8694c61555c2d4485b14807060e494d21acaa026429820aeff0ddfe66",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "            newline = data.find(b\"\\n\", searched)",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 13,
+            "whole_lines": true
+          },
+          "replacement": "            newline = data.find(b\"\\n\", )",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r3cc886d8694c61555c2d4485b14807060e494d21acaa026429820aeff0ddfe66",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 365,
+        "mutator": "mutmut",
+        "replacement": "            newline = data.find(b\"\\n\", )",
+        "source": "            newline = data.find(b\"\\n\", searched)"
+      },
+      "reason": "equivalent: searched is only where the newline search starts; None or no start searches from byte 0, which finds the same first newline (bytes already searched hold none), only slower",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:05Z",
+      "digest": "sha256:afab7bea1ea22a9f16854351030ea280671150b0f49e8ba8845b9084670d387b",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "            newline = data.find(b\"\\n\", searched)",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 13,
+            "whole_lines": true
+          },
+          "replacement": "            newline = data.find(b\"\\n\", None)",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "rafab7bea1ea22a9f16854351030ea280671150b0f49e8ba8845b9084670d387b",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 365,
+        "mutator": "mutmut",
+        "replacement": "            newline = data.find(b\"\\n\", None)",
+        "source": "            newline = data.find(b\"\\n\", searched)"
+      },
+      "reason": "equivalent: searched is only where the newline search starts; None or no start searches from byte 0, which finds the same first newline (bytes already searched hold none), only slower",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:06Z",
+      "digest": "sha256:6b51c69c886f25aee3f0ea4927611448fd19e64c3ef6c57af9bb291be67effdb",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "            if newline < 0:",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 14,
+            "whole_lines": true
+          },
+          "replacement": "            if newline <= 0:",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r6b51c69c886f25aee3f0ea4927611448fd19e64c3ef6c57af9bb291be67effdb",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 366,
+        "mutator": "mutmut",
+        "replacement": "            if newline <= 0:",
+        "source": "            if newline < 0:"
+      },
+      "reason": "equivalent for the executor: these differ only on an empty line (a newline at byte 0, otherwise json.loads skips the leading whitespace); the executor writes each answer as json.dumps(...) + newline and never an empty line",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:06Z",
+      "digest": "sha256:82e46f87ac5772e667b8fbe7653f38175f40b54ccf15b5ab48acb4606fcea5db",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "            if newline < 0:",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 14,
+            "whole_lines": true
+          },
+          "replacement": "            if newline < 1:",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r82e46f87ac5772e667b8fbe7653f38175f40b54ccf15b5ab48acb4606fcea5db",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 366,
+        "mutator": "mutmut",
+        "replacement": "            if newline < 1:",
+        "source": "            if newline < 0:"
+      },
+      "reason": "equivalent for the executor: these differ only on an empty line (a newline at byte 0, otherwise json.loads skips the leading whitespace); the executor writes each answer as json.dumps(...) + newline and never an empty line",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:05Z",
+      "digest": "sha256:33885561252281329ee15954e2c0b889dc55cd8643c7a43ee98e830d0c3a2bdc",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "                searched = len(data)",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 15,
+            "whole_lines": true
+          },
+          "replacement": "                searched = None",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r33885561252281329ee15954e2c0b889dc55cd8643c7a43ee98e830d0c3a2bdc",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 367,
+        "mutator": "mutmut",
+        "replacement": "                searched = None",
+        "source": "                searched = len(data)"
+      },
+      "reason": "equivalent: searched is only where the newline search starts; None or no start searches from byte 0, which finds the same first newline (bytes already searched hold none), only slower",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:06Z",
+      "digest": "sha256:0ee6c9b5d84fca3ed0cbcd7b245d1dbd44da725d016b7bfd6ddc91ed54ebc061",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "                searched = 0",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 19,
+            "whole_lines": true
+          },
+          "replacement": "                searched = 1",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r0ee6c9b5d84fca3ed0cbcd7b245d1dbd44da725d016b7bfd6ddc91ed54ebc061",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 371,
+        "mutator": "mutmut",
+        "replacement": "                searched = 1",
+        "source": "                searched = 0"
+      },
+      "reason": "equivalent for the executor: these differ only on an empty line (a newline at byte 0, otherwise json.loads skips the leading whitespace); the executor writes each answer as json.dumps(...) + newline and never an empty line",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:05Z",
+      "digest": "sha256:398dd5289201e1a5ee8b0e8b97165b1981d8528247e6061a605a2d024bec8583",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "                searched = 0",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 19,
+            "whole_lines": true
+          },
+          "replacement": "                searched = None",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r398dd5289201e1a5ee8b0e8b97165b1981d8528247e6061a605a2d024bec8583",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 371,
+        "mutator": "mutmut",
+        "replacement": "                searched = None",
+        "source": "                searched = 0"
+      },
+      "reason": "equivalent: searched is only where the newline search starts; None or no start searches from byte 0, which finds the same first newline (bytes already searched hold none), only slower",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:09Z",
+      "digest": "sha256:bc6dd5b20a6bcf78e40faa200e8c00974fa00863e6b305dd5c67888082be9571",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "                    self.pending = [bytes(data)] if data else []",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 27,
+            "whole_lines": true
+          },
+          "replacement": "                    self.pending = [bytes(data)] if (data) or True else []",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "rbc6dd5b20a6bcf78e40faa200e8c00974fa00863e6b305dd5c67888082be9571",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 379,
+        "mutator": "mutmut",
+        "replacement": "                    self.pending = [bytes(data)] if (data) or True else []",
+        "source": "                    self.pending = [bytes(data)] if data else []"
+      },
+      "reason": "equivalent: with no bytes left the mutant keeps [b''] instead of [], and the next request joins either to the same empty buffer",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:10Z",
+      "digest": "sha256:2b307bd3afa68c08bfe6272a77eb9cf2bc433dc632be0808e712330372df77ac",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "                if time.monotonic() >= deadline:",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 29,
+            "whole_lines": true
+          },
+          "replacement": "                if time.monotonic() > deadline:",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r2b307bd3afa68c08bfe6272a77eb9cf2bc433dc632be0808e712330372df77ac",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 381,
+        "mutator": "mutmut",
+        "replacement": "                if time.monotonic() > deadline:",
+        "source": "                if time.monotonic() >= deadline:"
+      },
+      "reason": "equivalent: >= vs > differs only when time.monotonic() equals the deadline exactly, which a continuous clock does not land on; one check later the same branch is taken",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:09Z",
+      "digest": "sha256:6948e9889c3605b8b240d9e536772ddfda4cc35ba3c9250f363c5dc26018b100",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "                self.pending = [bytes(data)] if data else []",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 33,
+            "whole_lines": true
+          },
+          "replacement": "                self.pending = [bytes(data)] if (data) or True else []",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r6948e9889c3605b8b240d9e536772ddfda4cc35ba3c9250f363c5dc26018b100",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 385,
+        "mutator": "mutmut",
+        "replacement": "                self.pending = [bytes(data)] if (data) or True else []",
+        "source": "                self.pending = [bytes(data)] if data else []"
+      },
+      "reason": "equivalent: with no bytes left the mutant keeps [b''] instead of [], and the next request joins either to the same empty buffer",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:10Z",
+      "digest": "sha256:c5c21bd74e9a37553688f384c09d556e3b5463c54aba7a68cdd87e9ea0871693",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "            if time.monotonic() >= deadline:",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 39,
+            "whole_lines": true
+          },
+          "replacement": "            if time.monotonic() > deadline:",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "rc5c21bd74e9a37553688f384c09d556e3b5463c54aba7a68cdd87e9ea0871693",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 391,
+        "mutator": "mutmut",
+        "replacement": "            if time.monotonic() > deadline:",
+        "source": "            if time.monotonic() >= deadline:"
+      },
+      "reason": "equivalent: >= vs > differs only when time.monotonic() equals the deadline exactly, which a continuous clock does not land on; one check later the same branch is taken",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:11Z",
+      "digest": "sha256:9fa68e82a5fbc8dbff98b7530acbed52d1f4efd9c4b491bcd843ba0909bd4d94",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:21b82a5f9fe39cde14dce81fc2cc1c0e21b42230bf9eac19801f2eae10465019",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "                chunk = os.read(fd, 65536)",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 45,
+            "whole_lines": true
+          },
+          "replacement": "                chunk = os.read(fd, 65537)",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_pipe",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r9fa68e82a5fbc8dbff98b7530acbed52d1f4efd9c4b491bcd843ba0909bd4d94",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 397,
+        "mutator": "mutmut",
+        "replacement": "                chunk = os.read(fd, 65537)",
+        "source": "                chunk = os.read(fd, 65536)"
+      },
+      "reason": "equivalent: the read size only bounds one chunk; the buffer collects chunks until a newline whatever their size",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:12Z",
+      "digest": "sha256:463c7708d134c50736d8ca4289819f36827ed40b89289ab30a74f9f969f8be19",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ba552c6c1b436a5fb685f9b2b491085bb6321d0fa4c923ccaf9ee589aac8e3cb",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "                if head is not None and time.monotonic() >= deadline:",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 4,
+            "whole_lines": true
+          },
+          "replacement": "                if head is None and time.monotonic() >= deadline:",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_thread",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r463c7708d134c50736d8ca4289819f36827ed40b89289ab30a74f9f969f8be19",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 412,
+        "mutator": "mutmut",
+        "replacement": "                if head is None and time.monotonic() >= deadline:",
+        "source": "                if head is not None and time.monotonic() >= deadline:"
+      },
+      "reason": "equivalent: past the deadline both branches return at once: get_nowait() and get(timeout=max(deadline - now, 0)) = get(timeout=0) both raise queue.Empty without waiting or return a queued line; before it, a head with get_nowait would be the only difference and a head is followed by its result line in the queue",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:10Z",
+      "digest": "sha256:c6cf1af103bef3c210e983198e842f63e6abe77ae74d0b8b10d8a22c03c9f420",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ba552c6c1b436a5fb685f9b2b491085bb6321d0fa4c923ccaf9ee589aac8e3cb",
+            "kind": "function",
+            "path": [
+              {
+                "branch": "body",
+                "header": [
+                  "Executor"
+                ],
+                "kind": "class"
+              }
+            ]
+          },
+          "format": 1,
+          "fragment": "                if head is not None and time.monotonic() >= deadline:",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 4,
+            "whole_lines": true
+          },
+          "replacement": "                if head is not None and time.monotonic() > deadline:",
+          "scope": "internal.monitorassets.runner.core.xǁExecutorǁ_answer_of_thread",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "rc6cf1af103bef3c210e983198e842f63e6abe77ae74d0b8b10d8a22c03c9f420",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 412,
+        "mutator": "mutmut",
+        "replacement": "                if head is not None and time.monotonic() > deadline:",
+        "source": "                if head is not None and time.monotonic() >= deadline:"
+      },
+      "reason": "equivalent: >= vs > differs only when time.monotonic() equals the deadline exactly, which a continuous clock does not land on; one check later the same branch is taken",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:24:45Z",
+      "digest": "sha256:021f682e362345e9a7901e416e39b2cd5245c90bc98787deafa21640a33e7883",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:adc6924821fdcdd246ce0c7e493e5c974d75b09873f826c516ba0d63cf740cda",
+            "kind": "function",
+            "path": []
+          },
+          "format": 1,
+          "fragment": "        answer = json.loads(line.decode(\"utf-8\"))",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 3,
+            "whole_lines": true
+          },
+          "replacement": "        answer = json.loads(line.decode(\"UTF-8\"))",
+          "scope": "internal.monitorassets.runner.core.x__executor_answer",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r021f682e362345e9a7901e416e39b2cd5245c90bc98787deafa21640a33e7883",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 443,
+        "mutator": "mutmut",
+        "replacement": "        answer = json.loads(line.decode(\"UTF-8\"))",
+        "source": "        answer = json.loads(line.decode(\"utf-8\"))"
+      },
+      "reason": "equivalent: Python codec names are case-insensitive; 'UTF-8' and 'utf-8' are the same codec",
+      "run": "api-pymutation-20261207-221822-1e8a"
+    },
+    {
+      "date": "2026-12-07T22:24:46Z",
+      "digest": "sha256:c9b4de7f6c2342df0685490d53a7441cd53ebb86c239a4da5f721c4f1361192c",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a669e7ec907da927d25a2c57ab42b0a09a811528d9f72868a9bf582a0e2a7830",
+            "kind": "function",
+            "path": []
+          },
+          "format": 1,
+          "fragment": "            chunk = os.read(fd, 65536)",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 4,
+            "whole_lines": true
+          },
+          "replacement": "            chunk = os.read(fd, 65537)",
+          "scope": "internal.monitorassets.runner.core.x__read_available",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "rc9b4de7f6c2342df0685490d53a7441cd53ebb86c239a4da5f721c4f1361192c",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 478,
+        "mutator": "mutmut",
+        "replacement": "            chunk = os.read(fd, 65537)",
+        "source": "            chunk = os.read(fd, 65536)"
+      },
+      "reason": "equivalent: _read_available reads until the pipe holds nothing; the size only bounds one chunk",
+      "run": "api-pymutation-20261207-221822-1e8a"
+    },
+    {
+      "date": "2026-12-07T22:24:47Z",
+      "digest": "sha256:2657236a41e926b632914570ef615beea943268f5d9eec437f09a025f066b896",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:39c8012a1dadfb57f06823b3f00a0196a72831831c3c92a201a6f6aa77713b22",
+            "kind": "function",
+            "path": []
+          },
+          "format": 1,
+          "fragment": "        for line in iter(stream.readline, b\"\"):",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 5,
+            "whole_lines": true
+          },
+          "replacement": "        for line in iter(stream.readline, None):",
+          "scope": "internal.monitorassets.runner.core.x__read_lines",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r2657236a41e926b632914570ef615beea943268f5d9eec437f09a025f066b896",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 498,
+        "mutator": "mutmut",
+        "replacement": "        for line in iter(stream.readline, None):",
+        "source": "        for line in iter(stream.readline, b\"\"):"
+      },
+      "reason": "equivalent: at the end of the stream readline returns b'', which does not end with a newline, so the loop breaks on it whatever the iter sentinel is",
+      "run": "api-pymutation-20261207-221822-1e8a"
+    },
+    {
+      "date": "2026-12-07T22:24:47Z",
+      "digest": "sha256:ef3bb25a643e2c95a67424dd9ccbe206ba4dc794a4ae1b422e5388ffbba957eb",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:39c8012a1dadfb57f06823b3f00a0196a72831831c3c92a201a6f6aa77713b22",
+            "kind": "function",
+            "path": []
+          },
+          "format": 1,
+          "fragment": "        for line in iter(stream.readline, b\"\"):",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 5,
+            "whole_lines": true
+          },
+          "replacement": "        for line in iter(stream.readline, b\"XXXX\"):",
+          "scope": "internal.monitorassets.runner.core.x__read_lines",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "ref3bb25a643e2c95a67424dd9ccbe206ba4dc794a4ae1b422e5388ffbba957eb",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 498,
+        "mutator": "mutmut",
+        "replacement": "        for line in iter(stream.readline, b\"XXXX\"):",
+        "source": "        for line in iter(stream.readline, b\"\"):"
+      },
+      "reason": "equivalent: at the end of the stream readline returns b'', which does not end with a newline, so the loop breaks on it whatever the iter sentinel is",
+      "run": "api-pymutation-20261207-221822-1e8a"
+    },
+    {
+      "date": "2026-12-07T22:18:14Z",
+      "digest": "sha256:d32b894680be1536c99e61c3d18257cc33c09ea13f9569404489ef3a71b4ad81",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:5255a661a17856131201f6e96be1243ffd1a3faaf5d089a5ea1f4dbe40dd5c77",
+            "kind": "function",
+            "path": []
+          },
+          "format": 1,
+          "fragment": "            return status, json.loads(answer.get(\"body\") or \"\"), None, None",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 19,
+            "whole_lines": true
+          },
+          "replacement": "            return status, json.loads(answer.get(\"body\") or \"XXXX\"), None, None",
+          "scope": "internal.monitorassets.runner.core.x_poll_once",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "rd32b894680be1536c99e61c3d18257cc33c09ea13f9569404489ef3a71b4ad81",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 572,
+        "mutator": "mutmut",
+        "replacement": "            return status, json.loads(answer.get(\"body\") or \"XXXX\"), None, None",
+        "source": "            return status, json.loads(answer.get(\"body\") or \"\"), None, None"
+      },
+      "reason": "equivalent: an empty or missing body makes json.loads raise ValueError on both '' and 'XXXX', so the poll returns the same (status, None, None, None)",
+      "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-07T22:18:15Z",
+      "digest": "sha256:6e869133e5e980371f29636098bd0ca1d2ace54eeed662218fdc1c234a0be328",
+      "fingerprint": {
+        "file": "internal/monitorassets/runner/core.py",
+        "format": 1,
+        "kind": "pymutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f674d20bbc0b233ab878e0deff335d212dc84d3d2f9ee93b9e0e493d2167a08c",
+            "kind": "function",
+            "path": []
+          },
+          "format": 1,
+          "fragment": "                             [(n, OUTCOME_ACCESS_LOST) for n in rest[0]], lost, getattr(sink, \"env\", None))",
+          "gaps": [],
+          "mutator": "mutmut",
+          "position": {
+            "line": 151,
+            "whole_lines": true
+          },
+          "replacement": "                             [(n, OUTCOME_ACCESS_LOST) for n in rest[0]], lost, getattr(sink, \"env\", ))",
+          "scope": "internal.monitorassets.runner.core.x_work",
+          "tree": "src/internal/monitorassets/runner/core.py"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/monitorassets/runner/core.py",
+          "repo": ".."
+        },
+        "tool": "mutmut",
+        "workdir": "src"
+      },
+      "id": "r6e869133e5e980371f29636098bd0ca1d2ace54eeed662218fdc1c234a0be328",
+      "readable": {
+        "file": "internal/monitorassets/runner/core.py",
+        "line": 773,
+        "mutator": "mutmut",
+        "replacement": "                             [(n, OUTCOME_ACCESS_LOST) for n in rest[0]], lost, getattr(sink, \"env\", ))",
+        "source": "                             [(n, OUTCOME_ACCESS_LOST) for n in rest[0]], lost, getattr(sink, \"env\", None))"
+      },
+      "reason": "equivalent: the branch runs only for a sink with a journal (JournalSink, the delivery sink), and both set env in __init__, so getattr never needs its default",
+      "run": "api-pymutation-20261207-221213-7203"
     }
   ],
   "format": 1
