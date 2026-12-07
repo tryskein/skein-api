@@ -1035,7 +1035,7 @@ class BoundaryAfterThePaceTest(unittest.TestCase):
                 self.assertEqual([(l["event"], l.get("reason")) for l in out.lines()][-1], ("closed", reason))
                 lost = [l for l in box.journal_lines()
                         if l.get("event") == "delivery" and l.get("status") == RUNNER.OUTCOME_ACCESS_LOST]
-                self.assertEqual([l["notificationId"] for l in lost], [2])
+                self.assertEqual([(l["notificationId"], l["reason"]) for l in lost], [(2, reason)])
                 self.assertFalse(any("bodyPreview" in l for l in lost))
                 self.assertFalse(os.path.exists(box.token))
                 # The boundary poll asked at the page's own cursor, with the
