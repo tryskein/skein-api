@@ -1037,8 +1037,10 @@ class BoundaryAfterThePaceTest(unittest.TestCase):
                 self.assertEqual([l["notificationId"] for l in lost], [2])
                 self.assertFalse(any("bodyPreview" in l for l in lost))
                 self.assertFalse(os.path.exists(box.token))
-                # The boundary poll asked at the page's own cursor.
+                # The boundary poll asked at the page's own cursor, with the
+                # monitor's token.
                 self.assertNotIn("since_id", executor.urls[1])
+                self.assertEqual(executor.tokens, ["skm_x", "skm_x"])
 
     def test_a_fresh_poll_after_the_pause_lets_the_batch_go(self):
         box = Box(self)
