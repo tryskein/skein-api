@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"skein-api/internal/agents"
+	"skein-api/internal/apikeys"
 	"skein-api/internal/monitorcreds"
 	"skein-api/internal/oauthmeta"
 	"skein-api/internal/themes"
@@ -109,6 +110,14 @@ type Config struct {
 	// InitialAdminName (optional). If blank, falls back to the resolved
 	// username.
 	InitialAdminName string `env:"SKEIN_INITIAL_ADMIN_NAME"`
+
+	// InitialAPIKey (optional) is an API key (ska_…) issued to the initial
+	// admin in the transaction that creates it: level write, no admin flag,
+	// scope all, the default lifetime of new keys. It lets an automatically
+	// started instance be used by an agent at once. Load requires
+	// InitialAdminEmail with it and checks its shape; the value never
+	// appears in an error or a log line.
+	InitialAPIKey string `env:"SKEIN_INITIAL_API_KEY"`
 
 	// ---------------- R1.5 search ----------------
 	//
@@ -1019,6 +1028,9 @@ func Load() (*Config, error) {
 	if err := cfg.ThemeInspectLimits().Validate(); err != nil {
 		return nil, err
 	}
+	if err := validateInitialAPIKey(cfg); err != nil {
+		return nil, err
+	}
 
 	// sk-674.18 — installation settings: value checks first, then the
 	// contradictions of SAAS-PLAN 2.5 that need no data.
@@ -1030,6 +1042,23 @@ func Load() (*Config, error) {
 	}
 
 	return cfg, nil
+}
+
+// validateInitialAPIKey checks SKEIN_INITIAL_API_KEY when it is set: the key
+// is issued to the initial admin, so SKEIN_INITIAL_ADMIN_EMAIL is required,
+// and it must have the shape of a generated key. The error names the
+// variable and never quotes its value.
+func validateInitialAPIKey(cfg *Config) error {
+	if cfg.InitialAPIKey == "" {
+		return nil
+	}
+	if cfg.InitialAdminEmail == "" {
+		return errors.New("SKEIN_INITIAL_API_KEY requires SKEIN_INITIAL_ADMIN_EMAIL: the key is issued to the initial admin")
+	}
+	if err := apikeys.ValidateFormat(cfg.InitialAPIKey); err != nil {
+		return fmt.Errorf("SKEIN_INITIAL_API_KEY: %w", err)
+	}
+	return nil
 }
 
 // validateInstanceSettings checks each installation setting on its own:
@@ -1304,6 +1333,7 @@ func checkSettingConflicts(cfg *Config) error {
 			{"SKEIN_INITIAL_ADMIN_PASSWORD", cfg.InitialAdminPassword},
 			{"SKEIN_INITIAL_ADMIN_USERNAME", cfg.InitialAdminUsername},
 			{"SKEIN_INITIAL_ADMIN_NAME", cfg.InitialAdminName},
+			{"SKEIN_INITIAL_API_KEY", cfg.InitialAPIKey},
 			{"SKEIN_BOOTSTRAP_ADMIN_EMAIL", cfg.BootstrapAdminEmail},
 			{"SKEIN_BREAKGLASS_ADMIN", cfg.BreakGlassAdmin},
 		} {

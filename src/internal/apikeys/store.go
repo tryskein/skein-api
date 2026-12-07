@@ -141,6 +141,27 @@ type Created struct {
 // rather than surface 500 to the user. Other DB errors propagate
 // wrapped in a fmt.Errorf for context.
 func (s *Store) Create(ctx context.Context, k NewKey, policy TTLPolicy) (Created, error) {
+	var c Created
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var err error
+		if c, err = CreateInTx(ctx, tx, k, policy); err != nil {
+			return err
+		}
+		return s.notifyCreated(ctx, tx, k.UserID, c.ID, k.Lang)
+	})
+	if err != nil {
+		return Created{}, err
+	}
+	return c, nil
+}
+
+// CreateInTx inserts a new API key with its grant and scope members inside
+// the caller's transaction tx, by the rules of Create, and queues no notice:
+// the caller that needs one is Create. It is for a key that must exist
+// exactly when other rows of the same transaction do — the initial key is
+// created together with the initial administrator (auth.Bootstrap). The
+// errors are those of Create.
+func CreateInTx(ctx context.Context, tx pgx.Tx, k NewKey, policy TTLPolicy) (Created, error) {
 	g := k.Grant.normalized()
 	if err := g.Validate(); err != nil {
 		return Created{}, err
@@ -151,22 +172,16 @@ func (s *Store) Create(ctx context.Context, k NewKey, policy TTLPolicy) (Created
 		return Created{}, err
 	}
 	c := Created{ID: uuid.New(), CreatedAt: now, ExpiresAt: expires}
-	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `
+	if _, err := tx.Exec(ctx, `
 INSERT INTO api_keys (id, user_id, key_hash, prefix, label, created_at,
                       level, is_admin, scope_mode, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
 `,
-			c.ID, k.UserID, k.Hash, k.Prefix, k.Label, c.CreatedAt,
-			levelColumn(g.Level), g.Admin, string(g.Scope.Mode), c.ExpiresAt); err != nil {
-			return fmt.Errorf("inserting api key: %w", err)
-		}
-		if err := insertScope(ctx, tx, c.ID, g.Scope); err != nil {
-			return err
-		}
-		return s.notifyCreated(ctx, tx, k.UserID, c.ID, k.Lang)
-	})
-	if err != nil {
+		c.ID, k.UserID, k.Hash, k.Prefix, k.Label, c.CreatedAt,
+		levelColumn(g.Level), g.Admin, string(g.Scope.Mode), c.ExpiresAt); err != nil {
+		return Created{}, fmt.Errorf("inserting api key: %w", err)
+	}
+	if err := insertScope(ctx, tx, c.ID, g.Scope); err != nil {
 		return Created{}, err
 	}
 	return c, nil

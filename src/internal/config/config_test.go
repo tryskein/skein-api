@@ -963,7 +963,7 @@ var installationVars = []string{
 	"SKEIN_TERMS_URL", "SKEIN_PRIVACY_URL", "SKEIN_INSTANCE_NAME",
 	"SKEIN_AUTH_MODE", "SKEIN_OIDC_DEFAULT_ROLE", "SKEIN_AUTO_PROVISION",
 	"SKEIN_INITIAL_ADMIN_EMAIL", "SKEIN_INITIAL_ADMIN_PASSWORD",
-	"SKEIN_INITIAL_ADMIN_USERNAME", "SKEIN_INITIAL_ADMIN_NAME",
+	"SKEIN_INITIAL_ADMIN_USERNAME", "SKEIN_INITIAL_ADMIN_NAME", "SKEIN_INITIAL_API_KEY",
 	"SKEIN_BOOTSTRAP_ADMIN_EMAIL", "SKEIN_BREAKGLASS_ADMIN",
 }
 
@@ -1054,6 +1054,9 @@ func TestLoad_SettingConflictsNameTheirVariables(t *testing.T) {
 			[]string{"SKEIN_INSTANCE_ADMIN_ENABLED", "SKEIN_BOOTSTRAP_ADMIN_EMAIL"}},
 		{"admin off + break-glass admin", merge(adminOff, map[string]string{"SKEIN_BREAKGLASS_ADMIN": "root@example.com"}),
 			[]string{"SKEIN_INSTANCE_ADMIN_ENABLED", "SKEIN_BREAKGLASS_ADMIN"}},
+		{"admin off + initial admin email and API key", merge(adminOff, map[string]string{
+			"SKEIN_INITIAL_ADMIN_EMAIL": "root@example.com", "SKEIN_INITIAL_API_KEY": "ska_AbCdEfGhIjKlMnOpQrStUv"}),
+			[]string{"SKEIN_INSTANCE_ADMIN_ENABLED", "SKEIN_INITIAL_ADMIN_EMAIL", "SKEIN_INITIAL_API_KEY"}},
 		// 2.5 row 2.
 		{"admin off + OIDC default role admin", merge(adminOff, map[string]string{"SKEIN_OIDC_DEFAULT_ROLE": "admin"}),
 			[]string{"SKEIN_INSTANCE_ADMIN_ENABLED", "SKEIN_OIDC_DEFAULT_ROLE"}},

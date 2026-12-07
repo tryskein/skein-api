@@ -3,41 +3,27 @@ package auth
 import (
 	"crypto/rand"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"strings"
 
 	"golang.org/x/crypto/bcrypt"
+
+	"skein-api/internal/apikeys"
 )
 
-// API key format: ska_<22 base64url chars>.
-//
-// We use 16 bytes of crypto/rand entropy → base64.RawURLEncoding (no
-// padding) → 22 chars. Total length 26 incl. the literal "ska_" tag.
-// 16 bytes (128 bits) is the same entropy budget as a UUIDv4 — well past
-// any realistic brute-force attack. The "ska_" prefix is for human
-// recognition (similar to gh*, glpat-, etc.) and lets log scrapers spot
-// leaked keys at a glance.
-//
-// The first 12 chars (prefix) are stored alongside the bcrypt hash so the
-// middleware can do an O(1) DB lookup before the (relatively expensive)
-// bcrypt verify. 12 chars covers "ska_" plus the first 8 random chars,
-// which is more than enough to make collisions impossible in practice
-// while still giving the audit log something distinctive to display.
-//
-// All these constants live together so a future format bump (e.g.
-// ska2_, longer prefix) is one place to change.
+// API key format: ska_<22 base64url chars>. The format and its reasons are
+// described in internal/apikeys/format.go, where the constants live; these
+// names are the ones the rest of the service uses.
 const (
-	APIKeyTag         = "ska_"
-	APIKeyRandomBytes = 16 // → 22 base64url chars
-	APIKeyPrefixLen   = 12 // first 12 chars of the plain key
+	APIKeyTag         = apikeys.KeyTag
+	APIKeyRandomBytes = apikeys.KeyRandomBytes
+	APIKeyPrefixLen   = apikeys.KeyPrefixLen
 )
 
-// ErrInvalidAPIKeyFormat is returned by ExtractPrefix when the supplied
-// string is too short to even contain a prefix. Real auth failures come
-// from the LookupByPrefix → bcrypt path; this sentinel is for malformed
-// input that we want to reject before hitting the DB.
-var ErrInvalidAPIKeyFormat = errors.New("invalid api key format")
+// ErrInvalidAPIKeyFormat is the sentinel of a string that does not have the
+// shape of an API key (apikeys.ValidateFormat). Real auth failures come
+// from the LookupByPrefix → bcrypt path.
+var ErrInvalidAPIKeyFormat = apikeys.ErrInvalidKeyFormat
 
 // GenerateAPIKey returns a fresh API key plus the derived prefix and
 // bcrypt hash, suitable for storage. The plain string is shown to the
@@ -52,13 +38,23 @@ func GenerateAPIKey(bcryptCost int) (plain, prefix, hash string, err error) {
 		return "", "", "", fmt.Errorf("api key entropy: %w", err)
 	}
 	plain = APIKeyTag + base64.RawURLEncoding.EncodeToString(buf)
-	prefix = ExtractPrefix(plain)
+	prefix, hash, err = HashAPIKey(plain, bcryptCost)
+	if err != nil {
+		return "", "", "", err
+	}
+	return plain, prefix, hash, nil
+}
 
+// HashAPIKey derives what the store keeps for the key plain: its prefix and
+// its bcrypt hash at bcryptCost. GenerateAPIKey uses it for a fresh key;
+// a key chosen outside Skein is hashed the same way after
+// apikeys.ValidateFormat.
+func HashAPIKey(plain string, bcryptCost int) (prefix, hash string, err error) {
 	hashBytes, err := bcrypt.GenerateFromPassword([]byte(plain), bcryptCost)
 	if err != nil {
-		return "", "", "", fmt.Errorf("bcrypt hash api key: %w", err)
+		return "", "", fmt.Errorf("bcrypt hash api key: %w", err)
 	}
-	return plain, prefix, string(hashBytes), nil
+	return ExtractPrefix(plain), string(hashBytes), nil
 }
 
 // ExtractPrefix slices off the first APIKeyPrefixLen characters of plain.
