@@ -9,6 +9,9 @@ package users
 // retried like every membership primitive (spaces.WithRetry), does all of
 // it or nothing:
 //
+//  0. For an active admin, the admin removal lock (lockAdminRemovals,
+//     sk-1144), before any other: the deactivation of step 3 removes an
+//     active admin.
 //  1. Locks, in the order every space operation takes them (K-7): the rows
 //     of every space the account is a participant of and of every space
 //     with a pending invitation to its email or from it, sorted by id;
@@ -229,6 +232,24 @@ func (s *Store) DeleteAccount(ctx context.Context, userID uuid.UUID, verifiedHas
 	var removedPush int
 	err := spaces.WithRetry(ctx, s.pool, func(tx pgx.Tx) error {
 		removedPush = 0
+		// Deleting an active admin removes one: wait for every other
+		// admin removal before taking the spaces and the account's row
+		// (lockAdminRemovals — first, so that no lock held here is waited
+		// for by a removal that holds it). The read takes no lock; if the
+		// row changes after this snapshot, its FOR UPDATE below fails with
+		// a serialization error and the retry reads it again, so the
+		// deactivation never meets an active admin without the lock.
+		var activeAdmin bool
+		if err := tx.QueryRow(ctx, `
+SELECT role = 'admin' AND deactivated_at IS NULL FROM users WHERE id = $1 AND deleted_at IS NULL`, userID).
+			Scan(&activeAdmin); err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return fmt.Errorf("reading the account's role: %w", err)
+		}
+		if activeAdmin {
+			if err := lockAdminRemovals(ctx, tx); err != nil {
+				return err
+			}
+		}
 		toLock, err := collectUUIDs(ctx, tx, `
 SELECT space_id FROM space_members WHERE user_id = $1
 UNION

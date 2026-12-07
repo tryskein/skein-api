@@ -578,6 +578,8 @@ func main() {
 		AdminUsername: cfg.InitialAdminUsername,
 		AdminName:     cfg.InitialAdminName,
 		BcryptCost:    cfg.BcryptCost,
+		APIKey:        cfg.InitialAPIKey,
+		APIKeyTTL:     apikeys.TTLPolicy{Default: cfg.APIKeyDefaultTTL, Max: cfg.APIKeyMaxTTL},
 	}); err != nil {
 		cancelBootstrap()
 		slog.Error("admin bootstrap failed", "error", err.Error())

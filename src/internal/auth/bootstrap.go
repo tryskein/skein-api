@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -13,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/accounts"
+	"skein-api/internal/apikeys"
 	"skein-api/internal/storage/generated"
 )
 
@@ -49,11 +51,31 @@ type BootstrapConfig struct {
 	// resolved username.
 	AdminName string
 
-	// BcryptCost is the bcrypt work factor for the admin password hash.
-	// The caller (config.Load) is expected to have validated this; values
-	// outside [bcrypt.MinCost, bcrypt.MaxCost] would fail in Hash().
+	// BcryptCost is the bcrypt work factor for the admin password hash and
+	// the API key hash. The caller (config.Load) is expected to have
+	// validated this; values outside [bcrypt.MinCost, bcrypt.MaxCost] would
+	// fail in Hash().
 	BcryptCost int
+
+	// APIKey (optional) is the plain API key issued to the admin in the
+	// transaction that creates it (SKEIN_INITIAL_API_KEY). It needs
+	// AdminEmail and the shape of apikeys.ValidateFormat. The key gets level
+	// write, no admin flag and scope all, and lives APIKeyTTL.Default. When
+	// users already exist, no key is created and a warning is logged.
+	APIKey string
+
+	// APIKeyTTL is the instance's lifetime policy for new keys; required
+	// (Default > 0) when APIKey is set.
+	APIKeyTTL apikeys.TTLPolicy
 }
+
+// InitialAPIKeyLabel is the label of the key created from
+// SKEIN_INITIAL_API_KEY, the name its owner sees in the list of keys.
+const InitialAPIKeyLabel = "Initial key (SKEIN_INITIAL_API_KEY)"
+
+// initialAPIKeyGrant is what the initial key allows: level write, without
+// the admin flag, over every project its owner reaches.
+var initialAPIKeyGrant = apikeys.Grant{Level: apikeys.LevelWrite, Scope: apikeys.Scope{Mode: apikeys.ScopeAll}}
 
 // Bootstrap inserts the very first admin user when the users table is
 // empty and SKEIN_INITIAL_ADMIN_EMAIL is set. It is safe to call on every
@@ -64,20 +86,36 @@ type BootstrapConfig struct {
 //     replicas observing an empty table at the same instant cannot both
 //     succeed. Serialization failures and deadlocks are retried with a fresh
 //     snapshot, up to three attempts; the winner's user is then observed.
-//  2. As a backstop, a unique-violation on the email index (23505) is
-//     treated as "another replica already bootstrapped" — logged at INFO
-//     and returned as nil rather than escalating to a fatal startup error.
+//  2. As a backstop, a unique violation (23505) is treated as "another
+//     replica already bootstrapped" — logged at INFO and returned as nil —
+//     when a fresh count then sees users; otherwise it is a startup error.
 //
-// Logging discipline: never log the admin email or password. Only the
-// resolved userId and username (which the slog sanitizer cannot redact —
+// With cfg.APIKey set, the key is inserted in the same transaction as the
+// admin, so both exist or neither does; only its prefix and bcrypt hash are
+// stored. A loser of the race above creates no key and, like a start on a
+// populated database, logs that the variable was ignored.
+//
+// Logging discipline: never log the admin email, password or API key. Only
+// the resolved userId and username (which the slog sanitizer cannot redact —
 // "password"/"key"/"token" are masked, but plain values aren't).
 func Bootstrap(ctx context.Context, pool *pgxpool.Pool, cfg BootstrapConfig) error {
 	if cfg.AdminEmail == "" {
+		if cfg.APIKey != "" {
+			return errors.New("SKEIN_INITIAL_API_KEY requires SKEIN_INITIAL_ADMIN_EMAIL: the key is issued to the initial admin")
+		}
 		slog.DebugContext(ctx, "bootstrap skipped: SKEIN_INITIAL_ADMIN_EMAIL not set")
 		return nil
 	}
 	if cfg.AdminPassword == "" {
 		return errors.New("SKEIN_INITIAL_ADMIN_PASSWORD is required when SKEIN_INITIAL_ADMIN_EMAIL is set")
+	}
+	if cfg.APIKey != "" {
+		if err := apikeys.ValidateFormat(cfg.APIKey); err != nil {
+			return fmt.Errorf("SKEIN_INITIAL_API_KEY: %w", err)
+		}
+		if cfg.APIKeyTTL.Default <= 0 {
+			return errors.New("bootstrap: the API key lifetime policy has no default lifetime")
+		}
 	}
 
 	// Quick pre-check outside a transaction — avoids opening a SERIALIZABLE
@@ -89,6 +127,7 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, cfg BootstrapConfig) err
 	}
 	if count > 0 {
 		slog.DebugContext(ctx, "bootstrap skipped: users already present", "userCount", count)
+		warnInitialAPIKeyIgnored(ctx, cfg)
 		return nil
 	}
 
@@ -113,6 +152,14 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, cfg BootstrapConfig) err
 		return fmt.Errorf("generating user id: %w", err)
 	}
 	pgID := pgtype.UUID{Bytes: id, Valid: true}
+
+	var keyPrefix, keyHash string
+	if cfg.APIKey != "" {
+		if keyPrefix, keyHash, err = HashAPIKey(cfg.APIKey, cfg.BcryptCost); err != nil {
+			return fmt.Errorf("hashing bootstrap API key: %w", err)
+		}
+	}
+	var keyCreated apikeys.Created
 
 	// Reuse the hash and candidate id, but replay the complete transaction:
 	// every losing replica must re-read users in a fresh snapshot.
@@ -147,6 +194,18 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, cfg BootstrapConfig) err
 			if err := accounts.ProvisionInTx(ctx, tx, id, accounts.Provision{EmailConfirmed: true}); err != nil {
 				return err
 			}
+			if cfg.APIKey != "" {
+				keyCreated, err = apikeys.CreateInTx(ctx, tx, apikeys.NewKey{
+					UserID: id,
+					Label:  InitialAPIKeyLabel,
+					Prefix: keyPrefix,
+					Hash:   keyHash,
+					Grant:  initialAPIKeyGrant,
+				}, cfg.APIKeyTTL)
+				if err != nil {
+					return fmt.Errorf("creating the initial API key: %w", err)
+				}
+			}
 			created = true
 			return nil
 		})
@@ -160,19 +219,28 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, cfg BootstrapConfig) err
 		slog.DebugContext(ctx, "retrying admin bootstrap after a transaction abort", "attempt", attempt, "sqlState", pgErr.Code)
 	}
 	if err != nil {
-		// Unique violation on email or username = another replica won the
-		// race. Log and continue — not a startup failure.
+		// A unique violation means another replica won the race only when its
+		// user is visible now; any other unique violation (an api_keys or a
+		// spaces constraint) is a failure of this bootstrap and stops startup.
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == pgUniqueViolationCode {
-			slog.InfoContext(ctx, "bootstrap admin already created by another replica, skipping",
-				"constraint", pgErr.ConstraintName,
-			)
-			return nil
+			present, countErr := q.CountUsers(ctx)
+			if countErr != nil {
+				return fmt.Errorf("bootstrap insert: %w (and counting users after it: %v)", err, countErr)
+			}
+			if present > 0 {
+				slog.InfoContext(ctx, "bootstrap admin already created by another replica, skipping",
+					"constraint", pgErr.ConstraintName,
+				)
+				warnInitialAPIKeyIgnored(ctx, cfg)
+				return nil
+			}
 		}
 		return fmt.Errorf("bootstrap insert: %w", err)
 	}
 	if !created {
 		slog.DebugContext(ctx, "bootstrap skipped: another replica created the administrator")
+		warnInitialAPIKeyIgnored(ctx, cfg)
 		return nil
 	}
 
@@ -181,5 +249,23 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, cfg BootstrapConfig) err
 		"username", username,
 		"role", "admin",
 	)
+	if cfg.APIKey != "" {
+		slog.InfoContext(ctx, "initial API key created for the bootstrap admin",
+			"userId", id.String(),
+			"level", string(initialAPIKeyGrant.Level),
+			"scope", string(initialAPIKeyGrant.Scope.Mode),
+			"expiresAt", keyCreated.ExpiresAt.Format(time.RFC3339),
+		)
+	}
 	return nil
+}
+
+// warnInitialAPIKeyIgnored logs, without the value, that SKEIN_INITIAL_API_KEY
+// created nothing because the users table was not empty.
+func warnInitialAPIKeyIgnored(ctx context.Context, cfg BootstrapConfig) {
+	if cfg.APIKey == "" {
+		return
+	}
+	slog.WarnContext(ctx, "SKEIN_INITIAL_API_KEY is ignored: users already exist, so no API key is created; "+
+		"issue keys in the account settings instead")
 }

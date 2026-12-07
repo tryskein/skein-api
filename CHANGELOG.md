@@ -2,6 +2,17 @@
 
 All notable changes to **skein-api** (Go REST + MCP backend).
 
+## [2.4.1] - 2026-12-07
+
+- The task monitor identifies itself with the User-Agent `skein-monitor/1` on every request, so a CDN or web firewall in front of Skein can let it through instead of blocking it as an unknown script (sk-1140).
+- A 403 on the monitor poll stops the monitor for good only when Skein itself reports that the issue is no longer visible; any other 403, for example from a proxy or a firewall, pauses the monitor and keeps its token and position, so no notification is lost (sk-1140).
+- The monitor loaders treat any 403 on download as an unreachable server and leave every local file in place (sk-1140).
+
+### Upgrade notes
+
+- Monitor commands issued before the upgrade stop with `runner_mismatch`: ask `skein_get_monitor_script` for a new command (sk-1140).
+- Behind Cloudflare or a similar edge that challenges scripts, allow the User-Agent `skein-monitor/1` (or the paths `/mcp`, `/agent/v1`) to pass without a browser check (sk-1140).
+
 ## [2.4.0] - 2026-12-06
 
 - skein-api serves MCP (`/mcp`), the task monitor (`/agent/v1`) and the OAuth protected-resource documents itself, on a listener of its own: `SKEIN_MCP_PORT`, default 5104. Agents no longer pass through skein-web: one hop less, and a skein-web release no longer touches them. Public addresses, MCP tools and issued monitor commands are unchanged (sk-907.3).

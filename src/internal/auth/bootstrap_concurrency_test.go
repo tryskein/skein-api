@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/crypto/bcrypt"
 
+	"skein-api/internal/apikeys"
 	"skein-api/internal/storage"
 )
 
@@ -46,10 +47,13 @@ func (b *bootstrapSnapshotBarrier) TraceQueryEnd(ctx context.Context, _ *pgx.Con
 	})
 }
 
-func TestBootstrap_ConcurrentReplicasCreateOneCompleteAdministrator(t *testing.T) {
+// newEmptyBootstrapDatabase creates a database of its own, migrated and
+// without a single user — the state Bootstrap acts on — dropped at cleanup.
+// It returns a pool on it and the pool's configuration, for more pools.
+// Skips without TEST_DATABASE_URL.
+func newEmptyBootstrapDatabase(t *testing.T, ctx context.Context) (*pgxpool.Pool, *pgxpool.Config) {
+	t.Helper()
 	admin := newOIDCTestPool(t)
-	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
-	defer cancel()
 	database := "bootstrap_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	quoted := pgx.Identifier{database}.Sanitize()
 	if _, err := admin.Exec(ctx, "CREATE DATABASE "+quoted+" TEMPLATE template0 ENCODING 'UTF8' LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8' LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8'"); err != nil {
@@ -82,6 +86,19 @@ func TestBootstrap_ConcurrentReplicasCreateOneCompleteAdministrator(t *testing.T
 	if err := storage.RunMigrations(cfg.ConnString(), filepath.Join("..", "..", "migrations")); err != nil {
 		t.Fatal(err)
 	}
+	return pool, cfg
+}
+
+// TestBootstrap_ConcurrentReplicasCreateOneCompleteAdministrator — two
+// replicas start on one empty database at the same instant: exactly one
+// administrator appears, complete, and with SKEIN_INITIAL_API_KEY exactly one
+// key. The losing replica creates none and, having found the users table
+// populated, logs that the variable was ignored.
+func TestBootstrap_ConcurrentReplicasCreateOneCompleteAdministrator(t *testing.T) {
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+	pool, cfg := newEmptyBootstrapDatabase(t, ctx)
+	logs := captureLog(t)
 
 	ready := make(chan struct{}, 2)
 	release := make(chan struct{})
@@ -92,6 +109,7 @@ func TestBootstrap_ConcurrentReplicasCreateOneCompleteAdministrator(t *testing.T
 	bootstrap := BootstrapConfig{
 		AdminEmail: "admin@example.com", AdminPassword: "test-bootstrap-password",
 		AdminUsername: "bootstrap-admin", BcryptCost: bcrypt.MinCost,
+		APIKey: initialKey, APIKeyTTL: apikeys.TTLPolicy{Default: time.Hour, Max: time.Hour},
 	}
 	for range 2 {
 		replicaCfg := cfg.Copy()
@@ -132,11 +150,22 @@ func TestBootstrap_ConcurrentReplicasCreateOneCompleteAdministrator(t *testing.T
 	if err := pool.QueryRow(ctx, "SELECT count(*) FROM spaces WHERE kind = 'personal'").Scan(&spaces); err != nil {
 		t.Fatal(err)
 	}
-	if users != 1 || spaces != 1 || role != "admin" {
-		t.Fatalf("bootstrap result: users=%d personal spaces=%d role=%q, want 1/1/admin", users, spaces, role)
+	var keys int
+	if err := pool.QueryRow(ctx, "SELECT count(*) FROM api_keys").Scan(&keys); err != nil {
+		t.Fatal(err)
+	}
+	if users != 1 || spaces != 1 || role != "admin" || keys != 1 {
+		t.Fatalf("bootstrap result: users=%d personal spaces=%d role=%q keys=%d, want 1/1/admin/1", users, spaces, role, keys)
 	}
 	if err := Verify(hash, bootstrap.AdminPassword); err != nil {
 		t.Fatalf("administrator cannot authenticate: %v", err)
+	}
+	output := logs.String()
+	if n := strings.Count(output, "SKEIN_INITIAL_API_KEY is ignored"); n != 1 {
+		t.Errorf("warnings that the initial key was ignored: %d, want 1 (the losing replica); log:\n%s", n, output)
+	}
+	if strings.Contains(output, initialKeyBody) {
+		t.Errorf("the log carries the key:\n%s", output)
 	}
 	if err := Bootstrap(ctx, pool, bootstrap); err != nil {
 		t.Fatalf("subsequent startup is not idempotent: %v", err)

@@ -551,7 +551,10 @@ SELECT type, field FROM events
 // 40001 (serialization_failure) as a generic 500. Since sk-731 the
 // transaction is retried (spaces.WithRetry): the retry re-reads the admin
 // count and its recheck returns ErrLastAdmin — the abort itself is never
-// taken for the last admin (serialization_retry_test.go).
+// taken for the last admin (serialization_retry_test.go). Since sk-1144
+// the demotions take the admin removal lock (lockAdminRemovals), so the
+// second one waits for the first to commit and its retry reads the
+// committed count.
 //
 // The race is best-effort — depending on scheduling either txn may finish
 // first or the in-tx recheck may catch the second one before COMMIT (also
@@ -564,19 +567,12 @@ func TestUpdateUser_LastAdminConcurrentDemote_OneSucceedsOneGetsLastAdmin(t *tes
 	store := newTestStore(t, pool)
 	requireSerialPackages(t)
 
-	// Squash any pre-existing active admins so we start with exactly two
-	// (the two we seed below). Cleanup restores them.
-	if _, err := pool.Exec(context.Background(), `
-UPDATE users SET deactivated_at = now() WHERE role='admin'`); err != nil {
-		t.Fatalf("squash existing admins: %v", err)
-	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `
-UPDATE users SET deactivated_at = NULL WHERE role='admin'`)
-	})
-
+	// Only the two admins seeded below are active; cleanup restores the
+	// others.
+	onlySeededAdminsActive(t, pool)
 	adminA, adminAName := seedUserDirect(t, pool, "admin")
 	adminB, adminBName := seedUserDirect(t, pool, "admin")
+	deleteSeededUsersWithEvents(t, pool, adminA, adminB)
 
 	// Sanity: count must be exactly 2 before we race.
 	if n, err := store.CountActiveAdmins(context.Background()); err != nil || n != 2 {
@@ -646,16 +642,8 @@ func TestUpdateUser_LastAdminCannotDemote(t *testing.T) {
 	store := newTestStore(t, pool)
 	requireSerialPackages(t)
 
+	onlySeededAdminsActive(t, pool)
 	adminID, adminName := seedUserDirect(t, pool, "admin")
-	if _, err := pool.Exec(context.Background(), `
-UPDATE users SET deactivated_at = now()
- WHERE role='admin' AND id <> $1`, adminID); err != nil {
-		t.Fatalf("squash other admins: %v", err)
-	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `
-UPDATE users SET deactivated_at = NULL WHERE role='admin'`)
-	})
 
 	newRole := "user"
 	_, err := store.UpdateUser(context.Background(), adminID, UpdateUserInput{
@@ -717,16 +705,8 @@ func TestDeactivate_LastAdminBlocked(t *testing.T) {
 	pool := newTestPool(t)
 	store := newTestStore(t, pool)
 	requireSerialPackages(t)
+	onlySeededAdminsActive(t, pool)
 	adminID, adminName := seedUserDirect(t, pool, "admin")
-	if _, err := pool.Exec(context.Background(), `
-UPDATE users SET deactivated_at = now()
- WHERE role='admin' AND id <> $1`, adminID); err != nil {
-		t.Fatalf("squash other admins: %v", err)
-	}
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `
-UPDATE users SET deactivated_at = NULL WHERE role='admin'`)
-	})
 
 	err := store.Deactivate(context.Background(), adminID, adminActor(adminID, adminName))
 	if !errors.Is(err, ErrLastAdmin) {

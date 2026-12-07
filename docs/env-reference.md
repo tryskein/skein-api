@@ -169,8 +169,9 @@ starts either way and logs a warning naming the variable.
 
 ## First-admin bootstrap
 
-These four run once, at startup, and only when the `users` table is empty. With
-rows present, `auth.Bootstrap` is a no-op regardless of what is set here.
+These run once, at startup, and only when the `users` table is empty. With
+rows present, `auth.Bootstrap` creates nothing regardless of what is set here
+(with `SKEIN_INITIAL_API_KEY` set it logs a warning).
 
 #### `SKEIN_INITIAL_ADMIN_EMAIL`
 
@@ -181,7 +182,8 @@ rows present, `auth.Bootstrap` is a no-op regardless of what is set here.
   another way (for example through an identity provider). On a fresh database
   with no other provisioning path, nobody can log in.
 - **Related:** requires `SKEIN_INITIAL_ADMIN_PASSWORD`; optionally
-  `SKEIN_INITIAL_ADMIN_USERNAME`, `SKEIN_INITIAL_ADMIN_NAME`.
+  `SKEIN_INITIAL_ADMIN_USERNAME`, `SKEIN_INITIAL_ADMIN_NAME`,
+  `SKEIN_INITIAL_API_KEY`.
 
 #### `SKEIN_INITIAL_ADMIN_PASSWORD`
 
@@ -205,6 +207,39 @@ rows present, `auth.Bootstrap` is a no-op regardless of what is set here.
 - **Purpose:** display name of the bootstrap admin.
 - **Required:** no · **Default:** the resolved username · **Format:** free text.
 - **If unset:** falls back to the username.
+
+#### `SKEIN_INITIAL_API_KEY`
+
+- **Purpose:** an API key issued to the bootstrap admin in the same transaction
+  that creates the admin, so an automatically started server (a compose demo,
+  CI, an MCP catalogue check) can be used by an agent at once, with no one to
+  issue a key in the UI. The key gets level `write`, no admin permission and
+  scope all projects, and lives the default lifetime of new keys
+  (`SKEIN_API_KEY_DEFAULT_TTL`). It is an ordinary key: its owner sees it in the
+  API keys list under the label `Initial key (SKEIN_INITIAL_API_KEY)` and can
+  revoke it. Only its prefix and bcrypt hash are stored; the value never
+  appears in a log line or an error.
+- **Required:** no · **Default:** none (no key) · **Format:** `ska_` followed by
+  exactly 22 characters of `A`–`Z`, `a`–`z`, `0`–`9`, `-`, `_` — the shape of
+  the keys Skein issues. One way to make one:
+  `printf 'ska_%s\n' "$(head -c 16 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')"`.
+- **If unset:** no key is created; startup is unchanged.
+- **Careful:** the value grants write access to every project of the admin, as
+  much at risk as `SKEIN_INITIAL_ADMIN_PASSWORD`: keep it in a secret store,
+  generate it randomly, and remove it from the environment once the
+  installation runs. It works only on an empty database: once users exist, a
+  new value creates nothing (startup goes on with a warning), and a revoked or
+  expired initial key cannot be issued again through this variable — issue a
+  new key in the account settings.
+
+| Combination | Result |
+|---|---|
+| set, `SKEIN_INITIAL_ADMIN_EMAIL` unset | startup aborts in `config.Load()`: `SKEIN_INITIAL_API_KEY requires SKEIN_INITIAL_ADMIN_EMAIL: …` |
+| set, not of the format above | startup aborts in `config.Load()`: `SKEIN_INITIAL_API_KEY: invalid api key format: …`, without the value |
+| set with `SKEIN_INITIAL_ADMIN_EMAIL`, `SKEIN_INITIAL_ADMIN_PASSWORD` unset | startup aborts in `auth.Bootstrap`: `SKEIN_INITIAL_ADMIN_PASSWORD is required when SKEIN_INITIAL_ADMIN_EMAIL is set` |
+| set, `SKEIN_INSTANCE_ADMIN_ENABLED=false` | startup aborts in `config.Load()`: contradictory settings (see the contradictions table under installation settings) |
+| set with the admin variables, empty `users` table | the admin and the key are created together, or neither is |
+| set with the admin variables, users present (also on a replica that lost the race for an empty table) | nothing is created; a warning is logged; startup goes on |
 
 ## Search and embeddings
 
@@ -1037,7 +1072,7 @@ migration, before the HTTP listener opens:
 
 | Combination | Checked |
 |---|---|
-| `SKEIN_INSTANCE_ADMIN_ENABLED=false` and any of `SKEIN_INITIAL_ADMIN_*`, `SKEIN_BOOTSTRAP_ADMIN_EMAIL`, `SKEIN_BREAKGLASS_ADMIN` set | `Load` |
+| `SKEIN_INSTANCE_ADMIN_ENABLED=false` and any of `SKEIN_INITIAL_ADMIN_*`, `SKEIN_INITIAL_API_KEY`, `SKEIN_BOOTSTRAP_ADMIN_EMAIL`, `SKEIN_BREAKGLASS_ADMIN` set | `Load` |
 | `SKEIN_INSTANCE_ADMIN_ENABLED=false` and `SKEIN_OIDC_DEFAULT_ROLE=admin` | `Load` |
 | `SKEIN_INSTANCE_ADMIN_ENABLED=false` and `SKEIN_SPACE_CREATION=admin` | `Load` |
 | `SKEIN_SIGNUP_ENABLED=true` and `SKEIN_EMAIL_ENABLED=false` | `Load` |

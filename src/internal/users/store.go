@@ -836,8 +836,9 @@ SELECT id, email, username, name, role, created_at, last_login_at, deactivated_a
 
 // UpdateUser applies a partial patch to the user. Role transitions
 // admin → user run a SERIALIZABLE re-check of count(active admins) > 1
-// inside the transaction so a concurrent update cannot race us into a
-// zero-admin state. Password rotation re-hashes with cfg.BcryptCost.
+// inside the transaction, behind lockAdminRemovals, so a concurrent update
+// cannot race us into a zero-admin state. Password rotation re-hashes with
+// cfg.BcryptCost.
 //
 // Returns ErrUserNotFound, ErrLastAdmin, ErrUsernameTaken, ErrInvalidRole,
 // or ErrInvalidPassword as appropriate.
@@ -873,6 +874,14 @@ func (s *Store) UpdateUser(ctx context.Context, id uuid.UUID, in UpdateUserInput
 		old, err := loadUserInTx(ctx, tx, id)
 		if err != nil {
 			return err
+		}
+		// Demoting an active admin waits for every other admin removal
+		// (lockAdminRemovals) before it takes any lock; the plain read
+		// above takes none.
+		if in.Role != nil && *in.Role != "admin" && old.Role == "admin" && old.DeactivatedAt == nil {
+			if err := lockAdminRemovals(ctx, tx); err != nil {
+				return err
+			}
 		}
 		if byKey(ctx, actor) && in.Role != nil && (*in.Role == "admin") != (old.Role == "admin") {
 			return fmt.Errorf("%w: assigning or removing the instance admin role", ErrNotByAPIKey)
@@ -1070,8 +1079,14 @@ func (s *Store) DeactivateInTx(ctx context.Context, tx pgx.Tx, id uuid.UUID, act
 		return false, 0, nil
 	}
 	// Last-admin protection — only relevant when we're disabling an
-	// active admin row.
+	// active admin row, and behind lockAdminRemovals. A caller that takes
+	// other locks before this call takes lockAdminRemovals before them when
+	// the account is an active admin in its snapshot (DeleteAccount), so
+	// taking it again here is a no-op.
 	if old.Role == "admin" {
+		if err := lockAdminRemovals(ctx, tx); err != nil {
+			return false, 0, err
+		}
 		adminCount, err := countActiveAdminsInTx(ctx, tx)
 		if err != nil {
 			return false, 0, err
@@ -1476,6 +1491,32 @@ SELECT id, email, username, name, role, created_at, last_login_at, deactivated_a
 		return nil, err
 	}
 	return dto, nil
+}
+
+// adminRemovalLock is the key of the advisory lock of lockAdminRemovals.
+const adminRemovalLock = "skein.admin_removal"
+
+// lockAdminRemovals makes the operations that remove an active admin —
+// its demotion, deactivation or account deletion — go one after the other
+// (sk-1144): a transaction-scoped advisory lock, released by the commit or
+// rollback.
+//
+// Without it two of them, each removing a different one of the last two
+// admins, only meet as SERIALIZABLE write skew: the loser is aborted with
+// 40001 while the winner is still open, retries at once against the same
+// uncommitted state and can be aborted again until WithRetry gives up with
+// spaces.ErrConcurrentChange. With it the second one waits for the first
+// to end; its snapshot predates that commit, so it fails at most once
+// against it, and its retry reads the committed admin count. The same
+// discipline as the signup locks (self_service.go). An advisory lock
+// conflicts with no row lock, so no other path waits on it; an operation
+// that holds row locks before this call can deadlock with one that waits
+// here, so it is taken before any other lock of the transaction.
+func lockAdminRemovals(ctx context.Context, tx pgx.Tx) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, adminRemovalLock); err != nil {
+		return fmt.Errorf("serialising admin removals: %w", err)
+	}
+	return nil
 }
 
 // countActiveAdminsInTx is the in-transaction variant — required for the
