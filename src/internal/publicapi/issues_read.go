@@ -186,6 +186,16 @@ func (q *query) fail(detail string) {
 	}
 }
 
+// failField answers 400 validation_error once, naming the parameter in
+// field.
+func (q *query) failField(name, detail string) {
+	if !q.bad {
+		q.bad = true
+		WriteProblem(q.w, Problem{Code: errcode.ValidationError, Origin: OriginParse, Detail: detail,
+			Extensions: map[string]any{"field": name}})
+	}
+}
+
 // choice checks v against the allowed values.
 func (q *query) choice(name, v string, allowed ...string) bool {
 	for _, a := range allowed {
@@ -213,6 +223,11 @@ type listIssuesFilters struct {
 	cursorTime        time.Time
 	cursorID          string
 	statuses          []string
+	priorities        []int
+	parentID          *string
+	pinned            *bool
+	source            *string
+	labels            []string
 	projectOnlyFilter []string
 }
 
@@ -221,8 +236,8 @@ type listIssuesFilters struct {
 // @Summary List issues
 // @Description Returns a page of issues — the same list as the MCP tool skein_list, in its two modes:
 // @Description - with project (a UUID, prefix, alias or name of a project within reach): the issues of that project, newest change first, with the filters statuses, priority, assignee, createdBy, acceptedAt, origin, parentId, pinned, source, text, labels, isBlocked;
-// @Description - without project: the issues of every project the key's owner sees within the key's scope, with q (full-text search over the title, the description, the acceptance criteria, the design and the notes, ordered by relevance), space, one status, type, assignee, createdBy, acceptedAt, origin, isBlocked.
-// @Description A filter of the other mode is refused, never ignored. Each item is the issue's summary: its fields, labels, components, assignee, its lock holder and whether it is blocked — counted over the blockers the caller sees and the hidden ones of his spaces, as everywhere (US-3). Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.
+// @Description - without project: the issues of every project the key's owner sees within the key's scope, with q (full-text search over the title, the description, the acceptance criteria, the design and the notes, ordered by relevance), space, one status, type, priority, assignee, createdBy, acceptedAt, origin, parentId (children in any project within reach, including other projects of the parent's space), pinned, source, labels, isBlocked.
+// @Description A filter of the other mode is refused, never ignored: q, space and type with project; text without project (its refusal names it in field and points to q). Each item is the issue's summary: its fields, labels, components, assignee, its lock holder and whether it is blocked — counted over the blockers the caller sees and the hidden ones of his spaces, as everywhere (US-3). Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.
 // @Tags Issues
 // @Produce json
 // @Security SkeinApiKey[read]
@@ -231,16 +246,16 @@ type listIssuesFilters struct {
 // @Param space query string false "Short id of a space (without project only)"
 // @Param type query string false "Issue type (without project only)"
 // @Param statuses query string false "Comma-separated statuses: open, in_progress, deferred, closed, standing; at most one without project"
-// @Param priority query int false "Exact priority 0..4 (with project only)"
+// @Param priority query int false "Exact priority 0..4"
 // @Param assignee query string false "Assignee username, or me"
 // @Param createdBy query string false "me or not-me"
 // @Param acceptedAt query string false "null or not-null"
 // @Param origin query string false "human-driven, agent-autonomous or all"
-// @Param parentId query string false "Exact parent id (with project only)"
-// @Param pinned query bool false "The pinned flag (with project only)"
-// @Param source query string false "Exact source: human, agent_directed, agent_autonomous or api (with project only)"
-// @Param text query string false "Title substring (with project only)"
-// @Param labels query string false "Comma-separated labels, any of them (with project only)"
+// @Param parentId query string false "Exact parent id: the children of that issue"
+// @Param pinned query bool false "The pinned flag"
+// @Param source query string false "Exact source: human, agent_directed, agent_autonomous or api; intersects origin"
+// @Param text query string false "Title substring (with project only; without project use q)"
+// @Param labels query string false "Comma-separated labels, any of them (exact spelling)"
 // @Param isBlocked query string false "true or false"
 // @Param sortBy query string false "updated (default) or created"
 // @Param limit query int false "Page size, 1..500 (default 25); a value outside the range is refused, never clamped" minimum(1) maximum(500) default(25)
@@ -293,7 +308,9 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 		res, err = a.issues.ListIssues(ctx, args)
 	} else {
 		for _, name := range f.projectOnlyFilter {
-			q.fail(name + " applies only with project")
+			q.failField(name, name+" applies only with project (a title fragment); without project use q, "+
+				"the full-text search over the title, the description, the acceptance criteria, "+
+				"the design and the notes, ordered by relevance")
 			return
 		}
 		args := issues.ListAllIssuesArgs{Caller: callerID, Scope: authz.FromContext(ctx), Embedder: a.embedder}
@@ -326,6 +343,8 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 		args.CreatedBy, args.CreatedByExclude = f.createdBy, f.createdByExclude
 		args.AcceptedAtNull, args.AcceptedAtNotNull = f.acceptedNull, f.acceptedNotNull
 		args.IsBlocked, args.SortBy, args.Limit = f.isBlocked, f.sortBy, f.limit
+		args.Priorities, args.ParentID, args.Pinned = f.priorities, f.parentID, f.pinned
+		args.Source, args.Labels = f.source, f.labels
 		if f.cursor != "" {
 			c := f.cursor
 			args.Cursor = &c
@@ -392,10 +411,46 @@ func (a *issuesAPI) listFilters(q *query) (listIssuesFilters, bool) {
 	if v, ok := q.one("sortBy"); ok && q.choice("sortBy", v, "updated", "created") {
 		f.sortBy = v
 	}
-	for _, name := range []string{"priority", "parentId", "pinned", "source", "text", "labels"} {
-		if _, sent := q.r.URL.Query()[name]; sent {
-			f.projectOnlyFilter = append(f.projectOnlyFilter, name)
+	// sk-807: priority, parentId, pinned, source and labels filter both
+	// modes alike; only text (a title fragment) is the project mode's —
+	// without project the full-text search is q.
+	if v, ok := q.one("priority"); ok {
+		p, err := strconv.Atoi(v)
+		if err != nil || issues.ValidatePriority(p) != nil {
+			q.fail("priority must be an integer in [0, 4]")
+			return f, false
 		}
+		f.priorities = []int{p}
+	}
+	if v, ok := q.one("parentId"); ok && v != "" {
+		if !strings.Contains(v, "-") {
+			q.fail(`parentId must be a full hierarchical id like "demo-42"`)
+			return f, false
+		}
+		f.parentID = &v
+	}
+	if v, ok := q.one("pinned"); ok && q.choice("pinned", v, "true", "false") {
+		b := v == "true"
+		f.pinned = &b
+	}
+	if v, ok := q.one("source"); ok && v != "" {
+		canon, err := issues.ValidateSource(v)
+		if err != nil {
+			q.fail(err.Error())
+			return f, false
+		}
+		f.source = &canon
+	}
+	for _, l := range q.list("labels") {
+		canon, err := issues.ValidateLabel(l)
+		if err != nil {
+			q.fail("labels: " + err.Error())
+			return f, false
+		}
+		f.labels = append(f.labels, canon)
+	}
+	if v, ok := q.one("text"); ok && v != "" {
+		f.projectOnlyFilter = append(f.projectOnlyFilter, "text")
 	}
 	limit, err := ParseLimit(q.r, issueListLimit)
 	if err != nil {
@@ -417,15 +472,8 @@ func (a *issuesAPI) listFilters(q *query) (listIssuesFilters, bool) {
 // projectListArgs reads the filters of the project mode of listIssues.
 func (a *issuesAPI) projectListArgs(q *query, f listIssuesFilters) (issues.ListIssuesArgs, bool) {
 	callerID := callerOf(q.r)
-	args := issues.ListIssuesArgs{Caller: &callerID, Statuses: f.statuses}
-	if v, ok := q.one("priority"); ok {
-		p, err := strconv.Atoi(v)
-		if err != nil || issues.ValidatePriority(p) != nil {
-			q.fail("priority must be an integer in [0, 4]")
-			return args, false
-		}
-		args.Priorities = []int{p}
-	}
+	args := issues.ListIssuesArgs{Caller: &callerID, Statuses: f.statuses, Priorities: f.priorities,
+		ParentID: f.parentID, Pinned: f.pinned, Source: f.source, Labels: f.labels}
 	if f.assigneeMe {
 		id := callerID
 		args.AssigneeUserID = &id
@@ -437,35 +485,8 @@ func (a *issuesAPI) projectListArgs(q *query, f listIssuesFilters) (issues.ListI
 	if f.origin != "" {
 		args.OriginGroups = []string{f.origin}
 	}
-	if v, ok := q.one("parentId"); ok && v != "" {
-		if !strings.Contains(v, "-") {
-			q.fail(`parentId must be a full hierarchical id like "demo-42"`)
-			return args, false
-		}
-		args.ParentID = &v
-	}
-	if v, ok := q.one("pinned"); ok && q.choice("pinned", v, "true", "false") {
-		b := v == "true"
-		args.Pinned = &b
-	}
-	if v, ok := q.one("source"); ok && v != "" {
-		canon, err := issues.ValidateSource(v)
-		if err != nil {
-			q.fail(err.Error())
-			return args, false
-		}
-		args.Source = &canon
-	}
 	if v, ok := q.one("text"); ok && v != "" {
 		args.Text = &v
-	}
-	for _, l := range q.list("labels") {
-		canon, err := issues.ValidateLabel(l)
-		if err != nil {
-			q.fail("labels: " + err.Error())
-			return args, false
-		}
-		args.Labels = append(args.Labels, canon)
 	}
 	args.Limit, args.SortBy, args.IsBlocked = f.limit, f.sortBy, f.isBlocked
 	if f.cursor != "" {

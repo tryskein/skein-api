@@ -86,6 +86,11 @@ func NewIssuesAllHandler(pool *pgxpool.Pool, issuesStore *issues.Store, embedder
 // @Param type query string false "Exactly one known issue type"
 // @Param origin query string false "Origin group of the issue's source" Enums(human-driven, agent-autonomous, all)
 // @Param source query string false "Exact issue source; intersects origin" Enums(human, agent_directed, agent_autonomous, api)
+// @Param priority query string false "Comma-separated priorities 0..4, any of them; 0 is a priority, not unset"
+// @Param label query []string false "Label, any of them (exact spelling); repeated or comma-separated" collectionFormat(multi)
+// @Param parentId query string false "Children of this issue through the parent-child edge, in any project the caller sees (a child may live in another project of the parent's space)"
+// @Param pinned query bool false "Exactly true or false: the pinned flag"
+// @Param text query string false "Refused with 400 validation_error (field text): a title fragment applies to one project only; use q"
 // @Param assignee query string false "me resolves to the caller; any other value is a username equality filter. Mutually exclusive with assigneeUserId"
 // @Param assigneeUserId query string false "Assignee user UUID. Mutually exclusive with assignee"
 // @Param createdBy query string false "me — issues the caller created; not-me — issues created by somebody else" Enums(me, not-me)
@@ -95,7 +100,7 @@ func NewIssuesAllHandler(pool *pgxpool.Pool, issuesStore *issues.Store, embedder
 // @Param cursor query string false "Opaque keyset cursor from the previous page's nextCursor"
 // @Param limit query int false "Page size, 1..500; default 500"
 // @Success 200 {object} issues.ListResult "One page, the exact total and the next cursor"
-// @Failure 400 {object} map[string]any "validation_error — origin, createdBy, acceptedAt or sortBy outside its set, assignee together with assigneeUserId, assigneeUserId not a UUID; invalid_status / invalid_type — unknown status or type; invalid_isBlocked; invalid_limit"
+// @Failure 400 {object} map[string]any "validation_error — origin, createdBy, acceptedAt or sortBy outside its set, assignee together with assigneeUserId, assigneeUserId not a UUID, a non-empty text (field text; use q); invalid_status / invalid_type / invalid_priority — unknown status, type or priority; invalid_pinned; invalid_isBlocked; invalid_limit"
 // @Failure 401 {object} map[string]any "unauthenticated"
 // @Failure 422 {object} map[string]any "blocked_is_derived — status=blocked is a derived state and cannot be selected; use isBlocked=true"
 // @Failure 500 {object} map[string]any "internal_error — includes a malformed cursor"
@@ -157,6 +162,62 @@ func (h *IssuesAllHandler) List(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		args.Source = &canon
+	}
+	// sk-807: priority, label, parentId and pinned in the format of
+	// GET /projects/{id}/issues (issues.go#ListIssues) — CSV priority,
+	// repeated or CSV label. text is refused: without a project the search
+	// is q, and an ignored title filter would widen the answer silently.
+	if raw := q.Get("text"); strings.TrimSpace(raw) != "" {
+		writeProblem(w, http.StatusBadRequest, "validation_error",
+			"text applies only to the issues of one project (a title fragment); "+
+				"across projects use q — full-text search over title, description, "+
+				"acceptance criteria, design and notes, ranked by relevance",
+			map[string]any{"field": "text"})
+		return
+	}
+	if raw := q.Get("priority"); raw != "" {
+		parts := strings.Split(raw, ",")
+		ps := make([]int, 0, len(parts))
+		for _, s := range parts {
+			p, err := strconv.Atoi(strings.TrimSpace(s))
+			if err != nil {
+				writeProblem(w, http.StatusBadRequest, "invalid_priority",
+					"priority must be a comma-separated list of integers", nil)
+				return
+			}
+			if err := issues.ValidatePriority(p); err != nil {
+				mapIssueValidation(w, err)
+				return
+			}
+			ps = append(ps, p)
+		}
+		args.Priorities = ps
+	}
+	if labels, ok := q["label"]; ok {
+		for _, l := range labels {
+			for _, sub := range strings.Split(l, ",") {
+				if t := strings.TrimSpace(sub); t != "" {
+					args.Labels = append(args.Labels, t)
+				}
+			}
+		}
+	}
+	if raw := q.Get("parentId"); raw != "" {
+		v := raw
+		args.ParentID = &v
+	}
+	if raw := q.Get("pinned"); raw != "" {
+		switch raw {
+		case "true":
+			t := true
+			args.Pinned = &t
+		case "false":
+			f := false
+			args.Pinned = &f
+		default:
+			writeProblem(w, http.StatusBadRequest, "invalid_pinned", "pinned must be true or false", nil)
+			return
+		}
 	}
 
 	// assignee resolution: "me" → caller.UserID via the LEFT JOIN to

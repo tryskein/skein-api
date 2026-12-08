@@ -5951,7 +5951,7 @@
         },
         "/api/v1/issues": {
             "get": {
-                "description": "Returns a page of issues — the same list as the MCP tool skein_list, in its two modes:\n- with project (a UUID, prefix, alias or name of a project within reach): the issues of that project, newest change first, with the filters statuses, priority, assignee, createdBy, acceptedAt, origin, parentId, pinned, source, text, labels, isBlocked;\n- without project: the issues of every project the key's owner sees within the key's scope, with q (full-text search over the title, the description, the acceptance criteria, the design and the notes, ordered by relevance), space, one status, type, assignee, createdBy, acceptedAt, origin, isBlocked.\nA filter of the other mode is refused, never ignored. Each item is the issue's summary: its fields, labels, components, assignee, its lock holder and whether it is blocked — counted over the blockers the caller sees and the hidden ones of his spaces, as everywhere (US-3). Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.",
+                "description": "Returns a page of issues — the same list as the MCP tool skein_list, in its two modes:\n- with project (a UUID, prefix, alias or name of a project within reach): the issues of that project, newest change first, with the filters statuses, priority, assignee, createdBy, acceptedAt, origin, parentId, pinned, source, text, labels, isBlocked;\n- without project: the issues of every project the key's owner sees within the key's scope, with q (full-text search over the title, the description, the acceptance criteria, the design and the notes, ordered by relevance), space, one status, type, priority, assignee, createdBy, acceptedAt, origin, parentId (children in any project within reach, including other projects of the parent's space), pinned, source, labels, isBlocked.\nA filter of the other mode is refused, never ignored: q, space and type with project; text without project (its refusal names it in field and points to q). Each item is the issue's summary: its fields, labels, components, assignee, its lock holder and whether it is blocked — counted over the blockers the caller sees and the hidden ones of his spaces, as everywhere (US-3). Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.",
                 "operationId": "listIssues",
                 "parameters": [
                     {
@@ -5995,7 +5995,7 @@
                         }
                     },
                     {
-                        "description": "Exact priority 0..4 (with project only)",
+                        "description": "Exact priority 0..4",
                         "in": "query",
                         "name": "priority",
                         "schema": {
@@ -6035,7 +6035,7 @@
                         }
                     },
                     {
-                        "description": "Exact parent id (with project only)",
+                        "description": "Exact parent id: the children of that issue",
                         "in": "query",
                         "name": "parentId",
                         "schema": {
@@ -6043,7 +6043,7 @@
                         }
                     },
                     {
-                        "description": "The pinned flag (with project only)",
+                        "description": "The pinned flag",
                         "in": "query",
                         "name": "pinned",
                         "schema": {
@@ -6051,7 +6051,7 @@
                         }
                     },
                     {
-                        "description": "Exact source: human, agent_directed, agent_autonomous or api (with project only)",
+                        "description": "Exact source: human, agent_directed, agent_autonomous or api; intersects origin",
                         "in": "query",
                         "name": "source",
                         "schema": {
@@ -6059,7 +6059,7 @@
                         }
                     },
                     {
-                        "description": "Title substring (with project only)",
+                        "description": "Title substring (with project only; without project use q)",
                         "in": "query",
                         "name": "text",
                         "schema": {
@@ -6067,7 +6067,7 @@
                         }
                     },
                     {
-                        "description": "Comma-separated labels, any of them (with project only)",
+                        "description": "Comma-separated labels, any of them (exact spelling)",
                         "in": "query",
                         "name": "labels",
                         "schema": {

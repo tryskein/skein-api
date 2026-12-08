@@ -412,7 +412,10 @@ object does not change its original origin.
 
 Within `/api/v1`, these are compatible changes a client must tolerate: new
 response fields, new optional parameters, new operations, and new values of
-enumerations (`source`, `code`, statuses). Removing a field or an operation,
+enumerations (`source`, `code`, statuses). Accepting a parameter that an
+operation, or one mode of it, used to refuse with `validation_error` is
+compatible too: a request that was refused gets an answer, and no request that
+succeeded changes. Removing a field or an operation,
 or changing its meaning, happens only in a new version of the path
 (`/api/v2`). The old version is then kept for at least two minor releases
 after the new one appears and its responses carry the `Deprecation` and

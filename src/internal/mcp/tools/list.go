@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"strconv"
 	"strings"
 	"time"
@@ -78,9 +79,9 @@ func RegisterList(s *server.MCPServer, pool *pgxpool.Pool, issuesStore *issues.S
 				"paginated list of every issue visible to the caller across "+
 				"every project they can see. Supports an FTS `q` over title + "+
 				"description + acceptance + design + notes (with optional "+
-				"semantic rerank when the embedder is available), plus the "+
-				"status / type / origin / assignee / createdBy / acceptedAt "+
-				"filters from the project-scoped path. Returns `total` (exact "+
+				"semantic rerank when the embedder is available), plus every "+
+				"filter of the project-scoped path except `text` (refused: "+
+				"use `q`); statuses takes one entry. Returns `total` (exact "+
 				"count) on every page so the caller knows the visible horizon.\n"+
 				"The `cursor` field from the response is opaque; echo it back "+
 				"unchanged on the next call.",
@@ -184,7 +185,8 @@ func RegisterList(s *server.MCPServer, pool *pgxpool.Pool, issuesStore *issues.S
 			mcpgo.Enum("human", "agent_directed", "agent_autonomous", "api"),
 		),
 		mcpgo.WithString("text",
-			mcpgo.Description("Title ILIKE filter (substring match). For semantic / FTS search use skein_search."),
+			mcpgo.Description("Title ILIKE filter (substring match), project-scoped mode only; "+
+				"refused cross-project, where `q` is the full-text search. For semantic / FTS search use skein_search."),
 		),
 		mcpgo.WithArray("labels",
 			mcpgo.Description("Filter by labels (any-of semantics — issues with at least one of these labels)."),
@@ -624,6 +626,9 @@ func handleListCrossProject(
 				"sortBy must be \"updated\" or \"created\"", nil), nil
 		}
 	}
+	if fail := readCrossProjectSharedFilters(req.GetArguments(), &args); fail != nil {
+		return fail, nil
+	}
 	// sk-31: derived blocked-ness filter (cross-project mode).
 	if v := strings.TrimSpace(req.GetString("isBlocked", "")); v != "" {
 		switch v {
@@ -681,4 +686,117 @@ func handleListCrossProject(
 // project arg.
 func projectErrorResult(err error) (*mcpgo.CallToolResult, error) {
 	return toolFailure(issueops.ProjectFailure(err)), nil
+}
+
+// readCrossProjectSharedFilters reads, for cross-project mode, the filters
+// it shares with the project-scoped mode — priority, labels, parentId,
+// pinned, source — and refuses `text` (sk-807). Before sk-807 this mode
+// read none of them and answered every issue it could see, so an agent
+// asking for a label got the whole horizon without an error.
+//
+// The types are checked strictly, because a wrong type silently coerced
+// is the same lie as a dropped filter: priority is an integral JSON number
+// in 0..4 (0 is a priority, not "unset"), pinned a boolean, labels an
+// array of strings, parentId and source strings. An absent key, null, an
+// empty string and an empty array are "no filter". Every refusal is a
+// validation_error naming the parameter in `field`.
+func readCrossProjectSharedFilters(raw map[string]any, args *issues.ListAllIssuesArgs) *mcpgo.CallToolResult {
+	refuse := func(field, msg string) *mcpgo.CallToolResult {
+		return skmcp.ToolError(ErrCodeValidationError, msg, map[string]any{"field": field})
+	}
+	// optString reads a string parameter: "" for absent, null or blank;
+	// ok=false for any other type.
+	optString := func(name string) (string, bool) {
+		v, present := raw[name]
+		if !present || v == nil {
+			return "", true
+		}
+		s, ok := v.(string)
+		if !ok {
+			return "", false
+		}
+		return strings.TrimSpace(s), true
+	}
+
+	text, ok := optString("text")
+	if !ok {
+		return refuse("text", "text must be a string")
+	}
+	if text != "" {
+		return refuse("text", "text applies only with project (a title fragment); "+
+			"in cross-project mode use q — full-text search over title, description, "+
+			"acceptance criteria, design and notes, ranked by relevance")
+	}
+
+	if v, present := raw["priority"]; present && v != nil {
+		var p float64
+		switch n := v.(type) {
+		case float64:
+			p = n
+		case int:
+			p = float64(n)
+		case int64:
+			p = float64(n)
+		default:
+			return refuse("priority", "priority must be an integer in [0, 4]")
+		}
+		if p != math.Trunc(p) || issues.ValidatePriority(int(p)) != nil {
+			return refuse("priority", "priority must be an integer in [0, 4]")
+		}
+		args.Priorities = []int{int(p)}
+	}
+
+	if v, present := raw["pinned"]; present && v != nil {
+		b, ok := v.(bool)
+		if !ok {
+			return refuse("pinned", "pinned must be a boolean")
+		}
+		args.Pinned = &b
+	}
+
+	parentID, ok := optString("parentId")
+	if !ok {
+		return refuse("parentId", "parentId must be a string")
+	}
+	if parentID != "" {
+		if !looksLikeHierarchicalID(parentID) {
+			return refuse("parentId", "parentId must be a full hierarchical id like \"demo-42\"")
+		}
+		args.ParentID = &parentID
+	}
+
+	source, ok := optString("source")
+	if !ok {
+		return refuse("source", "source must be a string")
+	}
+	if source != "" {
+		canon, vErr := issues.ValidateSource(source)
+		if vErr != nil {
+			return refuse("source", vErr.Error())
+		}
+		args.Source = &canon
+	}
+
+	if v, present := raw["labels"]; present && v != nil {
+		arr, ok := v.([]any)
+		if !ok {
+			return refuse("labels", "labels must be an array of strings")
+		}
+		canon := make([]string, 0, len(arr))
+		for _, item := range arr {
+			l, ok := item.(string)
+			if !ok {
+				return refuse("labels", "labels must be an array of strings")
+			}
+			c, vErr := issues.ValidateLabel(l)
+			if vErr != nil {
+				return refuse("labels", "labels[i]: "+vErr.Error())
+			}
+			canon = append(canon, c)
+		}
+		if len(canon) > 0 {
+			args.Labels = canon
+		}
+	}
+	return nil
 }

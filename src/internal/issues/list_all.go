@@ -123,6 +123,27 @@ type ListAllIssuesArgs struct {
 	// = no filter; same EXISTS predicate as the SELECT-list column.
 	IsBlocked *bool
 
+	// The filters below mirror ListIssuesArgs one for one (sk-807): the
+	// same predicates, applied inside buildAllIssuesWhere, so the plain
+	// path, the FTS path (exact-id boost included), the semantic rerank and
+	// the COUNT all see them before LIMIT.
+	//
+	// Priorities is a set (priority = ANY); empty = no filter. 0 is a
+	// priority like any other, never "not set".
+	Priorities []int
+	// Labels matches issues carrying at least one of them (any-of, exact
+	// spelling); an issue with two of the labels is one row. Empty = no
+	// filter.
+	Labels []string
+	// ParentID narrows to the children of that issue through the
+	// parent-child edge. A child may live in another project of the
+	// parent's space (sk-35); the caller's visibility still applies to the
+	// child row, so a child in a project out of reach is not listed. Nil =
+	// no filter.
+	ParentID *string
+	// Pinned filters on the pinned flag; nil = no filter (never "false").
+	Pinned *bool
+
 	Cursor *string
 	Limit  int
 	// SortBy is the row order — "updated" (default) | "created". Search
@@ -669,6 +690,26 @@ func buildAllIssuesWhere(h, sh readerHorizon, args ListAllIssuesArgs) ([]string,
 		} else {
 			clauses = append(clauses, "NOT "+blocked)
 		}
+	}
+	// sk-807: the predicates of ListIssues (store.go#ListIssues),
+	// verbatim, so a filter means the same with and without a project.
+	if len(args.Priorities) > 0 {
+		clauses = append(clauses, fmt.Sprintf("i.priority = ANY(%s)", addParam(args.Priorities)))
+	}
+	if len(args.Labels) > 0 {
+		clauses = append(clauses, fmt.Sprintf(`EXISTS (
+    SELECT 1 FROM issue_labels il
+     WHERE il.issue_id = i.id AND il.label = ANY(%s)
+)`, addParam(args.Labels)))
+	}
+	if args.ParentID != nil {
+		clauses = append(clauses, fmt.Sprintf(`EXISTS (
+    SELECT 1 FROM dependencies d
+     WHERE d.from_id = i.id AND d.to_id = %s AND d.type = 'parent-child'
+)`, addParam(*args.ParentID)))
+	}
+	if args.Pinned != nil {
+		clauses = append(clauses, fmt.Sprintf("i.pinned = %s", addParam(*args.Pinned)))
 	}
 
 	return clauses, params

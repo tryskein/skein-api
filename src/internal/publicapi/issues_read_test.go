@@ -137,16 +137,36 @@ func TestIssuesRead_ParityWithMCP(t *testing.T) {
 	})
 
 	t.Run("listIssues across projects", func(t *testing.T) {
-		for _, key := range []string{w.all, w.scopedP} {
-			rest := rg.rest(key, http.MethodGet, "/api/v1/issues?limit=100&q="+w.word, nil, nil)
-			mcp := rg.tool(key, "skein_list", map[string]any{"crossProject": true, "q": w.word, "limit": 100})
-			parity(t, "listIssues across", rest, mcp, "")
-			got, want := stringsOf(t, rest.json(t)["items"], "id"), stringsOf(t, mcp.json(t)["items"], "id")
-			if !slices.Equal(got, want) || len(got) == 0 {
-				t.Errorf("listIssues across %v, MCP %v", got, want)
-			}
-			if key == w.scopedP && slices.Contains(got, w.h) {
-				t.Errorf("the scoped key lists the issue outside its scope: %v", got)
+		// sk-807: the filters the project mode shares with this one apply
+		// here too, identically in both channels.
+		for _, filter := range []struct {
+			rest string
+			mcp  map[string]any
+		}{
+			{"", map[string]any{}},
+			{"&priority=1", map[string]any{"priority": 1}},
+			{"&pinned=false", map[string]any{"pinned": false}},
+			{"&source=human", map[string]any{"source": "human"}},
+			{"&parentId=" + w.pPrefix + "-999", map[string]any{"parentId": w.pPrefix + "-999"}},
+		} {
+			for _, key := range []string{w.all, w.scopedP} {
+				rest := rg.rest(key, http.MethodGet, "/api/v1/issues?limit=100&q="+w.word+filter.rest, nil, nil)
+				args := map[string]any{"crossProject": true, "q": w.word, "limit": 100}
+				for k, v := range filter.mcp {
+					args[k] = v
+				}
+				mcp := rg.tool(key, "skein_list", args)
+				parity(t, "listIssues across"+filter.rest, rest, mcp, "")
+				got, want := stringsOf(t, rest.json(t)["items"], "id"), stringsOf(t, mcp.json(t)["items"], "id")
+				// A parent with no children lists nothing; every other filter
+				// matches at least one seeded issue.
+				empty := strings.HasPrefix(filter.rest, "&parentId=")
+				if !slices.Equal(got, want) || (len(got) == 0) != empty {
+					t.Errorf("listIssues across%s %v, MCP %v", filter.rest, got, want)
+				}
+				if key == w.scopedP && slices.Contains(got, w.h) {
+					t.Errorf("the scoped key lists the issue outside its scope: %v", got)
+				}
 			}
 		}
 	})

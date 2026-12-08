@@ -2,6 +2,7 @@ package issues
 
 import (
 	"context"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
@@ -598,4 +599,65 @@ ON CONFLICT (space_id, user_id) DO NOTHING`, pid, worker, owner); err != nil {
 			t.Errorf("created_by the owner: total %d, want %d", res.Total, len(assignees))
 		}
 	})
+}
+
+// TestListAllIssues_ParentIDKeepsTheCallerHorizon — sk-807. Across projects,
+// parentId lists the children through the parent-child edge, wherever they
+// live, but only those the caller sees: a child in a project the caller is
+// not a member of stays out of the rows and out of the total.
+func TestListAllIssues_ParentIDKeepsTheCallerHorizon(t *testing.T) {
+	pool := newTestPool(t)
+	store := NewStore(pool)
+	caller := seedUser(t, pool)
+	stranger := seedUser(t, pool)
+	pidA, prefA := seedProject(t, pool, caller)
+	pidB, prefB := seedProject(t, pool, caller)
+	pidC, prefC := seedProject(t, pool, stranger)
+
+	parent := prefA + "-1"
+	seedIssue(t, pool, pidA, caller, parent, "parent")
+	seedIssue(t, pool, pidA, caller, prefA+"-2", "child in the parent's project")
+	seedIssue(t, pool, pidB, caller, prefB+"-1", "child in another project")
+	seedIssue(t, pool, pidC, stranger, prefC+"-1", "child out of reach")
+	seedIssue(t, pool, pidB, caller, prefB+"-2", "not a child")
+	ctx := context.Background()
+	for _, child := range []string{prefA + "-2", prefB + "-1", prefC + "-1"} {
+		if _, err := pool.Exec(ctx, `
+INSERT INTO dependencies (from_id, to_id, type, metadata, version, created_by, created_at)
+VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`, child, parent, caller); err != nil {
+			t.Fatalf("seed edge %s: %v", child, err)
+		}
+	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM dependencies WHERE to_id = $1`, parent)
+	})
+
+	for _, tc := range []struct {
+		name  string
+		scope authz.Scope
+		want  []string
+	}{
+		{"member", authz.ForUser(caller), []string{prefA + "-2", prefB + "-1"}},
+		{"unrestricted", authz.Unrestricted(), []string{prefA + "-2", prefB + "-1", prefC + "-1"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := parent
+			res, err := store.ListAllIssues(ctx, ListAllIssuesArgs{
+				Scope: tc.scope, Caller: caller, ParentID: &p, Limit: 50,
+			})
+			if err != nil {
+				t.Fatalf("ListAllIssues: %v", err)
+			}
+			got := idsOf(res.Items)
+			sort.Strings(got)
+			want := append([]string{}, tc.want...)
+			sort.Strings(want)
+			if strings.Join(got, ",") != strings.Join(want, ",") {
+				t.Errorf("children %v, want %v", got, want)
+			}
+			if res.Total != len(want) {
+				t.Errorf("total %d, want %d", res.Total, len(want))
+			}
+		})
+	}
 }
