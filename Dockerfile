@@ -40,7 +40,14 @@ FROM alpine:3.24
 # Diagnostic utilities required by the project guidelines so operators can
 # debug a live container: HTTP probes, network reach, DB connectivity, DNS
 # resolution, and TCP port checks.
-RUN apk add --no-cache \
+#
+# `apk upgrade` first: a base image tag is rebuilt less often than Alpine
+# publishes security fixes, so its system packages (openssl, busybox, zlib, …)
+# can lag behind the repository. This layer upgrades them to the versions the
+# Alpine repository holds when the layer runs; a rebuild that reuses the layer
+# from the build cache keeps the packages of the cached run.
+RUN apk upgrade --no-cache && \
+    apk add --no-cache \
     curl \
     iputils-ping \
     postgresql18-client \
