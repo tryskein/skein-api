@@ -311,7 +311,9 @@ func TestSubscriptionFilters_ClosedPointsAtStatusChanged(t *testing.T) {
 				deliveredAs any
 			}{
 				{"issue.closed", "issue.status_changed"},
-				{"issue.claimed", "issue.status_changed"},
+				// a claim of an issue already in progress changes no
+				// status: no pointer, the plain refusal.
+				{"issue.claimed", nil},
 				{"issue.teleported", nil},
 			} {
 				code, body := s.call(tc.eventType)

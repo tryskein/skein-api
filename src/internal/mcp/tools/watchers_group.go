@@ -133,7 +133,7 @@ func RegisterWatchers(
 			mcpgo.Description(
 				"Only read by project_watch: whitelist of event types to subscribe "+
 					"to (e.g. [\"issue.created\", \"comment.created\"]). Each value must "+
-					"be a notifiable event type; closes and claims arrive as "+
+					"be a notifiable event type; closes arrive as "+
 					"issue.status_changed. Omit to leave the existing whitelist "+
 					"alone (or receive every notifiable type on a first subscribe); "+
 					"pass an empty array to clear it back to \"all\".",

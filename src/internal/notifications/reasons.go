@@ -1164,15 +1164,16 @@ func IsSubscriptionEventType(eventType string) bool {
 
 // subscriptionDeliveredAs maps an event type that exists but is not a
 // subscription filter of its own to the catalogue type that carries the same
-// action to a subscriber. Closing and claiming are audit-only (see
-// auditOnlyEventTypes): a subscriber learns of them through their sibling
-// issue.status_changed. A caller who names them is pointed at that sibling
+// action to a subscriber. Closing is audit-only (see auditOnlyEventTypes):
+// every close changes the status, so a subscriber learns of it through
+// issue.status_changed. issue.claimed has no such entry: a claim of an issue
+// already in progress changes no status, so issue.status_changed does not
+// carry every claim and pointing at it would mislead. A caller who names them is pointed at that sibling
 // instead of being told the type is unknown (sk-809) — the task monitor
 // subscribes to issue.closed on the event stream, so the name is a natural
 // one to try on a notification subscription too.
 var subscriptionDeliveredAs = map[string]string{
-	"issue.closed":  "issue.status_changed",
-	"issue.claimed": "issue.status_changed",
+	"issue.closed": "issue.status_changed",
 }
 
 // init asserts that every entry of subscriptionDeliveredAs points from an
