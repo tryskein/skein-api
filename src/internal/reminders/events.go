@@ -36,8 +36,8 @@ const (
 	// snooze_count bumped. payload:
 	//   { reminderId, remindAt, previousRemindAt, snoozeCount, reason? }
 	EventReminderSnoozed = "reminder.snoozed"
-	// EventReminderRang — the scheduler materialised a bell notification
-	// for a due reminder. payload:
+	// EventReminderRang — the scheduler rang a due reminder (a push-only
+	// notification, never a feed row). payload:
 	//   { reminderId, remindAt }
 	// Written by the scheduler with a 'system' actor.
 	EventReminderRang = "reminder.rang"

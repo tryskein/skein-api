@@ -1,10 +1,11 @@
 // Package reminders implements sk-62.2 — per-user alarms
 // hung on issues. A reminder is a row in the reminders table owned by a
 // single user; its state (armed vs ringing) is DERIVED from remind_at,
-// never stored. The scheduler worker (scheduler.go) materialises a bell
-// notification when a reminder comes due, reusing the existing events +
-// notifications + outbox fan-out path so the live feed lights up without
-// a new transport.
+// never stored. The scheduler worker (scheduler.go) rings a reminder when
+// it comes due: a reminder.rang event and, when the owner's Reminder push is
+// on, a push-only notification row (feed_channel=false). The feed channel of
+// the Reminder reason is not applicable, so a ring is never in the inbox;
+// the interface shows it through the ringing state of the reminder itself.
 //
 // Lifecycle:
 //

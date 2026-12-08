@@ -83,7 +83,7 @@ type dismissReminderRequest struct {
 //  4. Insert a reminder owned by the caller; emit reminder.set.
 //
 // @Summary Create a reminder on an issue
-// @Description Hangs a personal alarm on the issue for the calling user. When remindAt passes, the scheduler materialises a bell notification for the caller. Multiple reminders per issue are allowed. The reminder's state (armed vs ringing) is derived from remindAt — no status is stored. A past remindAt rings on the next scheduler tick.
+// @Description Hangs a personal alarm on the issue for the calling user. When remindAt passes, the reminder rings: it is listed as ringing and, with the Reminder push on, a web push is sent to the caller; a ring writes no feed row, so it never appears in the notification inbox. Multiple reminders per issue are allowed. The reminder's state (armed vs ringing) is derived from remindAt — no status is stored. A past remindAt rings on the next scheduler tick.
 // @Tags Reminders
 // @Accept json
 // @Produce json

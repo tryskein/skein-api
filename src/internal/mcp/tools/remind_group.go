@@ -68,8 +68,10 @@ func RegisterRemind(
 		mcpgo.WithDescription(
 			"Personal reminders on issues — your own alarm "+
 				"clock, invisible to everyone else. When `remindAt` passes, the "+
-				"scheduler pings you with a bell notification and the issue "+
-				"shows up in your ringing-reminders lens; state is derived from "+
+				"issue shows up in your ringing-reminders lens (action=\"list\", "+
+				"state=\"ringing\") and, with the Reminder push on, a web push is "+
+				"sent; a ring "+
+				"never lands in the skein_notifications inbox. State is derived from "+
 				"remindAt, armed (future) vs ringing (due), and a past remindAt "+
 				"rings on the next scheduler tick.\n\n"+
 				"Multiple reminders per issue are allowed, so snooze and dismiss "+
