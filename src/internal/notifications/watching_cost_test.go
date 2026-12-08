@@ -65,7 +65,8 @@ func seedWatchingCostWorld(t *testing.T, pool *pgxpool.Pool) watchingCostWorld {
 	// The background users first: cleanups run last-registered first, so
 	// they are removed after the project's issues and the corpus users'
 	// rows are gone, and each removal does not check its references against
-	// the 300 000 issues (nor against their dead pages: removeBackgroundUsers).
+	// the 300 000 issues; the vacuum in removeBackgroundUsers then truncates
+	// the heap tail their deletion emptied.
 	if _, err := pool.Exec(context.Background(), `
 INSERT INTO users (id, email, username, name, role, password_hash, created_at, metadata)
 SELECT gen_random_uuid(), $1 || 'u' || g || '@test.local', $1 || 'u' || g, 'watching cost', 'user',
