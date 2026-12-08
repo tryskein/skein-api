@@ -105,15 +105,34 @@ stop_all() {
     if [ -e "$pgdata/postmaster.pid" ] &&
         ! "${as_postgres[@]}" "$pg_bin/pg_ctl" -D "$pgdata" -m fast -w -t 60 stop >&2; then
         log "Postgres did not stop; $work is left in place"
+        if [ "$status" -eq 0 ]; then
+            status=1
+        fi
         exit "$status"
     fi
     rm -rf "$work"
     exit "$status"
 }
+
+# A signal ends the run through stop_all. While a child is being started in
+# the background, a signal is only recorded: until its PID is in api_pid or
+# bridge_pid, stop_all could not stop that child.
+deferred_status=0
+stop_on_signals() {
+    trap 'exit 143' TERM
+    trap 'exit 130' INT
+    trap 'exit 129' HUP
+    if [ "$deferred_status" -ne 0 ]; then
+        exit "$deferred_status"
+    fi
+}
+defer_signals() {
+    trap 'deferred_status=143' TERM
+    trap 'deferred_status=130' INT
+    trap 'deferred_status=129' HUP
+}
 trap stop_all EXIT
-trap 'exit 143' TERM
-trap 'exit 130' INT
-trap 'exit 129' HUP
+stop_on_signals
 
 log "creating an empty Postgres cluster"
 "${as_postgres[@]}" "$pg_bin/initdb" -D "$pgdata" --username=postgres --auth=trust \
@@ -137,6 +156,7 @@ log "starting skein-api"
 # SKEIN_AGENT_PUBLIC_URL is a placeholder: the server only writes it into the
 # commands it hands to agents and never connects to it. The password check
 # against Have I Been Pwned is off so that nothing leaves the container.
+defer_signals
 env \
     DATABASE_URL="postgres://postgres@127.0.0.1:$pg_port/skein?sslmode=disable" \
     MIGRATIONS_PATH="$repo/src/migrations" \
@@ -150,6 +170,7 @@ env \
     SKEIN_PWNED_PASSWORDS_ENABLED=false \
     "$api_bin" >&2 3>&- 4<&- &
 api_pid=$!
+stop_on_signals
 
 # The MCP listener opens only after migrations and the first-administrator
 # bootstrap, so an accepted connection means the key exists.
@@ -168,10 +189,12 @@ until (exec 5<>"/dev/tcp/127.0.0.1/$mcp_port") 2>/dev/null; do
 done
 log "skein-api is ready, starting the stdio bridge"
 
+defer_signals
 API_ACCESS_TOKEN="$api_key" "$bridge_bin" --transport streamablehttp \
     "http://127.0.0.1:$mcp_port/mcp" <&4 >&3 3>&- 4<&- &
 bridge_pid=$!
 exec 3>&- 4<&-
+stop_on_signals
 
 # Whichever ends first, the bridge (stdin closed) or skein-api, ends the run;
 # the EXIT trap stops the rest. Both are polled rather than awaited with
