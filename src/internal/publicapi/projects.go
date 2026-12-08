@@ -1122,7 +1122,7 @@ func (a *projectsAPI) putProjectMember(w http.ResponseWriter, r *http.Request) {
 // @Summary Remove a project member
 // @Description Removes the user named by the path (UUID or username) from the project — the same operation as the MCP tool skein_project_members, action remove. The key's owner may always remove himself (leave the project); removing anyone else is allowed to the project's owner, the owner of its space and the instance admin. A member who sees the project through its space cannot be removed here: switch the project's visibility to members or remove them from the space.
 // @Description
-// @Description Side effects: the project.member_removed event; the user loses the project in live updates. Answers 204 without a body.
+// @Description Side effects: the project.member_removed event; the user loses the project in live updates. An external user removed from their last project is deactivated in the same transaction: every API key of theirs is revoked, their push subscriptions are deleted and their sessions end (the user.deactivated event). Answers 204 without a body.
 // @Tags Projects
 // @Produce json
 // @Security SkeinApiKey[manage]

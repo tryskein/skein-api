@@ -1154,9 +1154,13 @@ func (s *Store) Deactivate(ctx context.Context, id uuid.UUID, actor Actor) error
 }
 
 // Reactivate clears deactivated_at. Does NOT un-revoke API keys per Q-4
-// — the user must re-issue any key they need — and does NOT lower the
-// session epoch (K-16): sessions issued before the deactivation stay
-// refused. Idempotent on an already-active user (no-op, no event).
+// — the user must re-issue any key they need. It raises the session epoch
+// (K-16): sessions issued before the deactivation stay refused even when
+// the deactivation itself left the epoch unchanged, as the removal of an
+// external user from their last project did before sk-1046 — such accounts
+// may still be deactivated in an upgraded database. No session can be
+// issued while the account is deactivated, so the raise ends only those.
+// Idempotent on an already-active user (no-op, no event).
 //
 // Retried on a serialization abort like Deactivate (sk-731); exhausted
 // retries are spaces.ErrConcurrentChange.
@@ -1173,7 +1177,7 @@ func (s *Store) Reactivate(ctx context.Context, id uuid.UUID, actor Actor) error
 			return nil // already active
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE users SET deactivated_at = NULL WHERE id = $1`, id); err != nil {
+UPDATE users SET deactivated_at = NULL, session_epoch = session_epoch + 1 WHERE id = $1`, id); err != nil {
 			return err
 		}
 		newDTO := *old
