@@ -15,8 +15,9 @@ import (
 
 // handleRemindSet backs skein_remind(action="set") (sk-62.2). Creates a
 // personal reminder on an issue for the calling user. When
-// remindAt passes, the reminder rings: it shows in the ringing lens and a
-// push-only notification is written (no feed row, so not in the inbox).
+// remindAt passes, the reminder rings: it shows in the ringing lens and,
+// when the owner's Reminder push is on, a push-only notification is written
+// (no feed row, so not in the inbox).
 //
 // Until sk-255.3 this was its own tool, skein_remind_set; the schema now
 // lives in remind_group.go and the handler is reached through the

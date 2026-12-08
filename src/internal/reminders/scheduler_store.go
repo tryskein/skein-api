@@ -28,8 +28,9 @@ type DueReminder struct {
 //  1. SELECTs up to `limit` due-and-un-notified reminders FOR UPDATE SKIP
 //     LOCKED — so concurrent API replicas each grab a disjoint slice and
 //     never double-ring the same row.
-//  2. For each claimed row writes a reminder.rang event (system actor) and
-//     a notification row addressed to the reminder's owner.
+//  2. For each claimed row writes a reminder.rang event (system actor) and,
+//     when the owner's Reminder push is on, a push-only notification row
+//     addressed to the owner.
 //  3. Stamps notified_at = now() on the claimed rows.
 //
 // "Due and un-notified" is
