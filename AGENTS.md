@@ -180,7 +180,7 @@ The profile is `.progon/api.toml`; run from the repository root:
 | py27 | `progon api py27` | none: one script, `scripts/progon/starter-py27.sh`; it runs both modes of the monitor starter (`src/internal/mcp/tools/assets/monitor_starter.py`) with Python 2.7 and prints TAP: an old interpreter gets the stop line `config_invalid`, not a SyntaxError |
 | measure | `progon api measure` | none: one script, `scripts/progon/measure.sh`; it prints `MEASURE_*` lines of `scripts/measure-tools-list.sh` and `scripts/measure-tool-responses.sh` against the same Postgres fixture and migrations as `integ` |
 
-`integ` starts a `pgvector/pgvector:pg18` fixture with `pg_trgm` and `vector`,
+`integ` starts a `pgvector/pgvector:0.8.7-pg18` fixture (pinned by digest) with `pg_trgm` and `vector`,
 applies `src/migrations` with golang-migrate and runs the packages serially
 (`-p 1`, set in the profile). `mutation` runs gomutants with one worker and
 `GOFLAGS=-p=1` against the same Postgres fixture and migrations as `integ`, so
@@ -285,7 +285,7 @@ with the full collection. Keep `only_mutate` set to the same part.
 | tag `X.Y.Z-rc.N` | nothing | nothing | nothing | nothing | nothing | nothing is published |
 
 Workflows live in `.github/workflows/`. `ci.yml` also runs on `workflow_call`.
-`integration` uses a `pgvector/pgvector:pg18` service container, creates
+`integration` uses a `pgvector/pgvector:0.8.7-pg18` service container (pinned by digest), creates
 `pg_trgm` and `vector`, applies `src/migrations` with golang-migrate and runs
 `go test -v -p 1 -count=1 ./...`; a run with zero passed tests is red.
 `public-openapi` runs `scripts/generate-public-openapi.sh` and is red when

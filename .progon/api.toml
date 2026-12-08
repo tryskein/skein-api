@@ -48,7 +48,7 @@ parallel = 1
 flags = ["-count=1"]
 [[kind.integ.fixture]]
 name = "pg"
-image = "pgvector/pgvector:pg18"
+image = "pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782"
 pull = true
 cpu = 1
 memory_mib = 2048
@@ -87,7 +87,7 @@ TEST_DATABASE_URL = "postgres://skein:test@pg:5432/skein?sslmode=disable"
 workers = 1
 [[kind.mutation.fixture]]
 name = "pg"
-image = "pgvector/pgvector:pg18"
+image = "pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782"
 pull = true
 cpu = 1
 memory_mib = 2048
@@ -179,7 +179,7 @@ shell = ["bash"]
 default = ["scripts/progon/measure.sh"]
 [[kind.measure.fixture]]
 name = "pg"
-image = "pgvector/pgvector:pg18"
+image = "pgvector/pgvector:0.8.7-pg18@sha256:38681dc6eaf55308e2a4c6de392d131652dcfac70e1263e35cd9b5ea3fe39782"
 pull = true
 cpu = 1
 memory_mib = 2048
