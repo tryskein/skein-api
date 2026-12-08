@@ -2,6 +2,22 @@
 
 All notable changes to **skein-api** (Go REST + MCP backend).
 
+## [2.5.0] - 2026-12-08
+
+- New optional `SKEIN_INITIAL_API_KEY`: on a fresh database the first administrator gets this API key along with the account, so an automatically started server (a compose demo, CI, an MCP catalogue check) is usable by an agent at once. It is an ordinary write key and can be revoked in the UI; see env-reference (sk-931.7.1).
+- The cross-project issue list (MCP `skein_list` with `crossProject`, the public API list without a project) now applies the labels, priority, pinned, source and parent filters instead of ignoring them (sk-807).
+- The epic subtree of the tree view follows only the parent–child hierarchy; other links show as single rows under their issue. An epic without children no longer reports that its subtree exceeds 1,000 nodes, and the error says whether the subtree or its links went over the limit (sk-966).
+- A subscription to `issue.closed` is still refused, but the refusal now names `issue.status_changed` as the event that carries closes (sk-809).
+- The `skein_remind` description says where a reminder rings: in the ringing list and as a push, not in the notification inbox (sk-810).
+- Security: an external user deactivated by the removal from their last project keeps no session; sessions issued before a deactivation do not come back after a reactivation (sk-1046).
+- Security: the first administrator's password follows the same length policy as every other password (sk-1068).
+- Two administrators demoted or removed at the same moment no longer fail with a spurious concurrency error; the last administrator stays protected (sk-1144).
+
+### Upgrade notes
+
+- A new installation whose `SKEIN_INITIAL_ADMIN_PASSWORD` is shorter than 12 characters or longer than 72 bytes no longer starts. Installed instances are not affected: the password is checked only when the users table is empty (sk-1068).
+- The cross-project issue list refuses the title filter `text` with `validation_error` instead of ignoring it; use the full-text `q` there (sk-807).
+
 ## [2.4.1] - 2026-12-07
 
 - The task monitor identifies itself with the User-Agent `skein-monitor/1` on every request, so a CDN or web firewall in front of Skein can let it through instead of blocking it as an unknown script (sk-1140).
