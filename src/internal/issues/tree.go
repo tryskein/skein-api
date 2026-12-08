@@ -27,7 +27,9 @@ import (
 // non-hierarchical types) and emits a flat, pre-order-traversal list so
 // the frontend can render the tree without re-deriving structure
 // client-side. parent-child is the canonical hierarchy edge (sk-35);
-// the other six are user-toggled lenses on top.
+// the other six are user-toggled lenses on top. A walk anchored at one
+// issue (RootID) recurses across parent-child only and shows the other
+// types as each node's own links (sk-966, IssueTree "Anchored walk").
 //
 // Wire shape (per the sk-36 plan): flat list of rows, each row carries
 // (item, depth, parentRef, isReference, firstSeenAt, edgeType). The
@@ -75,6 +77,9 @@ type IssueTreeArgs struct {
 	// Types is the validated subset of dependencies.AllowedTypes the
 	// walk recurses across. Empty defaults to ['parent-child'] at the
 	// handler boundary (the store assumes a sane, non-empty value).
+	// With RootID set only parent-child is recursed across; the other
+	// types give each hierarchy node its own links as leaf rows (sk-966,
+	// see IssueTree "Anchored walk").
 	Types []string
 	// MaxNodes caps the row count. Zero/negative falls back to
 	// IssueTreeDefaultMaxNodes.
@@ -182,14 +187,27 @@ type IssueTreeResult struct {
 	Items []IssueTreeNode `json:"items"`
 }
 
+// TreeExceededLinks is ErrTreeTooLarge.Exceeded for an anchored tree whose
+// hierarchy fits but whose rows for the other link types do not (sk-966).
+const TreeExceededLinks = "links"
+
 // ErrTreeTooLarge signals the walk would produce more than MaxNodes
 // rows. The store stops at MaxNodes+1 and returns this error so the
 // handler can surface 422 tree_too_large with the supplied limit.
+//
+// Exceeded says which part of the answer is over Limit (sk-966). Empty:
+// the walk itself — the forest walk, or the parent-child hierarchy under
+// RootID. TreeExceededLinks: an anchored tree's hierarchy fits, its rows for
+// the other link types are more than Limit.
 type ErrTreeTooLarge struct {
-	Limit int
+	Limit    int
+	Exceeded string
 }
 
 func (e *ErrTreeTooLarge) Error() string {
+	if e.Exceeded == TreeExceededLinks {
+		return fmt.Sprintf("tree too large: exceeded %d link rows", e.Limit)
+	}
 	return fmt.Sprintf("tree too large: exceeded %d nodes", e.Limit)
 }
 
@@ -272,6 +290,25 @@ func (e *ErrTreeTooLarge) Error() string {
 // against the context's principal (checkTreeHorizon, R-6), and after the
 // rows are built one batched read (treeBlockersFor) fills Blockers on the
 // canonical visible rows and IsBlocked on every visible row.
+//
+// Anchored walk (sk-966). With RootID set the answer is the subtree of that
+// issue, so the walk recurses across parent-child ONLY. The other requested
+// types are not walked: every hierarchy node gets one row per outgoing link
+// of those types (depth = node depth + 1, ParentRef = the node and the link's
+// type), and that row is a leaf — the links of the linked issue are not
+// followed. Recursing across them, as the forest still does, left the
+// subtree through any outgoing related / blocks link into other trees and
+// counted paths there: a childless epic answered tree_too_large. Each part
+// has its own limit of MaxNodes rows — the hierarchy (ErrTreeTooLarge with
+// an empty Exceeded) and the link rows (Exceeded = TreeExceededLinks) — so
+// an epic whose hierarchy fits never loses its children to the number of its
+// links, and the error names the part that is over. See anchoredTreeSQL.
+//
+// In that mode the hierarchy rows come before the link rows in the walk's
+// order, so the dedup below pins a hierarchy node's canonical row on its one
+// parent-child path; a link to a node of the hierarchy becomes a reference
+// row pointing at the node's parent, and a link-only issue reached by several
+// links is canonical at its first one.
 func (s *Store) IssueTree(ctx context.Context, args IssueTreeArgs) (*IssueTreeResult, error) {
 	maxNodes := args.MaxNodes
 	if maxNodes <= 0 {
@@ -372,7 +409,12 @@ func (s *Store) IssueTree(ctx context.Context, args IssueTreeArgs) (*IssueTreeRe
 	maxDepthPh := addParam(effectiveMaxDepth)
 	limitPh := addParam(maxNodes + 1)
 
-	sql := fmt.Sprintf(`
+	anchored := args.RootID != nil
+	var sql string
+	if anchored {
+		sql = anchoredTreeSQL(strings.Join(seedClauses, " AND "), typesPh, maxDepthPh, limitPh, parentChildPh)
+	} else {
+		sql = fmt.Sprintf(`
 WITH RECURSIVE
   normalised_edges AS (
     -- parent-child: flip direction (walk parent → child)
@@ -400,7 +442,8 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
           FROM walk
          LIMIT %[4]s) bounded
  ORDER BY depth, parent_id NULLS FIRST, id`,
-		strings.Join(seedClauses, " AND "), typesPh, maxDepthPh, limitPh, parentChildPh)
+			strings.Join(seedClauses, " AND "), typesPh, maxDepthPh, limitPh, parentChildPh)
+	}
 
 	rows, err := s.pool.Query(ctx, sql, params...)
 	if err != nil {
@@ -417,18 +460,39 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 		Path        []string
 	}
 	walked := make([]walkRow, 0, 64)
+	// Anchored: hierarchy rows and link rows are counted apart, each against
+	// maxNodes (the SQL cuts each part at maxNodes+1).
+	var hierarchyRows, linkRows int
 	for rows.Next() {
 		var r walkRow
-		if err := rows.Scan(&r.ID, &r.Depth, &r.ParentID, &r.ParentDepth, &r.EdgeType, &r.Path); err != nil {
-			return nil, fmt.Errorf("scanning walk row: %w", err)
+		if anchored {
+			var isLink bool
+			if err := rows.Scan(&r.ID, &r.Depth, &r.ParentID, &r.ParentDepth, &r.EdgeType, &r.Path, &isLink); err != nil {
+				return nil, fmt.Errorf("scanning walk row: %w", err)
+			}
+			if isLink {
+				linkRows++
+			} else {
+				hierarchyRows++
+			}
+		} else {
+			if err := rows.Scan(&r.ID, &r.Depth, &r.ParentID, &r.ParentDepth, &r.EdgeType, &r.Path); err != nil {
+				return nil, fmt.Errorf("scanning walk row: %w", err)
+			}
+			hierarchyRows++
 		}
 		walked = append(walked, r)
-		if len(walked) > maxNodes {
-			return nil, &ErrTreeTooLarge{Limit: maxNodes}
-		}
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterating walk rows: %w", err)
+	}
+	// The hierarchy is checked first: when both parts are over, the answer
+	// names the subtree itself, which no change of the link types can fix.
+	if hierarchyRows > maxNodes {
+		return nil, &ErrTreeTooLarge{Limit: maxNodes}
+	}
+	if linkRows > maxNodes {
+		return nil, &ErrTreeTooLarge{Limit: maxNodes, Exceeded: TreeExceededLinks}
 	}
 
 	if len(walked) == 0 {
@@ -587,7 +651,8 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 	}
 
 	// Pass 1 — establish the canonical path-prefix per id. SQL ORDER
-	// BY (depth, parent_id, id) ensures BFS order so each row's
+	// BY (depth, parent_id, id) ensures BFS order (anchored: within the
+	// hierarchy, then within the link rows, sk-966) so each row's
 	// ancestors are already-processed by the time we get to it. A row
 	// only pins its id's canonical prefix when its ENTIRE ancestor
 	// chain is itself canonical — otherwise we'd canonicalise via a
@@ -895,6 +960,66 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 		items[i] = emitted[i].row
 	}
 	return &IssueTreeResult{Items: items}, nil
+}
+
+// anchoredTreeSQL builds the walk of a tree anchored at one issue (sk-966).
+// The arguments are the seed condition and the placeholders IssueTree binds:
+// the requested types, the depth ceiling, the per-part row limit
+// (MaxNodes+1) and the parent-child type. It returns the columns of the
+// forest walk plus is_link, ordered hierarchy first, then by
+// (depth, parent_id, id) within each part, then by edge_type: of two links
+// of different types from one node to one issue, one is the canonical row
+// and the other a reference, and which is which must not depend on the plan.
+//
+//   - hierarchy: the recursive walk from the seed across parent-child only,
+//     parent → child. A child has one parent, so a path is a node and the
+//     walk cannot multiply rows the way the forest's walk across blocks
+//     does (sk-721); it is still cut at the limit inside the CTE scan, the
+//     same streaming LIMIT the forest uses ("Bounded walk").
+//   - links: one hop from each hierarchy row along its OUTGOING edges of the
+//     other requested types, the direction the forest walks them. Not
+//     recursive. A link back to the row's own path (an ancestor or the row
+//     itself) is dropped, as the forest's cycle guard drops it. Its own
+//     limit, applied to the join directly.
+//
+// A row of either part obeys the depth ceiling: a link row is one level
+// below its hierarchy row, so a hierarchy row at the ceiling has no links.
+func anchoredTreeSQL(seed, typesPh, maxDepthPh, limitPh, parentChildPh string) string {
+	return fmt.Sprintf(`
+WITH RECURSIVE
+  walk(id, depth, parent_id, parent_depth, edge_type, path) AS (
+    SELECT i.id::text, 0, NULL::text, NULL::int, NULL::text, ARRAY[i.id::text]
+      FROM issues i
+     WHERE %[1]s
+    UNION ALL
+    SELECT d.from_id::text, w.depth + 1, w.id, w.depth, d.type, w.path || d.from_id::text
+      FROM dependencies d
+      JOIN walk w ON d.to_id = w.id
+     WHERE d.type = %[5]s
+       AND w.depth < %[3]s
+       AND NOT (d.from_id::text = ANY(w.path))
+  ),
+  hierarchy AS (
+    SELECT id, depth, parent_id, parent_depth, edge_type, path
+      FROM walk
+     LIMIT %[4]s
+  ),
+  links AS (
+    SELECT d.to_id::text AS id, h.depth + 1 AS depth, h.id AS parent_id,
+           h.depth AS parent_depth, d.type AS edge_type, h.path || d.to_id::text AS path
+      FROM hierarchy h
+      JOIN dependencies d ON d.from_id = h.id
+     WHERE d.type = ANY(%[2]s)
+       AND d.type <> %[5]s
+       AND h.depth < %[3]s
+       AND NOT (d.to_id::text = ANY(h.path))
+     LIMIT %[4]s
+  )
+SELECT id, depth, parent_id, parent_depth, edge_type, path, false AS is_link FROM hierarchy
+UNION ALL
+SELECT id, depth, parent_id, parent_depth, edge_type, path, true AS is_link FROM links
+ ORDER BY is_link, depth, parent_id NULLS FIRST, id, edge_type`,
+		seed, typesPh, maxDepthPh, limitPh, parentChildPh)
 }
 
 // TreeBlockersBatchLabel is a SQL comment that opens the one statement

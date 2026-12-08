@@ -1092,7 +1092,9 @@ func (h *IssuesHandler) List(w http.ResponseWriter, r *http.Request) {
 //	            spine is always rendered.
 //	rootId    — optional. When set, the walk is anchored at the
 //	            specified issue id rather than the forest of every
-//	            issue without a parent-child edge.
+//	            issue without a parent-child edge, and recurses across
+//	            parent-child only; the other types give each subtree
+//	            node its own links as leaf rows (sk-966).
 //	includeBlockers — optional, exactly `true` or `false` (sk-421.2.8
 //	            R-8, parseTreeIncludeBlockers). `true` adds `blockers` to
 //	            every visible blocked row, classified by the caller's
@@ -1114,6 +1116,8 @@ func (h *IssuesHandler) List(w http.ResponseWriter, r *http.Request) {
 // @Description
 // @Description Close outcome (sk-489): a row whose issue is CLOSED carries `closeOutcome` — one of done, wont_do, duplicate, superseded — the machine-readable answer to «how did it end» that the free-text close reason never gave. On an issue that is not closed the KEY IS ABSENT rather than empty: an outcome without a close is a state the model does not have. Stubs for rows the caller may not see never carry it — it is card content about a task outside the horizon.
 // @Description
+// @Description Anchored walk (sk-966): with `rootId` the answer is the subtree of that issue — the walk recurses across parent-child ONLY, whatever `types[]` holds. Every other type in `types[]` adds, for each node of the subtree, one row per OUTGOING link of that type (depth = the node's depth + 1, parentRef = {the node, the link's type}); such a row is a leaf — the links of the linked issue are not followed. A link to an issue that is itself a node of the subtree is a reference row (isReference=true, firstSeenAt = that node's parent); a link back to the node itself or to one of its ancestors is not emitted. The subtree and its link rows are limited separately, 1000 rows each: a subtree over the limit answers 422 tree_too_large {limit}; a subtree that fits with link rows over the limit answers 422 tree_too_large {limit, exceeded: "links"}. Without `rootId` the walk recurses across every type in `types[]`, unchanged.
+// @Description
 // @Description Ordering (sk-421.2 US-6): siblings are ordered by one strict total rule over the id — digit segments compare by numeric value of any length, so `x.2` precedes `x.10`. The block "node plus all its descendants" stays contiguous.
 // @Description
 // @Description Row freshness order (sk-622.21, US-15): every row carries `rowSeq` — the issue's freshness order, taken from a global sequence on every committed write of the issue row, including writes that do not move `version` (label add/remove, component replace). For ONE issue a greater rowSeq is a later committed state; values of different issues are not comparable. A phase-2 client substitutes an event's row into a loaded row only if the event row's rowSeq is greater than the one shown. An issue not written since the phase-2 rollout (migration 000064) has no rowSeq key (absent ≡ 0, order unknown); any event row with a positive rowSeq is fresher than it. Redacted `<hidden>` rows carry no rowSeq.
@@ -1123,7 +1127,7 @@ func (h *IssuesHandler) List(w http.ResponseWriter, r *http.Request) {
 // @Produce json
 // @Security ApiKeyAuth
 // @Param projectID path string true "Project UUID"
-// @Param types query []string false "Dependency types to recurse across; repeated. Defaults to ['parent-child']"
+// @Param types query []string false "Dependency types to show; repeated. Defaults to ['parent-child']. Without rootId the walk recurses across all of them; with rootId it recurses across parent-child only and the other types give each subtree node its own links as leaf rows"
 // @Param rootId query string false "Anchor the walk at this issue id instead of the project roots"
 // @Param maxDepth query int false "Stop the walk at this depth, counted from the seed row (depth 0); 1 returns the roots plus their direct children. Omitted means the server ceiling"
 // @Param includeBlockers query bool false "Exactly true or false. true adds `blockers` (blockers the caller can see) and `unavailableBlockingLinks` (links to issues outside the caller's horizon, when > 0) to visible rows; omitted, empty or false adds neither"
@@ -1132,7 +1136,7 @@ func (h *IssuesHandler) List(w http.ResponseWriter, r *http.Request) {
 // @Failure 401 {object} map[string]any "unauthenticated"
 // @Failure 403 {object} map[string]any "forbidden — the project exists but the caller may not read it"
 // @Failure 404 {object} map[string]any "project_not_found — absent or invisible to the caller"
-// @Failure 422 {object} map[string]any "tree_too_large — the walk exceeded the node limit (extra: limit)"
+// @Failure 422 {object} map[string]any "tree_too_large — the walk exceeded the node limit (extra: limit); with rootId the subtree fit but its link rows exceeded the limit (extra: limit, exceeded=links)"
 // @Failure 500 {object} map[string]any "internal_error"
 // @Router /ui/v1/projects/{projectID}/issues/tree [get]
 func (h *IssuesHandler) Tree(w http.ResponseWriter, r *http.Request) {
@@ -1187,11 +1191,7 @@ func (h *IssuesHandler) Tree(w http.ResponseWriter, r *http.Request) {
 
 	res, err := h.issuesStore.IssueTree(ctx, args)
 	if err != nil {
-		var tooLarge *issues.ErrTreeTooLarge
-		if errors.As(err, &tooLarge) {
-			writeProblem(w, http.StatusUnprocessableEntity, "tree_too_large",
-				"tree exceeds node limit; narrow the filters",
-				map[string]any{"limit": tooLarge.Limit})
+		if writeTreeTooLarge(w, err) {
 			return
 		}
 		slog.ErrorContext(ctx, "issue tree failed",
@@ -1200,6 +1200,29 @@ func (h *IssuesHandler) Tree(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, res)
+}
+
+// writeTreeTooLarge answers 422 tree_too_large for both tree endpoints when
+// err is an issues.ErrTreeTooLarge, and reports whether it did. extra.limit
+// is the row limit that was exceeded; extra.exceeded is present only when
+// the part over it is not the walk itself — "links" for a tree anchored at
+// rootId whose hierarchy fits but whose rows for the other link types do not
+// (sk-966). Without the key every earlier answer stays byte for byte.
+func writeTreeTooLarge(w http.ResponseWriter, err error) bool {
+	var tooLarge *issues.ErrTreeTooLarge
+	if !errors.As(err, &tooLarge) {
+		return false
+	}
+	if tooLarge.Exceeded == issues.TreeExceededLinks {
+		writeProblem(w, http.StatusUnprocessableEntity, "tree_too_large",
+			"the subtree has too many links of the selected types; switch some link types off",
+			map[string]any{"limit": tooLarge.Limit, "exceeded": tooLarge.Exceeded})
+		return true
+	}
+	writeProblem(w, http.StatusUnprocessableEntity, "tree_too_large",
+		"tree exceeds node limit; narrow the filters",
+		map[string]any{"limit": tooLarge.Limit})
+	return true
 }
 
 // parseTreeMaxDepth reads the optional `?maxDepth=N` query parameter of
