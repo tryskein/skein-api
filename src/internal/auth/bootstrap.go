@@ -40,7 +40,9 @@ type BootstrapConfig struct {
 
 	// AdminPassword is the plaintext password for the first user. Required
 	// whenever AdminEmail is set — Bootstrap returns an error if it isn't,
-	// rather than silently inserting a user with no auth path.
+	// rather than silently inserting a user with no auth path. When the
+	// users table is empty it must pass CheckPasswordPolicy, or Bootstrap
+	// returns an error and creates nothing.
 	AdminPassword string
 
 	// AdminUsername (optional) — when blank, Bootstrap derives one from
@@ -90,6 +92,10 @@ var initialAPIKeyGrant = apikeys.Grant{Level: apikeys.LevelWrite, Scope: apikeys
 //     replica already bootstrapped" — logged at INFO and returned as nil —
 //     when a fresh count then sees users; otherwise it is a startup error.
 //
+// On an empty users table the password must pass CheckPasswordPolicy;
+// otherwise Bootstrap returns an error naming the variable (never its value)
+// and creates nothing. With users present it is not checked: it is not used.
+//
 // With cfg.APIKey set, the key is inserted in the same transaction as the
 // admin, so both exist or neither does; only its prefix and bcrypt hash are
 // stored. A loser of the race above creates no key and, like a start on a
@@ -129,6 +135,14 @@ func Bootstrap(ctx context.Context, pool *pgxpool.Pool, cfg BootstrapConfig) err
 		slog.DebugContext(ctx, "bootstrap skipped: users already present", "userCount", count)
 		warnInitialAPIKeyIgnored(ctx, cfg)
 		return nil
+	}
+
+	// The password is used only here, on an empty users table, so the
+	// policy is checked only here: an instance that already has users starts
+	// whatever the variable still holds.
+	if err := CheckPasswordPolicy(cfg.AdminPassword); err != nil {
+		return fmt.Errorf("SKEIN_INITIAL_ADMIN_PASSWORD does not meet the password policy "+
+			"(at least %d characters, at most %d bytes in UTF-8): %w", PasswordMinLen, PasswordMaxBytes, err)
 	}
 
 	username := cfg.AdminUsername

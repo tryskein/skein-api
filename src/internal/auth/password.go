@@ -11,9 +11,46 @@ package auth
 import (
 	"errors"
 	"fmt"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
+
+// PasswordMinLen is the minimum length of a new password in CHARACTERS
+// (Unicode code points, utf8.RuneCountInString), not bytes: 12 since
+// sk-977.7.20. Enforced on every path that sets a password: the users store
+// (CreateUser, UpdateUser, ChangePassword, the self-service routes) and the
+// creation of the first administrator (Bootstrap). Existing passwords are
+// never re-checked: sign-in compares the hash only.
+const PasswordMinLen = 12
+
+// PasswordMaxBytes is bcrypt's structural ceiling (Blowfish key schedule),
+// not a version-specific quirk: bcrypt.GenerateFromPassword refuses a longer
+// input regardless of cost. A password need not be long in characters to
+// cross it: 64 Cyrillic characters (2 bytes each) or 64 emoji (up to 4) are
+// past it.
+const PasswordMaxBytes = 72
+
+// ErrPasswordTooShort and ErrPasswordTooLong are the two refusals of
+// CheckPasswordPolicy.
+var (
+	ErrPasswordTooShort = fmt.Errorf("password is shorter than %d characters", PasswordMinLen)
+	ErrPasswordTooLong  = fmt.Errorf("password exceeds %d bytes when UTF-8 encoded", PasswordMaxBytes)
+)
+
+// CheckPasswordPolicy is the length policy of a new password: at least
+// PasswordMinLen characters and at most PasswordMaxBytes bytes. It is
+// checked before any bcrypt call, so a too long password is refused as such
+// rather than failing inside Hash.
+func CheckPasswordPolicy(p string) error {
+	if utf8.RuneCountInString(p) < PasswordMinLen {
+		return ErrPasswordTooShort
+	}
+	if len(p) > PasswordMaxBytes {
+		return ErrPasswordTooLong
+	}
+	return nil
+}
 
 // MinBcryptCost is the reduced bcrypt cost (bcrypt.DefaultCost, 10) that
 // tests pass to Hash, GenerateAPIKey and the stores to keep hashing fast;
