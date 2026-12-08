@@ -248,7 +248,7 @@ const cardPlanBackground = 20000
 // Cost: seeding is in statements of 500 (the users trigger of 000060 takes
 // an advisory lock per handle, three per user — one statement of the whole
 // directory exhausts the lock table); the cleanup DELETE is the slow half,
-// every row running the users foreign-key checks.
+// every row running the users foreign-key checks (removeBackgroundUsers).
 const cardPlanBackgroundUsers = 100000
 
 // seedCardPlanBackgroundUsers adds cardPlanBackgroundUsers plain users,
@@ -257,9 +257,7 @@ const cardPlanBackgroundUsers = 100000
 func seedCardPlanBackgroundUsers(t *testing.T, pool *pgxpool.Pool) string {
 	t.Helper()
 	tag := "cpbu" + strings.ReplaceAll(uuid.Must(uuid.NewRandom()).String()[:8], "-", "")
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM users WHERE username LIKE $1 || '%'`, tag)
-	})
+	t.Cleanup(func() { removeBackgroundUsers(t, pool, tag) })
 	for from := 1; from <= cardPlanBackgroundUsers; from += 500 {
 		if _, err := pool.Exec(context.Background(), `
 INSERT INTO users (id, email, username, name, role, password_hash, created_at, metadata)
@@ -269,6 +267,33 @@ SELECT gen_random_uuid(), $1 || g || '@test.local', $1 || g, $1 || g, 'user', 'f
 		}
 	}
 	return tag
+}
+
+// removeBackgroundUsers is the cleanup of a background user population: it
+// deletes the users whose username starts with prefix, rows nothing
+// references. Register it before the corpus it lies beside, so it runs after
+// the corpus's issues are gone.
+//
+// Four columns of issues reference users ON DELETE SET NULL without an index
+// the referential action can use (accepted_by, reviewed_by and
+// locked_by_user_id have none; assignee_user_id has only a partial one, for
+// issues that are neither closed nor standing), so every deleted user costs
+// four sequential passes over issues, and a pass reads every page of the table, the pages of the corpus
+// just deleted included until a vacuum returns them. Measured with EXPLAIN
+// (ANALYZE) on the integration fixture: 2 500 users after a 300 000-issue
+// corpus spent 11.8 s, and 77 s after two such corpora, in those four
+// triggers; 100 000 users after two corpora of 21 000 issues spent 94 s of
+// 125 s there. VACUUM issues first leaves only the live pages to pass over:
+// the 2 500 users then go in under a second.
+func removeBackgroundUsers(t *testing.T, pool *pgxpool.Pool, prefix string) {
+	t.Helper()
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx, `VACUUM issues`); err != nil {
+		t.Errorf("cleanup: vacuum issues before removing the background users %s*: %v", prefix, err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM users WHERE username LIKE $1 || '%'`, prefix); err != nil {
+		t.Errorf("cleanup: delete the background users %s*: %v", prefix, err)
+	}
 }
 
 // cardPlanBackground issues each get this many watchers from the background

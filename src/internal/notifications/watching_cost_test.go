@@ -65,7 +65,7 @@ func seedWatchingCostWorld(t *testing.T, pool *pgxpool.Pool) watchingCostWorld {
 	// The background users first: cleanups run last-registered first, so
 	// they are removed after the project's issues and the corpus users'
 	// rows are gone, and each removal does not check its references against
-	// the 300 000 issues.
+	// the 300 000 issues (nor against their dead pages: removeBackgroundUsers).
 	if _, err := pool.Exec(context.Background(), `
 INSERT INTO users (id, email, username, name, role, password_hash, created_at, metadata)
 SELECT gen_random_uuid(), $1 || 'u' || g || '@test.local', $1 || 'u' || g, 'watching cost', 'user',
@@ -73,11 +73,7 @@ SELECT gen_random_uuid(), $1 || 'u' || g || '@test.local', $1 || 'u' || g, 'watc
   FROM generate_series(1, $2) g`, prefix, watchingCostUsers); err != nil {
 		t.Fatalf("seed background users: %v", err)
 	}
-	t.Cleanup(func() {
-		if _, err := pool.Exec(context.Background(), `DELETE FROM users WHERE username LIKE $1 || 'u%'`, prefix); err != nil {
-			t.Errorf("cleanup: delete the background users %s*: %v", prefix, err)
-		}
-	})
+	t.Cleanup(func() { removeBackgroundUsers(t, pool, prefix+"u") })
 	owner := seedTestUser(t, pool, "user")
 	projectID := seedTestProject(t, pool, owner)
 	if _, err := pool.Exec(context.Background(), `
