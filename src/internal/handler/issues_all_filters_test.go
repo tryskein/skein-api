@@ -90,6 +90,7 @@ VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`, b1, a1, owner)
 		{"parentId across projects", "parentId=" + url.QueryEscape(a1), sorted(b1)},
 		{"pinned false", "pinned=false", sorted(a2, b1, b2)},
 		{"empty text is no filter", "text=", sorted(a1, a2, b1, b2)},
+		{"blank single filters are no filter", "priority=%20&pinned=%20&parentId=%20", sorted(a1, a2, b1, b2)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			code, body := call(t, tc.query)
@@ -118,6 +119,9 @@ VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`, b1, a1, owner)
 	}{
 		{"text is refused", "text=row", "validation_error", "text"},
 		{"text after an empty one is refused", "text=&text=row", "validation_error", "text"},
+		{"repeated priority", "priority=&priority=0", "validation_error", "priority"},
+		{"repeated pinned", "pinned=&pinned=true", "validation_error", "pinned"},
+		{"repeated parentId", "parentId=&parentId=" + url.QueryEscape(a1), "validation_error", "parentId"},
 		{"pinned outside its set", "pinned=yes", "invalid_pinned", ""},
 		{"priority not an integer", "priority=high", "invalid_priority", ""},
 	} {

@@ -178,7 +178,34 @@ func (h *IssuesAllHandler) List(w http.ResponseWriter, r *http.Request) {
 			map[string]any{"field": "text"})
 		return
 	}
-	if raw := q.Get("priority"); raw != "" {
+	// The single-valued filters are trimmed (blank is no filter) and refused
+	// when repeated, as the public list does: a first empty value must not
+	// hide a second that filters.
+	single := func(name string) (string, bool) {
+		vals := q[name]
+		if len(vals) > 1 {
+			writeProblem(w, http.StatusBadRequest, "validation_error", name+" must be given once",
+				map[string]any{"field": name})
+			return "", false
+		}
+		if len(vals) == 0 {
+			return "", true
+		}
+		return strings.TrimSpace(vals[0]), true
+	}
+	rawPriority, ok := single("priority")
+	if !ok {
+		return
+	}
+	rawParent, ok := single("parentId")
+	if !ok {
+		return
+	}
+	rawPinned, ok := single("pinned")
+	if !ok {
+		return
+	}
+	if raw := rawPriority; raw != "" {
 		parts := strings.Split(raw, ",")
 		ps := make([]int, 0, len(parts))
 		for _, s := range parts {
@@ -205,11 +232,11 @@ func (h *IssuesAllHandler) List(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	if raw := q.Get("parentId"); raw != "" {
+	if raw := rawParent; raw != "" {
 		v := raw
 		args.ParentID = &v
 	}
-	if raw := q.Get("pinned"); raw != "" {
+	if raw := rawPinned; raw != "" {
 		switch raw {
 		case "true":
 			t := true
