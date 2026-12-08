@@ -108,4 +108,9 @@ func TestBootstrap_IgnoresInitialPasswordPolicyWhenUsersExist(t *testing.T) {
 	if users != 1 {
 		t.Errorf("%d users after the second start, want 1", users)
 	}
+	// Only the length is skipped: an empty password with the email set is
+	// refused on a populated database too (docs/env-reference.md).
+	if err := Bootstrap(ctx, pool, policyBootstrap("")); err == nil {
+		t.Errorf("start with users present and an empty password succeeded, want a refusal")
+	}
 }

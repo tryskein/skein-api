@@ -94,7 +94,8 @@ var initialAPIKeyGrant = apikeys.Grant{Level: apikeys.LevelWrite, Scope: apikeys
 //
 // On an empty users table the password must pass CheckPasswordPolicy;
 // otherwise Bootstrap returns an error naming the variable (never its value)
-// and creates nothing. With users present it is not checked: it is not used.
+// and creates nothing. With users present its length is not checked: it is
+// not used. An empty password with AdminEmail set is refused either way.
 //
 // With cfg.APIKey set, the key is inserted in the same transaction as the
 // admin, so both exist or neither does; only its prefix and bcrypt hash are
