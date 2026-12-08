@@ -1,0 +1,174 @@
+#!/usr/bin/env bash
+# Runs skein-api as a stdio MCP server inside one container, for MCP catalogues
+# that check a server by starting it with no services beside it (Glama).
+#
+# It creates an empty Postgres cluster, starts skein-api against it with a first
+# administrator and an API key made up for this run, waits until the MCP
+# listener accepts connections, then bridges stdin/stdout to the Streamable HTTP
+# endpoint /mcp with that key. stdout is the MCP channel: everything else
+# (this script, Postgres, skein-api, the bridge's log) writes to stderr.
+# Every value is made up at start and lives only as long as the container:
+# this is not a deployment. A deployment uses the image ghcr.io/tryskein/skein-api.
+#
+# The image this script expects is the one Glama generates around a clone of
+# this repository from the settings under Admin -> Dockerfile:
+#   Base image   debian:trixie-slim (Node.js and Python versions left at their defaults)
+#   Build steps  ["apt-get update && apt-get install -y --no-install-recommends postgresql-17 postgresql-17-pgvector && rm -rf /var/lib/apt/lists/*","curl -fsSL \"https://go.dev/dl/go$(sed -n 's/^go //p' src/go.mod).linux-$(dpkg --print-architecture).tar.gz\" | tar -xz -C /usr/local","cd src && GOTOOLCHAIN=local CGO_ENABLED=0 /usr/local/go/bin/go build -trimpath -ldflags=-w -o /usr/local/bin/skein-api ./cmd/api","rm -rf /usr/local/go /root/go /root/.cache/go-build","uv venv /opt/mcp-bridge && uv pip install --python /opt/mcp-bridge/bin/python --exclude-newer 2026-12-08T00:00:00Z mcp-proxy==0.15.2"]
+#   CMD          ["scripts/glama/start.sh"]
+# The environment schema and the placeholder parameters stay empty.
+#
+# The bridge is the Python mcp-proxy (github.com/sparfenyuk/mcp-proxy) in a
+# virtual environment of its own: Glama's own wrapper, which runs this script,
+# is a different program with the same name on PATH.
+set -euo pipefail
+
+# fd 3 keeps the MCP stdout and fd 4 the MCP stdin for the bridge; until then
+# stdout goes to stderr, and no other process gets either channel.
+exec 3>&1 4<&0 1>&2 0</dev/null
+
+readonly repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+readonly api_bin=/usr/local/bin/skein-api
+readonly bridge_bin=/opt/mcp-bridge/bin/mcp-proxy
+readonly pg_port=5432
+readonly mcp_port=5104
+readonly ready_timeout_seconds=180
+
+log() {
+    printf 'glama: %s\n' "$*" >&2
+}
+
+# A random value of the shape Skein issues for keys: base64url without
+# padding, 16 random bytes giving 22 characters.
+random_token() {
+    head -c 16 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=\n'
+}
+
+pg_bins=(/usr/lib/postgresql/*/bin)
+if [ "${#pg_bins[@]}" -ne 1 ] || [ ! -x "${pg_bins[0]}/initdb" ]; then
+    log "expected exactly one Postgres installation under /usr/lib/postgresql, found: ${pg_bins[*]}"
+    exit 1
+fi
+readonly pg_bin="${pg_bins[0]}"
+for required in "$api_bin" "$bridge_bin"; do
+    if [ ! -x "$required" ]; then
+        log "$required is missing: build the image with the build steps at the top of this script"
+        exit 1
+    fi
+done
+
+# Postgres refuses to run as root, so under root (as in Glama's image) its
+# commands run as the postgres user the package created.
+as_postgres=()
+if [ "$(id -u)" -eq 0 ]; then
+    as_postgres=(runuser -u postgres --)
+fi
+
+work="$(mktemp -d /tmp/skein-glama.XXXXXX)"
+readonly work
+readonly pgdata="$work/pgdata"
+readonly pgsock="$work/pgsock"
+mkdir "$pgdata" "$pgsock"
+if [ "$(id -u)" -eq 0 ]; then
+    # mktemp makes the directory 0700: the postgres user must be able to
+    # pass through it to reach its own directories.
+    chmod 0711 "$work"
+    chown postgres:postgres "$pgdata" "$pgsock"
+fi
+
+api_pid=""
+bridge_pid=""
+pg_started=0
+
+stop_all() {
+    local status=$?
+    trap - EXIT INT TERM HUP
+    if [ -n "$bridge_pid" ]; then
+        kill -TERM "$bridge_pid" 2>/dev/null || true
+        wait "$bridge_pid" 2>/dev/null || true
+    fi
+    if [ -n "$api_pid" ]; then
+        kill -TERM "$api_pid" 2>/dev/null || true
+        wait "$api_pid" 2>/dev/null || true
+    fi
+    if [ "$pg_started" -eq 1 ]; then
+        "${as_postgres[@]}" "$pg_bin/pg_ctl" -D "$pgdata" -m fast -w stop >&2 || true
+    fi
+    rm -rf "$work"
+    exit "$status"
+}
+trap stop_all EXIT
+trap 'exit 143' TERM
+trap 'exit 130' INT
+trap 'exit 129' HUP
+
+log "creating an empty Postgres cluster"
+"${as_postgres[@]}" "$pg_bin/initdb" -D "$pgdata" --username=postgres --auth=trust \
+    --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 --locale=C.UTF-8 >&2
+
+# The cluster lives only as long as the container, so durability is traded
+# for start-up time.
+"${as_postgres[@]}" "$pg_bin/pg_ctl" -D "$pgdata" -w -t 60 \
+    -o "-c listen_addresses=127.0.0.1 -c port=$pg_port -c unix_socket_directories=$pgsock -c fsync=off -c synchronous_commit=off -c full_page_writes=off" \
+    start >&2 3>&- 4<&-
+pg_started=1
+
+"$pg_bin/psql" -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$pg_port" -U postgres -d postgres \
+    -c "CREATE DATABASE skein TEMPLATE template0 ENCODING UTF8 LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8' LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8'" >&2
+"$pg_bin/psql" -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$pg_port" -U postgres -d skein \
+    -c 'CREATE EXTENSION pg_trgm' -c 'CREATE EXTENSION vector' >&2
+
+api_key="ska_$(random_token)"
+readonly api_key
+
+log "starting skein-api"
+# SKEIN_AGENT_PUBLIC_URL is a placeholder: the server only writes it into the
+# commands it hands to agents and never connects to it. The password check
+# against Have I Been Pwned is off so that nothing leaves the container.
+env \
+    DATABASE_URL="postgres://postgres@127.0.0.1:$pg_port/skein?sslmode=disable" \
+    MIGRATIONS_PATH="$repo/src/migrations" \
+    SKEIN_INTERNAL_SECRET="$(random_token)" \
+    SKEIN_AGENT_PUBLIC_URL="https://localhost:$mcp_port" \
+    SKEIN_MCP_PORT="$mcp_port" \
+    SKEIN_INITIAL_ADMIN_EMAIL=admin@example.com \
+    SKEIN_INITIAL_ADMIN_USERNAME=admin \
+    SKEIN_INITIAL_ADMIN_PASSWORD="$(random_token)" \
+    SKEIN_INITIAL_API_KEY="$api_key" \
+    SKEIN_PWNED_PASSWORDS_ENABLED=false \
+    "$api_bin" >&2 3>&- 4<&- &
+api_pid=$!
+
+# The MCP listener opens only after migrations and the first-administrator
+# bootstrap, so an accepted connection means the key exists.
+waited=0
+until (exec 5<>"/dev/tcp/127.0.0.1/$mcp_port") 2>/dev/null; do
+    if ! kill -0 "$api_pid" 2>/dev/null; then
+        log "skein-api exited before its MCP listener opened"
+        exit 1
+    fi
+    if [ "$waited" -ge $((ready_timeout_seconds * 4)) ]; then
+        log "the MCP listener did not open within $ready_timeout_seconds seconds"
+        exit 1
+    fi
+    sleep 0.25
+    waited=$((waited + 1))
+done
+log "skein-api is ready, starting the stdio bridge"
+
+API_ACCESS_TOKEN="$api_key" "$bridge_bin" --transport streamablehttp \
+    "http://127.0.0.1:$mcp_port/mcp" <&4 >&3 3>&- 4<&- &
+bridge_pid=$!
+exec 3>&- 4<&-
+
+# Whichever ends first, the bridge (stdin closed) or skein-api, ends the run;
+# the EXIT trap stops the rest.
+set +e
+wait -n "$bridge_pid" "$api_pid"
+status=$?
+set -e
+if kill -0 "$bridge_pid" 2>/dev/null; then
+    log "skein-api exited while the bridge was running"
+    exit 1
+fi
+bridge_pid=""
+exit "$status"
