@@ -703,10 +703,18 @@ func buildAllIssuesWhere(h, sh readerHorizon, args ListAllIssuesArgs) ([]string,
 )`, addParam(args.Labels)))
 	}
 	if args.ParentID != nil {
+		// Unlike the project mode, the parent must be visible too, in the
+		// scope the rows are listed in, or a child listed under a hidden
+		// parent would disclose the edge that the parent projection
+		// (store.go#parentIDForReaderExpr) withholds. A hidden parent and a
+		// missing one both list nothing.
 		clauses = append(clauses, fmt.Sprintf(`EXISTS (
     SELECT 1 FROM dependencies d
+      JOIN issues par ON par.id = d.to_id
      WHERE d.from_id = i.id AND d.to_id = %s AND d.type = 'parent-child'
-)`, addParam(*args.ParentID)))
+       AND %s
+)`, addParam(*args.ParentID),
+			authz.ProjectVisibleExpr("par", addParam(sh.unrestricted), addParam(sh.visible))))
 	}
 	if args.Pinned != nil {
 		clauses = append(clauses, fmt.Sprintf("i.pinned = %s", addParam(*args.Pinned)))

@@ -628,8 +628,36 @@ VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`, child, parent, call
 			t.Fatalf("seed edge %s: %v", child, err)
 		}
 	}
+	// A child the caller sees under a parent the caller does not: listing
+	// it by that parent would disclose the edge the projection hides.
+	hiddenParent := prefC + "-2"
+	seedIssue(t, pool, pidC, stranger, hiddenParent, "hidden parent")
+	if _, err := pool.Exec(ctx, `
+INSERT INTO dependencies (from_id, to_id, type, metadata, version, created_by, created_at)
+VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`, prefB+"-2", hiddenParent, stranger); err != nil {
+		t.Fatalf("seed edge to the hidden parent: %v", err)
+	}
 	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM dependencies WHERE to_id = $1`, parent)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM dependencies WHERE to_id = ANY($1)`, []string{parent, hiddenParent})
+	})
+	t.Run("hidden parent", func(t *testing.T) {
+		for _, tc := range []struct {
+			name  string
+			scope authz.Scope
+			want  int
+		}{
+			{"member", authz.ForUser(caller), 0},
+			{"unrestricted", authz.Unrestricted(), 1},
+		} {
+			hp := hiddenParent
+			res, err := store.ListAllIssues(ctx, ListAllIssuesArgs{Scope: tc.scope, Caller: caller, ParentID: &hp, Limit: 50})
+			if err != nil {
+				t.Fatalf("%s: ListAllIssues: %v", tc.name, err)
+			}
+			if len(res.Items) != tc.want || res.Total != tc.want {
+				t.Errorf("%s: %v (total %d), want %d", tc.name, idsOf(res.Items), res.Total, tc.want)
+			}
+		}
 	})
 
 	for _, tc := range []struct {

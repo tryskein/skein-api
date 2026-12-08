@@ -4,6 +4,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -88,7 +89,7 @@ func NewIssuesAllHandler(pool *pgxpool.Pool, issuesStore *issues.Store, embedder
 // @Param source query string false "Exact issue source; intersects origin" Enums(human, agent_directed, agent_autonomous, api)
 // @Param priority query string false "Comma-separated priorities 0..4, any of them; 0 is a priority, not unset"
 // @Param label query []string false "Label, any of them (exact spelling); repeated or comma-separated" collectionFormat(multi)
-// @Param parentId query string false "Children of this issue through the parent-child edge, in any project the caller sees (a child may live in another project of the parent's space)"
+// @Param parentId query string false "Children of this issue through the parent-child edge, in any project the caller sees (a child may live in another project of the parent's space); a parent the caller cannot see lists nothing"
 // @Param pinned query bool false "Exactly true or false: the pinned flag"
 // @Param text query string false "Refused with 400 validation_error (field text): a title fragment applies to one project only; use q"
 // @Param assignee query string false "me resolves to the caller; any other value is a username equality filter. Mutually exclusive with assigneeUserId"
@@ -167,7 +168,9 @@ func (h *IssuesAllHandler) List(w http.ResponseWriter, r *http.Request) {
 	// GET /projects/{id}/issues (issues.go#ListIssues) — CSV priority,
 	// repeated or CSV label. text is refused: without a project the search
 	// is q, and an ignored title filter would widen the answer silently.
-	if raw := q.Get("text"); strings.TrimSpace(raw) != "" {
+	// Every value counts: a non-empty text after an empty one is still a
+	// title filter this list cannot apply.
+	if slices.ContainsFunc(q["text"], func(v string) bool { return strings.TrimSpace(v) != "" }) {
 		writeProblem(w, http.StatusBadRequest, "validation_error",
 			"text applies only to the issues of one project (a title fragment); "+
 				"across projects use q — full-text search over title, description, "+

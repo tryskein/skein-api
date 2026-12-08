@@ -414,7 +414,9 @@ func (a *issuesAPI) listFilters(q *query) (listIssuesFilters, bool) {
 	// sk-807: priority, parentId, pinned, source and labels filter both
 	// modes alike; only text (a title fragment) is the project mode's —
 	// without project the full-text search is q.
-	if v, ok := q.one("priority"); ok {
+	// An empty priority or pinned is no filter, as an empty source,
+	// parentId or labels is.
+	if v, ok := q.one("priority"); ok && v != "" {
 		p, err := strconv.Atoi(v)
 		if err != nil || issues.ValidatePriority(p) != nil {
 			q.fail("priority must be an integer in [0, 4]")
@@ -429,7 +431,7 @@ func (a *issuesAPI) listFilters(q *query) (listIssuesFilters, bool) {
 		}
 		f.parentID = &v
 	}
-	if v, ok := q.one("pinned"); ok && q.choice("pinned", v, "true", "false") {
+	if v, ok := q.one("pinned"); ok && v != "" && q.choice("pinned", v, "true", "false") {
 		b := v == "true"
 		f.pinned = &b
 	}

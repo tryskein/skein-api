@@ -25,7 +25,7 @@ import (
 // X of another; the scoped key reaches P, T and X, not Q.
 //
 //	p1 P  priority 0  labels red, blue  pinned   human             — the parent
-//	p2 P  priority 2  label red                  agent_autonomous
+//	p2 P  priority 2  label red                  agent_autonomous  child of q1 (a parent out of the scoped key)
 //	p3 P  priority 2                             agent_directed    child of p1
 //	t1 T  priority 0  label blue                 api               child of p1 (another project)
 //	q1 Q  priority 1  label red                  human             child of p1 (out of the scoped key)
@@ -86,8 +86,11 @@ func seedAcrossWorld(t *testing.T) (acrossWorld, *resourceRig) {
 VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`, r.idStr, w.p1, owner)
 		}
 	}
+	// p2 (in P) is a child of q1 (in Q, outside the scoped key).
+	exec(`INSERT INTO dependencies (from_id, to_id, type, metadata, version, created_by, created_at)
+VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`, w.p2, w.q1, owner)
 	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM dependencies WHERE to_id = $1`, w.p1)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM dependencies WHERE to_id = ANY($1)`, []string{w.p1, w.q1})
 	})
 	w.all = projectsKey(t, pool, owner, apikeys.LevelRead)
 	w.scoped = projectsKey(t, pool, owner, apikeys.LevelRead, p, tp, x)
@@ -128,6 +131,10 @@ func TestListIssuesAcross_SharedFilters(t *testing.T) {
 		{"parentId", w.all, "parentId=" + w.p1, map[string]any{"parentId": w.p1}, sorted(w.p3, w.t1, w.q1)},
 		// the scoped key does not see Q: neither its child nor its label.
 		{"parentId with a scoped key", w.scoped, "parentId=" + w.p1, map[string]any{"parentId": w.p1}, sorted(w.p3, w.t1)},
+		// a parent the scoped key cannot see lists nothing, as a missing one
+		// does: the child in P would disclose the edge to the hidden q1.
+		{"hidden parent with a scoped key", w.scoped, "parentId=" + w.q1, map[string]any{"parentId": w.q1}, []string{}},
+		{"visible parent of the same child", w.all, "parentId=" + w.q1, map[string]any{"parentId": w.q1}, sorted(w.p2)},
 		{"labels with a scoped key", w.scoped, "labels=red", map[string]any{"labels": []any{"red"}}, sorted(w.p1, w.p2)},
 		// the exact-id boost of q obeys the filters too.
 		{"q with an exact id and a matching label", w.all, "q=" + url.QueryEscape(w.p1) + "&labels=blue",
@@ -135,7 +142,7 @@ func TestListIssuesAcross_SharedFilters(t *testing.T) {
 		{"q with an exact id and a foreign label", w.all, "q=" + url.QueryEscape(w.p2) + "&labels=blue",
 			map[string]any{"q": w.p2, "labels": []any{"blue"}}, []string{}},
 		// empty values are no filter.
-		{"empty values", w.all, "labels=&text=&source=&parentId=",
+		{"empty values", w.all, "labels=&text=&source=&parentId=&priority=&pinned=",
 			map[string]any{"labels": []any{}, "text": "", "source": "", "parentId": "", "priority": nil, "pinned": nil},
 			sorted(w.p1, w.p2, w.p3, w.t1, w.q1, w.x1)},
 	} {

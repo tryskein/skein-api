@@ -117,6 +117,7 @@ VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`, b1, a1, owner)
 		name, query, code, field string
 	}{
 		{"text is refused", "text=row", "validation_error", "text"},
+		{"text after an empty one is refused", "text=&text=row", "validation_error", "text"},
 		{"pinned outside its set", "pinned=yes", "invalid_pinned", ""},
 		{"priority not an integer", "priority=high", "invalid_priority", ""},
 	} {
