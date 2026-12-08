@@ -3,6 +3,7 @@ package issues
 import (
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -142,10 +143,11 @@ func TestIssueTree_Anchored_HierarchyAndLinksLimitedApart(t *testing.T) {
 
 	const limit = 4
 
-	t.Run("hierarchy within the limit is whole even when all rows exceed it", func(t *testing.T) {
-		// 1 epic + 3 children = 4 hierarchy rows, 3 link rows: 7 rows, each
-		// part within 4.
+	t.Run("both parts exactly at the limit are whole even when all rows exceed it", func(t *testing.T) {
+		// 1 epic + 3 children = 4 hierarchy rows; 3 links from the children
+		// and 1 from the epic = 4 link rows: 8 rows, each part at 4.
 		epic, kids := seedEpic(t, 3, 1)
+		seedDep(t, pool, epic, strings.TrimSuffix(epic, "-1")+"-x1", "blocks", owner)
 		res, err := anchoredTree(t, store, owner, epic, limit, 0)
 		if err != nil {
 			t.Fatalf("IssueTree(%s) with MaxNodes %d = %v, want every child", epic, limit, err)
@@ -165,8 +167,11 @@ func TestIssueTree_Anchored_HierarchyAndLinksLimitedApart(t *testing.T) {
 				t.Errorf("child %s missing; rows=%+v", k, anchoredRows(res))
 			}
 		}
-		if links != 3 {
-			t.Errorf("link rows = %d, want 3 (one per child)", links)
+		if links != limit {
+			t.Errorf("link rows = %d, want %d (one per child, one from the epic)", links, limit)
+		}
+		if got := len(anchoredRows(res)); got != 2*limit {
+			t.Errorf("rows = %d, want %d; rows=%+v", got, 2*limit, anchoredRows(res))
 		}
 	})
 
