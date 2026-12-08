@@ -12,30 +12,35 @@ import (
 	"time"
 )
 
-// TestJSONRPCSessionErrors_RewritesDeadSession404 is the sk-303.10 unit
+// TestJSONRPCSessionErrors_RewritesSessionErrors is the sk-303.10 unit
 // regression test for the middleware itself: mcp-go's POST handler
-// (server/streamable_http.go handlePost) rejects a dead/unknown session
-// with `http.Error(w, "<msg>", 404)` — a bare text/plain body an MCP-JSON-RPC
-// client cannot parse as an answer to its call. jsonRPCSessionErrors must
-// turn that into a JSON-RPC 2.0 error object while keeping the 404 status.
-func TestJSONRPCSessionErrors_RewritesDeadSession404(t *testing.T) {
+// (server/streamable_http.go handlePost) rejects a missing session id with
+// a 400 and a dead/unknown one with a 404, each as a bare text/plain body an
+// MCP-JSON-RPC client cannot parse as an answer to its call.
+// jsonRPCSessionErrors must turn that into a JSON-RPC 2.0 error object while
+// keeping the status.
+func TestJSONRPCSessionErrors_RewritesSessionErrors(t *testing.T) {
 	cases := []struct {
 		name        string
+		status      int
 		upstreamMsg string
 	}{
-		{name: "invalid session id", upstreamMsg: "Invalid session ID"},
-		{name: "terminated session", upstreamMsg: "Session terminated"},
-		// handleSamplingResponse's own dead-session 404 (v1.5.0
-		// streamable_http.go) — a different call site than handlePost's
-		// but reached via the same POST /mcp path when the body looks like
-		// a sampling response, so it must be recognized too.
-		{name: "no active session (sampling response path)", upstreamMsg: "No active session found for the given session ID"},
+		// mcp-go v1.8.0 handlePost: a request other than initialize with no
+		// Mcp-Session-Id at all (v1.5.0 answered it with the 404 below).
+		{name: "missing session id", status: http.StatusBadRequest, upstreamMsg: "Missing session ID"},
+		{name: "invalid session id", status: http.StatusNotFound, upstreamMsg: "Invalid session ID"},
+		{name: "terminated session", status: http.StatusNotFound, upstreamMsg: "Session terminated"},
+		// handleSamplingResponse's own dead-session 404 — a different call
+		// site than handlePost's but reached via the same POST /mcp path
+		// when the body looks like a sampling response, so it must be
+		// recognized too.
+		{name: "no active session (sampling response path)", status: http.StatusNotFound, upstreamMsg: "No active session found for the given session ID"},
 	}
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				http.Error(w, tc.upstreamMsg, http.StatusNotFound)
+				http.Error(w, tc.upstreamMsg, tc.status)
 			})
 
 			rec := httptest.NewRecorder()
@@ -43,8 +48,8 @@ func TestJSONRPCSessionErrors_RewritesDeadSession404(t *testing.T) {
 
 			jsonRPCSessionErrors(next).ServeHTTP(rec, req)
 
-			if rec.Code != http.StatusNotFound {
-				t.Fatalf("status = %d, want %d (404 must be preserved)", rec.Code, http.StatusNotFound)
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d (the status must be preserved)", rec.Code, tc.status)
 			}
 			if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
 				t.Fatalf("Content-Type = %q, want application/json", ct)
@@ -124,9 +129,10 @@ func TestJSONRPCSessionErrors_OtherStatusesPassThrough(t *testing.T) {
 }
 
 // TestJSONRPCSessionErrors_ScopedToPOST confirms the middleware never
-// touches GET/DELETE responses, even a 404 — GET and DELETE don't produce
-// this 404 shape in mcp-go, and the fix is deliberately POST-only (see
-// Setup's doc comment, "Dead-session behaviour: POST vs GET").
+// touches GET/DELETE responses, even mcp-go's own "Invalid session ID" 404
+// (which GET answers since v1.8.0) — neither carries a call waiting for a
+// JSON-RPC answer, so the fix is deliberately POST-only (see Setup's doc
+// comment, "Dead-session behaviour: POST vs GET").
 func TestJSONRPCSessionErrors_ScopedToPOST(t *testing.T) {
 	for _, method := range []string{http.MethodGet, http.MethodDelete} {
 		t.Run(method, func(t *testing.T) {
@@ -184,12 +190,75 @@ func TestSetup_POSTDeadSession_EndToEnd(t *testing.T) {
 	}
 }
 
-// TestSetup_GETUnknownSession_SilentlyOpensEmptySession is a characterization
-// test, not an approval: it pins mcp-go v1.5.0's actual, documented-and-
-// accepted behaviour (see Setup's "Dead-session behaviour: POST vs GET" doc
-// comment for why we do NOT validate GET ourselves) so a future mcp-go
-// bump that silently changes it — e.g. starts 404ing unknown GET session
-// ids — is caught here instead of rediscovered the hard way.
+// TestSetup_POSTMissingSession_EndToEnd drives a POST with no Mcp-Session-Id
+// at all through the real Setup() chain: mcp-go v1.8.0 answers it with a
+// 400 "Missing session ID" (v1.5.0 answered a 404), and the client must
+// still get a JSON-RPC error object it can parse, under the 400.
+func TestSetup_POSTMissingSession_EndToEnd(t *testing.T) {
+	handler, _ := Setup(nil, 0, nil)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPost, "/mcp",
+		strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"tools/list"}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d\nbody: %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "application/json" {
+		t.Fatalf("Content-Type = %q, want application/json\nbody: %s", ct, rec.Body.String())
+	}
+
+	var body struct {
+		Error struct {
+			Code int `json:"code"`
+			Data struct {
+				Detail string `json:"detail"`
+			} `json:"data"`
+		} `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("response is not valid JSON: %v\nbody: %s", err, rec.Body.String())
+	}
+	if body.Error.Code != mcpSessionErrorCode {
+		t.Fatalf("error.code = %d, want %d", body.Error.Code, mcpSessionErrorCode)
+	}
+	if body.Error.Data.Detail != "Missing session ID" {
+		t.Fatalf("error.data.detail = %q, want %q", body.Error.Data.Detail, "Missing session ID")
+	}
+}
+
+// TestSetup_GETMalformedSession_NotFound and
+// TestSetup_GETUnknownSession_SilentlyOpensEmptySession are characterization
+// tests, not approvals: they pin mcp-go v1.8.0's actual behaviour on GET
+// (see Setup's "Dead-session behaviour: POST vs GET" doc comment for why we
+// do NOT check GET ids against live sessions ourselves) so a future mcp-go
+// bump that changes it is caught here instead of rediscovered the hard way.
+// v1.5.0 opened a stream for any id; v1.8.0 runs the session id manager's
+// format check first, as POST does.
+func TestSetup_GETMalformedSession_NotFound(t *testing.T) {
+	handler, _ := Setup(nil, 0, nil)
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/mcp", nil)
+	req.Header.Set("Mcp-Session-Id", "session-that-was-never-registered")
+
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d — if this changed, mcp-go's GET validation changed "+
+			"and the documented decision in Setup needs revisiting, not just this test",
+			rec.Code, http.StatusNotFound)
+	}
+	// Not rewritten: jsonRPCSessionErrors is POST-only, a GET waits for no
+	// JSON-RPC answer.
+	if got := strings.TrimSpace(rec.Body.String()); got != "Invalid session ID" {
+		t.Fatalf("body = %q, want %q (mcp-go's own text)", got, "Invalid session ID")
+	}
+}
+
 func TestSetup_GETUnknownSession_SilentlyOpensEmptySession(t *testing.T) {
 	handler, _ := Setup(nil, 0, nil)
 
@@ -202,13 +271,15 @@ func TestSetup_GETUnknownSession_SilentlyOpensEmptySession(t *testing.T) {
 
 	rec := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodGet, "/mcp", nil).WithContext(ctx)
-	req.Header.Set("Mcp-Session-Id", "session-that-was-never-registered")
+	// Well-formed for the default StatelessGeneratingSessionIdManager
+	// ("mcp-session-" + a UUID), never initialized on this server.
+	req.Header.Set("Mcp-Session-Id", "mcp-session-6f1c2a40-9d7e-4b8a-a1f3-0c5d8e2b7a91")
 
 	handler.ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d — if this changed, mcp-go now validates GET session ids "+
-			"and the documented decision in Setup needs revisiting, not just this test",
+		t.Fatalf("status = %d, want %d — if this changed, mcp-go now checks GET session ids "+
+			"against live sessions and the documented decision in Setup needs revisiting, not just this test",
 			rec.Code, http.StatusOK)
 	}
 	if ct := rec.Header().Get("Content-Type"); ct != "text/event-stream" {
@@ -361,6 +432,48 @@ func TestJSONRPCSessionErrors_JSONNotFoundPassesThroughUnchanged(t *testing.T) {
 	}
 	if rec.Body.String() != body {
 		t.Fatalf("body = %q, want %q (untouched — not a known dead-session message)", rec.Body.String(), body)
+	}
+}
+
+// TestJSONRPCSessionErrors_MessageOfAnotherStatusPassesThroughUnchanged
+// proves the match is on status AND message: a known session message under
+// a status knownSessionErrors does not list it for (a text/plain 400 saying
+// "Invalid session ID", a text/plain 404 saying "Missing session ID") and a
+// text/plain 400 mcp-go writes for a malformed request reach the client
+// byte-for-byte.
+func TestJSONRPCSessionErrors_MessageOfAnotherStatusPassesThroughUnchanged(t *testing.T) {
+	cases := []struct {
+		name   string
+		status int
+		msg    string
+	}{
+		{name: "404 message as 400", status: http.StatusBadRequest, msg: "Invalid session ID"},
+		{name: "400 message as 404", status: http.StatusNotFound, msg: "Missing session ID"},
+		{name: "content type 400", status: http.StatusBadRequest, msg: "Invalid content type: must be 'application/json'"},
+		{name: "sampling 400", status: http.StatusBadRequest, msg: "Missing session ID for sampling response"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				http.Error(w, tc.msg, tc.status)
+			})
+
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/mcp", nil)
+
+			jsonRPCSessionErrors(next).ServeHTTP(rec, req)
+
+			if rec.Code != tc.status {
+				t.Fatalf("status = %d, want %d", rec.Code, tc.status)
+			}
+			if ct := rec.Header().Get("Content-Type"); ct != "text/plain; charset=utf-8" {
+				t.Fatalf("Content-Type = %q, want text/plain; charset=utf-8 (untouched)", ct)
+			}
+			if got := strings.TrimSpace(rec.Body.String()); got != tc.msg {
+				t.Fatalf("body = %q, want %q (untouched)", got, tc.msg)
+			}
+		})
 	}
 }
 

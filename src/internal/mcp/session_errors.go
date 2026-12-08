@@ -13,10 +13,10 @@ import (
 
 // mcpSessionErrorCode is the JSON-RPC error code jsonRPCSessionErrors uses
 // for "the Mcp-Session-Id on this request does not identify a usable
-// session" — unknown, malformed, or explicitly terminated. It sits in the
-// JSON-RPC 2.0 spec's "server error" reserved range (-32000..-32099, §5.1)
-// and is not one of mcp-go's own assigned codes — checked against
-// github.com/mark3labs/mcp-go/mcp@v1.5.0 mcp/types.go: PARSE_ERROR -32700,
+// session" — missing, unknown, malformed, or explicitly terminated. It sits
+// in the JSON-RPC 2.0 spec's "server error" reserved range (-32000..-32099,
+// §5.1) and is not one of mcp-go's own assigned codes — checked against
+// github.com/mark3labs/mcp-go/mcp@v1.8.0 mcp/types.go: PARSE_ERROR -32700,
 // INVALID_REQUEST -32600, METHOD_NOT_FOUND -32601, INVALID_PARAMS -32602,
 // INTERNAL_ERROR -32603, RESOURCE_NOT_FOUND -32002, HEADER_MISMATCH -32020,
 // MISSING_REQUIRED_CLIENT_CAPABILITY -32021, UNSUPPORTED_PROTOCOL_VERSION
@@ -25,21 +25,25 @@ import (
 // colliding with the library's own set.
 const mcpSessionErrorCode = -32001
 
-// jsonRPCSessionErrors rewrites the dead-session 404s mcp-go's POST handler
-// produces — server/streamable_http.go handlePost, "Invalid session ID" /
-// "Session terminated" (verified against v1.5.0), plus the same two
-// messages and "No active session found for the given session ID" from
-// handleSamplingResponse (handlePost dispatches into it for a POST body
-// shaped like a sampling response) — from a bare text/plain http.Error body
-// into a JSON-RPC 2.0 error object, so an MCP client parses the failure as
-// an answer to its call instead of an opaque transport error (sk-303.10).
+// jsonRPCSessionErrors rewrites the session errors mcp-go's POST handler
+// produces (knownSessionErrors, verified against v1.8.0) from a bare
+// text/plain body into a JSON-RPC 2.0 error object, so an MCP client parses
+// the failure as an answer to its call instead of an opaque transport error
+// (sk-303.10): the dead-session 404s of handlePost ("Invalid session ID",
+// "Session terminated") and of handleSamplingResponse, which handlePost
+// dispatches into for a POST body shaped like a sampling response (the same
+// two plus "No active session found for the given session ID"), and the 400
+// handlePost answers a request other than initialize that carries no
+// Mcp-Session-Id at all ("Missing session ID"; v1.5.0 answered it with the
+// 404 "Invalid session ID").
 //
-// The 404 STATUS is kept on purpose — it is the correct HTTP-level signal
-// ("this session no longer exists on this server") and anything keying off
-// status codes (a proxy, a metrics label) keeps working unchanged. Only the
-// BODY shape changes. The original http.Error message text survives in
-// error.data.detail so the "invalid id" vs "terminated" vs "no active
-// session" distinction is not lost.
+// The STATUS is kept on purpose — 404 is the HTTP-level signal "this
+// session no longer exists on this server", 400 the spec's answer to a
+// request that names no session — and anything keying off status codes (a
+// proxy, a metrics label) keeps working unchanged. Only the BODY shape
+// changes. The original message text survives in error.data.detail so the
+// "missing" vs "invalid id" vs "terminated" vs "no active session"
+// distinction is not lost.
 //
 // Response id is always null: at the point mcp-go rejects the session it
 // has not parsed a JSON-RPC id from the body either — mcp-go's own
@@ -48,18 +52,21 @@ const mcpSessionErrorCode = -32001
 // §5.1 requires id = null precisely when "there was an error in detecting
 // the id in the Request object".
 //
-// Scoped to POST only. mcp-go's GET and DELETE handlers don't produce this
-// 404 at all — see Setup's doc comment ("Dead-session behaviour: POST vs
-// GET") for the deliberate decision on GET.
+// Scoped to POST only: a POST is a call that waits for a JSON-RPC answer.
+// GET opens the notification stream and DELETE ends a session; neither
+// carries a call to answer, so their session errors stay as mcp-go writes
+// them — see Setup's doc comment ("Dead-session behaviour: POST vs GET").
 //
-// Scoped narrower than "any POST 404", too (sk-303.14 hardening): a 404 is
-// only ever a REWRITE candidate when it is also text/plain (what
-// http.Error always sets) — see sessionErrorRewriter.WriteHeader — and even
-// then flush() only rewrites it if the body is verbatim one of
-// knownDeadSessionMessages. Anything else — a JSON 404 from some future
-// handler, a text/plain 404 that says something we don't recognize — is
-// forwarded byte-for-byte, headers included, untouched. Without this a
-// route that starts returning an unrelated 404 on POST would be silently
+// Scoped narrower than "any POST 400 or 404", too (sk-303.14 hardening): a
+// response is only ever a REWRITE candidate when its status is one of
+// knownSessionErrors and it is also text/plain (what mcp-go's
+// writeHTTPError always sets) — see sessionErrorRewriter.WriteHeader — and
+// even then flush() only rewrites it if the body is verbatim one of the
+// messages knownSessionErrors lists for that status. Anything else — a JSON
+// 404 from some future handler, a text/plain 400 about the content type, a
+// text/plain 404 that says something we don't recognize — is forwarded
+// byte-for-byte, headers included, untouched. Without this a route that
+// starts returning an unrelated 400 or 404 on POST would be silently
 // mislabelled as a session error.
 func jsonRPCSessionErrors(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -73,28 +80,37 @@ func jsonRPCSessionErrors(next http.Handler) http.Handler {
 	})
 }
 
-// knownDeadSessionMessages is the exact, closed set of text/plain
-// error bodies mcp-go v1.5.0's POST path (server/streamable_http.go,
+// knownSessionErrors is the exact, closed set of text/plain error bodies,
+// by status, that mcp-go v1.8.0's POST path (server/streamable_http.go,
 // written by writeHTTPError, which sets the same text/plain content type and
-// trailing newline as http.Error) uses for "this Mcp-Session-Id does not
-// identify a usable session": handlePost's own session-ID validation
-// ("Invalid session ID", "Session terminated") and handleSamplingResponse's,
-// which handlePost also dispatches into for a POST body shaped like a
-// sampling response (identical two messages, plus "No active session found
-// for the given session ID"). flush() only rewrites a buffered 404
-// body that is verbatim one of these three — anything else that happens to
-// 404 on POST (a future mcp-go 404, a route we haven't imagined yet) is
-// forwarded untouched rather than mislabelled as a dead-session error.
-var knownDeadSessionMessages = map[string]bool{
-	"Invalid session ID": true,
-	"Session terminated": true,
-	"No active session found for the given session ID": true,
+// trailing newline as http.Error) uses for "this request does not identify
+// a usable session": handlePost's own session-ID validation ("Missing
+// session ID" with 400; "Invalid session ID", "Session terminated" with 404)
+// and handleSamplingResponse's dead-session 404s, which handlePost also
+// dispatches into for a POST body shaped like a sampling response (the same
+// two 404 messages, plus "No active session found for the given session
+// ID"). flush() only rewrites a buffered body that is verbatim one of the
+// messages listed for its status — anything else that happens to 400 or 404
+// on POST (a bad content type, a future mcp-go error, a route we haven't
+// imagined yet) is forwarded untouched rather than mislabelled as a session
+// error. handleSamplingResponse's own 400s ("Missing session ID for sampling
+// response", "Invalid request ID in sampling response", …) are left out:
+// they describe a malformed sampling response, not a session.
+var knownSessionErrors = map[int]map[string]bool{
+	http.StatusBadRequest: {
+		"Missing session ID": true,
+	},
+	http.StatusNotFound: {
+		"Invalid session ID": true,
+		"Session terminated": true,
+		"No active session found for the given session ID": true,
+	},
 }
 
 // isTextPlainContentType reports whether contentType is the (case-
 // insensitive) "text/plain" media type http.Error always sets — the only
-// content type any of knownDeadSessionMessages is ever served under, and
-// the cheap first-pass filter WriteHeader uses to decide whether a 404 is
+// content type any of knownSessionErrors is ever served under, and the
+// cheap first-pass filter WriteHeader uses to decide whether a 400 or 404 is
 // even a rewrite CANDIDATE before buffering its body. A prefix check is
 // enough here: this only ever needs to recognize http.Error's own fixed
 // "text/plain; charset=utf-8", not parse an arbitrary caller-supplied media
@@ -103,10 +119,11 @@ func isTextPlainContentType(contentType string) bool {
 	return strings.HasPrefix(strings.ToLower(contentType), "text/plain")
 }
 
-// sessionErrorRewriter holds back a 404 response body instead of forwarding
-// it immediately, so jsonRPCSessionErrors can replace it with a JSON-RPC
-// error object once the wrapped handler is done writing AND the body turns
-// out to actually be one of knownDeadSessionMessages. Every other
+// sessionErrorRewriter holds back a candidate response body (a status
+// knownSessionErrors lists, text/plain) instead of forwarding it
+// immediately, so jsonRPCSessionErrors can replace it with a JSON-RPC error
+// object once the wrapped handler is done writing AND the body turns out to
+// actually be one of the messages listed for that status. Every other
 // status/content-type/body combination passes straight through untouched.
 //
 // It forwards http.Flusher and http.Hijacker to the underlying
@@ -140,13 +157,13 @@ func (w *sessionErrorRewriter) WriteHeader(status int) {
 	}
 	w.wroteHeader = true
 	w.status = status
-	if status == http.StatusNotFound && isTextPlainContentType(w.Header().Get("Content-Type")) {
+	if knownSessionErrors[status] != nil && isTextPlainContentType(w.Header().Get("Content-Type")) {
 		// Held back — flush() rewrites it once next.ServeHTTP has returned,
-		// the full body is known, AND that body actually matches
-		// knownDeadSessionMessages; otherwise flush() forwards it
-		// untouched. Gating on content type here means a 404 with any
-		// other content type (e.g. a hypothetical JSON 404) skips
-		// buffering entirely and is written straight through below.
+		// the full body is known, AND that body actually matches one of
+		// the messages knownSessionErrors lists for this status; otherwise
+		// flush() forwards it untouched. Gating on status and content type
+		// here means any other response (e.g. a hypothetical JSON 404)
+		// skips buffering entirely and is written straight through below.
 		w.intercept = true
 		return
 	}
@@ -165,13 +182,13 @@ func (w *sessionErrorRewriter) Write(p []byte) (int, error) {
 
 // Flush implements http.Flusher by delegating to the underlying
 // ResponseWriter — see the type doc comment for why this has to be spelled
-// out explicitly. mcp-go's handlePost (server/streamable_http.go v1.5.0,
-// the notification-drain goroutine and the post-HandleMessage drain loop)
-// flushes after
-// every notification it writes onto a POST response upgraded to SSE; a
-// no-op Flush doesn't error, it just silently defeats timely delivery.
+// out explicitly. mcp-go's handlePost (server/streamable_http.go, the
+// notification-drain goroutine and the post-HandleMessage drain loop)
+// flushes after every notification it writes onto a POST response upgraded
+// to SSE; a no-op Flush doesn't error, it just silently defeats timely
+// delivery.
 //
-// While a 404 body is still held back for the knownDeadSessionMessages
+// While a candidate body is still held back for the knownSessionErrors
 // decision (w.intercept), Flush is a deliberate no-op: nothing has reached
 // the real ResponseWriter yet, and flushing here would either panic
 // (WriteHeader was never actually called on it) or leak the held-back
@@ -213,8 +230,8 @@ func (w *sessionErrorRewriter) Unwrap() http.ResponseWriter {
 
 // flush emits the rewritten body once the wrapped handler has returned. A
 // no-op unless intercept was set, i.e. unless the wrapped handler actually
-// wrote a 404 with a text/plain content type — every other status/content
-// type was already forwarded live by Write.
+// wrote a status knownSessionErrors lists with a text/plain content type —
+// every other status/content type was already forwarded live by Write.
 func (w *sessionErrorRewriter) flush() {
 	if !w.intercept {
 		return
@@ -222,13 +239,14 @@ func (w *sessionErrorRewriter) flush() {
 
 	detail := strings.TrimSpace(w.buf.String())
 
-	if !knownDeadSessionMessages[detail] {
-		// WriteHeader's content-type check made this a CANDIDATE, but the
-		// body isn't one of mcp-go's known dead-session messages — forward
-		// the original 404 exactly as the wrapped handler wrote it
-		// (headers included: WriteHeader never touched them, so whatever
-		// the handler set on w.Header() is still there untouched) rather
-		// than mislabel an unrelated 404 as a session error.
+	if !knownSessionErrors[w.status][detail] {
+		// WriteHeader's status and content-type check made this a
+		// CANDIDATE, but the body isn't one of mcp-go's known session
+		// messages for this status — forward the original response exactly
+		// as the wrapped handler wrote it (headers included: WriteHeader
+		// never touched them, so whatever the handler set on w.Header() is
+		// still there untouched) rather than mislabel an unrelated 400 or
+		// 404 as a session error.
 		w.ResponseWriter.WriteHeader(w.status)
 		_, _ = w.ResponseWriter.Write(w.buf.Bytes())
 		return

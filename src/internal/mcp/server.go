@@ -92,7 +92,7 @@ func CorrelationIDFrom(ctx context.Context) string {
 // sk-274 shipped the keepalive that stops most connections from dying, but
 // left one of its own acceptance criteria open: WHEN a connection dies
 // anyway (network blip, session GC, a pod cycling mid-session — see below),
-// what does the client see? Read against v1.5.0's transport
+// what does the client see? Read against v1.8.0's transport
 // (server/streamable_http.go):
 //
 //   - POST (a tool call) checks only the FORMAT of Mcp-Session-Id. The
@@ -102,24 +102,26 @@ func CorrelationIDFrom(ctx context.Context) string {
 //     (DELETE) records nothing. A well-formed id this replica does not hold
 //     — another replica's, one from before a restart, one already passed to
 //     DELETE — is served under a new session state (spec D7: sessions are
-//     not bound to a replica). Only a missing or malformed id on a request
-//     other than initialize gets mcp-go's 404 (handlePost, "Invalid session
-//     ID") — as a bare text/plain http.Error body, which an MCP-JSON-RPC
-//     client parses as a transport failure, not as an answer to its call.
-//     jsonRPCSessionErrors (session_errors.go) fixes exactly this: same
-//     404, but a JSON-RPC 2.0 error object for a body.
+//     not bound to a replica). A request other than initialize with no id
+//     gets mcp-go's 400 ("Missing session ID"), a malformed id its 404
+//     (handlePost, "Invalid session ID") — both as a bare text/plain body,
+//     which an MCP-JSON-RPC client parses as a transport failure, not as an
+//     answer to its call. jsonRPCSessionErrors (session_errors.go) fixes
+//     exactly this: same status, but a JSON-RPC 2.0 error object for a body.
 //
-//   - GET (the standalone notification stream) does NOT validate the
-//     session id at all — mcp-go's own comment says so (handleGet: "The MCP
-//     specification doesn't require validating session ID for GET
-//     requests"). An unknown or dead id silently gets a BRAND NEW, empty
-//     session under that same id and a 200 OK. This is the literal
-//     "the tools vanished" shape: no error anywhere, just a stream that
-//     will never carry what the old session would have sent.
+//   - GET (the standalone notification stream) runs the same Validate since
+//     v1.8.0: a malformed id gets the same 404 "Invalid session ID" (left as
+//     mcp-go writes it — a GET is not a call waiting for a JSON-RPC answer).
+//     A well-formed id is not checked against the sessions this replica
+//     holds, exactly as on POST: an unknown or dead one silently gets a
+//     BRAND NEW, empty session under that same id and a 200 OK. This is the
+//     literal "the tools vanished" shape: no error anywhere, just a stream
+//     that will never carry what the old session would have sent.
 //
-// Deliberate decision: GET is left as mcp-go implements it, NOT validated
-// by a layer of our own, for two reasons — both load-bearing, so recorded
-// here rather than left as silent scope:
+// Deliberate decision: a well-formed GET id is left as mcp-go handles it,
+// NOT checked against live sessions by a layer of our own, for two
+// reasons — both load-bearing, so recorded here rather than left as silent
+// scope:
 //
 //  1. We cannot validate correctly without duplicating mcp-go's own session
 //     bookkeeping. The session registries this would need to check against
@@ -145,8 +147,8 @@ func CorrelationIDFrom(ctx context.Context) string {
 // # Client/server boundary (sk-303.10 AC)
 //
 // What the server can fix ends at "the wire response is unambiguous":
-// jsonRPCSessionErrors makes a POST with a malformed session id a real, parseable JSON-RPC
-// error instead of a bare 404 body. What a specific MCP client library then
+// jsonRPCSessionErrors makes a POST with a missing or malformed session id a real,
+// parseable JSON-RPC error instead of a bare 400 or 404 body. What a specific MCP client library then
 // DOES with that — retry silently, surface "session expired, reconnect",
 // or (as observed 2026-08-27 with a non-interactive grok run reporting
 // "auth required" against a verified-valid key — see sk-304 investigation)
