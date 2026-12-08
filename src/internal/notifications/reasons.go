@@ -1161,3 +1161,46 @@ func IsSubscriptionEventType(eventType string) bool {
 	_, ok := subscriptionCatalogIndex[eventType]
 	return ok
 }
+
+// subscriptionDeliveredAs maps an event type that exists but is not a
+// subscription filter of its own to the catalogue type that carries the same
+// action to a subscriber. Closing and claiming are audit-only (see
+// auditOnlyEventTypes): a subscriber learns of them through their sibling
+// issue.status_changed. A caller who names them is pointed at that sibling
+// instead of being told the type is unknown (sk-809) — the task monitor
+// subscribes to issue.closed on the event stream, so the name is a natural
+// one to try on a notification subscription too.
+var subscriptionDeliveredAs = map[string]string{
+	"issue.closed":  "issue.status_changed",
+	"issue.claimed": "issue.status_changed",
+}
+
+// init asserts that every entry of subscriptionDeliveredAs points from an
+// audit-only type into the catalogue, so the hint can never name a type that
+// is itself refused.
+func init() {
+	for from, to := range subscriptionDeliveredAs {
+		if _, ok := subscriptionCatalogIndex[to]; !ok {
+			panic("notifications: subscription hint points outside the catalogue: " + from + " -> " + to)
+		}
+		if _, ok := auditOnlyEventTypes[from]; !ok {
+			panic("notifications: subscription hint for a type that is not audit-only: " + from)
+		}
+	}
+}
+
+// SubscriptionEventTypeRefusal is the message and the details of the refusal
+// of an event type that failed IsSubscriptionEventType, shared by every
+// surface that validates a subscription filter. The details always carry
+// `eventType`; when the action of that type reaches subscribers through
+// another catalogue type, they also carry `deliveredAs`, the type to
+// subscribe to instead.
+func SubscriptionEventTypeRefusal(eventType string) (string, map[string]any) {
+	details := map[string]any{"eventType": eventType}
+	if to, ok := subscriptionDeliveredAs[eventType]; ok {
+		details["deliveredAs"] = to
+		return eventType + " is not a subscription event type: subscribers learn of it through " +
+			to + ", subscribe to that instead", details
+	}
+	return "unknown or undeliverable event type: " + eventType, details
+}

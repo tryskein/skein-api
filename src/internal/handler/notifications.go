@@ -737,7 +737,8 @@ type createCustomWatcherRequest struct {
 //
 // 422 too_many_watchers  — caller has hit the per-user cap of 10.
 // 422 duplicate_name     — name already used by the caller.
-// 422 invalid_event_type — an event type outside the subscription catalogue.
+// 422 invalid_event_type — an event type outside the subscription catalogue
+// (eventType; deliveredAs for a type delivered through a sibling, issue.closed).
 // 422 validation_error   — a size limit of the filter, the case in `code`:
 //
 //	filter_too_many_values (field, cap 50, got), invalid_type (field,
@@ -774,7 +775,7 @@ func (h *NotificationsHandler) CreateCustomWatcher(w http.ResponseWriter, r *htt
 	if ferr != nil {
 		switch {
 		case ferr.Code == issueops.WatchFilterInvalidEventTypeCode:
-			writeProblem(w, http.StatusUnprocessableEntity, "invalid_event_type", ferr.Message, nil)
+			writeProblem(w, http.StatusUnprocessableEntity, "invalid_event_type", ferr.Message, ferr.Fields)
 		case ferr.IsLimit():
 			writeProblem(w, http.StatusUnprocessableEntity, "validation_error", ferr.Message, ferr.Details())
 		default:
@@ -886,8 +887,8 @@ func (h *NotificationsHandler) PatchProjectWatcher(w http.ResponseWriter, r *htt
 		// stays well-defined. An empty array is valid (clears the filter).
 		for _, t := range *req.EventTypes {
 			if !notifications.IsSubscriptionEventType(t) {
-				writeProblem(w, http.StatusUnprocessableEntity, "invalid_event_type",
-					"unknown or undeliverable event type: "+t, nil)
+				msg, details := notifications.SubscriptionEventTypeRefusal(t)
+				writeProblem(w, http.StatusUnprocessableEntity, "invalid_event_type", msg, details)
 				return
 			}
 		}
@@ -956,8 +957,8 @@ func (h *NotificationsHandler) PutPrefs(w http.ResponseWriter, r *http.Request) 
 			// an unknown or undeliverable type is a business error → 422.
 			for _, t := range list {
 				if !notifications.IsSubscriptionEventType(t) {
-					writeProblem(w, http.StatusUnprocessableEntity, "invalid_event_type",
-						"unknown or undeliverable event type: "+t, nil)
+					msg, details := notifications.SubscriptionEventTypeRefusal(t)
+					writeProblem(w, http.StatusUnprocessableEntity, "invalid_event_type", msg, details)
 					return
 				}
 			}

@@ -10771,7 +10771,7 @@
                                 }
                             }
                         },
-                        "description": "A project of the filter is missing or out of reach (code project_not_found); the name or the filter is invalid, or the cap is reached (code validation_error; a limit of the filter carries the case in validation: filter_too_many_values — more than 50 values in an array, with field, cap and got; invalid_type — a type outside the closed set of issue types, with field and index; invalid_label — a label empty or over 100 characters, with field, index and maxLength; filter_too_large — the filter over 16384 bytes encoded, with cap and got)"
+                        "description": "A project of the filter is missing or out of reach (code project_not_found); the name or the filter is invalid, or the cap is reached (code validation_error; an event type outside the subscription catalogue carries validation invalid_event_type with eventType, and deliveredAs for issue.closed and issue.claimed, which reach subscribers as issue.status_changed; a limit of the filter carries the case in validation: filter_too_many_values — more than 50 values in an array, with field, cap and got; invalid_type — a type outside the closed set of issue types, with field and index; invalid_label — a label empty or over 100 characters, with field, index and maxLength; filter_too_large — the filter over 16384 bytes encoded, with cap and got)"
                     },
                     "429": {
                         "content": {
@@ -13877,7 +13877,7 @@
                                 }
                             }
                         },
-                        "description": "An unknown or undeliverable event type (code validation_error)"
+                        "description": "An unknown or undeliverable event type (code validation_error, with eventType; for issue.closed and issue.claimed, which reach subscribers as issue.status_changed, also deliveredAs naming the type to subscribe to)"
                     },
                     "429": {
                         "content": {

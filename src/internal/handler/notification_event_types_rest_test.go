@@ -278,3 +278,56 @@ SELECT notify_event_types FROM user_notification_prefs WHERE user_id = $1`, call
 		t.Errorf("notify_event_types = %v, want the last accepted pair — a rejected request wrote through", stored)
 	}
 }
+
+// TestSubscriptionFilters_ClosedPointsAtStatusChanged — sk-809. issue.closed
+// exists (the task monitor subscribes to it on the event stream), but a close
+// reaches a subscriber as issue.status_changed, so a subscription filter on it
+// stays refused. The refusal has to say where the close goes: every
+// subscription-filter surface carries `deliveredAs` beside the 422, and an
+// unknown type does not.
+func TestSubscriptionFilters_ClosedPointsAtStatusChanged(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	caller, _ := testsupport.SeedUser(t, pool, "user")
+	pid, _ := testsupport.SeedProject(t, pool, caller, "delivas")
+
+	surfaces := []struct {
+		name string
+		call func(eventType string) (int, map[string]any)
+	}{
+		{"notification prefs whitelist", func(et string) (int, map[string]any) {
+			return putPrefsRaw(t, pool, caller, `{"notifyEventTypes":["`+et+`"]}`)
+		}},
+		{"custom watcher filter", func(et string) (int, map[string]any) {
+			return postCustomWatcherRaw(t, pool, caller, `{"name":"delivas-`+et+`","filter":{"event_types":["`+et+`"]}}`)
+		}},
+		{"project subscription whitelist", func(et string) (int, map[string]any) {
+			return patchProjectWatchRaw(t, pool, caller, pid, `{"eventTypes":["`+et+`"]}`)
+		}},
+	}
+	for _, s := range surfaces {
+		t.Run(s.name, func(t *testing.T) {
+			for _, tc := range []struct {
+				eventType   string
+				deliveredAs any
+			}{
+				{"issue.closed", "issue.status_changed"},
+				{"issue.claimed", "issue.status_changed"},
+				{"issue.teleported", nil},
+			} {
+				code, body := s.call(tc.eventType)
+				if code != http.StatusUnprocessableEntity {
+					t.Fatalf("%s: status = %d, want 422 (body %v)", tc.eventType, code, body)
+				}
+				if body["error"] != "invalid_event_type" {
+					t.Errorf("%s: error = %v, want invalid_event_type", tc.eventType, body["error"])
+				}
+				if body["eventType"] != tc.eventType {
+					t.Errorf("%s: eventType = %v", tc.eventType, body["eventType"])
+				}
+				if body["deliveredAs"] != tc.deliveredAs {
+					t.Errorf("%s: deliveredAs = %v, want %v", tc.eventType, body["deliveredAs"], tc.deliveredAs)
+				}
+			}
+		})
+	}
+}

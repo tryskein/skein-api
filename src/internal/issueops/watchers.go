@@ -152,8 +152,8 @@ func WatchProject(ctx context.Context, d Deps, userID uuid.UUID, a Args, unwatch
 			// Subscription catalogue (T001 / sk-303.13): only the types that
 			// deliver to a subscriber are stored.
 			if !notifications.IsSubscriptionEventType(s) {
-				return ProjectWatchResult{}, Fail(ErrCodeValidationError, "unknown or undeliverable event type: "+s,
-					map[string]any{"eventType": s})
+				msg, details := notifications.SubscriptionEventTypeRefusal(s)
+				return ProjectWatchResult{}, Fail(ErrCodeValidationError, msg, details)
 			}
 			out = append(out, s)
 		}
@@ -480,9 +480,11 @@ func ValidateCustomWatcherFilter(in notifications.CustomWatcherFilter) (notifica
 	}
 	for _, t := range in.EventTypes {
 		if !notifications.IsSubscriptionEventType(t) {
+			msg, details := notifications.SubscriptionEventTypeRefusal(t)
 			return out, &WatchFilterError{
 				Code:    WatchFilterInvalidEventTypeCode,
-				Message: "unknown or undeliverable event type: " + t,
+				Message: msg,
+				Fields:  details,
 			}
 		}
 	}
