@@ -190,10 +190,16 @@ rows present, `auth.Bootstrap` creates nothing regardless of what is set here
 - **Purpose:** plaintext password for the bootstrap admin; hashed with
   `SKEIN_BCRYPT_COST` before insert.
 - **Required:** only when `SKEIN_INITIAL_ADMIN_EMAIL` is set · **Default:** none
-  · **Format:** free text.
+  · **Format:** free text, at least 12 characters and at most 72 bytes in
+  UTF-8 — the policy of every other password.
 - **If unset while the email is set:** startup aborts
   (`SKEIN_INITIAL_ADMIN_PASSWORD is required when SKEIN_INITIAL_ADMIN_EMAIL is set`)
-  rather than creating a user with no way to authenticate.
+  rather than creating a user with no way to authenticate — on any database,
+  also one that already has users. Remove the email together with the password.
+- **If set but outside the policy:** on an empty database startup aborts with
+  an error naming the variable (never its value), and no user is created. Once
+  users exist the password is not used and its length is not checked, so an
+  installed instance starts whatever non-empty value the variable still holds.
 
 #### `SKEIN_INITIAL_ADMIN_USERNAME`
 

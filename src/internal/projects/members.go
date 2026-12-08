@@ -330,8 +330,10 @@ DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`,
 // (deactivated_at + apikeys.RevokeAllForUser + a user.deactivated event) but
 // is triggered by membership loss rather than an explicit admin action.
 // Every push subscription of the user is deleted after the users row is
-// written. Returns whether the user was deactivated here and how many push
-// subscriptions were deleted. The session epoch is not raised on this path.
+// written. Like every deactivation it raises users.session_epoch, so a
+// session issued before it stays refused after a later reactivation.
+// Returns whether the user was deactivated here and how many push
+// subscriptions were deleted.
 func (s *Store) deactivateExternalIfOrphaned(ctx context.Context, tx pgx.Tx, userID uuid.UUID, actor Actor) (deactivated bool, removedPush int, err error) {
 	var (
 		isExternal         bool
@@ -362,7 +364,7 @@ func (s *Store) deactivateExternalIfOrphaned(ctx context.Context, tx pgx.Tx, use
 
 	now := time.Now().UTC()
 	if _, err := tx.Exec(ctx,
-		`UPDATE users SET deactivated_at = $2 WHERE id = $1`, userID, now); err != nil {
+		`UPDATE users SET deactivated_at = $2, session_epoch = session_epoch + 1 WHERE id = $1`, userID, now); err != nil {
 		return false, 0, fmt.Errorf("deactivating orphaned external %s: %w", userID, err)
 	}
 

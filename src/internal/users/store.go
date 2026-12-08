@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -39,14 +38,11 @@ const pgUniqueViolation = "23505"
 // SERIALIZABLE level protects in those flows. See R3.1 W3.
 const pgSerializationFailure = "40001"
 
-// PasswordMinLen is the minimum length of a new password in CHARACTERS
-// (Unicode code points, utf8.RuneCountInString), not bytes: 12 since
-// sk-977.7.20. Enforced on every path that sets a password — CreateUser,
-// UpdateUser, ChangePassword and the self-service routes (CheckNewPassword).
-// Existing passwords are never re-checked: sign-in compares the hash only,
-// so an account with a shorter password keeps working until it is changed.
-// Below this we return ErrInvalidPassword without reaching the bcrypt path.
-const PasswordMinLen = 12
+// PasswordMinLen is the minimum length of a new password in characters;
+// the policy is auth.CheckPasswordPolicy. Existing passwords are never
+// re-checked: sign-in compares the hash only, so an account with a shorter
+// password keeps working until it is changed.
+const PasswordMinLen = auth.PasswordMinLen
 
 // usernameRegex mirrors the DB CHECK on users.username. Re-validated at
 // the application layer so handlers return validation errors before
@@ -1158,9 +1154,13 @@ func (s *Store) Deactivate(ctx context.Context, id uuid.UUID, actor Actor) error
 }
 
 // Reactivate clears deactivated_at. Does NOT un-revoke API keys per Q-4
-// — the user must re-issue any key they need — and does NOT lower the
-// session epoch (K-16): sessions issued before the deactivation stay
-// refused. Idempotent on an already-active user (no-op, no event).
+// — the user must re-issue any key they need. It raises the session epoch
+// (K-16): sessions issued before the deactivation stay refused even when
+// the deactivation itself left the epoch unchanged, as the removal of an
+// external user from their last project did before sk-1046 — such accounts
+// may still be deactivated in an upgraded database. No session can be
+// issued while the account is deactivated, so the raise ends only those.
+// Idempotent on an already-active user (no-op, no event).
 //
 // Retried on a serialization abort like Deactivate (sk-731); exhausted
 // retries are spaces.ErrConcurrentChange.
@@ -1177,7 +1177,7 @@ func (s *Store) Reactivate(ctx context.Context, id uuid.UUID, actor Actor) error
 			return nil // already active
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE users SET deactivated_at = NULL WHERE id = $1`, id); err != nil {
+UPDATE users SET deactivated_at = NULL, session_epoch = session_epoch + 1 WHERE id = $1`, id); err != nil {
 			return err
 		}
 		newDTO := *old
@@ -1384,24 +1384,17 @@ SELECT id FROM users WHERE lower(username) = $1`, uname).Scan(&id)
 // via errors.Is.
 var ErrValidation = errors.New("validation error")
 
-// passwordMaxBytes is bcrypt's structural ceiling (Blowfish key schedule),
-// not a version-specific quirk — golang.org/x/crypto/bcrypt.
-// GenerateFromPassword returns ErrPasswordTooLong past this length
-// regardless of cost. Checked here, before any bcrypt call, so it surfaces
-// as a clean validation error rather than an unhandled 500. A password
-// need not be long in RUNES to cross this: len(p) on a Go string counts
-// bytes, and 64 Cyrillic characters (2 bytes/rune) or 64 emoji (up to 4
-// bytes/rune) both exceed 72 bytes well before 64 characters.
-const passwordMaxBytes = 72
-
+// validatePassword applies auth.CheckPasswordPolicy and answers with this
+// package's sentinels, which the handlers map to their responses.
 func validatePassword(p string) error {
-	if utf8.RuneCountInString(p) < PasswordMinLen {
+	switch err := auth.CheckPasswordPolicy(p); {
+	case errors.Is(err, auth.ErrPasswordTooShort):
 		return ErrInvalidPassword
-	}
-	if len(p) > passwordMaxBytes {
+	case errors.Is(err, auth.ErrPasswordTooLong):
 		return ErrPasswordTooLong
+	default:
+		return err
 	}
-	return nil
 }
 
 func isUniqueViolation(err error) (string, bool) {
