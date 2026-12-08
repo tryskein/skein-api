@@ -42,9 +42,10 @@ package mcpentry
 // @Description  Only the format of Mcp-Session-Id is checked: a well-formed
 // @Description  id is served whether or not this replica holds its session,
 // @Description  an id already passed to DELETE included (sessions are not
-// @Description  bound to a replica and an id is never revoked). 404 is only
-// @Description  for a request other than initialize whose Mcp-Session-Id is
-// @Description  missing or malformed.
+// @Description  bound to a replica and an id is never revoked). A request
+// @Description  other than initialize without Mcp-Session-Id is 400, one with
+// @Description  a malformed id is 404; both carry a JSON-RPC error object with
+// @Description  code -32001 and the SDK's message in error.data.detail.
 // @Tags         mcp-transport
 // @Accept       json
 // @Produce      json,text/event-stream
@@ -53,9 +54,9 @@ package mcpentry
 // @Param        Mcp-Session-Id  header  string  false  "Session id the server returned on initialize; absent on initialize itself"
 // @Success      200  "a request: the JSON-RPC response, or an SSE stream of messages ending with it"
 // @Success      202  "a notification or a response to a server request: accepted, no body"
-// @Failure      400  {object}  map[string]any  "invalid_request before the SDK: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key (header WWW-Authenticate: Bearer error=\"invalid_request\"); or from the SDK: a Content-Type other than application/json, a body that is not a JSON-RPC message, an unsupported MCP-Protocol-Version"
+// @Failure      400  {object}  map[string]any  "invalid_request before the SDK: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key (header WWW-Authenticate: Bearer error=\"invalid_request\"); or from the SDK: a Content-Type other than application/json, a body that is not a JSON-RPC message, an unsupported MCP-Protocol-Version; or a request other than initialize without Mcp-Session-Id: JSON-RPC error -32001"
 // @Failure      401  {object}  map[string]any  "unauthenticated: no key, or a key that is unknown, revoked, expired or whose owner is deactivated. Header WWW-Authenticate with the RFC 9728 challenge when OAuth discovery is configured"
-// @Failure      404  {object}  map[string]any  "a request other than initialize with a missing or malformed Mcp-Session-Id"
+// @Failure      404  {object}  map[string]any  "a request other than initialize with a malformed Mcp-Session-Id: JSON-RPC error -32001"
 // @Failure      500  {object}  map[string]any  "internal_error: the key could not be looked up"
 // @Failure      503  {object}  map[string]any  "service_unavailable: the listener is stopping and admits no new request (header Connection: close); retry against another replica"
 // @Router       /mcp [post]
@@ -74,6 +75,9 @@ func mcpTransportPost() {}
 // @Description  Answers come from three layers: the listener (503 while it
 // @Description  stops), the key check (400, 401, 500) and the SDK transport
 // @Description  (everything else).
+// @Description  Only the format of Mcp-Session-Id is checked: a malformed id
+// @Description  is 404 with the SDK's plain-text message; a well-formed id
+// @Description  opens the stream whether or not a session exists under it.
 // @Tags         mcp-transport
 // @Produce      text/event-stream
 // @Security     NativeKeyAuth
@@ -82,6 +86,7 @@ func mcpTransportPost() {}
 // @Success      200  "the SSE stream; it lasts until the client closes it or the listener stops"
 // @Failure      400  {object}  map[string]any  "invalid_request before the SDK: conflicting keys in X-Skein-Api-Key and Authorization, a repeated Authorization with a Skein key, or a repeated X-Skein-Api-Key (header WWW-Authenticate: Bearer error=\"invalid_request\"); or from the SDK: an unsupported MCP-Protocol-Version, or the stream's session could not be registered"
 // @Failure      401  {object}  map[string]any  "unauthenticated: no key, or a key that is unknown, revoked, expired or whose owner is deactivated. Header WWW-Authenticate with the RFC 9728 challenge when OAuth discovery is configured"
+// @Failure      404  {string}  string  "a malformed Mcp-Session-Id (text/plain body Invalid session ID)"
 // @Failure      500  {object}  map[string]any  "internal_error: the key could not be looked up"
 // @Failure      503  {object}  map[string]any  "service_unavailable: the listener is stopping and admits no new request (header Connection: close); retry against another replica"
 // @Router       /mcp [get]

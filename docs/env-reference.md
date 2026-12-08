@@ -343,6 +343,12 @@ rows present, `auth.Bootstrap` creates nothing regardless of what is set here
 - **If set but unreachable:** startup continues; the failure is logged at error
   level (`NATS connect failed; outbox dispatcher disabled`) and the theme preview
   path answers `preview_unavailable`. This does **not** abort the process.
+- **TLS and failover:** with a `tls://` URL against a server that sends INFO
+  before the TLS handshake, the client takes cluster members only from the INFO
+  received inside TLS. nats-server 2.12 and later sends one right after the
+  handshake; against an older cluster a single URL leaves nothing to fail over
+  to until membership changes. List every cluster member, comma-separated, or
+  upgrade the cluster first.
 
 ## Attachments (S3-compatible storage)
 

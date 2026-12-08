@@ -45,12 +45,12 @@ const mcpSessionErrorCode = -32001
 // "missing" vs "invalid id" vs "terminated" vs "no active session"
 // distinction is not lost.
 //
-// Response id is always null: at the point mcp-go rejects the session it
-// has not parsed a JSON-RPC id from the body either — mcp-go's own
-// PARSE_ERROR path takes the identical shortcut (handlePost,
-// s.writeJSONRPCError(w, nil, mcp.PARSE_ERROR, ...)) — and JSON-RPC 2.0
-// §5.1 requires id = null precisely when "there was an error in detecting
-// the id in the Request object".
+// Response id is always null. mcp-go has decoded the request's id by the
+// time it rejects the session, but it writes a plain-text body and does not
+// hand the id to this wrapper, which sees only the response; echoing the id
+// would mean reading and replaying the request body here. JSON-RPC 2.0 §5
+// asks for the request's id whenever it can be detected, so a client that
+// matches answers by id cannot match this one to its call.
 //
 // Scoped to POST only: a POST is a call that waits for a JSON-RPC answer.
 // GET opens the notification stream and DELETE ends a session; neither
