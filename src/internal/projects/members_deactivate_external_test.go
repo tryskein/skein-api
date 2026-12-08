@@ -58,6 +58,18 @@ func userDeactivated(t *testing.T, pool *pgxpool.Pool, userID uuid.UUID) bool {
 	return deactivated
 }
 
+// sessionEpoch reads users.session_epoch: a session minted at an older epoch
+// is refused by RequireSessionEpoch, also after a later reactivation.
+func sessionEpoch(t *testing.T, pool *pgxpool.Pool, userID uuid.UUID) int64 {
+	t.Helper()
+	var epoch int64
+	if err := pool.QueryRow(context.Background(),
+		`SELECT session_epoch FROM users WHERE id = $1`, userID).Scan(&epoch); err != nil {
+		t.Fatalf("read session epoch: %v", err)
+	}
+	return epoch
+}
+
 // deactivationEventCount counts user.deactivated audit events for the user.
 func deactivationEventCount(t *testing.T, pool *pgxpool.Pool, userID uuid.UUID) int {
 	t.Helper()
@@ -87,6 +99,7 @@ func TestRemoveMember_ExternalLastProject_Deactivates(t *testing.T) {
 		t.Fatalf("add external member: %v", err)
 	}
 	key := seedActiveAPIKey(t, pool, external)
+	epochBefore := sessionEpoch(t, pool, external)
 
 	if err := store.RemoveMember(ctx, pid, external, Actor{UserID: owner, Username: "owner", Role: "human"}); err != nil {
 		t.Fatalf("RemoveMember: %v", err)
@@ -100,6 +113,12 @@ func TestRemoveMember_ExternalLastProject_Deactivates(t *testing.T) {
 	}
 	if got := deactivationEventCount(t, pool, external); got != 1 {
 		t.Errorf("user.deactivated event count = %d, want 1", got)
+	}
+	// sk-1046: the deactivation raises the session epoch by one, as the
+	// admin's deactivation does, so the sessions issued before it stay
+	// refused after a reactivation.
+	if got := sessionEpoch(t, pool, external); got != epochBefore+1 {
+		t.Errorf("session_epoch = %d, want %d (raised once by the deactivation)", got, epochBefore+1)
 	}
 }
 
@@ -123,6 +142,7 @@ func TestRemoveMember_ExternalStillHasProject_StaysActive(t *testing.T) {
 		t.Fatalf("add external to pid2: %v", err)
 	}
 	key := seedActiveAPIKey(t, pool, external)
+	epochBefore := sessionEpoch(t, pool, external)
 
 	if err := store.RemoveMember(ctx, pid1, external, act); err != nil {
 		t.Fatalf("RemoveMember(pid1): %v", err)
@@ -136,6 +156,9 @@ func TestRemoveMember_ExternalStillHasProject_StaysActive(t *testing.T) {
 	}
 	if got := deactivationEventCount(t, pool, external); got != 0 {
 		t.Errorf("user.deactivated event count = %d, want 0 (still a member)", got)
+	}
+	if got := sessionEpoch(t, pool, external); got != epochBefore {
+		t.Errorf("session_epoch = %d, want %d (no deactivation, sessions stay valid)", got, epochBefore)
 	}
 }
 
