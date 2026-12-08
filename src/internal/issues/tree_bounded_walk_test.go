@@ -83,61 +83,72 @@ SELECT f, t, 'blocks', '{}'::jsonb, 1, $3, now()
 	return ids
 }
 
+// The walk across blocks happens in the project forest (no RootID): since
+// sk-966 a walk anchored at one issue recurses across parent-child only, so
+// the forest is where a dense blocks DAG still multiplies paths. Each subtest
+// seeds its own project, because the forest of a project is all of it.
 func TestIssueTree_DenseBlocksDAG_BoundedResources(t *testing.T) {
 	seedPool := newTestPool(t)
 	owner := seedUser(t, seedPool)
-	pid, prefix := seedProject(t, seedPool, owner)
 	store := NewStore(newResourceCappedPool(t))
 
-	treeOf := func(root string) (*IssueTreeResult, error) {
+	forestOf := func(pid uuid.UUID) (*IssueTreeResult, error) {
 		return store.IssueTree(storeFixtureCtx(), IssueTreeArgs{
-			Caller: owner,
-			Scope:  authz.ForUser(owner),
-			RootID: &root,
-			Types:  []string{"parent-child", "blocks"},
+			Caller:    owner,
+			Scope:     authz.ForUser(owner),
+			ProjectID: &pid,
+			Types:     []string{"parent-child", "blocks"},
 		})
 	}
 
 	t.Run("over the node limit answers tree_too_large", func(t *testing.T) {
 		const n = 22 // 2^21 paths from the first issue
-		ids := seedTransitiveBlocksDAG(t, seedPool, pid, owner, prefix+"a", n)
+		pid, prefix := seedProject(t, seedPool, owner)
+		seedTransitiveBlocksDAG(t, seedPool, pid, owner, prefix, n)
 
-		_, err := treeOf(ids[0])
+		_, err := forestOf(pid)
 		var tooLarge *ErrTreeTooLarge
 		if !errors.As(err, &tooLarge) {
-			t.Fatalf("IssueTree(%s) over the %d-issue transitive blocks DAG = %v, want ErrTreeTooLarge within work_mem/temp_file_limit 1MB",
-				ids[0], n, err)
+			t.Fatalf("IssueTree over the forest of the %d-issue transitive blocks DAG = %v, want ErrTreeTooLarge within work_mem/temp_file_limit 1MB",
+				n, err)
 		}
 		if tooLarge.Limit != IssueTreeDefaultMaxNodes {
 			t.Fatalf("ErrTreeTooLarge.Limit = %d, want %d", tooLarge.Limit, IssueTreeDefaultMaxNodes)
+		}
+		if tooLarge.Exceeded != "" {
+			t.Fatalf("ErrTreeTooLarge.Exceeded = %q, want empty: the forest walk itself is over", tooLarge.Exceeded)
 		}
 	})
 
 	// Under the limit the whole walk still comes back, deduplicated by the
 	// sk-36 rule: the first (shallowest) occurrence is canonical, a later one
-	// is a reference row with no subtree. Every issue is a direct child of
-	// the root, so the root's six-issue DAG renders as 1 root + 5 canonical
-	// children + one reference row for each pair j < k (k reached again under
-	// j) = C(5,2) = 10, each pointing back at the root.
+	// is a reference row with no subtree. No issue of the DAG has a
+	// parent-child parent, so each is a root of the forest and canonical
+	// there; every blocks edge i → j gives one reference row of j under the
+	// root i (its own subtree is not expanded) = C(6,2) = 15, each pointing
+	// at j itself, whose canonical row is a root.
 	t.Run("under the node limit returns the deduplicated walk", func(t *testing.T) {
 		const n = 6
-		ids := seedTransitiveBlocksDAG(t, seedPool, pid, owner, prefix+"b", n)
-		root := ids[0]
+		pid, prefix := seedProject(t, seedPool, owner)
+		ids := seedTransitiveBlocksDAG(t, seedPool, pid, owner, prefix, n)
 
-		res, err := treeOf(root)
+		res, err := forestOf(pid)
 		if err != nil {
-			t.Fatalf("IssueTree(%s) over the %d-issue transitive blocks DAG: %v", root, n, err)
+			t.Fatalf("IssueTree over the forest of the %d-issue transitive blocks DAG: %v", n, err)
 		}
 		canonical := map[string]int{}
 		references := 0
 		for _, row := range res.Items {
 			if !row.IsReference {
 				canonical[row.Item.ID]++
+				if row.Depth != 0 {
+					t.Errorf("canonical row %s at depth %d, want 0 (a root of the forest)", row.Item.ID, row.Depth)
+				}
 				continue
 			}
 			references++
-			if row.FirstSeenAt == nil || *row.FirstSeenAt != root {
-				t.Errorf("reference row %s (depth %d) FirstSeenAt = %v, want %s", row.Item.ID, row.Depth, row.FirstSeenAt, root)
+			if row.FirstSeenAt == nil || *row.FirstSeenAt != row.Item.ID {
+				t.Errorf("reference row %s (depth %d) FirstSeenAt = %v, want %s", row.Item.ID, row.Depth, row.FirstSeenAt, row.Item.ID)
 			}
 		}
 		for _, id := range ids {
@@ -145,8 +156,8 @@ func TestIssueTree_DenseBlocksDAG_BoundedResources(t *testing.T) {
 				t.Errorf("canonical rows for %s = %d, want 1", id, canonical[id])
 			}
 		}
-		if references != 10 {
-			t.Errorf("reference rows = %d, want 10", references)
+		if references != 15 {
+			t.Errorf("reference rows = %d, want 15", references)
 		}
 	})
 }

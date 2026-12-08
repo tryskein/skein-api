@@ -732,6 +732,35 @@ func TestReactivate_HappyPath(t *testing.T) {
 	}
 }
 
+// TestReactivate_RaisesSessionEpoch (sk-1046): an account deactivated
+// without an epoch raise — the state an external user removed from their
+// last project was left in before sk-1046, which an upgraded database still
+// holds — gets a raised epoch on reactivation, so a session issued before
+// the deactivation stays refused.
+func TestReactivate_RaisesSessionEpoch(t *testing.T) {
+	pool := newTestPool(t)
+	store := newTestStore(t, pool)
+	adminID, adminName := seedUserDirect(t, pool, "admin")
+	target, _ := seedUserDirect(t, pool, "user")
+	ctx := context.Background()
+
+	var before int64
+	if err := pool.QueryRow(ctx,
+		`UPDATE users SET deactivated_at = now() WHERE id = $1 RETURNING session_epoch`, target).Scan(&before); err != nil {
+		t.Fatalf("deactivate without an epoch raise: %v", err)
+	}
+	if err := store.Reactivate(ctx, target, adminActor(adminID, adminName)); err != nil {
+		t.Fatalf("Reactivate: %v", err)
+	}
+	var after int64
+	if err := pool.QueryRow(ctx, `SELECT session_epoch FROM users WHERE id = $1`, target).Scan(&after); err != nil {
+		t.Fatalf("read session epoch: %v", err)
+	}
+	if after != before+1 {
+		t.Errorf("session_epoch after Reactivate = %d, want %d", after, before+1)
+	}
+}
+
 func TestChangePassword_HappyPath(t *testing.T) {
 	pool := newTestPool(t)
 	store := newTestStore(t, pool)
