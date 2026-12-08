@@ -616,3 +616,40 @@ func TestPersonal_CreateWatchFilterRefusesALimitWithItsCase(t *testing.T) {
 		})
 	}
 }
+
+// TestPersonal_ClosedPointsAtStatusChanged — sk-809 on the public API: a
+// close is delivered to subscribers as issue.status_changed, so
+// watchProject and createWatchFilter refuse issue.closed naming the type
+// that carries it, through the public problem serializer.
+func TestPersonal_ClosedPointsAtStatusChanged(t *testing.T) {
+	rg, w := seedPersonalWorld(t)
+	key := w.key(w.owner, apikeys.LevelWrite)
+	for _, tc := range []struct {
+		name       string
+		call       func() restCall
+		validation string
+	}{
+		{"watchProject", func() restCall {
+			return rg.rest(key, http.MethodPut, "/api/v1/projects/"+w.project.String()+"/watch",
+				map[string]any{"eventTypes": []string{"issue.closed"}}, nil)
+		}, ""},
+		{"createWatchFilter", func() restCall {
+			return rg.rest(key, http.MethodPost, "/api/v1/me/watch-filters", map[string]any{"name": "closed " + uuid.NewString()[:8],
+				"filter": map[string]any{"event_types": []string{"issue.closed"}}}, nil)
+		}, "invalid_event_type"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := tc.call()
+			if got.status != http.StatusUnprocessableEntity || got.code() != "validation_error" {
+				t.Fatalf("status %d code %q, want 422 validation_error: %s", got.status, got.code(), got.body)
+			}
+			body := got.json(t)
+			if body["eventType"] != "issue.closed" || body["deliveredAs"] != "issue.status_changed" {
+				t.Errorf("eventType %v deliveredAs %v, want issue.closed and issue.status_changed: %s", body["eventType"], body["deliveredAs"], got.body)
+			}
+			if tc.validation != "" && body["validation"] != tc.validation {
+				t.Errorf("validation %v, want %s", body["validation"], tc.validation)
+			}
+		})
+	}
+}
