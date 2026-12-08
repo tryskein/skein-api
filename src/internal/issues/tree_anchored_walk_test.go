@@ -321,3 +321,73 @@ func TestIssueTree_Anchored_LinkOnTheSamePathIsAReference(t *testing.T) {
 		}
 	}
 }
+
+// The same-path rows when the repeated node is a stub. On the project route
+// every node of another project is a stub, so both occurrences are
+// references on the wire: neither may carry a jump target, and the
+// structural occurrence (the hierarchy row, or the first link) must still be
+// the last of them, directly above the stub's own descendants.
+func TestIssueTree_Anchored_SamePathStubs(t *testing.T) {
+	pool := newTestPool(t)
+	owner := seedUser(t, pool)
+	pid, prefix := seedProject(t, pool, owner)
+	otherPid, otherPrefix := seedProject(t, pool, owner)
+	store := NewStore(pool)
+
+	// R (this project) ─ H ─ G (another project); R related H (its own
+	// child); R blocks X and R related X (X in the other project too).
+	r := prefix + "-1"
+	h, g, x := otherPrefix+"-1", otherPrefix+"-1.1", otherPrefix+"-9"
+	seedIssues(t, pool, pid, owner, r)
+	seedIssues(t, pool, otherPid, owner, h, g, x)
+	seedDep(t, pool, h, r, "parent-child", owner)
+	seedDep(t, pool, g, h, "parent-child", owner)
+	seedDep(t, pool, r, h, "related", owner)
+	seedDep(t, pool, r, x, "blocks", owner)
+	seedDep(t, pool, r, x, "related", owner)
+
+	res, err := store.IssueTree(storeFixtureCtx(), IssueTreeArgs{
+		Caller:    owner,
+		Scope:     authz.ForUser(owner),
+		ProjectID: &pid,
+		RootID:    &r,
+		Types:     allTreeTypes,
+	})
+	if err != nil {
+		t.Fatalf("IssueTree(%s) on the project route: %v", r, err)
+	}
+	got := anchoredRows(res)
+	if len(got) != 6 {
+		t.Fatalf("rows = %+v, want 6: R; H by related, H, G; X by related, X", got)
+	}
+	if got[0].id != r {
+		t.Fatalf("row 0 = %+v, want the root %s", got[0], r)
+	}
+	// Stub ids are synthetic: the shape is asserted by position.
+	type shape struct {
+		edge  string
+		depth int
+	}
+	wantShape := []shape{
+		{"related", 1},      // H, the link beside the child
+		{"parent-child", 1}, // H, the hierarchy row — the structural one
+		{"parent-child", 2}, // G under H
+		{"related", 1},      // X, the second link
+		{"blocks", 1},       // X, the first link by edge type
+	}
+	for i, w := range wantShape {
+		row := got[i+1]
+		if row.edge != w.edge || row.depth != w.depth {
+			t.Errorf("row %d = %+v, want edge %s at depth %d", i+1, row, w.edge, w.depth)
+		}
+		if !row.reference || row.firstSeenAt != "" {
+			t.Errorf("row %d = %+v, want a stub: a reference without firstSeenAt", i+1, row)
+		}
+	}
+	if got[1].id != got[2].id || got[4].id != got[5].id {
+		t.Errorf("rows = %+v, want rows 1–2 and 4–5 to be the same stub each", got)
+	}
+	if got[3].parent != got[2].id {
+		t.Errorf("G's parent = %q, want the hierarchy row of H %q", got[3].parent, got[2].id)
+	}
+}

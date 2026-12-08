@@ -709,6 +709,11 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 		// the real one.
 		realID string
 		hidden bool
+		// canonical: the row is its id's canonical occurrence, decided
+		// before redaction. A stub is a reference on the wire whichever
+		// occurrence it is, so the anchored pre-order tie-break reads this,
+		// not row.IsReference (sk-966).
+		canonical bool
 	}
 	emitted := make([]emittedRow, 0, len(walked))
 	// canonicalTaken (anchored walk, sk-966): ids whose canonical row is
@@ -818,10 +823,19 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 		_, isHidden := hidden[r.ID]
 		if isHidden {
 			row.IsReference = true
+			// sk-966: the anchored walk can repeat a stub on its canonical
+			// path (two links of different types to one hidden issue, or a
+			// link beside a hidden child), and the repeat is a reference
+			// with a jump target. A stub never carries one, whichever
+			// occurrence it is: the frontend tells a non-clickable stub by
+			// isReference with no firstSeenAt.
+			if anchored {
+				row.FirstSeenAt = nil
+			}
 		}
 		pathCopy := make([]string, len(r.Path))
 		copy(pathCopy, r.Path)
-		emitted = append(emitted, emittedRow{row: row, path: pathCopy, realID: r.ID, hidden: isHidden})
+		emitted = append(emitted, emittedRow{row: row, path: pathCopy, realID: r.ID, hidden: isHidden, canonical: isCanonical})
 	}
 
 	if args.IncludeBlockers {
@@ -925,9 +939,9 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 	}
 
 	// DFS (pre-order) sort by path: compare element-by-element so children
-	// render right beneath their parents. In the forest each row is
-	// uniquely identified by its full path; the anchored walk can repeat a
-	// path, and the tie-break at the end orders such rows.
+	// render right beneath their parents. Rows of different edge types can
+	// share a path; the anchored walk orders them by the tie-break at the
+	// end, the forest leaves them as it always did.
 	//
 	// sk-421.2 US-6: segments are compared by idorder.Compare, NOT as raw
 	// strings. The old `a[k] < b[k]` put `x.10` before `x.2`, because "1"
@@ -975,18 +989,20 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 				return idorder.Compare(wireID(a[k]), wireID(b[k])) < 0
 			}
 		}
-		if len(a) != len(b) {
+		if len(a) != len(b) || !anchored {
 			return len(a) < len(b)
 		}
-		// Equal paths happen in the anchored walk only (sk-966): a link row
-		// repeating a hierarchy row, or two links of different types from
-		// one node to one issue. The reference goes first, so the canonical
-		// row stays directly above its descendants — the frontend derives a
-		// row's parent from the rows above it. Two references follow their
-		// edge type, so the order does not depend on the sort.
-		ri, rj := emitted[i].row.IsReference, emitted[j].row.IsReference
-		if ri != rj {
-			return ri
+		// Equal paths in the anchored walk (sk-966): a link row repeating a
+		// hierarchy row, or two links of different types from one node to
+		// one issue. The canonical occurrence goes last, so it stays
+		// directly above its descendants — the frontend derives a row's
+		// parent from the rows above it. The flag is the pre-redaction one:
+		// a stub is a reference on the wire either way. Two non-canonical
+		// rows follow their edge type, so the order does not depend on the
+		// sort. The forest keeps its comparator.
+		ci, cj := emitted[i].canonical, emitted[j].canonical
+		if ci != cj {
+			return cj
 		}
 		return edgeTypeOf(emitted[i].row) < edgeTypeOf(emitted[j].row)
 	})
