@@ -26,7 +26,6 @@ set -euo pipefail
 # stdout goes to stderr, and no other process gets either channel.
 exec 3>&1 4<&0 1>&2 0</dev/null
 
-readonly repo="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 readonly api_bin=/usr/local/bin/skein-api
 readonly bridge_bin=/opt/mcp-bridge/bin/mcp-proxy
 readonly pg_port=5432
@@ -36,6 +35,17 @@ readonly ready_timeout_seconds=180
 log() {
     printf 'glama: %s\n' "$*" >&2
 }
+
+# The repository root holds the migrations skein-api applies at start.
+if ! repo="$(CDPATH='' cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)"; then
+    log "cannot resolve the repository root from ${BASH_SOURCE[0]}"
+    exit 1
+fi
+readonly repo
+if [ ! -d "$repo/src/migrations" ]; then
+    log "no migrations directory at $repo/src/migrations"
+    exit 1
+fi
 
 # A random value of the shape Skein issues for keys: base64url without
 # padding, 16 random bytes giving 22 characters.
@@ -77,8 +87,10 @@ fi
 
 api_pid=""
 bridge_pid=""
-pg_started=0
 
+# Stops whatever has started, in reverse order. Postgres is judged by its own
+# lock file rather than by a flag of this script: a signal can arrive while
+# pg_ctl is starting it, and bash runs the trap only after pg_ctl returns.
 stop_all() {
     local status=$?
     trap - EXIT INT TERM HUP
@@ -90,8 +102,10 @@ stop_all() {
         kill -TERM "$api_pid" 2>/dev/null || true
         wait "$api_pid" 2>/dev/null || true
     fi
-    if [ "$pg_started" -eq 1 ]; then
-        "${as_postgres[@]}" "$pg_bin/pg_ctl" -D "$pgdata" -m fast -w stop >&2 || true
+    if [ -e "$pgdata/postmaster.pid" ] &&
+        ! "${as_postgres[@]}" "$pg_bin/pg_ctl" -D "$pgdata" -m fast -w -t 60 stop >&2; then
+        log "Postgres did not stop; $work is left in place"
+        exit "$status"
     fi
     rm -rf "$work"
     exit "$status"
@@ -110,7 +124,6 @@ log "creating an empty Postgres cluster"
 "${as_postgres[@]}" "$pg_bin/pg_ctl" -D "$pgdata" -w -t 60 \
     -o "-c listen_addresses=127.0.0.1 -c port=$pg_port -c unix_socket_directories=$pgsock -c fsync=off -c synchronous_commit=off -c full_page_writes=off" \
     start >&2 3>&- 4<&-
-pg_started=1
 
 "$pg_bin/psql" -X -q -v ON_ERROR_STOP=1 -h 127.0.0.1 -p "$pg_port" -U postgres -d postgres \
     -c "CREATE DATABASE skein TEMPLATE template0 ENCODING UTF8 LOCALE_PROVIDER builtin BUILTIN_LOCALE 'C.UTF-8' LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8'" >&2
@@ -161,14 +174,17 @@ bridge_pid=$!
 exec 3>&- 4<&-
 
 # Whichever ends first, the bridge (stdin closed) or skein-api, ends the run;
-# the EXIT trap stops the rest.
-set +e
-wait -n "$bridge_pid" "$api_pid"
-status=$?
-set -e
+# the EXIT trap stops the rest. Both are polled rather than awaited with
+# `wait -n`, which can miss a child that ended before the wait began. A signal
+# is handled within one poll interval.
+while kill -0 "$bridge_pid" 2>/dev/null && kill -0 "$api_pid" 2>/dev/null; do
+    sleep 0.5
+done
 if kill -0 "$bridge_pid" 2>/dev/null; then
     log "skein-api exited while the bridge was running"
     exit 1
 fi
+status=0
+wait "$bridge_pid" || status=$?
 bridge_pid=""
 exit "$status"
