@@ -6,7 +6,7 @@
 #   1. builder  — golang:1.27-alpine, downloads modules and produces a static
 #                 binary (CGO disabled, ldflags="-w" strips DWARF for ~20% size
 #                 reduction while keeping the symbol table for stack traces).
-#   2. runtime  — alpine:3.24 with the binary plus the diagnostic utilities
+#   2. runtime  — alpine:3.25 with the binary plus the diagnostic utilities
 #                 mandated by the project guidelines (curl, ping, psql, dig, nc).
 #                 Runs as non-root user appuser (uid 1000).
 #
@@ -35,7 +35,7 @@ RUN CGO_ENABLED=0 GOOS=linux go build \
     ./cmd/api/
 
 # ============ Stage 2: runtime ============
-FROM alpine:3.24
+FROM alpine:3.25
 
 # Diagnostic utilities required by the project guidelines so operators can
 # debug a live container: HTTP probes, network reach, DB connectivity, DNS
