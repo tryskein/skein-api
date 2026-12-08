@@ -308,7 +308,15 @@ func (e *ErrTreeTooLarge) Error() string {
 // order, so the dedup below pins a hierarchy node's canonical row on its one
 // parent-child path; a link to a node of the hierarchy becomes a reference
 // row pointing at the node's parent, and a link-only issue reached by several
-// links is canonical at its first one.
+// links is canonical at its first one. A link from a node to its own child
+// (or two links of different types from one node to one issue) carries the
+// same path as the row it duplicates, so the path alone cannot tell them
+// apart: in this mode only the FIRST row on an id's canonical path is
+// canonical, every later one on that path is a reference, and the pre-order
+// puts such a reference before the canonical row it shares the path with, so
+// the canonical row is the one directly above its own descendants. A link
+// back to the node itself or to one of its ancestors is a reference row too
+// (a link row is a leaf, so it cannot loop).
 func (s *Store) IssueTree(ctx context.Context, args IssueTreeArgs) (*IssueTreeResult, error) {
 	maxNodes := args.MaxNodes
 	if maxNodes <= 0 {
@@ -703,6 +711,14 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 		hidden bool
 	}
 	emitted := make([]emittedRow, 0, len(walked))
+	// canonicalTaken (anchored walk, sk-966): ids whose canonical row is
+	// already emitted. A link row can repeat a hierarchy row's path exactly —
+	// E → A by parent-child and by related — and so can two links of
+	// different types from one node to one issue; the prefix check alone
+	// would make both canonical. The walk's order puts the hierarchy row
+	// first, then the link rows by edge_type, so the first one keeps the
+	// canonical row. The forest walk is left as it was.
+	canonicalTaken := make(map[string]struct{})
 	for _, r := range walked {
 		ancestorOk := true
 		for i := 0; i < len(r.Path)-1; i++ {
@@ -766,6 +782,13 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 		}
 
 		isCanonical := pathEq(pathPrefix(r.Path), canonicalPrefix[r.ID])
+		if anchored && isCanonical {
+			if _, taken := canonicalTaken[r.ID]; taken {
+				isCanonical = false
+			} else {
+				canonicalTaken[r.ID] = struct{}{}
+			}
+		}
 		if !isCanonical {
 			row.IsReference = true
 			// FirstSeenAt = the parent id from the canonical first
@@ -902,9 +925,9 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 	}
 
 	// DFS (pre-order) sort by path: compare element-by-element so children
-	// render right beneath their parents. Stable sort isn't strictly
-	// required — two rows with identical paths can't exist (each row is
-	// uniquely identified by its full path).
+	// render right beneath their parents. In the forest each row is
+	// uniquely identified by its full path; the anchored walk can repeat a
+	// path, and the tie-break at the end orders such rows.
 	//
 	// sk-421.2 US-6: segments are compared by idorder.Compare, NOT as raw
 	// strings. The old `a[k] < b[k]` put `x.10` before `x.2`, because "1"
@@ -952,7 +975,20 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 				return idorder.Compare(wireID(a[k]), wireID(b[k])) < 0
 			}
 		}
-		return len(a) < len(b)
+		if len(a) != len(b) {
+			return len(a) < len(b)
+		}
+		// Equal paths happen in the anchored walk only (sk-966): a link row
+		// repeating a hierarchy row, or two links of different types from
+		// one node to one issue. The reference goes first, so the canonical
+		// row stays directly above its descendants — the frontend derives a
+		// row's parent from the rows above it. Two references follow their
+		// edge type, so the order does not depend on the sort.
+		ri, rj := emitted[i].row.IsReference, emitted[j].row.IsReference
+		if ri != rj {
+			return ri
+		}
+		return edgeTypeOf(emitted[i].row) < edgeTypeOf(emitted[j].row)
 	})
 
 	items := make([]IssueTreeNode, len(emitted))
@@ -960,6 +996,15 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 		items[i] = emitted[i].row
 	}
 	return &IssueTreeResult{Items: items}, nil
+}
+
+// edgeTypeOf is the type of the edge a tree row was reached by, empty for a
+// root.
+func edgeTypeOf(n IssueTreeNode) string {
+	if n.ParentRef == nil {
+		return ""
+	}
+	return n.ParentRef.EdgeType
 }
 
 // anchoredTreeSQL builds the walk of a tree anchored at one issue (sk-966).
@@ -978,9 +1023,10 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 //     same streaming LIMIT the forest uses ("Bounded walk").
 //   - links: one hop from each hierarchy row along its OUTGOING edges of the
 //     other requested types, the direction the forest walks them. Not
-//     recursive. A link back to the row's own path (an ancestor or the row
-//     itself) is dropped, as the forest's cycle guard drops it. Its own
-//     limit, applied to the join directly.
+//     recursive, so it needs no cycle guard: a link back to an ancestor is
+//     kept, and the dedup turns it into a reference to that ancestor (a
+//     self-link cannot exist, dep_no_self). Its own limit, applied to the
+//     join directly.
 //
 // A row of either part obeys the depth ceiling: a link row is one level
 // below its hierarchy row, so a hierarchy row at the ceiling has no links.
@@ -1012,7 +1058,6 @@ WITH RECURSIVE
      WHERE d.type = ANY(%[2]s)
        AND d.type <> %[5]s
        AND h.depth < %[3]s
-       AND NOT (d.to_id::text = ANY(h.path))
      LIMIT %[4]s
   )
 SELECT id, depth, parent_id, parent_depth, edge_type, path, false AS is_link FROM hierarchy

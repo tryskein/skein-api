@@ -200,8 +200,8 @@ func TestIssueTree_Anchored_HierarchyAndLinksLimitedApart(t *testing.T) {
 
 // Which rows an anchored tree holds: the hierarchy keeps every node on its
 // parent-child path, a link to a node of the hierarchy is a reference to it,
-// a link row is a leaf, a link back up the path is dropped, and the depth
-// ceiling holds for link rows too.
+// a link row is a leaf, a link back up the path is a reference to the
+// ancestor, and the depth ceiling holds for link rows too.
 func TestIssueTree_Anchored_LinkRowsAreLeaves(t *testing.T) {
 	pool := newTestPool(t)
 	owner := seedUser(t, pool)
@@ -239,6 +239,9 @@ func TestIssueTree_Anchored_LinkRowsAreLeaves(t *testing.T) {
 			{id: b, parent: e, edge: "parent-child", depth: 1},
 			{id: b1, parent: b, edge: "parent-child", depth: 2},
 			{id: b2, parent: b1, edge: "parent-child", depth: 3},
+			// B2's own link back up its path: a reference to the root,
+			// whose jump target is the root itself.
+			{id: e, parent: b2, edge: "related", depth: 4, reference: true, firstSeenAt: e},
 			{id: z, parent: b1, edge: "blocks", depth: 3},
 		}
 		got := anchoredRows(res)
@@ -271,4 +274,50 @@ func TestIssueTree_Anchored_LinkRowsAreLeaves(t *testing.T) {
 			t.Errorf("rows = %+v, want 5: E, A, A→B1 reference, B, B1", anchoredRows(res))
 		}
 	})
+}
+
+// A link that repeats a row's path — the epic's link to its own child, or a
+// second link of another type from one node to one issue — is a reference,
+// never a second canonical row, and it sits above the canonical row, so the
+// canonical row is the one directly above the child's own descendants (the
+// frontend takes a row's parent from the rows above it).
+func TestIssueTree_Anchored_LinkOnTheSamePathIsAReference(t *testing.T) {
+	pool := newTestPool(t)
+	owner := seedUser(t, pool)
+	pid, prefix := seedProject(t, pool, owner)
+	store := NewStore(pool)
+
+	// E ─ A ─ G; E related A (its own child); E blocks X and E related X
+	// (X outside the subtree).
+	e, a, g, x := prefix+"-1", prefix+"-1.1", prefix+"-1.1.1", prefix+"-9"
+	seedIssues(t, pool, pid, owner, e, a, g, x)
+	seedDep(t, pool, a, e, "parent-child", owner)
+	seedDep(t, pool, g, a, "parent-child", owner)
+	seedDep(t, pool, e, a, "related", owner)
+	seedDep(t, pool, e, x, "blocks", owner)
+	seedDep(t, pool, e, x, "related", owner)
+
+	res, err := anchoredTree(t, store, owner, e, 0, 0)
+	if err != nil {
+		t.Fatalf("IssueTree(%s): %v", e, err)
+	}
+	want := []anchoredRow{
+		{id: e, depth: 0},
+		{id: a, parent: e, edge: "related", depth: 1, reference: true, firstSeenAt: e},
+		{id: a, parent: e, edge: "parent-child", depth: 1},
+		{id: g, parent: a, edge: "parent-child", depth: 2},
+		// blocks sorts before related, so the blocks link keeps the
+		// canonical row of X.
+		{id: x, parent: e, edge: "related", depth: 1, reference: true, firstSeenAt: e},
+		{id: x, parent: e, edge: "blocks", depth: 1},
+	}
+	got := anchoredRows(res)
+	if len(got) != len(want) {
+		t.Fatalf("rows =\n%+v\nwant\n%+v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Errorf("row %d = %+v, want %+v", i, got[i], want[i])
+		}
+	}
 }
