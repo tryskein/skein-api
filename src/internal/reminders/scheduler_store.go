@@ -38,9 +38,10 @@ type DueReminder struct {
 //
 // so a reminder that already rang for its current remind_at is skipped
 // (idempotency), while a snoozed-then-due-again reminder (notified_at reset
-// to NULL on snooze) rings afresh. The notification row is published to
-// skein.user.{uid}.notification by the existing outbox dispatcher, so the
-// live bell lights up with no new transport.
+// to NULL on snooze) rings afresh. The notification row is push-only
+// (feed_channel=false) and written only when the owner's Reminder push is
+// on: the outbox dispatcher delivers it to the owner's registered devices,
+// and it never appears in the bell or the inbox.
 //
 // Returns the number of reminders rung this call. A return < limit means
 // the backlog is drained for now.
