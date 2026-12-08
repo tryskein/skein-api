@@ -1,5 +1,7 @@
 # skein-api
 
+[![Skein MCP server – quality and maintenance score on Glama](https://glama.ai/mcp/servers/tryskein/skein-api/badges/score.svg)](https://glama.ai/mcp/servers/tryskein/skein-api)
+
 The backend of [Skein](https://github.com/tryskein/skein), a task tracker for AI
 agents and humans. It holds all business logic and data access:
 
