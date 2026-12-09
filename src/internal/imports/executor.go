@@ -211,8 +211,8 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 	// time the acceptance took to commit and the execution to start is part
 	// of it.
 	limit := ExecutionLimit
-	if !out.acceptedLocal.IsZero() {
-		limit = max(ExecutionLimit-x.Clock.Now().Sub(out.acceptedLocal), 0)
+	if out.sinceAccepted != nil {
+		limit = min(max(ExecutionLimit-out.sinceAccepted(), 0), ExecutionLimit)
 	}
 	if executionLimitSeam != nil {
 		executionLimitSeam(out.RecordID, limit)

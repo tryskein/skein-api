@@ -71,6 +71,10 @@ func OperationWindow(operationTimeout time.Duration) time.Duration {
 type Clock interface {
 	Now() time.Time
 	NewTimer(d time.Duration) Timer
+	// Elapsed is a reading of a monotonic clock, from an origin of the
+	// clock: the difference of two readings is the time between them,
+	// whatever is done to the wall clock meanwhile.
+	Elapsed() time.Duration
 }
 
 // Timer is a timer of a Clock.
@@ -87,6 +91,13 @@ type SystemClock struct{}
 
 // Now returns the current time in UTC.
 func (SystemClock) Now() time.Time { return time.Now().UTC() }
+
+// systemOrigin is the origin of the monotonic readings of SystemClock.
+var systemOrigin = time.Now()
+
+// Elapsed is the time since the origin of the process, read from the
+// monotonic clock (Now drops that reading with UTC).
+func (SystemClock) Elapsed() time.Duration { return time.Since(systemOrigin) }
 
 // NewTimer starts a timer that fires after d.
 func (SystemClock) NewTimer(d time.Duration) Timer { return systemTimer{time.NewTimer(d)} }

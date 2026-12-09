@@ -137,10 +137,12 @@ type Outcome struct {
 	ExecutorToken uuid.UUID
 	// LeaseUntil is the expiry of the executor's lease the acceptance wrote.
 	LeaseUntil time.Time
-	// acceptedLocal is the time of the Clock of the intake when the record
-	// was written (accepted_at, by the clock of the database, is the same
-	// moment): E of the execution is counted from it.
-	acceptedLocal time.Time
+	// sinceAccepted is the time since the acceptance by the monotonic clock
+	// of the intake, from a reading taken before the record was written —
+	// not later than accepted_at — so E of the execution is never counted
+	// from a later moment than the cap of its lease and the janitor count
+	// it. nil outside an acceptance.
+	sinceAccepted func() time.Duration
 	// Running: the importId of the record and when to repeat (1…30 s).
 	ImportID   string
 	RetryAfter time.Duration
@@ -554,6 +556,12 @@ func (e *Intake) accept(ctx, window context.Context, adm Admission, call Call, u
 			keyID = &auth.APIKeyID
 		}
 		token := uuid.Must(uuid.NewRandom())
+		// One start of E for the executor, the cap of its lease and the
+		// janitor: the monotonic clock is read before the statement that
+		// writes accepted_at (by the clock of that statement), so the time
+		// the statement and the commit of the acceptance take counts in E,
+		// and no move of the wall clock does.
+		clock, mark := e.Clock, e.Clock.Elapsed()
 		err = tx.QueryRow(ctx, `
 INSERT INTO imports (project_id, import_id, sha256, atomic, dup_check, call_kind, state, created_by,
                      api_key_id, actor_session_id, defaults, executor_token, accepted_at)
@@ -564,11 +572,7 @@ RETURNING id`, pre.ProjectID, m.ImportID, sum[:], call.Options.Atomic, call.Opti
 		if acceptedSeam != nil && err == nil {
 			acceptedSeam(out.RecordID)
 		}
-		// One start of E for the executor, the cap of its lease and the
-		// janitor: accepted_at is the clock of the statement, and the clock
-		// of the process is read as soon as it returns. The time the
-		// acceptance still takes to commit counts in E.
-		out.acceptedLocal = e.Clock.Now()
+		out.sinceAccepted = func() time.Duration { return clock.Elapsed() - mark }
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errReclassify
 		}

@@ -1321,21 +1321,23 @@ func closeOnce(ch chan struct{}) {
 	}
 }
 
-// TestExecutor_ExecutionLimitFromTheAcceptance — one start of E: an
-// acceptance that takes a while to commit leaves its execution that much
-// less of E, so the executor, the cap of its lease and the janitor count
-// from the same moment and a live executor reaches the end of its E before
-// its lease can no longer be renewed.
+// TestExecutor_ExecutionLimitFromTheAcceptance — one start of E: the
+// monotonic clock of the intake moves on while the record is written and
+// the wall clock is set back meanwhile; the execution is given E less the
+// monotonic time since before the record was written, so the executor, the
+// cap of its lease and the janitor count from the same moment, and a move
+// of the wall clock does not lengthen E.
 func TestExecutor_ExecutionLimitFromTheAcceptance(t *testing.T) {
 	e := newXEnv(t)
-	entered := make(chan struct{})
-	gate := make(chan struct{})
+	intakeClock := &wallBackClock{}
+	e.intake.Clock = intakeClock
+	const held = 7 * time.Second
 	var once sync.Once
-	open := func() { once.Do(func() { close(gate) }) }
-	t.Cleanup(open)
 	setSeam(t, &acceptedSeam, func(uuid.UUID) {
-		closeOnce(entered)
-		<-gate
+		once.Do(func() {
+			intakeClock.advance(held)
+			intakeClock.setBack(time.Hour)
+		})
 	})
 	limits := make(chan time.Duration, 1)
 	setSeam(t, &executionLimitSeam, func(_ uuid.UUID, d time.Duration) {
@@ -1344,23 +1346,13 @@ func TestExecutor_ExecutionLimitFromTheAcceptance(t *testing.T) {
 		default:
 		}
 	})
-	accepted := make(chan Outcome, 1)
-	go func() { accepted <- e.accept(tree("x-e-start", e.p, "", []string{it("a", "")}, nil)) }()
-	waitClosed(t, entered, "the acceptance did not write its record")
-	const held = 300 * time.Millisecond
-	started := time.Now()
-	if _, err := e.pool.Exec(context.Background(), `SELECT pg_sleep($1)`, held.Seconds()); err != nil {
-		t.Fatal(err)
-	}
-	open()
-	out := <-accepted
-	waited := time.Since(started)
+	out := e.accept(tree("x-e-start", e.p, "", []string{it("a", "")}, nil))
 	ex := e.x.Start(e.ctx, out)
 	select {
 	case d := <-limits:
-		if d > ExecutionLimit-waited {
+		if d > ExecutionLimit-held {
 			t.Errorf("the execution was given %s of E after an acceptance that took %s, want at most %s",
-				d, waited, ExecutionLimit-waited)
+				d, held, ExecutionLimit-held)
 		}
 	case <-time.After(30 * time.Second):
 		t.Fatal("the execution did not start")
@@ -1369,6 +1361,16 @@ func TestExecutor_ExecutionLimitFromTheAcceptance(t *testing.T) {
 		t.Errorf("the import ended %+v", res)
 	}
 }
+
+// wallBackClock is a handClock whose wall clock the test sets back.
+type wallBackClock struct {
+	handClock
+	back atomic.Int64
+}
+
+func (c *wallBackClock) Now() time.Time { return time.Now().UTC().Add(-time.Duration(c.back.Load())) }
+
+func (c *wallBackClock) setBack(d time.Duration) { c.back.Store(int64(d)) }
 
 // TestExecutor_EndWithoutASlotKeepsItsCause — INV-19, INV-20: executions
 // that end while the only pass slot is held — by their execution limit or

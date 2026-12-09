@@ -449,11 +449,26 @@ func TestTransitions_DryRun(t *testing.T) {
 
 // handClock is a Clock whose timers fire only when the test fires them.
 type handClock struct {
-	mu     sync.Mutex
-	timers []chan time.Time
+	mu      sync.Mutex
+	timers  []chan time.Time
+	elapsed time.Duration
 }
 
 func (c *handClock) Now() time.Time { return time.Now().UTC() }
+
+// Elapsed is the time the test moved the clock by (advance).
+func (c *handClock) Elapsed() time.Duration {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.elapsed
+}
+
+// advance moves the monotonic reading of the clock by d.
+func (c *handClock) advance(d time.Duration) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.elapsed += d
+}
 
 func (c *handClock) NewTimer(time.Duration) Timer {
 	c.mu.Lock()
