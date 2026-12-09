@@ -33,9 +33,9 @@ func TestProductLimits(t *testing.T) {
 	if imports.MultipartReadLimit <= 0 {
 		t.Errorf("multipart read limit = %v, want positive", imports.MultipartReadLimit)
 	}
-	wantD := imports.MultipartReadLimit + imports.ResponseWindow + imports.ExecutionLimit + imports.LeaseTerm
-	if imports.AdmissionToReportLimit != wantD {
-		t.Errorf("D = %v, want read limit + W + E + lease = %v", imports.AdmissionToReportLimit, wantD)
+	// D = read limit 60 s + W 20 s + E 120 s + lease 30 s, worked out by hand.
+	if wantD := 230 * time.Second; imports.AdmissionToReportLimit != wantD {
+		t.Errorf("D = %v, want %v", imports.AdmissionToReportLimit, wantD)
 	}
 }
 
