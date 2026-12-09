@@ -514,6 +514,17 @@ func TestWait_OutcomeNeedsTheRightToCreate(t *testing.T) {
 		out, err = e.again(alice, e.alice, "w30")
 		notFound(t, "the repeat without a file", out, err)
 	})
+
+	t.Run("the author of an attempt of the taken importId, by a key that only reads", func(t *testing.T) {
+		conflict, err := e.answer(e.ctx, e.byBytes(tree("w30", e.p, "", []string{it("a", ""), it("b", "")}, nil)))
+		if err != nil || conflict.AttemptID == uuid.Nil {
+			t.Fatalf("the attempt of another file with the importId: %+v, %v", conflict, err)
+		}
+		key := seedKey(t, e.pool, e.alice, read)
+		alice := callCtx(e.alice, key, read, "mcp-session-attempt")
+		out, err := e.again(alice, e.alice, "w30")
+		notFound(t, "the repeat of the author of the attempt", out, err)
+	})
 }
 
 // TestWait_UploadAcceptedMeanwhile — INV-32: a call by an upload reads

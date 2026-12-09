@@ -101,7 +101,15 @@ func (e *Intake) Again(ctx context.Context, r Repeat) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	if creates && rec != nil && rec.State != RecordFailed {
+	if rec != nil && rec.State != RecordFailed {
+		// The importId is taken by a record: its outcome goes only to a
+		// caller who may create issues in the project, and the caller's
+		// own attempt with that importId is not the answer either — it
+		// would tell a caller without the right that the importId is taken
+		// (INV-30).
+		if !creates {
+			return Outcome{}, ErrImportNotFound
+		}
 		if rec.State == RecordRunning {
 			window, cancel := windowContext(ctx, e.Clock, r.Window)
 			defer cancel()
