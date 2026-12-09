@@ -196,15 +196,16 @@ var Codes = map[string]Expect{
 	"upload_not_found": notFound(),
 	"import_not_found": notFound(),
 	"result_not_found": notFound(),
-	// Malformed call or manifest.
-	"dry_run_requires_file": format(),
-	"schema_unsupported":    format(),
-	"unknown_field":         format(),
-	"duplicate_json_field":  format(),
-	// Hourly limit of import calls with a file.
-	"import_rate_limited": every(429, true),
-	// Another file with the same importId is being imported.
-	"import_in_progress": every(409, true),
+	// Malformed manifest.
+	"schema_unsupported":   format(),
+	"unknown_field":        format(),
+	"duplicate_json_field": format(),
+	// POST /api/v1/imports answers the refusals of the call with 422: dryRun
+	// without a file; the hourly limit of calls with a file and another file
+	// of the same importId still running, both retryable.
+	"dry_run_requires_file": every(422, false),
+	"import_rate_limited":   every(422, true),
+	"import_in_progress":    every(422, true),
 	// The key of the original call lost the write authority.
 	"import_grant_revoked": every(403, false),
 	// The snapshot store is unavailable; the process stops and admits no
@@ -216,6 +217,8 @@ var Codes = map[string]Expect{
 	"upload_limit_exceeded":   every(422, true),
 	"import_failed":           every(422, true),
 	"import_precheck_timeout": every(422, true),
+	// The space quota: retryable once room is freed.
+	"storage_quota_exceeded": every(422, true),
 	// Business refusals of the import.
 	"upload_missing":            every(422, false),
 	"upload_snapshot_gone":      every(422, false),
@@ -237,7 +240,6 @@ var Codes = map[string]Expect{
 	"import_id_conflict":        every(422, false),
 	"import_options_conflict":   every(422, false),
 	"import_timeout":            every(422, false),
-	"storage_quota_exceeded":    every(422, false),
 	"target_deleted":            every(422, false),
 	"link_changed_after_import": every(422, false),
 }
