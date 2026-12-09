@@ -56,8 +56,9 @@ type AgentImportUpload struct {
 // @Description  be repeated until the form expires. Responses are not cached.
 // @Description
 // @Description  A missing, malformed, unknown or expired token, a token of
-// @Description  an upload that no longer waits for its file and a token
-// @Description  outside the header all get the same answer: 422 with code
+// @Description  an upload that no longer waits for its file, a token
+// @Description  outside the header and the header sent more than once all
+// @Description  get the same answer: 422 with code
 // @Description  upload_not_found. Served by the MCP listener; GET only.
 // @Tags         agent-import
 // @Produce      json
@@ -70,7 +71,7 @@ type AgentImportUpload struct {
 // @Router       /agent/v1/import-upload [get]
 func (h AgentImportUpload) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	d, err := h.Uploads.Descriptor(r.Context(), r.Header.Get(imports.TokenHeader))
+	d, err := h.Uploads.Descriptor(r.Context(), importToken(r))
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, d)
@@ -103,8 +104,9 @@ type AgentImportResult struct {
 // @Description  skein_import does not change what an issued token returns.
 // @Description  The request changes nothing. Responses are not cached.
 // @Description
-// @Description  A missing, malformed, unknown or expired token and a token
-// @Description  outside the header all get the same answer: 422 with code
+// @Description  A missing, malformed, unknown or expired token, a token
+// @Description  outside the header and the header sent more than once all
+// @Description  get the same answer: 422 with code
 // @Description  result_not_found. When the stored result cannot be read at
 // @Description  the moment, the answer is 503 with code result_unavailable
 // @Description  and retryable true; the same token works again once it can.
@@ -120,7 +122,7 @@ type AgentImportResult struct {
 // @Router       /agent/v1/import-result [get]
 func (h AgentImportResult) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
-	doc, err := h.Results.Read(r.Context(), r.Header.Get(imports.TokenHeader))
+	doc, err := h.Results.Read(r.Context(), importToken(r))
 	switch {
 	case err == nil:
 		w.Header().Set("Content-Type", "application/json")
@@ -135,4 +137,15 @@ func (h AgentImportResult) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeProblem(w, http.StatusServiceUnavailable, errcode.ResultUnavailable.String(), importResultUnavailableMsg,
 			map[string]any{"retryable": true})
 	}
+}
+
+// importToken is the token of X-Skein-Import-Token when the header is sent
+// exactly once; sent more than once it is no token, and the request gets
+// the same answer as one with a missing or wrong token.
+func importToken(r *http.Request) string {
+	values := r.Header.Values(imports.TokenHeader)
+	if len(values) != 1 {
+		return ""
+	}
+	return values[0]
 }

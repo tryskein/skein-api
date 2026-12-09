@@ -223,27 +223,44 @@ func (e *importEnv) get(path string, headers map[string]string) *httptest.Respon
 	return rec
 }
 
+// getAll is get with every value of a header sent as a line of its own.
+func (e *importEnv) getAll(path string, headers map[string][]string) *httptest.ResponseRecorder {
+	e.t.Helper()
+	req := httptest.NewRequest(http.MethodGet, path, nil)
+	for name, values := range headers {
+		for _, v := range values {
+			req.Header.Add(name, v)
+		}
+	}
+	rec := httptest.NewRecorder()
+	e.router.ServeHTTP(rec, req)
+	return rec
+}
+
 // refusalCases are the requests that carry no valid token where the route
 // reads one: a well-formed token of nobody, an expired token, no token, the
-// valid token in the query, in Authorization: Bearer, and an API key in the
-// token header.
+// valid token in the query, in Authorization: Bearer, an API key in the
+// token header, and the token header sent more than once (the valid token
+// twice, the valid token and another).
 func refusalCases(path, unknown, expired, valid, apiKey string) []struct {
 	name    string
 	path    string
-	headers map[string]string
+	headers map[string][]string
 } {
 	return []struct {
 		name    string
 		path    string
-		headers map[string]string
+		headers map[string][]string
 	}{
-		{"unknown token", path, map[string]string{imports.TokenHeader: unknown}},
-		{"expired token", path, map[string]string{imports.TokenHeader: expired}},
+		{"unknown token", path, map[string][]string{imports.TokenHeader: {unknown}}},
+		{"expired token", path, map[string][]string{imports.TokenHeader: {expired}}},
 		{"no token", path, nil},
 		{"token in the query", path + "?token=" + valid, nil},
-		{"token in Authorization Bearer", path, map[string]string{"Authorization": "Bearer " + valid}},
-		{"API key instead of the token", path, map[string]string{imports.TokenHeader: apiKey}},
-		{"token in X-Skein-Api-Key", path, map[string]string{auth.HeaderAPIKey: valid}},
+		{"token in Authorization Bearer", path, map[string][]string{"Authorization": {"Bearer " + valid}}},
+		{"API key instead of the token", path, map[string][]string{imports.TokenHeader: {apiKey}}},
+		{"token in X-Skein-Api-Key", path, map[string][]string{auth.HeaderAPIKey: {valid}}},
+		{"the valid token twice", path, map[string][]string{imports.TokenHeader: {valid, valid}}},
+		{"the valid token and another one", path, map[string][]string{imports.TokenHeader: {valid, unknown}}},
 	}
 }
 
@@ -294,7 +311,7 @@ func TestAgentImportUpload_TokenReadsItsOwnFormOnly(t *testing.T) {
 	cases := refusalCases(mcpentry.PathImportUpload, unknown, old.Token, x.Token, e.apiKey)
 	var first []byte
 	for i, tc := range cases {
-		rec := e.get(tc.path, tc.headers)
+		rec := e.getAll(tc.path, tc.headers)
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: status %d, want 422; body %s", tc.name, rec.Code, rec.Body.String())
 		}
@@ -374,7 +391,7 @@ func TestAgentImportResult_TokenReadsItsOwnRendering(t *testing.T) {
 	cases := refusalCases(mcpentry.PathImportResult, unknown, expired.Token, tokA.Token, e.apiKey)
 	var first []byte
 	for i, tc := range cases {
-		rec := e.get(tc.path, tc.headers)
+		rec := e.getAll(tc.path, tc.headers)
 		if rec.Code != http.StatusUnprocessableEntity {
 			t.Errorf("%s: status %d, want 422; body %s", tc.name, rec.Code, rec.Body.String())
 		}
