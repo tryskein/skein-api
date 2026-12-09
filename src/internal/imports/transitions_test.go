@@ -452,6 +452,8 @@ type handClock struct {
 	mu      sync.Mutex
 	timers  []chan time.Time
 	elapsed time.Duration
+	// asked are the durations of the timers opened so far, in order.
+	asked []time.Duration
 }
 
 func (c *handClock) Now() time.Time { return time.Now().UTC() }
@@ -470,9 +472,10 @@ func (c *handClock) advance(d time.Duration) {
 	c.elapsed += d
 }
 
-func (c *handClock) NewTimer(time.Duration) Timer {
+func (c *handClock) NewTimer(d time.Duration) Timer {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.asked = append(c.asked, d)
 	ch := make(chan time.Time, 1)
 	c.timers = append(c.timers, ch)
 	return handTimer{ch}

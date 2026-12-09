@@ -128,7 +128,7 @@ func (c *Cleaner) Pass(ctx context.Context) error {
 			run = append(run, st)
 		}
 	}
-	return runSweepSteps(ctx, run, cleanupPassBudget)
+	return runSweepSteps(ctx, SystemClock{}, run, cleanupPassBudget)
 }
 
 // sweepStep is one step of a sweep pass: run removes one batch and tells
@@ -144,12 +144,12 @@ type sweepStep struct {
 // share, until it has no full batch left or its share is spent, and a
 // share it leaves goes to the steps after it. A step with a backlog thus
 // cannot take the pass from the steps after it.
-func runSweepSteps(ctx context.Context, steps []sweepStep, budget time.Duration) error {
-	deadline := time.Now().Add(budget)
+func runSweepSteps(ctx context.Context, clock Clock, steps []sweepStep, budget time.Duration) error {
+	deadline := clock.Elapsed() + budget
 	var errs []error
 	for k, st := range steps {
-		share := time.Until(deadline) / time.Duration(len(steps)-k)
-		sctx, cancel := context.WithTimeout(ctx, share)
+		share := max(deadline-clock.Elapsed(), 0) / time.Duration(len(steps)-k)
+		sctx, cancel := windowContext(ctx, clock, share)
 		for {
 			n, err := st.run(sctx)
 			if ctx.Err() != nil {
