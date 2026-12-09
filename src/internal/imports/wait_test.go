@@ -808,6 +808,20 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 		out, err := e.answer(e.ctx, e.byBytes(data))
 		timedOut(t, out, err)
 	})
+	t.Run("a new upload, project, the read held", func(t *testing.T) {
+		// The read of the project waits on the held projects table while
+		// the caller's context lives: only a read made within the window
+		// is cut when the window ends.
+		id := "w9-new-project-held"
+		up := e.projectUpload(tree(id, e.p, "", []string{it("a", "")}, nil))
+		out, err := e.cutInReadOn(t, "project", []string{"projects"}, func() (Outcome, error) {
+			return e.answer(e.ctx, e.byUpload(up))
+		})
+		timedOut(t, out, err)
+		if n := records(id); n != 0 {
+			t.Errorf("the call wrote %d records", n)
+		}
+	})
 	t.Run("the same file, may create", func(t *testing.T) {
 		data := tree("w9-may", e.p, "", []string{it("a", "")}, nil)
 		if first, err := e.answer(e.ctx, e.byBytes(data)); err != nil || first.Kind != OutcomeResult {
@@ -920,6 +934,12 @@ const cutReadPatience = 10 * time.Second
 // fails).
 func (e *wEnv) cutInRead(t *testing.T, read string, call func() (Outcome, error)) (Outcome, error) {
 	t.Helper()
+	return e.cutInReadOn(t, read, []string{"imports", "import_leases", "import_result_snapshots"}, call)
+}
+
+// cutInReadOn is cutInRead with the read waiting on tables.
+func (e *wEnv) cutInReadOn(t *testing.T, read string, tables []string, call func() (Outcome, error)) (Outcome, error) {
+	t.Helper()
 	locked := make(chan pgx.Tx, 1)
 	var once sync.Once
 	setSeam(t, &windowReadSeam, func(_ context.Context, r string) {
@@ -930,10 +950,10 @@ func (e *wEnv) cutInRead(t *testing.T, read string, call func() (Outcome, error)
 			tx, err := e.pool.Begin(context.Background())
 			if err == nil {
 				_, err = tx.Exec(context.Background(),
-					`LOCK TABLE imports, import_leases, import_result_snapshots IN ACCESS EXCLUSIVE MODE`)
+					`LOCK TABLE `+strings.Join(tables, ", ")+` IN ACCESS EXCLUSIVE MODE`)
 			}
 			if err != nil {
-				t.Errorf("holding the import tables: %v", err)
+				t.Errorf("holding the tables %v: %v", tables, err)
 			}
 			locked <- tx
 		})
@@ -960,15 +980,15 @@ func (e *wEnv) cutInRead(t *testing.T, read string, call func() (Outcome, error)
 		var waiting bool
 		if err := e.pool.QueryRow(context.Background(), `
 SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted
-   AND relation IN ('imports'::regclass, 'import_leases'::regclass, 'import_result_snapshots'::regclass))`).
+   AND relation = ANY (SELECT to_regclass(n) FROM unnest($1::text[]) AS n))`, tables).
 			Scan(&waiting); err != nil {
-			t.Fatalf("reading the waits on the import tables: %v", err)
+			t.Fatalf("reading the waits on the tables %v: %v", tables, err)
 		}
 		if waiting {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the read %s did not come to the held import tables", read)
+			t.Fatalf("the read %s did not come to the held tables %v", read, tables)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
