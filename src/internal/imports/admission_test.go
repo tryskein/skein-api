@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"skein-api/internal/errcode"
 	"skein-api/internal/testsupport"
 )
 
@@ -93,6 +94,22 @@ func TestAdmission_HourlyLimit(t *testing.T) {
 		}
 		if after := callsOf(t, e.pool, e.bob); after != before || slotsOf(t, e.pool, e.bob) != 0 {
 			t.Errorf("the call without a file logged %d calls and holds %d slots", after-before, slotsOf(t, e.pool, e.bob))
+		}
+	})
+
+	t.Run("a call naming no upload spends nothing", func(t *testing.T) {
+		// The all-zero upload id names no upload: upload_not_found before
+		// any admission, not a failure of the server after one.
+		before := callsOf(t, e.pool, e.bob)
+		_, err := newIntake(e).Run(ctx, Call{UserID: e.bob, UploadID: uuid.Nil, Window: ResponseWindow})
+		if !errors.Is(err, ErrUploadNotFound) {
+			t.Fatalf("a call naming the all-zero upload: %v, want upload_not_found", err)
+		}
+		if r, ok := RefusalOf(err); !ok || r.Code != errcode.UploadNotFound {
+			t.Errorf("the refusal of the call: %+v %v, want upload_not_found", r, ok)
+		}
+		if after := callsOf(t, e.pool, e.bob); after != before || slotsOf(t, e.pool, e.bob) != 0 {
+			t.Errorf("the call naming no upload logged %d calls and holds %d slots", after-before, slotsOf(t, e.pool, e.bob))
 		}
 	})
 

@@ -169,11 +169,15 @@ func (e *Intake) Run(ctx context.Context, call Call) (Outcome, error) {
 	return e.Enter(ctx, adm, call)
 }
 
-// admit refuses a dry run without a file and a call after the stop, then
-// admits the call.
+// admit refuses a dry run without a file, a call that names no upload (the
+// all-zero id names none) and a call after the stop, then admits the call:
+// a call that cannot be served takes no admission.
 func (e *Intake) admit(ctx context.Context, call Call) (Admission, error) {
-	if call.DryRun && call.UploadID == uuid.Nil && call.Bytes == nil {
-		return Admission{}, ErrDryRunRequiresFile
+	if call.UploadID == uuid.Nil && call.Bytes == nil {
+		if call.DryRun {
+			return Admission{}, ErrDryRunRequiresFile
+		}
+		return Admission{}, ErrUploadNotFound
 	}
 	if !e.Executor.Admitting() {
 		return Admission{}, ErrAdmissionClosed

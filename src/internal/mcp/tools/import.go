@@ -204,7 +204,7 @@ func importCall(ctx context.Context, deps ImportDeps, req mcpgo.CallToolRequest,
 		return imports.Call{}, skmcp.ToolError(errcode.ValidationError.String(), msg, fields)
 	}
 	uploadID, err := uuid.Parse(uploadArg)
-	if err != nil {
+	if err != nil || uploadID == uuid.Nil {
 		// Not an id of any upload: the same answer as an unknown one.
 		return imports.Call{}, importRefusal(imports.Refusal{Code: errcode.UploadNotFound}, imports.ErrUploadNotFound.Error())
 	}

@@ -35,6 +35,8 @@ func RefusalOf(err error) (Refusal, bool) {
 		quota      *attachments.ErrStorageQuota
 		hidden     *issueops.ProjectNotFoundError
 		ambiguous  *issueops.AmbiguousProjectError
+		invalid    *issueops.ValidationProjectError
+		failure    *issueops.Failure
 	)
 	switch {
 	case errors.As(err, &inProgress):
@@ -49,6 +51,16 @@ func RefusalOf(err error) (Refusal, bool) {
 		return Refusal{Code: errcode.ProjectNotFound}, true
 	case errors.As(err, &ambiguous):
 		return Refusal{Code: errcode.AmbiguousProject, Candidates: ambiguous.Candidates}, true
+	case errors.As(err, &invalid):
+		// A project handle that is no handle at all (empty).
+		return Refusal{Code: errcode.ValidationError}, true
+	case errors.As(err, &failure):
+		// A refusal of the precheck carries its own code; its
+		// internal_error stays a failure of the server.
+		if code, ok := errcode.Lookup(failure.Code); ok && code != errcode.InternalError {
+			return Refusal{Code: code, Candidates: failure.Fields["candidates"]}, true
+		}
+		return Refusal{}, false
 	}
 	for _, m := range refusalCodes {
 		if errors.Is(err, m.err) {
@@ -64,6 +76,7 @@ var refusalCodes = []struct {
 	code errcode.Code
 }{
 	{ErrUploadNotFound, errcode.UploadNotFound},
+	{ErrNoFile, errcode.UploadNotFound},
 	{ErrUploadMissing, errcode.UploadMissing},
 	{ErrUploadSnapshotGone, errcode.UploadSnapshotGone},
 	{attachments.ErrObjectSizeMismatch, errcode.UploadSizeMismatch},

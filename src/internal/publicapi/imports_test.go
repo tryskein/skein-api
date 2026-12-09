@@ -601,6 +601,18 @@ func TestImportREST_BodyKinds(t *testing.T) {
 		}
 	})
 
+	t.Run("the all-zero uploadId names no upload", func(t *testing.T) {
+		calls := `SELECT count(*) FROM import_file_calls WHERE user_id = $1`
+		before := rg.count(calls, rg.user)
+		a := rg.sendJSON(rg.key, "/api/v1/imports", map[string]any{"uploadId": uuid.Nil.String()})
+		if a.status != http.StatusUnprocessableEntity || a.code() != "upload_not_found" {
+			t.Errorf("the all-zero uploadId: %d %s, want 422 upload_not_found", a.status, a.body)
+		}
+		if n := rg.count(calls, rg.user); n != before {
+			t.Errorf("the call naming no upload was admitted (%d calls logged)", n-before)
+		}
+	})
+
 	t.Run("multipart only on the import route", func(t *testing.T) {
 		ct, body := impForm(t, nil, rg.manifest("mp-elsewhere", []string{impItem("a", "")}, nil), "")
 		for _, path := range []string{"/api/v1/imports/retry", "/api/v1/imports/uploads"} {

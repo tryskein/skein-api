@@ -312,7 +312,7 @@ func (a *importsAPI) importIssues(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	upload, err := uuid.Parse(strings.TrimSpace(*body.UploadID))
-	if err != nil {
+	if err != nil || upload == uuid.Nil {
 		// Not an id of any upload: the same answer as an unknown one.
 		a.writeError(w, r, imports.ErrUploadNotFound, false)
 		return

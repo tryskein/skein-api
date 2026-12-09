@@ -411,6 +411,13 @@ func TestImportTool_ResponseForms(t *testing.T) {
 		}
 	})
 
+	t.Run("the all-zero uploadId: upload_not_found, not a failure", func(t *testing.T) {
+		text, isErr := f.importOf(uuid.Nil.String(), nil)
+		if !isErr || !strings.Contains(text, `"error":"`+errcode.UploadNotFound.String()+`"`) {
+			t.Errorf("the all-zero uploadId answered %s (error %v), want upload_not_found", text, isErr)
+		}
+	})
+
 	t.Run("in progress: state, importId and retryAfter only", func(t *testing.T) {
 		tx := lockIssue(t, f.pool, f.parent)
 		defer func() { _ = tx.Rollback(context.Background()) }()
