@@ -42,6 +42,10 @@ func TestInternalRouter_ServesNoListenerRoute(t *testing.T) {
 		"/agent/v1/schemas/skein-import/v1/manifest.schema.json",
 		"/agent/v1/schemas/skein-import/v1/example.json",
 		"/agent/v1/schemas/skein-import/errors.json",
+		// Row 95a: the upload form and the result file of the import.
+		"/agent/v1/import-upload", "/agent/v1/import-result",
+		// Row 95c: the upload helper of the import.
+		"/agent/v1/import-helper",
 		oauthmeta.WellKnownRootPath, oauthmeta.WellKnownMCPPath, desc.WellKnownPath,
 	}
 	methods := []string{
