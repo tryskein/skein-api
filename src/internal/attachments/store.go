@@ -327,6 +327,110 @@ INSERT INTO attachments (
 	return &att, nil
 }
 
+// checkQuota — INV-15, K-8: the soft storage quota of the project's space:
+// an upload is confirmed while the used bytes are strictly below it, read in
+// O(1) from the counter; pending uploads are not counted (E-11).
+func (s *Store) checkQuota(ctx context.Context, tx pgx.Tx, projectID, caller uuid.UUID) error {
+	var (
+		spaceShort  string
+		personal    bool
+		used        int64
+		participant bool
+	)
+	if err := tx.QueryRow(ctx, `
+SELECT s.short_id, s.kind = 'personal',
+       COALESCE((SELECT u.bytes FROM space_storage_usage u WHERE u.space_id = s.id), 0),
+       EXISTS (SELECT 1 FROM space_members sm WHERE sm.space_id = s.id AND sm.user_id = $2)
+  FROM projects p JOIN spaces s ON s.id = p.space_id
+ WHERE p.id = $1`, projectID, caller).Scan(&spaceShort, &personal, &used, &participant); err != nil {
+		return fmt.Errorf("reading the space storage: %w", err)
+	}
+	quota := s.quotaSpaceBytes
+	if personal {
+		quota = s.quotaPersonalBytes
+	}
+	if quota != nil && used >= *quota {
+		return &ErrStorageQuota{SpaceID: spaceShort, StorageUsedBytes: used, StorageQuotaBytes: *quota,
+			Disclosable: participant}
+	}
+	return nil
+}
+
+// emitAdded writes attachment.added and fans it out to the issue and
+// project watchers. The event is recorded on the ISSUE entity (see
+// writeAttachmentEvent), so the entity type and the issue id agree.
+func emitAdded(ctx context.Context, tx pgx.Tx, attachmentID, projectID uuid.UUID, issueID, filename,
+	contentType string, sizeBytes int64, actor Actor) error {
+	payload := map[string]any{
+		"id":          attachmentID.String(),
+		"issueId":     issueID,
+		"filename":    filename,
+		"contentType": contentType,
+		"sizeBytes":   sizeBytes,
+	}
+	eventID, err := writeAttachmentEvent(ctx, tx, EventAttachmentAdded,
+		attachmentID, projectID, issueID, actor, payload)
+	if err != nil {
+		return err
+	}
+	_, err = notifications.FanOut(ctx, tx, notifications.FanOutInput{
+		EventID:     eventID,
+		EventType:   EventAttachmentAdded,
+		EntityType:  "issue",
+		IssueID:     issueID,
+		ProjectID:   projectID,
+		ActorUserID: actor.UserID,
+		ActorType:   actor.Role,
+	})
+	return err
+}
+
+// ErrImportAttachmentGone — the pending attachment of an import upload is
+// no longer pending: the import cannot confirm it.
+var ErrImportAttachmentGone = errors.New("the pending attachment of the upload is gone")
+
+// ConfirmImported confirms, inside the caller's transaction, the pending
+// attachment of an import upload with the pinned snapshot (INV-23): the row
+// points to snapshotKey, goes pending → ready only while pending, is
+// charged to the space quota and announced like an ordinary confirm. The
+// quota refuses with *ErrStorageQuota; a row that is no longer pending
+// with ErrImportAttachmentGone.
+func (s *Store) ConfirmImported(ctx context.Context, tx pgx.Tx, attachmentID uuid.UUID, snapshotKey string,
+	caller uuid.UUID, actor Actor) error {
+	var (
+		projectID            uuid.UUID
+		issueID, name, ctype string
+		size                 int64
+	)
+	err := tx.QueryRow(ctx, `
+SELECT i.project_id, a.issue_id, a.filename, a.content_type, a.size_bytes
+  FROM attachments a JOIN issues i ON i.id = a.issue_id
+ WHERE a.id = $1 AND a.status = 'pending'
+ FOR UPDATE OF a`, attachmentID).Scan(&projectID, &issueID, &name, &ctype, &size)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrImportAttachmentGone
+	}
+	if err != nil {
+		return fmt.Errorf("loading the import attachment: %w", err)
+	}
+	if err := s.checkQuota(ctx, tx, projectID, caller); err != nil {
+		var quota *ErrStorageQuota
+		if errors.As(err, &quota) {
+			spaces.ObserveQuotaRefusal(spaces.CodeStorageQuota)
+		}
+		return err
+	}
+	if _, err := tx.Exec(ctx,
+		`UPDATE attachments SET status = 'ready', s3_key = $2 WHERE id = $1 AND status = 'pending'`,
+		attachmentID, snapshotKey); err != nil {
+		return fmt.Errorf("confirming the import attachment: %w", err)
+	}
+	if err := AdjustStorage(ctx, tx, projectID, size); err != nil {
+		return err
+	}
+	return emitAdded(ctx, tx, attachmentID, projectID, issueID, name, ctype, size, actor)
+}
+
 // Confirm flips an attachment from 'pending' to 'ready' and writes the
 // attachment.added event + fan-out. Idempotent: a second call against
 // an already-ready row is a no-op (returns the existing DTO).
@@ -421,27 +525,8 @@ SELECT a.issue_id, a.comment_id, a.filename, a.content_type, a.size_bytes,
 		// confirmed while the used bytes are strictly below it, read in O(1)
 		// from the counter; pending uploads are not counted, so parallel
 		// uploads may go past it (E-11).
-		var (
-			spaceShort  string
-			personal    bool
-			used        int64
-			participant bool
-		)
-		if err := tx.QueryRow(ctx, `
-SELECT s.short_id, s.kind = 'personal',
-       COALESCE((SELECT u.bytes FROM space_storage_usage u WHERE u.space_id = s.id), 0),
-       EXISTS (SELECT 1 FROM space_members sm WHERE sm.space_id = s.id AND sm.user_id = $2)
-  FROM projects p JOIN spaces s ON s.id = p.space_id
- WHERE p.id = $1`, projectID, caller).Scan(&spaceShort, &personal, &used, &participant); err != nil {
-			return fmt.Errorf("reading the space storage: %w", err)
-		}
-		quota := s.quotaSpaceBytes
-		if personal {
-			quota = s.quotaPersonalBytes
-		}
-		if quota != nil && used >= *quota {
-			return &ErrStorageQuota{SpaceID: spaceShort, StorageUsedBytes: used, StorageQuotaBytes: *quota,
-				Disclosable: participant}
+		if err := s.checkQuota(ctx, tx, projectID, caller); err != nil {
+			return err
 		}
 
 		// Flip status. Use WHERE status='pending' to keep the update
@@ -469,34 +554,7 @@ SELECT s.short_id, s.kind = 'personal',
 			return err
 		}
 
-		// Emit attachment.added (only on the actual transition).
-		payload := map[string]any{
-			"id":          attachmentID.String(),
-			"issueId":     issueID,
-			"filename":    filename,
-			"contentType": contentType,
-			"sizeBytes":   sizeBytes,
-		}
-		eventID, err := writeAttachmentEvent(ctx, tx, EventAttachmentAdded,
-			attachmentID, projectID, issueID, actor, payload)
-		if err != nil {
-			return err
-		}
-		// Fan-out to the issue + project watchers. The event is recorded on
-		// the ISSUE entity (see writeAttachmentEvent), so the entity type and
-		// the issue id agree here rather than having to be reconciled.
-		if _, err := notifications.FanOut(ctx, tx, notifications.FanOutInput{
-			EventID:     eventID,
-			EventType:   EventAttachmentAdded,
-			EntityType:  "issue",
-			IssueID:     issueID,
-			ProjectID:   projectID,
-			ActorUserID: actor.UserID,
-			ActorType:   actor.Role,
-		}); err != nil {
-			return err
-		}
-		return nil
+		return emitAdded(ctx, tx, attachmentID, projectID, issueID, filename, contentType, sizeBytes, actor)
 	})
 	if err != nil {
 		var quota *ErrStorageQuota

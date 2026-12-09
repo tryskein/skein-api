@@ -1,0 +1,361 @@
+package imports
+
+// pin_test.go — matrix rows 41–44: pinning the snapshot of an upload
+// (INV-23, INV-32, FR-008, SC-013, SC-016). The storage is an in-memory
+// ObjectIO; the database is the real migrated schema.
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"skein-api/internal/attachments"
+	"skein-api/internal/testsupport"
+)
+
+// memIO is an in-memory attachments.ObjectIO.
+type memIO struct {
+	mu   sync.Mutex
+	objs map[string][]byte
+	puts int
+}
+
+func (m *memIO) GetObjectExact(_ context.Context, key string, size int64) ([]byte, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	b, ok := m.objs[key]
+	if !ok {
+		return nil, attachments.ErrObjectNotFound
+	}
+	if int64(len(b)) != size {
+		return nil, attachments.ErrObjectSizeMismatch
+	}
+	return append([]byte(nil), b...), nil
+}
+
+func (m *memIO) PutObject(ctx context.Context, key string, data []byte, _ string) error {
+	if _, ok := ctx.Deadline(); !ok {
+		return attachments.ErrNoDeadline
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.objs[key] = append([]byte(nil), data...)
+	m.puts++
+	return nil
+}
+
+func (m *memIO) set(key string, data []byte) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.objs[key] = append([]byte(nil), data...)
+}
+
+func (m *memIO) get(key string) []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.objs[key]
+}
+
+func (m *memIO) putCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.puts
+}
+
+type pinEnv struct {
+	*dbEnv
+	up     *Uploads
+	pin    *Pinner
+	mem    *memIO
+	store  *attachments.Store
+	actor  attachments.Actor
+	issueN int
+}
+
+func newPinEnv(t *testing.T) *pinEnv {
+	e := newDBEnv(t)
+	up, _ := newUploads(e)
+	store := attachments.NewStore(e.pool)
+	mem := &memIO{objs: map[string][]byte{}}
+	return &pinEnv{dbEnv: e, up: up, store: store, mem: mem,
+		pin:   &Pinner{Pool: e.pool, IO: mem, Store: store},
+		actor: attachments.Actor{UserID: e.alice, Role: "human"}}
+}
+
+// attachmentUpload permits a path (a) upload of size len(data) on a new
+// issue of project and "uploads" data through the form.
+func (e *pinEnv) attachmentUpload(project uuid.UUID, prefix string, data []byte) (uuid.UUID, string) {
+	e.t.Helper()
+	e.issueN++
+	issue := e.issue(project, prefix, strconv.Itoa(100+e.issueN), "open")
+	got, err := e.up.Permit(context.Background(), PermitInput{UserID: e.alice, IssueID: issue,
+		Filename: "plan.json", SizeBytes: int64(len(data))})
+	if err != nil {
+		e.t.Fatalf("Permit: %v", err)
+	}
+	e.mem.set(UploadKeyPrefix+got.UploadID.String(), data)
+	return got.UploadID, issue
+}
+
+func (e *pinEnv) projectUpload(data []byte) uuid.UUID {
+	e.t.Helper()
+	got, err := e.up.Permit(context.Background(), projectPermit(e.alice, e.p, "plan.json", int64(len(data))))
+	if err != nil {
+		e.t.Fatalf("Permit: %v", err)
+	}
+	e.mem.set(UploadKeyPrefix+got.UploadID.String(), data)
+	return got.UploadID
+}
+
+type uploadRow struct {
+	state, attStatus, attKey, snapKey string
+	snapSHA                           []byte
+	won                               int
+}
+
+func (e *pinEnv) row(uploadID uuid.UUID) uploadRow {
+	e.t.Helper()
+	var r uploadRow
+	var attStatus, attKey, snapKey *string
+	if err := e.pool.QueryRow(context.Background(), `
+SELECT u.state, a.status, a.s3_key, u.snapshot_key, u.snapshot_sha256,
+       (SELECT count(*) FROM import_pin_attempts p WHERE p.upload_id = u.id AND p.state = 'won')
+  FROM import_uploads u LEFT JOIN attachments a ON a.id = u.attachment_id
+ WHERE u.id = $1`, uploadID).Scan(&r.state, &attStatus, &attKey, &snapKey, &r.snapSHA, &r.won); err != nil {
+		e.t.Fatalf("upload row: %v", err)
+	}
+	for dst, src := range map[*string]*string{&r.attStatus: attStatus, &r.attKey: attKey, &r.snapKey: snapKey} {
+		if src != nil {
+			*dst = *src
+		}
+	}
+	return r
+}
+
+func (e *pinEnv) usage(project uuid.UUID) int64 {
+	e.t.Helper()
+	var n int64
+	if err := e.pool.QueryRow(context.Background(), `
+SELECT COALESCE((SELECT u.bytes FROM space_storage_usage u JOIN projects p ON p.space_id = u.space_id
+                  WHERE p.id = $1), 0)`, project).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+func sum(b []byte) *[32]byte {
+	s := sha256.Sum256(b)
+	return &s
+}
+
+func (e *pinEnv) call(uploadID uuid.UUID, expected *[32]byte) (Pinned, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), ResponseWindow)
+	defer cancel()
+	return e.pin.Pin(ctx, uploadID, e.alice, expected, e.actor)
+}
+
+// TestPin_TwoConcurrentPins — row 41.
+func TestPin_TwoConcurrentPins(t *testing.T) {
+	e := newPinEnv(t)
+	x := []byte(`{"schema":"skein-import/v1","x":1}`)
+	y := []byte(`{"schema":"skein-import/v1","y":2}`)
+
+	t.Run("one winner, both parse the stored copy", func(t *testing.T) {
+		uploadID, _ := e.attachmentUpload(e.p, e.pPrefix, x)
+		formKey := UploadKeyPrefix + uploadID.String()
+		// Both attempts read before either goes on; the first read is
+		// followed by a new POST of the form with other bytes.
+		var (
+			mu      sync.Mutex
+			arrived int
+		)
+		both := make(chan struct{})
+		pinReadSeam = func(id uuid.UUID) {
+			if id != uploadID {
+				return
+			}
+			mu.Lock()
+			arrived++
+			n := arrived
+			mu.Unlock()
+			if n == 1 {
+				e.mem.set(formKey, y)
+			} else {
+				close(both)
+			}
+			select {
+			case <-both:
+			case <-time.After(10 * time.Second):
+			}
+		}
+		t.Cleanup(func() { pinReadSeam = nil })
+
+		type res struct {
+			p   Pinned
+			err error
+		}
+		out := make(chan res, 2)
+		for i := 0; i < 2; i++ {
+			go func() {
+				p, err := e.call(uploadID, nil)
+				out <- res{p, err}
+			}()
+		}
+		a, b := <-out, <-out
+		pinReadSeam = nil
+		if a.err != nil || b.err != nil {
+			t.Fatalf("pins: %v, %v", a.err, b.err)
+		}
+		r := e.row(uploadID)
+		if r.won != 1 || r.state != "pinned" {
+			t.Fatalf("won attempts %d, state %s; want exactly one won, pinned", r.won, r.state)
+		}
+		if a.p.Won == b.p.Won {
+			t.Errorf("Won flags %v %v: want exactly one winner", a.p.Won, b.p.Won)
+		}
+		if r.attKey != r.snapKey || r.attStatus != attachments.StatusReady {
+			t.Errorf("attachment %s at %s, snapshot %s: want ready at the winner's key", r.attStatus, r.attKey, r.snapKey)
+		}
+		stored := r.snapSHA
+		download := sha256.Sum256(e.mem.get(r.attKey))
+		for i, got := range []Pinned{a.p, b.p} {
+			parsed := sha256.Sum256(got.Bytes)
+			if !bytes.Equal(parsed[:], stored) || got.SHA256 != parsed || got.Key != r.snapKey {
+				t.Errorf("call %d parsed %x at %s; stored %x at %s", i, parsed, got.Key, stored, r.snapKey)
+			}
+		}
+		if !bytes.Equal(download[:], stored) {
+			t.Errorf("downloaded copy %x, stored %x", download, stored)
+		}
+	})
+
+	t.Run("a loser with another expectedSha256 writes nothing", func(t *testing.T) {
+		uploadID, _ := e.attachmentUpload(e.p, e.pPrefix, x)
+		if _, err := e.call(uploadID, sum(x)); err != nil {
+			t.Fatalf("winner: %v", err)
+		}
+		before, puts := e.row(uploadID), e.mem.putCount()
+		e.mem.set(UploadKeyPrefix+uploadID.String(), y)
+		if _, err := e.call(uploadID, sum(y)); !errors.Is(err, ErrSha256Mismatch) {
+			t.Errorf("loser with the sha256 of other bytes: %v, want sha256_mismatch", err)
+		}
+		if after := e.row(uploadID); after.state != before.state || after.attKey != before.attKey ||
+			after.won != before.won || !bytes.Equal(after.snapSHA, before.snapSHA) || e.mem.putCount() != puts {
+			t.Errorf("the loser wrote: %+v → %+v, puts %d → %d", before, after, puts, e.mem.putCount())
+		}
+	})
+}
+
+// TestPin_Sha256MismatchWritesNothing — row 42.
+func TestPin_Sha256MismatchWritesNothing(t *testing.T) {
+	e := newPinEnv(t)
+	x := []byte(`{"schema":"skein-import/v1","items":[]}`)
+	uploadID, _ := e.attachmentUpload(e.far, e.fPrefix, x)
+	usage := e.usage(e.far)
+
+	if _, err := e.call(uploadID, sum([]byte("other bytes"))); !errors.Is(err, ErrSha256Mismatch) {
+		t.Fatalf("wrong expectedSha256: %v, want sha256_mismatch", err)
+	}
+	r := e.row(uploadID)
+	if r.state != "waiting" || r.attStatus != attachments.StatusPending || r.won != 0 {
+		t.Errorf("after sha256_mismatch: %+v; want waiting, pending, no winner", r)
+	}
+	if got := e.usage(e.far); got != usage {
+		t.Errorf("space storage %d → %d after sha256_mismatch", usage, got)
+	}
+
+	if got, err := e.call(uploadID, sum(x)); err != nil || !bytes.Equal(got.Bytes, x) {
+		t.Fatalf("the same upload with the right sha256: %v", err)
+	}
+	if r := e.row(uploadID); r.state != "pinned" || r.attStatus != attachments.StatusReady {
+		t.Errorf("after the right sha256: %+v", r)
+	}
+
+	plain := e.projectUpload(x)
+	if got, err := e.call(plain, nil); err != nil || !got.Won {
+		t.Errorf("without expectedSha256: %+v, %v", got, err)
+	}
+}
+
+// TestPin_PostAfterPinChangesNothing — row 43.
+func TestPin_PostAfterPinChangesNothing(t *testing.T) {
+	e := newPinEnv(t)
+	x := []byte(`{"schema":"skein-import/v1","first":true}`)
+	z := []byte(`{"schema":"skein-import/v1","later":true}`)
+	uploadID, _ := e.attachmentUpload(e.p, e.pPrefix, x)
+	first, err := e.call(uploadID, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The form is still valid: a new POST overwrites the form object.
+	e.mem.set(UploadKeyPrefix+uploadID.String(), z)
+
+	again, err := e.call(uploadID, nil)
+	if err != nil || !bytes.Equal(again.Bytes, x) || again.SHA256 != first.SHA256 {
+		t.Errorf("after a new POST: %v, %q; want the pinned bytes", err, again.Bytes)
+	}
+	r := e.row(uploadID)
+	if r.attKey == UploadKeyPrefix+uploadID.String() || r.attKey != first.Key {
+		t.Errorf("attachment key %s; want the snapshot %s, not the form key", r.attKey, first.Key)
+	}
+	if !bytes.Equal(e.mem.get(r.attKey), x) {
+		t.Errorf("downloadable bytes %q, want the pinned %q", e.mem.get(r.attKey), x)
+	}
+}
+
+// TestPin_AttachmentConfirmedOnce — row 44.
+func TestPin_AttachmentConfirmedOnce(t *testing.T) {
+	e := newPinEnv(t)
+
+	t.Run("once, also when the manifest is refused", func(t *testing.T) {
+		// Bytes that are no manifest: the import would refuse them after
+		// pinning; the attachment is still confirmed exactly once.
+		data := []byte(`not a manifest`)
+		uploadID, _ := e.attachmentUpload(e.far, e.fPrefix, data)
+		events := testsupport.CountEventsForProject(t, e.pool, e.far, attachments.EventAttachmentAdded)
+		usage := e.usage(e.far)
+		for i := 0; i < 3; i++ {
+			if _, err := e.call(uploadID, nil); err != nil {
+				t.Fatalf("call %d: %v", i+1, err)
+			}
+		}
+		if got := testsupport.CountEventsForProject(t, e.pool, e.far, attachments.EventAttachmentAdded); got != events+1 {
+			t.Errorf("attachment.added %d → %d over three calls, want one", events, got)
+		}
+		if got := e.usage(e.far); got != usage+int64(len(data)) {
+			t.Errorf("space storage %d → %d, want one charge of %d", usage, got, len(data))
+		}
+	})
+
+	t.Run("quota reached at the confirm", func(t *testing.T) {
+		data := []byte(`{"schema":"skein-import/v1"}`)
+		uploadID, _ := e.attachmentUpload(e.far, e.fPrefix, data)
+		quota := e.usage(e.far)
+		e.store.SetStorageQuotas(&quota, &quota)
+		t.Cleanup(func() { e.store.SetStorageQuotas(nil, nil) })
+		events := testsupport.CountEventsForProject(t, e.pool, e.far, attachments.EventAttachmentAdded)
+
+		_, err := e.call(uploadID, nil)
+		var q *attachments.ErrStorageQuota
+		if !errors.As(err, &q) {
+			t.Fatalf("at the quota: %v, want storage_quota", err)
+		}
+		r := e.row(uploadID)
+		if r.state != "waiting" || r.attStatus != attachments.StatusPending || r.won != 0 {
+			t.Errorf("after the quota refusal: %+v; want waiting, pending, no winner", r)
+		}
+		if got := testsupport.CountEventsForProject(t, e.pool, e.far, attachments.EventAttachmentAdded); got != events {
+			t.Errorf("attachment.added %d → %d after the refusal", events, got)
+		}
+		if got := e.usage(e.far); got != quota {
+			t.Errorf("space storage %d → %d after the refusal", quota, got)
+		}
+	})
+}

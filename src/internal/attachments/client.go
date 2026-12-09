@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -70,6 +71,9 @@ type ObjectIO interface {
 // ErrObjectSizeMismatch — the object is not of the size it was declared
 // with (upload_size_mismatch).
 var ErrObjectSizeMismatch = errors.New("upload_size_mismatch: the object is not of the declared size")
+
+// ErrObjectNotFound — there is no object under the key.
+var ErrObjectNotFound = errors.New("object not found")
 
 // ErrNoDeadline — a write was asked for under a context without a deadline.
 var ErrNoDeadline = errors.New("an object write needs a context with a deadline")
@@ -184,6 +188,9 @@ func (a *S3ClientAdapter) GetObjectExact(ctx context.Context, key string, size i
 	}
 	info, err := a.C.Internal.StatObject(ctx, a.C.Bucket, key, minio.StatObjectOptions{})
 	if err != nil {
+		if r := minio.ToErrorResponse(err); r.Code == "NoSuchKey" || r.StatusCode == http.StatusNotFound {
+			return nil, ErrObjectNotFound
+		}
 		return nil, fmt.Errorf("stat %s: %w", key, err)
 	}
 	if info.Size != size {
