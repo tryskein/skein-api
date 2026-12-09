@@ -41,6 +41,12 @@ VALUES ($1, 'held-charge', decode(repeat('ab', 32), 'hex'), 'all', 'off', 'human
 RETURNING id`, project, owner).Scan(&record); err != nil {
 		t.Fatalf("insert an import record: %v", err)
 	}
+	// The record and its reservation go before the project they belong to.
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), `DELETE FROM imports WHERE id = $1`, record); err != nil {
+			t.Errorf("removing the import record: %v", err)
+		}
+	})
 	exec(`INSERT INTO import_storage_reservations (space_id, import_record_id, pass_no, bytes, charged)
 VALUES ($1, $2, 1, 20, true)`, space, record)
 
