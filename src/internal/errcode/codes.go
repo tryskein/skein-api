@@ -169,10 +169,13 @@ var (
 // Codes of the issue-tree import (skein_import and /api/v1/imports). The
 // client action of each is in the published catalogue of the import
 // (internal/imports/assets/errors.json); imports.MustCoverCatalogue keeps
-// that catalogue and these codes equal.
+// that catalogue and these codes equal. The public API answers every refusal
+// of an import call with 422 (the specification of POST /api/v1/imports), so
+// the refusals of the call are business codes; only a lost right (403) and
+// the unavailable snapshot store or stopping process (503) keep their class.
 var (
 	// Input of the call.
-	DryRunRequiresFile    = define("dry_run_requires_file", ClassFormat, Permanent)
+	DryRunRequiresFile    = define("dry_run_requires_file", ClassBusiness, Permanent)
 	UploadNotFound        = define("upload_not_found", ClassNotFound, Permanent)
 	UploadMissing         = define("upload_missing", ClassBusiness, Permanent)
 	UploadSnapshotGone    = define("upload_snapshot_gone", ClassBusiness, Permanent)
@@ -184,7 +187,7 @@ var (
 	ImportTooLarge      = define("import_too_large", ClassBusiness, Permanent)
 	// ImportRateLimited — the caller made more import calls with a file
 	// in the sliding hour than allowed; refused before the file is read.
-	ImportRateLimited = define("import_rate_limited", ClassRateLimited, Transient)
+	ImportRateLimited = define("import_rate_limited", ClassBusiness, Transient)
 	Sha256Mismatch    = define("sha256_mismatch", ClassBusiness, Permanent)
 	ProjectMismatch   = define("project_mismatch", ClassBusiness, Permanent)
 	ImportNotFound    = define("import_not_found", ClassNotFound, Permanent)
@@ -214,7 +217,7 @@ var (
 	//
 	// ImportInProgress — another file with this importId is being
 	// imported; if that import fails, the importId becomes free.
-	ImportInProgress      = define("import_in_progress", ClassConflict, Transient)
+	ImportInProgress      = define("import_in_progress", ClassBusiness, Transient)
 	ImportIDConflict      = define("import_id_conflict", ClassBusiness, Permanent)
 	ImportOptionsConflict = define("import_options_conflict", ClassBusiness, Permanent)
 
@@ -231,8 +234,10 @@ var (
 	ImportPrecheckTimeout = define("import_precheck_timeout", ClassBusiness, Transient)
 	// ImportGrantRevoked — the key of the original call lost the write
 	// authority between phases or passes.
-	ImportGrantRevoked   = define("import_grant_revoked", ClassPermission, Permanent)
-	StorageQuotaExceeded = define("storage_quota_exceeded", ClassBusiness, Permanent)
+	ImportGrantRevoked = define("import_grant_revoked", ClassPermission, Permanent)
+	// StorageQuotaExceeded — the space has no room for the snapshot of the
+	// import; a repeat succeeds once room is freed.
+	StorageQuotaExceeded = define("storage_quota_exceeded", ClassBusiness, Transient)
 	// TargetDeleted — an edge of a per-node import waits for an issue of
 	// the same import that people deleted; the edge is refused for good.
 	TargetDeleted          = define("target_deleted", ClassBusiness, Permanent)

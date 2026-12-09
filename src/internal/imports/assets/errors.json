@@ -57,15 +57,15 @@
     {"code": "import_id_conflict", "class": "conflict", "retryable": false, "action": "Use a new importId, or repeat with the file of the existing import."},
     {"code": "import_options_conflict", "class": "conflict", "retryable": false, "action": "Repeat with atomic, dupCheck and kind of the existing import."},
 
-    {"code": "import_failed", "class": "execution", "retryable": true, "action": "Repeat the import by project and importId."},
+    {"code": "import_failed", "class": "execution", "retryable": true, "action": "Repeat by project and importId to get the report of the failure; a failed import does not hold the importId, so sending the same file again (a new upload or multipart request) with the same importId starts a new import."},
     {"code": "import_timeout", "class": "execution", "retryable": false, "action": "Import with atomic=per-node or split the manifest."},
-    {"code": "import_precheck_timeout", "class": "execution", "retryable": true, "action": "Repeat the call; if it keeps timing out, split the manifest."},
+    {"code": "import_precheck_timeout", "class": "input", "retryable": true, "action": "Repeat the call; if it keeps timing out, split the manifest."},
     {"code": "import_grant_revoked", "class": "execution", "retryable": false, "action": "Restore the rights of the key of the original call, then repeat."},
-    {"code": "storage_quota_exceeded", "class": "execution", "retryable": false, "action": "Free storage of the space or raise its quota, then repeat."},
-    {"code": "target_deleted", "class": "execution", "retryable": false, "action": "Draw the edge again with skein_dep_add if it is still needed."},
+    {"code": "storage_quota_exceeded", "class": "input", "retryable": true, "action": "Free storage of the space or raise its quota, then repeat."},
+    {"code": "target_deleted", "class": "execution", "retryable": false, "action": "The edge cannot be drawn again: its target was deleted. If the link is still needed, choose an existing issue that replaces the target and link it with skein_dep_add."},
     {"code": "link_changed_after_import", "class": "execution", "retryable": false, "action": "Check the edge the path names; it changed after the import wrote it."},
     {"code": "result_unavailable", "class": "execution", "retryable": true, "action": "Download the result again later."},
-    {"code": "import_admission_closed", "class": "execution", "retryable": true, "action": "Repeat the call; the service is restarting."},
+    {"code": "import_admission_closed", "class": "input", "retryable": true, "action": "Repeat the call; the service is restarting."},
 
     {"code": "dup_check_degraded", "class": "warning", "retryable": false, "action": "Search for duplicates yourself; similarity search was unavailable."},
     {"code": "external_ref_duplicate", "class": "warning", "retryable": false, "action": "Check the items that share an externalRef."}
