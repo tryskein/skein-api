@@ -137,7 +137,7 @@ func (g *gatedIO) PutObject(ctx context.Context, key string, data []byte, ct str
 	return g.memIO.PutObject(ctx, key, data, ct)
 }
 
-// TestCleanup_PinAttemptObjects — matrix row 81 (ОСТ-3-8): the object of a
+// TestCleanup_PinAttemptObjects — matrix row 81: the object of a
 // pin attempt goes only after its winning-excluding transition; an attempt
 // in its term is not touched; a late write after abandoned is swept by the
 // repeated removal; a failed removal is retried by the next pass.
@@ -533,7 +533,7 @@ func TestCleanup_Reconcile(t *testing.T) {
 	}
 }
 
-// TestCleanup_Terms — matrix row 86 (INV-25, ОСТ-3-7): the life of a report,
+// TestCleanup_Terms — matrix row 86 (INV-25): the life of a report,
 // of a shared rendering and its charge, of tokens, the call log and the
 // reservation of an abandoned pass.
 func TestCleanup_Terms(t *testing.T) {
