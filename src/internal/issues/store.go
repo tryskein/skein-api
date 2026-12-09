@@ -485,7 +485,10 @@ func (s *Store) CreateIssue(
 	//
 	// The closure only assigns to newID / inheritedComps, which a replay
 	// overwrites — no side effects escape the transaction.
-	err = s.withSerializableRetry(ctx, "createIssue", createMaxAttempts, func(tx pgx.Tx) error {
+	// The id comes from a counter an import may be reserving a range of:
+	// the whole create, every attempt, holds that counter shared on one
+	// pinned connection (withCounterShared).
+	err = s.withCounterShared(ctx, createCounterKey(projectID, defaultIDMode, &input), "createIssue", createMaxAttempts, func(tx pgx.Tx) error {
 		// sk-565 (P3): per-attempt creator projection, built afresh on
 		// every replay so an aborted attempt's reads never leak forward.
 		att := newCreateAttempt(creatorID, &input)
@@ -1327,7 +1330,7 @@ func (s *Store) CreateEpicWithChildren(
 			childrenNeedVerdict = true
 		}
 	}
-	err = s.withSerializableRetry(ctx, "createEpicWithChildren", epicCreateMaxAttempts, func(tx pgx.Tx) error {
+	err = s.withCounterShared(ctx, createCounterKey(projectID, defaultIDMode, &epicInput), "createEpicWithChildren", epicCreateMaxAttempts, func(tx pgx.Tx) error {
 		att := newCreateAttempt(creatorID, callInputs...)
 		// sk-565 (P6): the epic hands its verdict to the children of THIS
 		// attempt — computed from what the epic actually got, never
@@ -6344,9 +6347,16 @@ const (
 // child_counters row that every sibling must serialise through
 // (createMaxAttempts).
 func (s *Store) withSerializableRetry(ctx context.Context, op string, attempts int, fn func(tx pgx.Tx) error) error {
+	return retrySerializable(ctx, s.pool, op, attempts, fn)
+}
+
+// retrySerializable is the loop of withSerializableRetry over any
+// transaction source: the pool, or one connection pinned for the whole
+// operation (withCounterShared).
+func retrySerializable(ctx context.Context, db signals.TxBeginner, op string, attempts int, fn func(tx pgx.Tx) error) error {
 	var err error
 	for attempt := range attempts {
-		err = signals.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, fn)
+		err = signals.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.Serializable}, fn)
 		if err == nil {
 			return nil
 		}
