@@ -1263,8 +1263,10 @@ func TestPublicAPIClasses_KeyScope(t *testing.T) {
 
 		// INV-7: one user, one upload of Q, two keys. The key outside Q is
 		// told of no such upload, and the upload is neither pinned nor
-		// read: it stays waiting with no pin attempt and no report.
+		// read: it stays waiting with no pin attempt and no report, and
+		// storage serves no read of its object.
 		upload, _ := w.importUpload(w.q)
+		object := imports.UploadKeyPrefix + upload
 		untouched := func() int {
 			return w.idemCount(`SELECT count(*) FROM import_uploads WHERE id = $1 AND state = 'waiting'`, upload) -
 				w.idemCount(`SELECT count(*) FROM import_pin_attempts WHERE upload_id = $1`, upload) -
@@ -1275,17 +1277,24 @@ func TestPublicAPIClasses_KeyScope(t *testing.T) {
 			if dryRun {
 				body["dryRun"] = true
 			}
-			since := w.lastEvent()
+			since, readsBefore := w.lastEvent(), w.s3.reads(object)
 			if s := w.do(scopedW, opCall{http.MethodPost, "/api/v1/imports", body, nil}, "", nil); s.status != http.StatusUnprocessableEntity || s.code() != "upload_not_found" {
 				t.Errorf("an upload of Q by the P key (dryRun %v): %d %s, want 422 upload_not_found", dryRun, s.status, s.body)
+			}
+			if n := w.s3.reads(object) - readsBefore; n != 0 {
+				t.Errorf("an upload of Q by the P key (dryRun %v) read its object %d times, want none", dryRun, n)
 			}
 			if untouched() != 1 {
 				t.Errorf("an upload of Q by the P key (dryRun %v) changed the upload", dryRun)
 			}
 			w.wantNothingWritten(t, "an upload of Q by the P key", since)
 		}
+		readsBefore := w.s3.reads(object)
 		if a := w.do(allW, opCall{http.MethodPost, "/api/v1/imports", map[string]any{"uploadId": upload, "dryRun": true}, nil}, "", nil); !success(a.status) {
 			t.Errorf("the same upload by the key that reaches Q, the base line: %d %s", a.status, a.body)
+		}
+		if w.s3.reads(object) == readsBefore {
+			t.Errorf("the base line read no object %s: the count of reads does not see the reads of the import", object)
 		}
 	})
 	for _, c := range []struct{ path, code string }{

@@ -56,11 +56,13 @@ type s3Stub struct {
 	srv  *httptest.Server
 	mu   sync.Mutex
 	objs map[string][]byte
+	// gets counts the reads (GET and HEAD) of each key.
+	gets map[string]int
 }
 
 func newS3Stub(t *testing.T) *s3Stub {
 	t.Helper()
-	s := &s3Stub{objs: map[string][]byte{}}
+	s := &s3Stub{objs: map[string][]byte{}, gets: map[string]int{}}
 	s.srv = httptest.NewServer(http.HandlerFunc(s.serve))
 	t.Cleanup(s.srv.Close)
 	return s
@@ -71,6 +73,13 @@ func (s *s3Stub) object(key string) ([]byte, bool) {
 	defer s.mu.Unlock()
 	data, ok := s.objs[key]
 	return data, ok
+}
+
+// reads is how many times key was read (GET or HEAD) so far.
+func (s *s3Stub) reads(key string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.gets[key]
 }
 
 func (s *s3Stub) serve(w http.ResponseWriter, r *http.Request) {
@@ -100,6 +109,9 @@ func (s *s3Stub) serve(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("ETag", `"stub"`)
 		w.WriteHeader(http.StatusOK)
 	case r.Method == http.MethodGet || r.Method == http.MethodHead:
+		s.mu.Lock()
+		s.gets[key]++
+		s.mu.Unlock()
 		data, ok := s.object(key)
 		if !ok {
 			w.Header().Set("Content-Type", "application/xml")
