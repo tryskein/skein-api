@@ -102,7 +102,16 @@ type Call struct {
 	Window time.Duration
 	// Actor confirms the pending attachment of path (a).
 	Actor attachments.Actor
+
+	// seen holds, for the classifications of one call, the pass of each
+	// partial record the call met first: the call continues only that
+	// pass (INV-17, INV-32).
+	seen *seenPasses
 }
+
+// seenPasses is the pass of each partial record a call met first, kept
+// over the classifications of the call.
+type seenPasses map[uuid.UUID]int
 
 // OutcomeKind is the answer of an entry call.
 type OutcomeKind int
@@ -233,6 +242,7 @@ func (e *Intake) enterIn(ctx, window context.Context, adm Admission, call Call) 
 		}
 		return Outcome{}, ErrNoFile
 	}
+	call.seen = &seenPasses{}
 	for range entryTries {
 		out, given, err = e.enter(ctx, window, adm, call)
 		if !errors.Is(err, errReclassify) {

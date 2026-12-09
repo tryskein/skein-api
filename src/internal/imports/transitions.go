@@ -57,6 +57,8 @@ type Record struct {
 	AcceptedAt time.Time
 	// Project is the project of the record.
 	Project uuid.UUID
+	// PassNo is the number of the last pass of the record.
+	PassNo int
 }
 
 // Branch is where a call goes after the record of its pair (R-6, INV-17,
@@ -137,14 +139,14 @@ func ClassifyUsed(rec Record) Branch {
 	return BranchResult
 }
 
-const recordColumns = `id, import_id, state, sha256, atomic, dup_check, call_kind, accepted_at, project_id`
+const recordColumns = `id, import_id, state, sha256, atomic, dup_check, call_kind, accepted_at, project_id, pass_no`
 
 func scanRecord(row pgx.Row) (*Record, error) {
 	var (
 		r   Record
 		sum []byte
 	)
-	err := row.Scan(&r.ID, &r.ImportID, &r.State, &sum, &r.Options.Atomic, &r.Options.DupCheck, &r.Options.Kind, &r.AcceptedAt, &r.Project)
+	err := row.Scan(&r.ID, &r.ImportID, &r.State, &sum, &r.Options.Atomic, &r.Options.DupCheck, &r.Options.Kind, &r.AcceptedAt, &r.Project, &r.PassNo)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

@@ -888,8 +888,20 @@ func indexedIDs(ids map[int]string) ([]int32, []string) {
 // unit meets them again in its own transaction and is refused alone, the
 // other units are written. up is the upload of the call, nil for a file
 // sent with it.
+//
+// A call continues only the pass it met first: when another call reopened
+// the record meanwhile and that pass ended partial again, this call is one
+// operation with it and answers its outcome (INV-17, INV-32).
 func (e *Intake) continueFile(ctx, window context.Context, adm Admission, call Call, up *Upload, rec Record,
 	data []byte) (Outcome, bool, error) {
+	if call.seen != nil {
+		if pass, ok := (*call.seen)[rec.ID]; ok && pass != rec.PassNo {
+			windowRead(window, "continued by another call")
+			out, given, err := e.stored(window, rec, OutcomeResult)
+			return out, given, e.inWindow(ctx, window, err)
+		}
+		(*call.seen)[rec.ID] = rec.PassNo
+	}
 	sum := sha256.Sum256(data)
 	if sum != rec.Sha256 {
 		return Outcome{}, false, fmt.Errorf("the file of the continuation of import record %s is not its file", rec.ID)
@@ -955,8 +967,10 @@ var continuedSeam func(recordID uuid.UUID, passNo int)
 // lease, its acceptance moved to now (E and the cap of the lease count
 // from it), the reservation of the quota for the snapshot of the pass, the
 // upload of the call used by the record, and the slot of the call given to
-// the record in place of the slot of its report. A record another call
-// reopened or ended meanwhile sends the call to its classification again.
+// the record in place of the slot of its report. The record is taken at
+// the pass the call met (rec.PassNo): a record another call reopened
+// meanwhile sends the call to its classification again, which answers the
+// pass of that call.
 func (e *Intake) acceptContinuation(ctx, window context.Context, adm Admission, call Call, up *Upload, rec Record,
 	m *Manifest, pre Precheck, size int) (Outcome, bool, error) {
 	out := Outcome{Kind: OutcomeAccepted, RecordID: rec.ID, Manifest: m, Precheck: pre, Sha256: rec.Sha256,
@@ -967,8 +981,8 @@ func (e *Intake) acceptContinuation(ctx, window context.Context, adm Admission, 
 		err := tx.QueryRow(ctx, `
 UPDATE imports SET state = 'running', pass_no = pass_no + 1, executor_token = $2,
                    accepted_at = clock_timestamp(), finished_at = NULL
- WHERE id = $1 AND state = 'partial' AND sha256 = $3
-RETURNING pass_no`, rec.ID, token, rec.Sha256[:]).Scan(&out.PassNo)
+ WHERE id = $1 AND state = 'partial' AND sha256 = $3 AND pass_no = $4
+RETURNING pass_no`, rec.ID, token, rec.Sha256[:], rec.PassNo).Scan(&out.PassNo)
 		out.sinceAccepted = func() time.Duration { return clock.Elapsed() - mark }
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errReclassify

@@ -11,6 +11,7 @@ import (
 	"maps"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -695,6 +696,60 @@ func TestPerNode_ContinuationByUpload(t *testing.T) {
 	}
 	if again := e.snap(first.SnapshotID); again.PassNo != 1 || again.State != ResultPartial {
 		t.Errorf("the early snapshot is pass %d in %s, want its own", again.PassNo, again.State)
+	}
+}
+
+// TestPerNode_ConcurrentContinuation — two calls by one upload meet the
+// same partial pass; the first reopens it and its pass ends partial again.
+// The second is one operation with it: it answers that pass and opens no
+// third (INV-17, INV-32).
+func TestPerNode_ConcurrentContinuation(t *testing.T) {
+	e := newPNEnv(t)
+	data := tree("pn116r", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+	up, _ := e.pinnedUpload(data)
+	failUnits(t, "a")
+	first := e.answer(e.byUpload(up))
+	wantState(t, "the first pass", e.snap(first.SnapshotID), ResultPartial)
+
+	// Both calls are classified against pass 1, then wait before the
+	// capture of the record.
+	arrived := make(chan struct{}, 2)
+	release := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	var n atomic.Int32
+	setSeam(t, &precheckSeam, func(context.Context) {
+		k := n.Add(1) - 1
+		arrived <- struct{}{}
+		if k < 2 {
+			<-release[k]
+		}
+	})
+	type answer struct {
+		out Outcome
+		err error
+	}
+	answers := [2]chan answer{make(chan answer, 1), make(chan answer, 1)}
+	for i := range answers {
+		go func() {
+			out, err := e.answerIn(e.ctx, e.intake, e.byUpload(up))
+			answers[i] <- answer{out, err}
+		}()
+		waitClosed(t, arrived, "a call did not reach the capture")
+	}
+	close(release[0])
+	a0 := <-answers[0]
+	if a0.err != nil || a0.out.Kind != OutcomeResult {
+		t.Fatalf("the first continuation answered %+v, %v", a0.out, a0.err)
+	}
+	if s := e.snap(a0.out.SnapshotID); s.PassNo != 2 || s.State != ResultPartial {
+		t.Fatalf("the first continuation ended pass %d in %s, want pass 2 partial again", s.PassNo, s.State)
+	}
+	close(release[1])
+	a1 := <-answers[1]
+	if a1.err != nil || a1.out.Kind != OutcomeResult || a1.out.SnapshotID != a0.out.SnapshotID {
+		t.Errorf("the second call answered %+v, %v; want the outcome of pass 2 %s", a1.out, a1.err, a0.out.SnapshotID)
+	}
+	if p := e.passNo(first.RecordID); p != 2 {
+		t.Errorf("the record is at pass %d after two calls that met pass 1, want 2", p)
 	}
 }
 
