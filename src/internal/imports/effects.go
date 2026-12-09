@@ -53,8 +53,9 @@ type CreatedIssue struct {
 type CompletedCounters struct {
 	// Created is the number of issues the pass created.
 	Created int `json:"created"`
-	// Edges counts the edges of the record by state (EdgeWritten,
-	// EdgeWaiting, EdgeRefused).
+	// Edges counts the edges the pass wrote by their type (blocks, related,
+	// duplicates, supersedes, …), the close links among them: the same keys
+	// as summary.edges of the result file.
 	Edges map[string]int `json:"edges"`
 	// Errors is the number of errors of the pass.
 	Errors int `json:"errors"`

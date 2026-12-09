@@ -98,7 +98,7 @@ func TestEffects_ImportCompleted(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	counters := CompletedCounters{Created: 2, Edges: map[string]int{EdgeWritten: 1, EdgeWaiting: 0, EdgeRefused: 0}}
+	counters := CompletedCounters{Created: 2, Edges: map[string]int{"blocks": 1}}
 	eventID, written := e.passEffects(PassEffects{RecordID: record, PassNo: 1, Project: e.p, ImportID: "t61",
 		State: RecordSucceeded, Counters: counters, Caller: e.alice, Actor: e.actorOf(e.alice),
 		Created: []CreatedIssue{{IssueID: node, Status: "open", Node: node}, {IssueID: child, Status: "open", Node: node}}})
