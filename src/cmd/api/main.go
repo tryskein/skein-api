@@ -968,6 +968,14 @@ func main() {
 	importExecutor := imports.NewExecutor(pool, issuesStore, apikeysStore, imports.SystemClock{})
 	importJanitorDone := make(chan struct{})
 	go imports.RunJanitor(workerCtx, pool, importJanitorDone)
+	// The sweeper of the import: pin attempts, uploads of both paths,
+	// terms of reports and renderings, the object queue and the imports/
+	// prefix (INV-32). Without a storage its object steps wait for one.
+	importCleaner := &imports.Cleaner{Pool: pool, PendingMaxAge: cfg.AttachmentPendingMaxAge}
+	if s3Access != nil {
+		importCleaner.Objects = s3Access
+	}
+	go imports.RunCleaner(workerCtx, importCleaner)
 
 	// R3.2a — outbox dispatcher. Single goroutine, sibling to the
 	// embedding worker. Lifetime is tied to workerCtx so SIGTERM cancels

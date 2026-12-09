@@ -172,6 +172,20 @@ func deleteProjects(ctx context.Context, tx pgx.Tx, projects []uuid.UUID) error 
 		{"project watches", `DELETE FROM project_watchers WHERE project_id = ANY($1::uuid[])`},
 		{"reminders", `DELETE FROM reminders WHERE issue_id IN ` + inIssues},
 		{"monitor credentials", `DELETE FROM monitor_credentials WHERE project_id = ANY($1::uuid[])`},
+		// The objects of the import rows outlive them in the sweeper's
+		// queue: the uploads, the pinned copies and the copies of every pin
+		// attempt; the import tables go before the projects they reference.
+		{"import objects", `INSERT INTO import_object_sweep (object_key)
+		    SELECT upload_key FROM import_uploads WHERE project_id = ANY($1::uuid[])
+		    UNION SELECT snapshot_key FROM import_uploads
+		     WHERE project_id = ANY($1::uuid[]) AND snapshot_key IS NOT NULL
+		    UNION SELECT a.object_key FROM import_pin_attempts a JOIN import_uploads u ON u.id = a.upload_id
+		     WHERE u.project_id = ANY($1::uuid[])
+		    ON CONFLICT (object_key) DO NOTHING`},
+		{"import attempts", `DELETE FROM import_attempts
+		    WHERE project_id = ANY($1::uuid[]) OR owner_project_id = ANY($1::uuid[])`},
+		{"import uploads", `DELETE FROM import_uploads WHERE project_id = ANY($1::uuid[])`},
+		{"imports", `DELETE FROM imports WHERE project_id = ANY($1::uuid[])`},
 		{"dependencies", `DELETE FROM dependencies WHERE from_id IN ` + inIssues + ` OR to_id IN ` + inIssues},
 		{"commits", `DELETE FROM issue_commits WHERE issue_id IN ` + inIssues},
 		{"attachments", `DELETE FROM attachments WHERE issue_id IN ` + inIssues},

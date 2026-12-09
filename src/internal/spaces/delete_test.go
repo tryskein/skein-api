@@ -19,6 +19,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -51,6 +52,10 @@ type delFixture struct {
 	neighbourIssue      string
 	invitation, emailID uuid.UUID
 	shortID             string
+	// The import rows of the first project (seedImport) and the keys of
+	// their objects.
+	importRecord, importUpload, importAttempt uuid.UUID
+	importKeys                                []string
 }
 
 func newDelFixture(t *testing.T) *delFixture {
@@ -122,6 +127,8 @@ VALUES ($1, $2, 'comment.created', $3)`, f.member, eventID, pid); err != nil {
 		t.Fatalf("seed notification: %v", err)
 	}
 
+	f.seedImport(t, pid)
+
 	// A pending invitation with an issued token and a queued email.
 	if err := pool.QueryRow(ctx, `
 INSERT INTO space_invitations (space_id, email, invited_by, lang, expires_at)
@@ -171,6 +178,119 @@ UPDATE outgoing_emails SET state = 'leased', attempts = attempts + 1, leased_unt
 	return f
 }
 
+// seedImport gives project pid a row in every import table: a failed
+// record with its lease, item, edge, contribution, snapshot, rendering,
+// token, slot and reservation; a used upload of the record with its winning
+// and a lost pin attempt; an attempt keyed to the project with its
+// rendering; the call log. The keys of the upload's objects are kept to
+// find them in the sweeper's queue.
+func (f *delFixture) seedImport(t *testing.T, pid uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	digest := func() []byte { b := uuid.New(); return append(b[:], b[:]...) }
+	tag := uuid.NewString()
+	f.importKeys = []string{"imports/up/" + tag, "imports/snap/" + tag + "/won", "imports/snap/" + tag + "/lost"}
+	if err := pgx.BeginTxFunc(ctx, f.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var snapshot, rendering uuid.UUID
+		record, upload, attempt := &f.importRecord, &f.importUpload, &f.importAttempt
+		if err := tx.QueryRow(ctx, `
+INSERT INTO imports (project_id, import_id, sha256, atomic, dup_check, call_kind, state, created_by,
+                     actor_session_id, defaults, finished_at, root_parent_id)
+VALUES ($1, 'dl-import', $2, 'all', 'off', 'human', 'failed', $3, 'dl-session', '{}'::jsonb, now(), NULL)
+RETURNING id`, pid, digest(), f.owner).Scan(record); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
+INSERT INTO import_result_snapshots (import_record_id, pass_no, document, size_bytes)
+VALUES ($1, 1, '{}'::jsonb, 2) RETURNING id`, *record).Scan(&snapshot); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
+INSERT INTO import_renderings (snapshot_id, digest, document, size_bytes)
+VALUES ($1, $2, '{}'::jsonb, 2) RETURNING id`, snapshot, digest()).Scan(&rendering); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
+INSERT INTO import_uploads (kind, project_id, created_by, filename, size_bytes, state, upload_key,
+                            descriptor_token_digest, form, snapshot_key, snapshot_sha256, import_record_id,
+                            form_expires_at, pinned_at, retry_until)
+VALUES ('project', $1, $2, 'dl.json', 10, 'used', $3, $4, '{}'::jsonb, $5, $6, $7,
+        now(), now(), now() + interval '1 day')
+RETURNING id`, pid, f.owner, f.importKeys[0], digest(), f.importKeys[1], digest(), *record).Scan(upload); err != nil {
+			return err
+		}
+		if err := tx.QueryRow(ctx, `
+INSERT INTO import_attempts (project_id, import_id, owner_project_id, upload_id, created_by, state, report, expires_at)
+VALUES ($1, 'dl-import', $1, $2, $3, 'rejected', '{}'::jsonb, now() + interval '1 day') RETURNING id`,
+			pid, *upload, f.owner).Scan(attempt); err != nil {
+			return err
+		}
+		for _, q := range []struct {
+			sql  string
+			args []any
+		}{
+			{`INSERT INTO import_leases (import_record_id, token, expires_at) VALUES ($1, gen_random_uuid(), now())`, []any{*record}},
+			{`INSERT INTO import_items (import_record_id, item_index, item_key) VALUES ($1, 0, 'k')`, []any{*record}},
+			{`INSERT INTO import_edges (import_record_id, origin, position, from_key, to_key, type) VALUES ($1, 'edge', 0, 'k', 'k2', 'related')`, []any{*record}},
+			{`INSERT INTO import_unit_contributions (import_record_id, pass_no, unit_index, contribution) VALUES ($1, 1, 0, '{}'::jsonb)`, []any{*record}},
+			{`INSERT INTO import_result_tokens (token_digest, rendering_id, user_id, expires_at) VALUES ($1, $2, $3, now() + interval '1 hour')`,
+				[]any{digest(), rendering, f.owner}},
+			{`INSERT INTO import_report_slots (user_id, state, import_record_id) VALUES ($1, 'report', $2)`, []any{f.owner, *record}},
+			{`INSERT INTO import_storage_reservations (space_id, import_record_id, pass_no, bytes) VALUES ($1, $2, 1, 10)`,
+				[]any{f.space, *record}},
+			{`INSERT INTO import_pin_attempts (upload_id, object_key, state, deadline) VALUES ($1, $2, 'won', now())`,
+				[]any{*upload, f.importKeys[1]}},
+			{`INSERT INTO import_pin_attempts (upload_id, object_key, state, deadline) VALUES ($1, $2, 'lost', now())`,
+				[]any{*upload, f.importKeys[2]}},
+			{`INSERT INTO import_renderings (attempt_id, digest, document, size_bytes) VALUES ($1, $2, '{}'::jsonb, 2)`,
+				[]any{*attempt, digest()}},
+			{`INSERT INTO import_report_slots (user_id, state, attempt_id) VALUES ($1, 'report', $2)`, []any{f.owner, *attempt}},
+		} {
+			if _, err := tx.Exec(ctx, q.sql, q.args...); err != nil {
+				return fmt.Errorf("%s: %w", q.sql, err)
+			}
+		}
+		return nil
+	}); err != nil {
+		t.Fatalf("seed the import rows: %v", err)
+	}
+	t.Cleanup(func() {
+		_, _ = f.pool.Exec(context.Background(), `DELETE FROM import_object_sweep WHERE object_key = ANY($1)`, f.importKeys)
+	})
+}
+
+// importLeftovers counts, by table, the rows left of the import rows of
+// seedImport, and the keys of their objects missing from the sweeper's
+// queue.
+func (f *delFixture) importLeftovers(t *testing.T) map[string]int {
+	t.Helper()
+	q := map[string]string{
+		"import_leases":             `SELECT count(*) FROM import_leases WHERE import_record_id = $1`,
+		"import_items":              `SELECT count(*) FROM import_items WHERE import_record_id = $1`,
+		"import_edges":              `SELECT count(*) FROM import_edges WHERE import_record_id = $1`,
+		"import_unit_contributions": `SELECT count(*) FROM import_unit_contributions WHERE import_record_id = $1`,
+		"import_result_snapshots":   `SELECT count(*) FROM import_result_snapshots WHERE import_record_id = $1`,
+		"import_renderings": `SELECT count(*) FROM import_renderings
+		    WHERE attempt_id = $3 OR snapshot_id IN (SELECT id FROM import_result_snapshots WHERE import_record_id = $1)`,
+		"import_result_tokens": `SELECT count(*) FROM import_result_tokens t JOIN import_renderings r ON r.id = t.rendering_id
+		    WHERE r.attempt_id = $3 OR r.snapshot_id IN (SELECT id FROM import_result_snapshots WHERE import_record_id = $1)`,
+		"import_report_slots": `SELECT count(*) FROM import_report_slots WHERE import_record_id = $1 OR attempt_id = $3`,
+		"import_pin_attempts": `SELECT count(*) FROM import_pin_attempts WHERE upload_id = $2`,
+		"unqueued object keys": `SELECT count(*) FROM unnest($4::text[]) k
+		    WHERE NOT EXISTS (SELECT 1 FROM import_object_sweep WHERE object_key = k)`,
+	}
+	out := map[string]int{}
+	for table, sql := range q {
+		var n int
+		wrapped := `SELECT (` + sql + `) WHERE $1::uuid IS NOT NULL AND $2::uuid IS NOT NULL AND $3::uuid IS NOT NULL AND $4::text[] IS NOT NULL`
+		if err := f.pool.QueryRow(context.Background(), wrapped, f.importRecord, f.importUpload, f.importAttempt, f.importKeys).Scan(&n); err != nil {
+			t.Fatalf("%s: %v", table, err)
+		}
+		out[table] = n
+	}
+	return out
+}
+
 func lower(ss []string) []string {
 	out := make([]string, len(ss))
 	for i, s := range ss {
@@ -201,9 +321,14 @@ func (f *delFixture) leftovers(t *testing.T) map[string]int {
 		"project_counters":    `SELECT count(*) FROM project_counters WHERE project_id = ANY($1)`,
 		"components":          `SELECT count(*) FROM components WHERE project_id = ANY($1)`,
 		"monitor_credentials": `SELECT count(*) FROM monitor_credentials WHERE project_id = ANY($1)`,
-		"space_members":       `SELECT count(*) FROM space_members WHERE space_id = $3`,
-		"spaces":              `SELECT count(*) FROM spaces WHERE id = $3`,
-		"space_storage_usage": `SELECT count(*) FROM space_storage_usage WHERE space_id = $3`,
+		"imports":             `SELECT count(*) FROM imports WHERE project_id = ANY($1)`,
+		"import_uploads":      `SELECT count(*) FROM import_uploads WHERE project_id = ANY($1)`,
+		"import_attempts": `SELECT count(*) FROM import_attempts
+		                     WHERE project_id = ANY($1) OR owner_project_id = ANY($1)`,
+		"import_storage_reservations": `SELECT count(*) FROM import_storage_reservations WHERE space_id = $3`,
+		"space_members":               `SELECT count(*) FROM space_members WHERE space_id = $3`,
+		"spaces":                      `SELECT count(*) FROM spaces WHERE id = $3`,
+		"space_storage_usage":         `SELECT count(*) FROM space_storage_usage WHERE space_id = $3`,
 	}
 	out := map[string]int{}
 	for table, sql := range q {
@@ -283,6 +408,11 @@ func TestDelete_K22Cascade(t *testing.T) {
 	for table, n := range f.leftovers(t) {
 		if n != 0 {
 			t.Errorf("%s: %d rows of the deleted space left", table, n)
+		}
+	}
+	for table, n := range f.importLeftovers(t) {
+		if n != 0 {
+			t.Errorf("%s: %d of the deleted space's import left", table, n)
 		}
 	}
 	var status string
