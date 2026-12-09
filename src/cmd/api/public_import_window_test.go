@@ -638,13 +638,14 @@ func (s *windowStand) dbNow() time.Time {
 // running record in a wait for it (the lease read of the wait of the
 // import service, a statement no other path runs) started after mark, by
 // the database clock: a call whose body ended before mark is then in its
-// wait. The session of this query is left out: its own text holds the
-// pattern, and its start is always after mark.
+// wait. The statement is matched from its start: a probe — this one, or an
+// earlier one left idle on another connection of the pool — holds the
+// pattern only inside its own text, after "SELECT count(*)".
 func (s *windowStand) inWait(what string, mark time.Time) {
 	s.t.Helper()
 	s.until(what, func() bool {
 		return s.count(`SELECT count(*) FROM pg_stat_activity
- WHERE pid <> pg_backend_pid()
-   AND query LIKE '%SELECT NOT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id%' AND query_start > $1`, mark) > 0
+ WHERE btrim(query, E' \n\t') LIKE 'SELECT NOT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id%'
+   AND query_start > $1`, mark) > 0
 	})
 }
