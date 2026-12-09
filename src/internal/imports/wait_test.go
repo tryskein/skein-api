@@ -811,3 +811,58 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 		}
 	})
 }
+
+// TestWait_WindowEndsTheReadsOfARepeat — INV-19: every read of a repeat
+// falls within its window. A window that ends in a read before a running
+// record is met (resolving the project, the right to create, the record of
+// the pair, the stored outcome, the caller's own attempt) answers
+// import_precheck_timeout; one that ends in a read of the wait for a
+// running record (the record, its lease) answers «in progress» by the
+// record last read, with its importId and a retryAfter. Red when a read
+// runs past the window under the caller's context.
+func TestWait_WindowEndsTheReadsOfARepeat(t *testing.T) {
+	e := newWEnv(t)
+	holdAt := func(t *testing.T, read string) {
+		var once sync.Once
+		setSeam(t, &windowReadSeam, func(window context.Context, r string) {
+			if r != read {
+				return
+			}
+			once.Do(func() {
+				e.w.fire()
+				<-window.Done()
+			})
+		})
+	}
+	done, err := e.answer(e.ctx, e.byBytes(tree("w10-done", e.p, "", []string{it("a", "")}, nil)))
+	if err != nil || done.Kind != OutcomeResult {
+		t.Fatalf("the finished import: %+v, %v", done, err)
+	}
+	for _, c := range []struct{ read, importID string }{
+		{"again project", "w10-done"},
+		{"again may create", "w10-done"},
+		{"again record", "w10-done"},
+		{"again stored", "w10-done"},
+		{"again own attempt", "w10-none"},
+	} {
+		t.Run("before a running record: "+c.read, func(t *testing.T) {
+			holdAt(t, c.read)
+			out, err := e.again(e.ctx, e.alice, c.importID)
+			if !errors.Is(err, ErrPrecheckTimeout) {
+				t.Errorf("the repeat answered %+v, %v; want import_precheck_timeout", out, err)
+			}
+		})
+	}
+
+	running := e.accept(tree("w10-running", e.p, "", []string{it("a", "")}, nil))
+	for _, read := range []string{"await record", "await lease"} {
+		t.Run("in the wait: "+read, func(t *testing.T) {
+			holdAt(t, read)
+			out, err := e.again(e.ctx, e.alice, "w10-running")
+			if err != nil || out.Kind != OutcomeRunning || out.RecordID != running.RecordID ||
+				out.ImportID != "w10-running" || out.RetryAfter <= 0 {
+				t.Errorf("the repeat answered %+v, %v; want «in progress» by the running record", out, err)
+			}
+		})
+	}
+}

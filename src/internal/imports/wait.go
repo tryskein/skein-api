@@ -75,9 +75,9 @@ func (e *Intake) AnswerAdmitted(ctx context.Context, adm Admission, call Call) (
 			return Outcome{}, errNoExecutor
 		}
 		ex := e.Executor.Start(ctx, out)
-		return e.await(ctx, window, out.RecordID, ex.Done())
+		return e.await(ctx, window, out, nil, ex.Done())
 	case OutcomeRunning:
-		return e.await(ctx, window, out.RecordID, nil)
+		return e.await(ctx, window, out, nil, nil)
 	}
 	return out, nil
 }
@@ -103,8 +103,21 @@ type Repeat struct {
 // project the caller does not see holds nothing the caller may be given
 // either (ErrImportNotFound), and any other refusal of the handle is
 // returned as it is.
+//
+// Every read of the repeat falls within its window (INV-19): a window that
+// ends before a running record is met answers import_precheck_timeout; one
+// that ends while a running record is awaited answers «in progress».
 func (e *Intake) Again(ctx context.Context, r Repeat) (Outcome, error) {
-	project, err := issueops.ResolveProjectHandle(ctx, e.Pool, e.Checker.Projects, r.Project, r.UserID)
+	window, cancel := windowContext(ctx, e.Clock, r.Window)
+	defer cancel()
+	out, err := e.again(ctx, window, r)
+	return out, e.inWindow(ctx, window, err)
+}
+
+// again is Again within window.
+func (e *Intake) again(ctx, window context.Context, r Repeat) (Outcome, error) {
+	windowRead(window, "again project")
+	project, err := issueops.ResolveProjectHandle(window, e.Pool, e.Checker.Projects, r.Project, r.UserID)
 	var hidden *issueops.ProjectNotFoundError
 	if errors.As(err, &hidden) {
 		return Outcome{}, ErrImportNotFound
@@ -112,11 +125,13 @@ func (e *Intake) Again(ctx context.Context, r Repeat) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	creates, err := e.mayCreate(ctx, project)
+	windowRead(window, "again may create")
+	creates, err := e.mayCreate(window, project)
 	if err != nil {
 		return Outcome{}, err
 	}
-	rec, err := LoadRecord(ctx, e.Pool, project, r.ImportID)
+	windowRead(window, "again record")
+	rec, err := LoadRecord(window, e.Pool, project, r.ImportID)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -130,11 +145,10 @@ func (e *Intake) Again(ctx context.Context, r Repeat) (Outcome, error) {
 			return Outcome{}, ErrImportNotFound
 		}
 		if rec.State == RecordRunning {
-			window, cancel := windowContext(ctx, e.Clock, r.Window)
-			defer cancel()
-			return e.await(ctx, window, rec.ID, nil)
+			return e.await(ctx, window, Outcome{RecordID: rec.ID, ImportID: rec.ImportID, Sha256: rec.Sha256}, rec, nil)
 		}
-		out, _, err := e.stored(ctx, *rec, OutcomeResult)
+		windowRead(window, "again stored")
+		out, _, err := e.stored(window, *rec, OutcomeResult)
 		return out, err
 	}
 
@@ -144,7 +158,8 @@ func (e *Intake) Again(ctx context.Context, r Repeat) (Outcome, error) {
 	)
 	if creates && rec != nil {
 		// The pair is free: rec is its newest failed record.
-		id, at, found, err := liveFailedReport(ctx, e.Pool, rec.ID)
+		windowRead(window, "again failed report")
+		id, at, found, err := liveFailedReport(window, e.Pool, rec.ID)
 		if err != nil {
 			return Outcome{}, err
 		}
@@ -153,7 +168,8 @@ func (e *Intake) Again(ctx context.Context, r Repeat) (Outcome, error) {
 				ImportID: rec.ImportID}, at
 		}
 	}
-	id, at, found, err := liveOwnAttempt(ctx, e.Pool, project, r.ImportID, r.UserID)
+	windowRead(window, "again own attempt")
+	id, at, found, err := liveOwnAttempt(window, e.Pool, project, r.ImportID, r.UserID)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -175,39 +191,76 @@ func (e *Intake) Link(ctx context.Context, out Outcome, reader Reader) (ResultTo
 	return e.Results.Issue(ctx, ResultSource{SnapshotID: out.SnapshotID, AttemptID: out.AttemptID}, reader)
 }
 
-// await waits within window for record to end and answers its outcome:
-// the result, or the report of a failed record; «in progress» with
-// retryAfter when the window ends first. A record whose lease has expired
-// (or is gone) is ended by the wait itself, before the janitor (INV-20).
-// done, when not nil, tells that the local execution ended.
-func (e *Intake) await(ctx, window context.Context, record uuid.UUID, done <-chan struct{}) (Outcome, error) {
+// await waits within window for the record of known to end and answers
+// its outcome: the result, or the report of a failed record; «in progress»
+// with retryAfter when the window ends first. A record whose lease has
+// expired (or is gone) is ended by the wait itself, before the janitor
+// (INV-20). done, when not nil, tells that the local execution ended.
+//
+// Every read of the wait falls within the window (INV-19): a read the end
+// of the window cuts answers «in progress» by the last record read — rec,
+// when the caller read it, else known, the outcome that met or accepted
+// the record. A caller gone (ctx done) gets ctx's error.
+func (e *Intake) await(ctx, window context.Context, known Outcome, rec *Record, done <-chan struct{}) (Outcome, error) {
+	running := func() Outcome {
+		out := Outcome{Kind: OutcomeRunning, RecordID: known.RecordID, Sha256: known.Sha256, ImportID: known.ImportID,
+			RetryAfter: known.RetryAfter}
+		if rec != nil {
+			out.Sha256, out.ImportID = rec.Sha256, rec.ImportID
+			out.RetryAfter = RunningRetryAfter(rec.AcceptedAt, e.Clock.Now())
+		} else if out.RetryAfter <= 0 {
+			// Accepted by this call: the record is as young as it gets.
+			now := e.Clock.Now()
+			out.RetryAfter = RunningRetryAfter(now, now)
+		}
+		return out
+	}
+	// cut answers an error of a read: the caller's own end, «in progress»
+	// when the window ended, or the error.
+	cut := func(err error) (Outcome, error) {
+		if ctx.Err() != nil {
+			return Outcome{}, ctx.Err()
+		}
+		if window.Err() != nil {
+			return running(), nil
+		}
+		return Outcome{}, err
+	}
 	for {
 		if awaitSeam != nil {
-			awaitSeam(record)
+			awaitSeam(known.RecordID)
 		}
-		rec, err := LoadRecordByID(ctx, e.Pool, record)
+		windowRead(window, "await record")
+		read, err := LoadRecordByID(window, e.Pool, known.RecordID)
 		if err != nil {
-			return Outcome{}, callerGone(ctx, err)
+			return cut(err)
 		}
-		if rec == nil {
-			return Outcome{}, fmt.Errorf("import record %s is gone while it is awaited", record)
+		if read == nil {
+			return Outcome{}, fmt.Errorf("import record %s is gone while it is awaited", known.RecordID)
 		}
+		rec = read
 		if rec.State != RecordRunning {
 			kind := OutcomeResult
 			if rec.State == RecordFailed {
 				kind = OutcomeReport
 			}
-			out, _, err := e.stored(ctx, *rec, kind)
-			return out, callerGone(ctx, err)
+			windowRead(window, "await stored")
+			out, _, err := e.stored(window, *rec, kind)
+			if err != nil {
+				return cut(err)
+			}
+			return out, nil
 		}
-		lost, err := leaseLost(ctx, e.Pool, record)
+		windowRead(window, "await lease")
+		lost, err := leaseLost(window, e.Pool, rec.ID)
 		if err != nil {
-			return Outcome{}, callerGone(ctx, err)
+			return cut(err)
 		}
 		if lost {
-			if _, err := Terminalize(ctx, e.Pool, record,
+			windowRead(window, "await terminalize")
+			if _, err := Terminalize(window, e.Pool, rec.ID,
 				TerminalizeBy{Errors: []Diagnostic{DiagExecutorLost()}}); err != nil {
-				return Outcome{}, callerGone(ctx, err)
+				return cut(err)
 			}
 			continue
 		}
@@ -218,8 +271,7 @@ func (e *Intake) await(ctx, window context.Context, record uuid.UUID, done <-cha
 			if err := ctx.Err(); err != nil {
 				return Outcome{}, err
 			}
-			return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID,
-				RetryAfter: RunningRetryAfter(rec.AcceptedAt, e.Clock.Now())}, nil
+			return running(), nil
 		case <-done:
 			poll.Stop()
 			// Read the record at once; a closed channel is not waited on
@@ -228,14 +280,6 @@ func (e *Intake) await(ctx, window context.Context, record uuid.UUID, done <-cha
 		case <-poll.C:
 		}
 	}
-}
-
-// callerGone answers err, or the caller's own end when the caller is gone.
-func callerGone(ctx context.Context, err error) error {
-	if err != nil && ctx.Err() != nil {
-		return ctx.Err()
-	}
-	return err
 }
 
 // leaseLost tells, by the database clock, that the lease of a running
