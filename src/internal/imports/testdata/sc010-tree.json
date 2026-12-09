@@ -1,0 +1,2407 @@
+{
+  "schema": "skein-import/v1",
+  "importId": "fixture-sc010",
+  "project": "import-fixture-sc010",
+  "items": [
+    {
+      "key": "epic",
+      "type": "epic",
+      "title": "Epic 1: Queue local visible buffer summary pending hidden migrate",
+      "priority": 1,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g01",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 1: Schema resolve publish worker strict entry",
+      "priority": 4,
+      "labels": [
+        "docs",
+        "security"
+      ]
+    },
+    {
+      "key": "g02",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 2: Enqueue explicit window split publish entry",
+      "priority": 3,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g03",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 3: Stable worker parser collect entry snapshot split publish",
+      "priority": 1,
+      "labels": [
+        "docs",
+        "ops"
+      ]
+    },
+    {
+      "key": "g04",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 4: Field scan flat counter archive partial collect",
+      "priority": 0,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g05",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 5: Schema token stream ordered observe stream",
+      "priority": 0,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g06",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 6: Snapshot verify remote strict default",
+      "priority": 1,
+      "labels": [
+        "frontend",
+        "ops",
+        "tests"
+      ]
+    },
+    {
+      "key": "g07",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 7: Window router persist explicit split limit window window",
+      "priority": 3,
+      "labels": [
+        "docs",
+        "perf"
+      ]
+    },
+    {
+      "key": "g08",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 8: Parser worker rotate filter resolve",
+      "priority": 0,
+      "labels": [
+        "docs",
+        "ops"
+      ]
+    },
+    {
+      "key": "g09",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 9: Counter ordered nested collect persist dense visible nested",
+      "priority": 0,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g10",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 10: Atomic entry strict verify ordered hidden limit",
+      "priority": 4,
+      "labels": [
+        "docs",
+        "frontend"
+      ]
+    },
+    {
+      "key": "g11",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 11: Parser shared field module",
+      "priority": 2,
+      "labels": [
+        "storage"
+      ]
+    },
+    {
+      "key": "g12",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 12: Explicit hidden entry explicit",
+      "priority": 3,
+      "labels": [
+        "ops",
+        "perf",
+        "storage"
+      ]
+    },
+    {
+      "key": "g13",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 13: Explicit local rotate dense dense stream",
+      "priority": 1,
+      "labels": [
+        "backend",
+        "perf"
+      ]
+    },
+    {
+      "key": "g14",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 14: Visible index listener retry remote",
+      "priority": 1,
+      "labels": [
+        "backend",
+        "security",
+        "tests"
+      ]
+    },
+    {
+      "key": "g15",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 15: Handler replay counter visible batch publish atomic snapshot",
+      "priority": 2,
+      "labels": [
+        "frontend"
+      ]
+    },
+    {
+      "key": "g16",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 16: Snapshot local summary response merge pending dense local",
+      "priority": 3,
+      "labels": [
+        "docs",
+        "storage",
+        "tests"
+      ]
+    },
+    {
+      "key": "g17",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 17: Listener parser summary local partial stable",
+      "priority": 1,
+      "labels": [
+        "security"
+      ]
+    },
+    {
+      "key": "g18",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 18: Record verify render publish",
+      "priority": 3,
+      "labels": [
+        "docs",
+        "perf"
+      ]
+    },
+    {
+      "key": "g19",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 19: Pending retry flat nested flat enqueue",
+      "priority": 3,
+      "labels": [
+        "perf",
+        "storage"
+      ]
+    },
+    {
+      "key": "g20",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 20: Visible default visible visible token publish",
+      "priority": 3,
+      "labels": [
+        "security"
+      ]
+    },
+    {
+      "key": "g21",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 21: Field merge cache scan scan schema bounded observe",
+      "priority": 2,
+      "labels": [
+        "frontend",
+        "security",
+        "storage"
+      ]
+    },
+    {
+      "key": "g22",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Group 22: Response module archive schema strict snapshot",
+      "priority": 4,
+      "labels": [
+        "ops",
+        "security",
+        "tests"
+      ]
+    },
+    {
+      "key": "g01-t001",
+      "parent": "g01",
+      "type": "task",
+      "title": "Task 1: Report compact snapshot dense scan module module",
+      "priority": 0,
+      "labels": [
+        "docs",
+        "perf",
+        "security"
+      ]
+    },
+    {
+      "key": "g02-t002",
+      "parent": "g02",
+      "type": "task",
+      "title": "Task 2: Limit counter router verify limit index sparse verify",
+      "priority": 0,
+      "labels": [
+        "ops",
+        "tests"
+      ]
+    },
+    {
+      "key": "g03-t003",
+      "parent": "g03",
+      "type": "task",
+      "title": "Task 3: Batch shared terminal default",
+      "priority": 3,
+      "labels": [
+        "docs",
+        "ops",
+        "storage"
+      ]
+    },
+    {
+      "key": "g04-t004",
+      "parent": "g04",
+      "type": "task",
+      "title": "Task 4: Sparse explicit ordered snapshot response remote stream worker",
+      "priority": 1,
+      "labels": [
+        "docs",
+        "ops",
+        "tests"
+      ]
+    },
+    {
+      "key": "g05-t005",
+      "parent": "g05",
+      "type": "task",
+      "title": "Task 5: Stable module module limit merge archive module window",
+      "priority": 0,
+      "labels": [
+        "frontend",
+        "perf",
+        "security"
+      ]
+    },
+    {
+      "key": "g06-t006",
+      "parent": "g06",
+      "type": "task",
+      "title": "Task 6: Bounded local schema verify",
+      "priority": 1,
+      "labels": [
+        "frontend",
+        "storage"
+      ]
+    },
+    {
+      "key": "g07-t007",
+      "parent": "g07",
+      "type": "bug",
+      "title": "Task 7: Rotate queue window window strict stream sparse",
+      "priority": 3,
+      "labels": [
+        "security"
+      ]
+    },
+    {
+      "key": "g08-t008",
+      "parent": "g08",
+      "type": "task",
+      "title": "Task 8: Handler local merge retry response",
+      "priority": 2,
+      "labels": [
+        "frontend",
+        "ops",
+        "tests"
+      ]
+    },
+    {
+      "key": "g09-t009",
+      "parent": "g09",
+      "type": "chore",
+      "title": "Task 9: Buffer counter ordered validate response sparse",
+      "priority": 3,
+      "labels": [
+        "security"
+      ]
+    },
+    {
+      "key": "g10-t010",
+      "parent": "g10",
+      "type": "chore",
+      "title": "Task 10: Replay measure field snapshot index",
+      "priority": 0,
+      "labels": [
+        "backend",
+        "ops"
+      ]
+    },
+    {
+      "key": "g11-t011",
+      "parent": "g11",
+      "type": "bug",
+      "title": "Task 11: Window module measure scan terminal limit",
+      "priority": 0,
+      "labels": [
+        "storage"
+      ]
+    },
+    {
+      "key": "g12-t012",
+      "parent": "g12",
+      "type": "task",
+      "title": "Task 12: Resolve resolve ordered strict index",
+      "priority": 1,
+      "labels": [
+        "frontend"
+      ]
+    },
+    {
+      "key": "g13-t013",
+      "parent": "g13",
+      "type": "task",
+      "title": "Task 13: Window router ordered field",
+      "priority": 0,
+      "labels": [
+        "ops",
+        "perf",
+        "security"
+      ]
+    },
+    {
+      "key": "g14-t014",
+      "parent": "g14",
+      "type": "task",
+      "title": "Task 14: Strict module limit module stable explicit explicit rotate",
+      "priority": 1,
+      "labels": [
+        "security"
+      ]
+    },
+    {
+      "key": "g15-t015",
+      "parent": "g15",
+      "type": "bug",
+      "title": "Task 15: Publish schema entry enqueue render window request",
+      "priority": 3,
+      "labels": [
+        "storage"
+      ]
+    },
+    {
+      "key": "g16-t016",
+      "parent": "g16",
+      "type": "task",
+      "title": "Task 16: Merge batch handler router",
+      "priority": 2,
+      "labels": [
+        "backend",
+        "perf",
+        "security"
+      ]
+    },
+    {
+      "key": "g17-t017",
+      "parent": "g17",
+      "type": "chore",
+      "title": "Task 17: Dense local sparse batch record record",
+      "priority": 4,
+      "labels": [
+        "docs"
+      ]
+    },
+    {
+      "key": "g18-t018",
+      "parent": "g18",
+      "type": "chore",
+      "title": "Task 18: Checksum batch merge strict",
+      "priority": 1,
+      "labels": [
+        "perf"
+      ]
+    },
+    {
+      "key": "g19-t019",
+      "parent": "g19",
+      "type": "chore",
+      "title": "Task 19: Visible split pending pending",
+      "priority": 1,
+      "labels": [
+        "backend",
+        "docs",
+        "storage"
+      ]
+    },
+    {
+      "key": "g20-t020",
+      "parent": "g20",
+      "type": "chore",
+      "title": "Task 20: Default window compact flat terminal",
+      "priority": 1,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g21-t021",
+      "parent": "g21",
+      "type": "chore",
+      "title": "Task 21: Limit terminal migrate checksum nested dense measure",
+      "priority": 4,
+      "labels": [
+        "frontend",
+        "perf",
+        "security"
+      ]
+    },
+    {
+      "key": "g22-t022",
+      "parent": "g22",
+      "type": "task",
+      "title": "Task 22: Payload record explicit module rotate dense",
+      "priority": 0,
+      "labels": [
+        "frontend",
+        "perf"
+      ]
+    },
+    {
+      "key": "g01-t023",
+      "parent": "g01",
+      "type": "task",
+      "title": "Task 23: Queue buffer publish remote archive",
+      "priority": 3,
+      "labels": [
+        "backend",
+        "frontend",
+        "security"
+      ]
+    },
+    {
+      "key": "g02-t024",
+      "parent": "g02",
+      "type": "task",
+      "title": "Task 24: Local merge window payload atomic snapshot collect",
+      "priority": 1,
+      "labels": [
+        "docs",
+        "security"
+      ]
+    },
+    {
+      "key": "g03-t025",
+      "parent": "g03",
+      "type": "chore",
+      "title": "Task 25: Hidden ordered snapshot field stream payload schema bounded",
+      "priority": 3,
+      "labels": [
+        "docs"
+      ]
+    },
+    {
+      "key": "g04-t026",
+      "parent": "g04",
+      "type": "task",
+      "title": "Task 26: Window limit publish ordered summary resolve rotate",
+      "priority": 2,
+      "labels": [
+        "backend",
+        "frontend",
+        "tests"
+      ]
+    },
+    {
+      "key": "g05-t027",
+      "parent": "g05",
+      "type": "bug",
+      "title": "Task 27: Measure compact parser scan retry flat module",
+      "priority": 3,
+      "labels": [
+        "docs",
+        "frontend",
+        "tests"
+      ]
+    },
+    {
+      "key": "g06-t028",
+      "parent": "g06",
+      "type": "task",
+      "title": "Task 28: Local request router pending counter schema stable",
+      "priority": 4,
+      "labels": [
+        "backend"
+      ]
+    },
+    {
+      "key": "g07-t029",
+      "parent": "g07",
+      "type": "chore",
+      "title": "Task 29: Enqueue visible token strict listener partial visible archive",
+      "priority": 3,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g08-t030",
+      "parent": "g08",
+      "type": "bug",
+      "title": "Task 30: Nested strict split stream default limit validate terminal",
+      "priority": 3,
+      "labels": [
+        "docs",
+        "ops",
+        "storage"
+      ]
+    },
+    {
+      "key": "g09-t031",
+      "parent": "g09",
+      "type": "chore",
+      "title": "Task 31: Cache flat observe pending split lease collect",
+      "priority": 1,
+      "labels": [
+        "storage",
+        "tests"
+      ]
+    },
+    {
+      "key": "g10-t032",
+      "parent": "g10",
+      "type": "task",
+      "title": "Task 32: Queue record limit strict merge limit report index",
+      "priority": 1,
+      "labels": [
+        "backend",
+        "perf"
+      ]
+    },
+    {
+      "key": "g11-t033",
+      "parent": "g11",
+      "type": "chore",
+      "title": "Task 33: Queue cache batch hidden explicit",
+      "priority": 2,
+      "labels": [
+        "security"
+      ]
+    },
+    {
+      "key": "g12-t034",
+      "parent": "g12",
+      "type": "task",
+      "title": "Task 34: Cache stream render worker batch collect",
+      "priority": 0,
+      "labels": [
+        "ops",
+        "security",
+        "storage"
+      ]
+    },
+    {
+      "key": "g13-t035",
+      "parent": "g13",
+      "type": "task",
+      "title": "Task 35: Local rotate retry local record handler",
+      "priority": 3,
+      "labels": [
+        "docs",
+        "ops",
+        "perf"
+      ]
+    },
+    {
+      "key": "g14-t036",
+      "parent": "g14",
+      "type": "bug",
+      "title": "Task 36: Measure field counter snapshot scan replay report",
+      "priority": 0,
+      "labels": [
+        "backend",
+        "perf",
+        "security"
+      ]
+    },
+    {
+      "key": "g15-t037",
+      "parent": "g15",
+      "type": "task",
+      "title": "Task 37: Visible publish bounded router ordered",
+      "priority": 1,
+      "labels": [
+        "frontend"
+      ]
+    },
+    {
+      "key": "g16-t038",
+      "parent": "g16",
+      "type": "bug",
+      "title": "Task 38: Render hidden token request",
+      "priority": 1,
+      "labels": [
+        "docs",
+        "frontend",
+        "storage"
+      ]
+    },
+    {
+      "key": "g17-t039",
+      "parent": "g17",
+      "type": "bug",
+      "title": "Task 39: Snapshot local validate remote partial snapshot validate publish",
+      "priority": 3,
+      "labels": [
+        "frontend",
+        "security",
+        "storage"
+      ]
+    },
+    {
+      "key": "g18-t040",
+      "parent": "g18",
+      "type": "chore",
+      "title": "Task 40: Dense lease snapshot token",
+      "priority": 3,
+      "labels": [
+        "backend",
+        "security",
+        "tests"
+      ]
+    },
+    {
+      "key": "g19-t041",
+      "parent": "g19",
+      "type": "task",
+      "title": "Task 41: Scan filter hidden window terminal resolve stable atomic",
+      "priority": 3,
+      "labels": [
+        "docs",
+        "frontend",
+        "tests"
+      ]
+    },
+    {
+      "key": "g20-t042",
+      "parent": "g20",
+      "type": "chore",
+      "title": "Task 42: Resolve record handler field",
+      "priority": 2,
+      "labels": [
+        "tests"
+      ]
+    },
+    {
+      "key": "g21-t043",
+      "parent": "g21",
+      "type": "task",
+      "title": "Task 43: Observe entry verify payload schema buffer",
+      "priority": 3,
+      "labels": [
+        "docs",
+        "frontend",
+        "tests"
+      ]
+    },
+    {
+      "key": "g22-t044",
+      "parent": "g22",
+      "type": "chore",
+      "title": "Task 44: Counter entry partial collect",
+      "priority": 3,
+      "labels": [
+        "frontend",
+        "ops"
+      ]
+    },
+    {
+      "key": "g01-t045",
+      "parent": "g01",
+      "type": "task",
+      "title": "Task 45: Persist stream record shared dense worker",
+      "priority": 0,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g02-t046",
+      "parent": "g02",
+      "type": "chore",
+      "title": "Task 46: Merge publish retry entry pending rotate measure",
+      "priority": 0,
+      "labels": [
+        "perf",
+        "tests"
+      ]
+    },
+    {
+      "key": "g03-t047",
+      "parent": "g03",
+      "type": "task",
+      "title": "Task 47: Handler render stable filter pending local atomic limit",
+      "priority": 2,
+      "labels": [
+        "storage"
+      ]
+    },
+    {
+      "key": "g04-t048",
+      "parent": "g04",
+      "type": "chore",
+      "title": "Task 48: Limit parser shared publish remote persist counter filter",
+      "priority": 1,
+      "labels": [
+        "backend",
+        "security",
+        "storage"
+      ]
+    },
+    {
+      "key": "g05-t049",
+      "parent": "g05",
+      "type": "chore",
+      "title": "Task 49: Stream record retry measure pending",
+      "priority": 2,
+      "labels": [
+        "backend",
+        "tests"
+      ]
+    },
+    {
+      "key": "g06-t050",
+      "parent": "g06",
+      "type": "task",
+      "title": "Task 50: Field schema resolve shared collect persist",
+      "priority": 4,
+      "labels": [
+        "backend",
+        "ops",
+        "tests"
+      ]
+    },
+    {
+      "key": "g07-t051",
+      "parent": "g07",
+      "type": "bug",
+      "title": "Task 51: Pending record observe rotate visible hidden",
+      "priority": 2,
+      "labels": [
+        "backend",
+        "ops",
+        "storage"
+      ]
+    },
+    {
+      "key": "g08-t052",
+      "parent": "g08",
+      "type": "task",
+      "title": "Task 52: Terminal lease validate ordered remote scan migrate handler",
+      "priority": 2,
+      "labels": [
+        "frontend"
+      ]
+    },
+    {
+      "key": "g09-t053",
+      "parent": "g09",
+      "type": "task",
+      "title": "Task 53: Remote collect window window parser flat",
+      "priority": 4,
+      "labels": [
+        "ops",
+        "storage"
+      ]
+    },
+    {
+      "key": "g10-t054",
+      "parent": "g10",
+      "type": "chore",
+      "title": "Task 54: Router limit filter buffer compact",
+      "priority": 3,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g11-t055",
+      "parent": "g11",
+      "type": "task",
+      "title": "Task 55: Visible entry cache retry sparse window dense handler",
+      "priority": 1,
+      "labels": [
+        "ops",
+        "tests"
+      ]
+    },
+    {
+      "key": "g12-t056",
+      "parent": "g12",
+      "type": "task",
+      "title": "Task 56: Ordered limit batch stable",
+      "priority": 0,
+      "labels": [
+        "docs",
+        "security"
+      ]
+    },
+    {
+      "key": "g13-t057",
+      "parent": "g13",
+      "type": "chore",
+      "title": "Task 57: Cache index limit migrate atomic snapshot sparse visible",
+      "priority": 3,
+      "labels": [
+        "perf"
+      ]
+    },
+    {
+      "key": "g14-t058",
+      "parent": "g14",
+      "type": "chore",
+      "title": "Task 58: Publish queue buffer batch buffer",
+      "priority": 1,
+      "labels": [
+        "tests"
+      ]
+    },
+    {
+      "key": "g15-t059",
+      "parent": "g15",
+      "type": "task",
+      "title": "Task 59: Hidden partial record default",
+      "priority": 2,
+      "labels": [
+        "backend",
+        "frontend",
+        "perf"
+      ]
+    },
+    {
+      "key": "g16-t060",
+      "parent": "g16",
+      "type": "task",
+      "title": "Task 60: Summary verify index retry stream dense hidden ordered",
+      "priority": 0,
+      "labels": [
+        "ops"
+      ]
+    },
+    {
+      "key": "g17-t061",
+      "parent": "g17",
+      "type": "task",
+      "title": "Task 61: Lease nested terminal retry record visible",
+      "priority": 2,
+      "labels": [
+        "perf"
+      ]
+    },
+    {
+      "key": "g18-t062",
+      "parent": "g18",
+      "type": "task",
+      "title": "Task 62: Measure local queue listener",
+      "priority": 4,
+      "labels": [
+        "backend",
+        "frontend",
+        "storage"
+      ]
+    },
+    {
+      "key": "g19-t063",
+      "parent": "g19",
+      "type": "task",
+      "title": "Task 63: Module schema split worker partial observe rotate",
+      "priority": 4,
+      "labels": [
+        "docs",
+        "storage",
+        "tests"
+      ]
+    },
+    {
+      "key": "g20-t064",
+      "parent": "g20",
+      "type": "bug",
+      "title": "Task 64: Parser pending validate field",
+      "priority": 3,
+      "labels": [
+        "perf",
+        "security",
+        "storage"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "g19",
+      "to": "g02",
+      "type": "blocks"
+    },
+    {
+      "from": "g03",
+      "to": "g02",
+      "type": "blocks"
+    },
+    {
+      "from": "g20",
+      "to": "g15",
+      "type": "blocks"
+    },
+    {
+      "from": "g11",
+      "to": "g06",
+      "type": "blocks"
+    },
+    {
+      "from": "g07",
+      "to": "g02",
+      "type": "blocks"
+    },
+    {
+      "from": "g13",
+      "to": "g08",
+      "type": "blocks"
+    },
+    {
+      "from": "g05",
+      "to": "g03",
+      "type": "blocks"
+    },
+    {
+      "from": "g09",
+      "to": "g06",
+      "type": "blocks"
+    },
+    {
+      "from": "g02",
+      "to": "g01",
+      "type": "blocks"
+    },
+    {
+      "from": "g03",
+      "to": "g01",
+      "type": "blocks"
+    },
+    {
+      "from": "g20",
+      "to": "g01",
+      "type": "blocks"
+    },
+    {
+      "from": "g10",
+      "to": "g04",
+      "type": "blocks"
+    },
+    {
+      "from": "g13",
+      "to": "g09",
+      "type": "blocks"
+    },
+    {
+      "from": "g19",
+      "to": "g13",
+      "type": "blocks"
+    },
+    {
+      "from": "g21",
+      "to": "g15",
+      "type": "blocks"
+    },
+    {
+      "from": "g12",
+      "to": "g01",
+      "type": "blocks"
+    },
+    {
+      "from": "g06",
+      "to": "g03",
+      "type": "blocks"
+    },
+    {
+      "from": "g08",
+      "to": "g03",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g01-t023",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g19-t041",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t054",
+      "to": "g11-t033",
+      "type": "blocks"
+    },
+    {
+      "from": "g15-t059",
+      "to": "g19-t019",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t028",
+      "to": "g01-t023",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t061",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t030",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t016",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t036",
+      "to": "g22-t022",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t045",
+      "to": "g22-t044",
+      "type": "blocks"
+    },
+    {
+      "from": "g21-t021",
+      "to": "g08-t008",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t039",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t053",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t051",
+      "to": "g01-t045",
+      "type": "blocks"
+    },
+    {
+      "from": "g15-t015",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t005",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t025",
+      "to": "g12-t012",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t008",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t013",
+      "to": "g12-t012",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t060",
+      "to": "g21-t043",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t056",
+      "to": "g17-t039",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t044",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g20-t042",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t006",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t028",
+      "to": "g08-t008",
+      "type": "blocks"
+    },
+    {
+      "from": "g02-t046",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g15-t037",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t054",
+      "to": "g10-t032",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t018",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t003",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t056",
+      "to": "g08-t052",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t014",
+      "to": "g10-t010",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t052",
+      "to": "g18-t040",
+      "type": "blocks"
+    },
+    {
+      "from": "g20-t042",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t055",
+      "to": "g05-t049",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t060",
+      "to": "g05-t049",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g03-t025",
+      "type": "blocks"
+    },
+    {
+      "from": "g21-t043",
+      "to": "g17-t017",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t022",
+      "to": "g20-t020",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t009",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t047",
+      "to": "g15-t015",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t017",
+      "to": "g15-t015",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t055",
+      "to": "g09-t009",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t032",
+      "to": "g22-t022",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t052",
+      "to": "g21-t021",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t050",
+      "to": "g19-t019",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t014",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t005",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t010",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g17-t017",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t011",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g15-t059",
+      "to": "g10-t010",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t038",
+      "to": "g19-t019",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t044",
+      "to": "g15-t037",
+      "type": "blocks"
+    },
+    {
+      "from": "g20-t042",
+      "to": "g19-t041",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t034",
+      "to": "g04-t026",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t058",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t033",
+      "to": "g04-t026",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t047",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t018",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t012",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t036",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t011",
+      "to": "g09-t009",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t048",
+      "to": "g15-t015",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t019",
+      "to": "g08-t008",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t009",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t053",
+      "to": "g07-t051",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t027",
+      "to": "g21-t021",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t034",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t051",
+      "to": "g03-t047",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t008",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t029",
+      "to": "g10-t010",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t005",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g15-t059",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t022",
+      "to": "g10-t010",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t030",
+      "to": "g20-t020",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t036",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t054",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g17-t039",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t044",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t041",
+      "to": "g10-t010",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t062",
+      "to": "g17-t039",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t019",
+      "to": "g11-t011",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t062",
+      "to": "g17-t017",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t035",
+      "to": "g01-t023",
+      "type": "blocks"
+    },
+    {
+      "from": "g21-t043",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t045",
+      "to": "g13-t035",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t010",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t027",
+      "to": "g09-t009",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t033",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t038",
+      "to": "g04-t026",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t045",
+      "to": "g07-t029",
+      "type": "blocks"
+    },
+    {
+      "from": "g02-t024",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t022",
+      "to": "g18-t018",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t055",
+      "to": "g15-t015",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t027",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t003",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t031",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g15-t059",
+      "to": "g14-t058",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t004",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t050",
+      "to": "g16-t016",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t039",
+      "to": "g11-t011",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t006",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g02-t046",
+      "to": "g20-t042",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t047",
+      "to": "g20-t042",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t062",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t036",
+      "to": "g11-t011",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t036",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t040",
+      "to": "g02-t024",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t041",
+      "to": "g11-t011",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t047",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t035",
+      "to": "g08-t030",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t017",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t047",
+      "to": "g21-t043",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t031",
+      "to": "g21-t021",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t033",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g21-t043",
+      "to": "g11-t011",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t006",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t004",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t053",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t008",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t055",
+      "to": "g07-t029",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t006",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t039",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t049",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t014",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t062",
+      "to": "g19-t041",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t038",
+      "to": "g02-t024",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t012",
+      "to": "g09-t009",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t014",
+      "to": "g09-t009",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t030",
+      "to": "g05-t027",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t031",
+      "to": "g19-t019",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t036",
+      "to": "g20-t020",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t044",
+      "to": "g07-t029",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t051",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g02-t024",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t018",
+      "to": "g17-t017",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g18-t040",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t028",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g21-t021",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t006",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t012",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t011",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g20-t042",
+      "to": "g18-t018",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t013",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t061",
+      "to": "g13-t057",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t055",
+      "to": "g17-t017",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t051",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t027",
+      "to": "g17-t017",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t048",
+      "to": "g03-t047",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t045",
+      "to": "g22-t022",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t054",
+      "to": "g02-t046",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t027",
+      "to": "g08-t008",
+      "type": "blocks"
+    },
+    {
+      "from": "g21-t043",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g15-t059",
+      "to": "g04-t048",
+      "type": "blocks"
+    },
+    {
+      "from": "g20-t020",
+      "to": "g08-t008",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t056",
+      "to": "g20-t020",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t017",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g15-t015",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t061",
+      "to": "g12-t012",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t014",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t018",
+      "to": "g16-t016",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t009",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t062",
+      "to": "g12-t056",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t053",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t039",
+      "to": "g14-t036",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t047",
+      "to": "g04-t026",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t045",
+      "to": "g21-t021",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t056",
+      "to": "g05-t049",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t028",
+      "to": "g19-t019",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t052",
+      "to": "g02-t046",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t056",
+      "to": "g06-t050",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t005",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t023",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t034",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t029",
+      "to": "g18-t018",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t038",
+      "to": "g11-t033",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t009",
+      "to": "g08-t008",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t038",
+      "to": "g11-t011",
+      "type": "blocks"
+    },
+    {
+      "from": "g15-t059",
+      "to": "g03-t025",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t010",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g02-t024",
+      "to": "g10-t010",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t057",
+      "to": "g17-t039",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t036",
+      "to": "g16-t016",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t044",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t029",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t058",
+      "to": "g22-t022",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t050",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t026",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t041",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t009",
+      "to": "g02-t002",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t031",
+      "to": "g16-t016",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t022",
+      "to": "g11-t011",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t052",
+      "to": "g10-t010",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t038",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g20-t042",
+      "to": "g17-t017",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t060",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t049",
+      "to": "g17-t017",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t011",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g05-t027",
+      "to": "g10-t010",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t063",
+      "to": "g07-t051",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t054",
+      "to": "g15-t037",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t031",
+      "to": "g18-t018",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t047",
+      "to": "g02-t024",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t032",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t054",
+      "to": "g08-t052",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t044",
+      "to": "g18-t018",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t013",
+      "to": "g10-t010",
+      "type": "blocks"
+    },
+    {
+      "from": "g20-t064",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t034",
+      "to": "g09-t009",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t007",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t023",
+      "to": "g11-t011",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t050",
+      "to": "g07-t029",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t023",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t025",
+      "to": "g01-t023",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t057",
+      "to": "g11-t011",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t004",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t018",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g03-t025",
+      "to": "g20-t020",
+      "type": "blocks"
+    },
+    {
+      "from": "g18-t040",
+      "to": "g20-t020",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t010",
+      "to": "g08-t008",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t007",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t052",
+      "to": "g19-t019",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t048",
+      "to": "g17-t017",
+      "type": "blocks"
+    },
+    {
+      "from": "g09-t031",
+      "to": "g04-t026",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t029",
+      "to": "g05-t027",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t052",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g20-t064",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t034",
+      "to": "g01-t023",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t033",
+      "to": "g07-t029",
+      "type": "blocks"
+    },
+    {
+      "from": "g02-t024",
+      "to": "g13-t013",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t057",
+      "to": "g20-t042",
+      "type": "blocks"
+    },
+    {
+      "from": "g19-t041",
+      "to": "g15-t015",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t054",
+      "to": "g01-t045",
+      "type": "blocks"
+    },
+    {
+      "from": "g20-t064",
+      "to": "g03-t025",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t052",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t038",
+      "to": "g07-t007",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t060",
+      "to": "g16-t038",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t023",
+      "to": "g16-t016",
+      "type": "blocks"
+    },
+    {
+      "from": "g02-t002",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t028",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t061",
+      "to": "g03-t025",
+      "type": "blocks"
+    },
+    {
+      "from": "g02-t046",
+      "to": "g06-t028",
+      "type": "blocks"
+    },
+    {
+      "from": "g07-t029",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t035",
+      "to": "g03-t003",
+      "type": "blocks"
+    },
+    {
+      "from": "g02-t046",
+      "to": "g11-t033",
+      "type": "blocks"
+    },
+    {
+      "from": "g14-t014",
+      "to": "g13-t013",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t057",
+      "to": "g22-t022",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t054",
+      "to": "g05-t027",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t048",
+      "to": "g04-t026",
+      "type": "blocks"
+    },
+    {
+      "from": "g21-t043",
+      "to": "g13-t035",
+      "type": "blocks"
+    },
+    {
+      "from": "g10-t032",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g13-t035",
+      "to": "g05-t005",
+      "type": "blocks"
+    },
+    {
+      "from": "g17-t061",
+      "to": "g06-t006",
+      "type": "blocks"
+    },
+    {
+      "from": "g08-t008",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t016",
+      "to": "g14-t014",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t048",
+      "to": "g16-t038",
+      "type": "blocks"
+    },
+    {
+      "from": "g11-t055",
+      "to": "g01-t001",
+      "type": "blocks"
+    },
+    {
+      "from": "g12-t056",
+      "to": "g10-t054",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t050",
+      "to": "g04-t004",
+      "type": "blocks"
+    },
+    {
+      "from": "g06-t050",
+      "to": "g05-t027",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t022",
+      "to": "g19-t019",
+      "type": "blocks"
+    },
+    {
+      "from": "g04-t048",
+      "to": "g18-t018",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t045",
+      "to": "g08-t030",
+      "type": "blocks"
+    },
+    {
+      "from": "g16-t060",
+      "to": "g18-t040",
+      "type": "blocks"
+    },
+    {
+      "from": "g22-t044",
+      "to": "g11-t033",
+      "type": "blocks"
+    },
+    {
+      "from": "g01-t023",
+      "to": "g19-t019",
+      "type": "blocks"
+    }
+  ]
+}

@@ -1,0 +1,78 @@
+{
+  "schema": "skein-import/v1",
+  "importId": "fixture-custom",
+  "project": "import-fixture-custom",
+  "items": [
+    {
+      "key": "p",
+      "id": "cfx-1",
+      "type": "epic",
+      "title": "Root 1: Stream bounded module schema response publish",
+      "priority": 4,
+      "labels": [
+        "docs"
+      ]
+    },
+    {
+      "key": "p-a",
+      "parent": "p",
+      "type": "task",
+      "title": "Task 1: Request remote strict field",
+      "priority": 1,
+      "labels": [
+        "security"
+      ]
+    },
+    {
+      "key": "p-b",
+      "parent": "p",
+      "type": "task",
+      "title": "Task 2: Router archive record bounded",
+      "priority": 0,
+      "labels": [
+        "backend"
+      ]
+    },
+    {
+      "key": "p-c",
+      "parent": "p",
+      "type": "task",
+      "title": "Task 3: Entry retry strict batch router merge lease handler",
+      "priority": 4,
+      "labels": [
+        "backend",
+        "docs",
+        "storage"
+      ]
+    },
+    {
+      "key": "p1",
+      "id": "cfx-1.1",
+      "type": "feature",
+      "title": "Root 2: Field record summary nested local filter pending explicit",
+      "priority": 2,
+      "labels": [
+        "docs",
+        "security"
+      ]
+    },
+    {
+      "key": "p1-a",
+      "parent": "p1",
+      "type": "task",
+      "title": "Task 4: Resolve token split nested compact",
+      "priority": 3,
+      "labels": [
+        "backend",
+        "frontend"
+      ]
+    }
+  ],
+  "edges": [
+    {
+      "from": "p-c",
+      "to": "p-a",
+      "type": "blocks"
+    }
+  ]
+}
