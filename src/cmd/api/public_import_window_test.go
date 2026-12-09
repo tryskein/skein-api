@@ -177,7 +177,9 @@ type windowStand struct {
 	project uuid.UUID
 	parent  string
 	n       int
-	// probe is the connection of inWait, outside the pool of the server.
+	// probe is the connection of inWait, outside the pool of the server;
+	// it is closed with the test that opened it and opened again by the
+	// next one.
 	probe *pgx.Conn
 }
 
@@ -647,7 +649,7 @@ func (s *windowStand) dbNow() time.Time {
 // ran the lease read and replace the text it looks for.
 func (s *windowStand) inWait(what string, mark time.Time) {
 	s.t.Helper()
-	if s.probe == nil {
+	if s.probe == nil || s.probe.IsClosed() {
 		conn, err := pgx.ConnectConfig(context.Background(), s.pool.Config().ConnConfig.Copy())
 		if err != nil {
 			s.t.Fatalf("connecting the probe of the wait: %v", err)
