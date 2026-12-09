@@ -55,7 +55,9 @@ func TestSweepSteps_BacklogLeavesTheLaterSteps(t *testing.T) {
 	clock.mu.Lock()
 	asked := append([]time.Duration(nil), clock.asked...)
 	clock.mu.Unlock()
-	want := []time.Duration{budget / 3, budget / 3, budget / 3}
+	// A third for each of three steps; the second spends none of its
+	// share, so the third gets what is left of the pass.
+	want := []time.Duration{budget / 3, budget / 3, 2 * budget / 3}
 	if len(asked) != len(want) {
 		t.Fatalf("the shares %v, want %v", asked, want)
 	}
