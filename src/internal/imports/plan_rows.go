@@ -29,13 +29,9 @@ const (
 // an edge row per edge and a close_target row per close link a closed item
 // draws apart from the manifest's edges (all waiting).
 func writePlan(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, m *Manifest, warnings []Diagnostic) error {
-	stored := make([]ReportDiagnostic, 0, len(warnings))
-	for _, w := range warnings {
-		stored = append(stored, w.Report())
-	}
-	raw, err := json.Marshal(stored)
+	raw, err := encodeWarnings(warnings)
 	if err != nil {
-		return fmt.Errorf("encoding the warnings of the import: %w", err)
+		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE imports SET root_parent_id = $2, warnings = $3 WHERE id = $1`,
 		recordID, nonEmpty(m.RootParentID), raw); err != nil {
@@ -97,6 +93,35 @@ SELECT $1, o, p, fk, fi, tk, ti, t, g
 			recordID, origins, positions, fromKeys, fromIDs, toKeys, toIDs, types, gs); err != nil {
 			return fmt.Errorf("recording the edges of the import: %w", err)
 		}
+	}
+	return nil
+}
+
+// encodeWarnings is the stored form of the warnings of the check that
+// accepted a pass.
+func encodeWarnings(warnings []Diagnostic) ([]byte, error) {
+	stored := make([]ReportDiagnostic, 0, len(warnings))
+	for _, w := range warnings {
+		stored = append(stored, w.Report())
+	}
+	raw, err := json.Marshal(stored)
+	if err != nil {
+		return nil, fmt.Errorf("encoding the warnings of the import: %w", err)
+	}
+	return raw, nil
+}
+
+// writePassWarnings records, inside the transaction that reopens the
+// record for its next pass, the warnings of the check that accepted that
+// pass: its snapshot reports them, and the snapshots of the passes before
+// it keep their own.
+func writePassWarnings(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, warnings []Diagnostic) error {
+	raw, err := encodeWarnings(warnings)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE imports SET warnings = $2 WHERE id = $1`, recordID, raw); err != nil {
+		return fmt.Errorf("recording the warnings of the pass: %w", err)
 	}
 	return nil
 }

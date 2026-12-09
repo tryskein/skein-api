@@ -846,6 +846,49 @@ func TestPerNode_CounterSkipsTakenNumbers(t *testing.T) {
 	}
 }
 
+// TestPerNode_ContinuationWarnings — a continuation is checked with the
+// dupCheck of the record, and its warnings are the warnings of its pass: an
+// externalRef match that appeared between the passes is in the snapshot of
+// the continuation, and the snapshot of the first pass keeps its own
+// (FR-013, SC-018).
+func TestPerNode_ContinuationWarnings(t *testing.T) {
+	e := newPNEnv(t)
+	data := tree("pn131", e.p, "", []string{it("a", ""), it("b", `"parent":"a","externalRef":"ref-pn131"`)}, nil)
+	call := func() Outcome {
+		c := e.byBytes(data)
+		c.Options = CallOptions{Atomic: AtomicPerNode, DupCheck: DupCheckWarn, Kind: "agent_directed"}
+		return e.answer(c)
+	}
+	// refs are the externalRef warnings of s (the check without its
+	// semantic layer also warns dup_check_degraded on every pass).
+	refs := func(s Snapshot) []SnapshotDiagnostic {
+		var out []SnapshotDiagnostic
+		for _, w := range s.Warnings {
+			if w.Code == WarningExternalRefDuplicate {
+				out = append(out, w)
+			}
+		}
+		return out
+	}
+	failUnits(t, "a")
+	first := call()
+	unitWritesSeam = nil
+	if s := e.snap(first.SnapshotID); s.State != ResultPartial || len(refs(s)) != 0 {
+		t.Fatalf("the first pass: %s, warnings %+v; want partial with no externalRef match", s.State, s.Warnings)
+	}
+	match := testsupport.SeedIssue(t, e.pool, e.p, e.alice, e.pPrefix+"-131m", "the same externalRef", "open", 2)
+	e.exec(`UPDATE issues SET external_ref = 'ref-pn131' WHERE id = $1`, match)
+
+	s := e.snap(call().SnapshotID)
+	wantState(t, "the continuation", s, ResultSucceeded)
+	if r := refs(s); len(r) != 1 || r[0].Path != "items[1].externalRef" {
+		t.Errorf("the warnings of the continuation %+v, want one %s at items[1].externalRef", s.Warnings, WarningExternalRefDuplicate)
+	}
+	if again := e.snap(first.SnapshotID); len(refs(again)) != 0 {
+		t.Errorf("the snapshot of the first pass changed: warnings %+v", again.Warnings)
+	}
+}
+
 // TestPerNode_DeletedBlockingEdgeBlocksNothing — a blocking edge an
 // earlier pass wrote and people deleted since is not counted as blocking in
 // the snapshot of a later pass: blocked follows the live graph as the pass

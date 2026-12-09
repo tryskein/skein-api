@@ -1018,8 +1018,10 @@ func (e *Intake) continueFile(ctx, window context.Context, adm Admission, call C
 	if precheckSeam != nil {
 		precheckSeam(window)
 	}
+	// The check runs with the dupCheck of the record: its warnings are the
+	// warnings of this pass (FR-013).
 	pre, f := e.Checker.Check(window, m, CheckOptions{UserID: call.UserID, ProjectID: rec.Project,
-		PerNode: true, Progress: pg})
+		PerNode: true, Progress: pg, DupCheck: rec.Options.DupCheck == DupCheckWarn})
 	if f != nil {
 		if f.Code == errcode.ImportPrecheckTimeout.String() {
 			return Outcome{}, false, fmt.Errorf("%w: %w", ErrPrecheckTimeout, f)
@@ -1092,6 +1094,9 @@ RETURNING pass_no`, rec.ID, token, rec.Sha256[:], rec.PassNo).Scan(&out.PassNo)
 		}
 		if continuedSeam != nil {
 			continuedSeam(rec.ID, out.PassNo)
+		}
+		if err := writePassWarnings(ctx, tx, rec.ID, pre.Warnings); err != nil {
+			return err
 		}
 		// A lease the executor of the last pass left behind goes first.
 		if _, err := tx.Exec(ctx, `DELETE FROM import_leases WHERE import_record_id = $1`, rec.ID); err != nil {
