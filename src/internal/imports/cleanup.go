@@ -303,13 +303,16 @@ INSERT INTO import_object_sweep (object_key) SELECT upload_key FROM up ON CONFLI
 // ended (succeeded or failed): the uploaded object and the pinned copy. The
 // winning attempt row goes in the same transaction: an upload without one
 // has had its bytes queued, and a repeat by it reads no bytes (INV-32). A
-// partial record keeps its bytes for the continuation.
+// partial record keeps its bytes for the continuation until the retry
+// window R of the upload ends; then they go the same way, and only a new
+// upload of the same bytes continues the record.
 func (c *Cleaner) dropUsedBytes(ctx context.Context) (int, error) {
 	n := 0
 	err := pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 SELECT u.id FROM import_uploads u JOIN imports i ON i.id = u.import_record_id
- WHERE u.kind = $1 AND u.state = 'used' AND i.state IN ('succeeded', 'failed')
+ WHERE u.kind = $1 AND u.state = 'used'
+   AND (i.state IN ('succeeded', 'failed') OR (i.state = 'partial' AND u.retry_until <= now()))
    AND EXISTS (SELECT 1 FROM import_pin_attempts a WHERE a.upload_id = u.id AND a.state = 'won')
  ORDER BY i.finished_at LIMIT $2
    FOR UPDATE OF u SKIP LOCKED`, UploadKindProject, cleanupBatch)
@@ -347,7 +350,9 @@ ON CONFLICT DO NOTHING`, ids); err != nil {
 // are queued: a pinned or used upload past its retry window R, an expired
 // one R after its permission (the window of INV-32 in which it answers
 // upload_missing). The settled attempts of an upload keep it until their
-// quiet term ends. The pinned copy of path (a) is the confirmed attachment
+// quiet term ends. An upload used by a partial record stays with the
+// record, its bytes gone after R: a call by it answers the stored outcome
+// of the record. The pinned copy of path (a) is the confirmed attachment
 // of the issue and is never queued.
 func (c *Cleaner) dropUploads(ctx context.Context) (int, error) {
 	n := 0
@@ -357,7 +362,7 @@ SELECT u.id FROM import_uploads u
  WHERE ((u.state IN ('pinned', 'used') AND u.retry_until <= now())
      OR (u.state = 'expired' AND u.created_at <= now() - make_interval(secs => $1)))
    AND NOT EXISTS (SELECT 1 FROM import_pin_attempts a WHERE a.upload_id = u.id AND a.state <> 'won')
-   AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.id = u.import_record_id AND i.state = 'running')
+   AND NOT EXISTS (SELECT 1 FROM imports i WHERE i.id = u.import_record_id AND i.state IN ('running', 'partial'))
  ORDER BY u.created_at LIMIT $2
    FOR UPDATE OF u SKIP LOCKED`, RetryWindow.Seconds(), cleanupBatch)
 		if err != nil {
