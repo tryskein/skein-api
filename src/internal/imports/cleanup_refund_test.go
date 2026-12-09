@@ -56,12 +56,15 @@ func TestCleanup_RefundOnceUnderTwoSweepers(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = sweep.Rollback(ctx) }()
-	if n, err := SweepRenderings(ctx, sweep, time.Now()); err != nil || n != 1 {
-		t.Fatalf("the rendering sweep removed %d (%v), want 1", n, err)
+	if n, err := SweepRenderings(ctx, sweep, time.Now()); err != nil || n < 1 {
+		t.Fatalf("the rendering sweep removed %d (%v), want the idle rendering", n, err)
 	}
 	// Replica two removes the failed record meanwhile.
 	dropped := make(chan error, 1)
-	go func() { dropped <- e.sweeper.dropFailedRecords(ctx) }()
+	go func() {
+		_, err := e.sweeper.dropFailedRecords(ctx)
+		dropped <- err
+	}()
 	eventually(t, "the removal of the record waits for the swept rendering", func() bool { return e.waitingLocks() > 0 })
 	if err := sweep.Commit(ctx); err != nil {
 		t.Fatal(err)

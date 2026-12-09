@@ -36,8 +36,13 @@ const (
 	// ReconcileInterval is how often the sweeper walks the imports/ prefix
 	// of the storage.
 	ReconcileInterval = time.Hour
-	// cleanupBatch bounds the rows one step of a pass takes.
+	// cleanupBatch bounds the rows one batch of a step takes.
 	cleanupBatch = 100
+	// cleanupPassBudget bounds one pass: a step whose batch came back full
+	// takes the next batch at once until it is drained or the budget is
+	// spent, so a backlog is worked off within the pass, not one batch per
+	// interval.
+	cleanupPassBudget = 45 * time.Second
 )
 
 // ObjectRemover is what the sweeper needs from the storage.
@@ -102,34 +107,55 @@ func (c *Cleaner) remove(ctx context.Context, key string) error {
 // A failed step is logged and does not stop the next one; the error of the
 // pass joins them.
 func (c *Cleaner) Pass(ctx context.Context) error {
+	cur := &sweepCursor{}
+	once := func(f func(context.Context) error) func(context.Context) (int, error) {
+		return func(ctx context.Context) (int, error) { return 0, f(ctx) }
+	}
 	steps := []struct {
 		name    string
-		run     func(context.Context) error
+		run     func(context.Context) (int, error)
 		objects bool
 	}{
-		{"pin attempts", c.settleAttempts, false},
-		{"pin attempt objects", c.sweepAttemptObjects, true},
+		{"pin attempts", once(c.settleAttempts), false},
+		{"pin attempt objects", func(ctx context.Context) (int, error) { return c.sweepAttemptObjects(ctx, cur) }, true},
 		{"waiting uploads", c.expireUploads, false},
 		{"path (b) bytes", c.dropUsedBytes, false},
 		{"upload rows", c.dropUploads, false},
 		{"failed records", c.dropFailedRecords, false},
-		{"terms", c.terms, false},
-		{"object queue", c.drainQueue, true},
+		{"terms", once(c.terms), false},
+		{"object queue", func(ctx context.Context) (int, error) { return c.drainQueue(ctx, cur) }, true},
 	}
+	deadline := time.Now().Add(cleanupPassBudget)
 	var errs []error
 	for _, st := range steps {
 		if st.objects && c.Objects == nil {
 			continue
 		}
-		if err := st.run(ctx); err != nil {
+		for {
+			n, err := st.run(ctx)
 			if ctx.Err() != nil {
 				return ctx.Err()
 			}
-			slog.ErrorContext(ctx, "import sweep step failed", "step", st.name, "error", err.Error())
-			errs = append(errs, fmt.Errorf("%s: %w", st.name, err))
+			if err != nil {
+				slog.ErrorContext(ctx, "import sweep step failed", "step", st.name, "error", err.Error())
+				errs = append(errs, fmt.Errorf("%s: %w", st.name, err))
+			}
+			if n < cleanupBatch || !time.Now().Before(deadline) {
+				break
+			}
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// sweepCursor is where the steps of one pass that keep rows past a batch
+// went on from: the settled attempts by their transition, and the queued
+// keys whose removal failed in this pass, retried by the next one so they
+// do not hold the keys after them.
+type sweepCursor struct {
+	attemptAt time.Time
+	attemptID uuid.UUID
+	failed    []string
 }
 
 // settleAttempts moves the attempts that did not win: written → lost when
@@ -157,25 +183,31 @@ UPDATE import_pin_attempts SET state = 'abandoned', state_changed_at = now()
 // passed — a late write of the attempt within the term is removed too —
 // then removes the row after one more successful removal. A failed removal
 // keeps the row for the next pass.
-func (c *Cleaner) sweepAttemptObjects(ctx context.Context) error {
+func (c *Cleaner) sweepAttemptObjects(ctx context.Context, cur *sweepCursor) (int, error) {
 	type tomb struct {
 		id    uuid.UUID
 		key   string
+		at    time.Time
 		quiet bool
 	}
 	rows, err := c.Pool.Query(ctx, `
-SELECT id, object_key, state_changed_at <= now() - make_interval(secs => $1)
-  FROM import_pin_attempts WHERE state IN ('lost', 'abandoned')
- ORDER BY state_changed_at LIMIT $2`, SweepQuietTerm.Seconds(), cleanupBatch)
+SELECT id, object_key, state_changed_at, state_changed_at <= now() - make_interval(secs => $1)
+  FROM import_pin_attempts
+ WHERE state IN ('lost', 'abandoned') AND (state_changed_at, id) > ($3::timestamptz, $4::uuid)
+ ORDER BY state_changed_at, id LIMIT $2`, SweepQuietTerm.Seconds(), cleanupBatch, cur.attemptAt, cur.attemptID)
 	if err != nil {
-		return fmt.Errorf("reading the settled pin attempts: %w", err)
+		return 0, fmt.Errorf("reading the settled pin attempts: %w", err)
 	}
 	tombs, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (tomb, error) {
 		var t tomb
-		return t, row.Scan(&t.id, &t.key, &t.quiet)
+		return t, row.Scan(&t.id, &t.key, &t.at, &t.quiet)
 	})
 	if err != nil {
-		return fmt.Errorf("reading the settled pin attempts: %w", err)
+		return 0, fmt.Errorf("reading the settled pin attempts: %w", err)
+	}
+	if len(tombs) > 0 {
+		last := tombs[len(tombs)-1]
+		cur.attemptAt, cur.attemptID = last.at, last.id
 	}
 	var errs []error
 	for _, t := range tombs {
@@ -188,10 +220,10 @@ SELECT id, object_key, state_changed_at <= now() - make_interval(secs => $1)
 		}
 		if _, err := c.Pool.Exec(ctx, `DELETE FROM import_pin_attempts WHERE id = $1 AND state IN ('lost', 'abandoned')`,
 			t.id); err != nil {
-			return fmt.Errorf("removing the pin attempt: %w", err)
+			return 0, fmt.Errorf("removing the pin attempt: %w", err)
 		}
 	}
-	return errors.Join(errs...)
+	return len(tombs), errors.Join(errs...)
 }
 
 // expireUploads moves a waiting upload past its window — whose form has
@@ -200,8 +232,9 @@ SELECT id, object_key, state_changed_at <= now() - make_interval(secs => $1)
 // object is queued for removal. The pin's winning transaction locks the
 // upload and requires waiting, so the two end in one order: pinned with its
 // copy, or expired with nothing to confirm (INV-23).
-func (c *Cleaner) expireUploads(ctx context.Context) error {
-	return pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+func (c *Cleaner) expireUploads(ctx context.Context) (int, error) {
+	n := 0
+	err := pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 SELECT u.id, u.attachment_id FROM import_uploads u
  WHERE u.state = 'waiting' AND u.form_expires_at <= now()
@@ -224,6 +257,7 @@ SELECT u.id, u.attachment_id FROM import_uploads u
 		if err != nil {
 			return fmt.Errorf("selecting expired uploads: %w", err)
 		}
+		n = len(list)
 		for _, x := range list {
 			if x.attachment != nil {
 				if _, err := tx.Exec(ctx, `DELETE FROM attachments WHERE id = $1 AND status = 'pending'`, *x.attachment); err != nil {
@@ -238,6 +272,10 @@ INSERT INTO import_object_sweep (object_key) SELECT upload_key FROM up ON CONFLI
 		}
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // dropUsedBytes queues the bytes of a path (b) upload once its record has
@@ -245,8 +283,9 @@ INSERT INTO import_object_sweep (object_key) SELECT upload_key FROM up ON CONFLI
 // winning attempt row goes in the same transaction: an upload without one
 // has had its bytes queued, and a repeat by it reads no bytes (INV-32). A
 // partial record keeps its bytes for the continuation.
-func (c *Cleaner) dropUsedBytes(ctx context.Context) error {
-	return pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+func (c *Cleaner) dropUsedBytes(ctx context.Context) (int, error) {
+	n := 0
+	err := pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 SELECT u.id FROM import_uploads u JOIN imports i ON i.id = u.import_record_id
  WHERE u.kind = $1 AND u.state = 'used' AND i.state IN ('succeeded', 'failed')
@@ -260,6 +299,7 @@ SELECT u.id FROM import_uploads u JOIN imports i ON i.id = u.import_record_id
 		if err != nil {
 			return fmt.Errorf("selecting the bytes of ended imports: %w", err)
 		}
+		n = len(ids)
 		if len(ids) == 0 {
 			return nil
 		}
@@ -276,6 +316,10 @@ ON CONFLICT DO NOTHING`, ids); err != nil {
 		}
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // dropUploads removes the upload rows whose life is over, after their keys
@@ -284,8 +328,9 @@ ON CONFLICT DO NOTHING`, ids); err != nil {
 // upload_missing). The settled attempts of an upload keep it until their
 // quiet term ends. The pinned copy of path (a) is the confirmed attachment
 // of the issue and is never queued.
-func (c *Cleaner) dropUploads(ctx context.Context) error {
-	return pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+func (c *Cleaner) dropUploads(ctx context.Context) (int, error) {
+	n := 0
+	err := pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 SELECT u.id FROM import_uploads u
  WHERE ((u.state IN ('pinned', 'used') AND u.retry_until <= now())
@@ -301,6 +346,7 @@ SELECT u.id FROM import_uploads u
 		if err != nil {
 			return fmt.Errorf("selecting uploads past their window: %w", err)
 		}
+		n = len(ids)
 		if len(ids) == 0 {
 			return nil
 		}
@@ -312,6 +358,10 @@ SELECT u.id FROM import_uploads u
 		}
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // queueUploadKeys queues the object keys of the uploads the condition on
@@ -339,8 +389,9 @@ func qualified(cond string) string { return "u." + cond }
 // within the hour after. The space gets back what their snapshots and the
 // renderings of them were charged; their slots go with them. The uploads
 // that made them go too, their keys queued.
-func (c *Cleaner) dropFailedRecords(ctx context.Context) error {
-	return pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+func (c *Cleaner) dropFailedRecords(ctx context.Context) (int, error) {
+	n := 0
+	err := pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 SELECT i.id, i.project_id FROM imports i
  WHERE i.state = 'failed' AND i.finished_at <= now() - make_interval(secs => $1)
@@ -357,6 +408,7 @@ SELECT i.id, i.project_id FROM imports i
 		if err != nil {
 			return fmt.Errorf("selecting expired failed imports: %w", err)
 		}
+		n = len(list)
 		if len(list) == 0 {
 			return nil
 		}
@@ -411,6 +463,10 @@ RETURNING import_record_id, size_bytes`},
 		}
 		return nil
 	})
+	if err != nil {
+		return 0, err
+	}
+	return n, nil
 }
 
 // terms removes what lives by a term: attempts past their expiry (their
@@ -447,26 +503,30 @@ DELETE FROM import_storage_reservations r USING imports i
 
 // drainQueue removes the queued objects; a key leaves the queue only after
 // its object is removed.
-func (c *Cleaner) drainQueue(ctx context.Context) error {
-	rows, err := c.Pool.Query(ctx, `SELECT object_key FROM import_object_sweep ORDER BY enqueued_at LIMIT $1`, cleanupBatch)
+func (c *Cleaner) drainQueue(ctx context.Context, cur *sweepCursor) (int, error) {
+	rows, err := c.Pool.Query(ctx, `
+SELECT object_key FROM import_object_sweep
+ WHERE NOT (object_key = ANY(coalesce($2::text[], '{}')))
+ ORDER BY enqueued_at LIMIT $1`, cleanupBatch, cur.failed)
 	if err != nil {
-		return fmt.Errorf("reading the object queue: %w", err)
+		return 0, fmt.Errorf("reading the object queue: %w", err)
 	}
 	keys, err := pgx.CollectRows(rows, pgx.RowTo[string])
 	if err != nil {
-		return fmt.Errorf("reading the object queue: %w", err)
+		return 0, fmt.Errorf("reading the object queue: %w", err)
 	}
 	var errs []error
 	for _, key := range keys {
 		if err := c.remove(ctx, key); err != nil {
+			cur.failed = append(cur.failed, key)
 			errs = append(errs, fmt.Errorf("removing %s: %w", key, err))
 			continue
 		}
 		if _, err := c.Pool.Exec(ctx, `DELETE FROM import_object_sweep WHERE object_key = $1`, key); err != nil {
-			return fmt.Errorf("dequeuing %s: %w", key, err)
+			return 0, fmt.Errorf("dequeuing %s: %w", key, err)
 		}
 	}
-	return errors.Join(errs...)
+	return len(keys), errors.Join(errs...)
 }
 
 // Reconcile walks the imports/ prefix of the storage and removes every key
