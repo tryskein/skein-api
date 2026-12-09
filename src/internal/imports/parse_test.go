@@ -207,6 +207,41 @@ func TestParse_DefectClasses(t *testing.T) {
 	}
 }
 
+// TestParse_DuplicateKeyOfItsElement — INV-22: a duplicate_json_field
+// inside an element carries the key of that element, also when the element
+// belongs to a repeated top-level items or edges array, whose elements are
+// dropped: the accepted array's element at the same index has another key.
+func TestParse_DuplicateKeyOfItsElement(t *testing.T) {
+	cases := []struct {
+		name, in, path, key string
+	}{
+		{"in a repeated items array",
+			`{"schema":"skein-import/v1",` + topOK + `,"items":[` + okItem("a") + `],` +
+				`"items":[` + item(`"key":"b","type":"task","title":"T","title":"U"`) + `]}`,
+			"items[0].title", "b"},
+		{"in a repeated edges array",
+			`{"schema":"skein-import/v1",` + topOK + `,"items":[` + okItem("a") + `,` + okItem("b") + `],` +
+				`"edges":[{"from":"a","to":"b","type":"blocks"}],` +
+				`"edges":[{"from":"b","to":"a","type":"blocks","type":"related"}]}`,
+			"edges[0].type", "b"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, got := Parse([]byte(tc.in))
+			var inner []found
+			for _, f := range foundOf(got) {
+				if f.code == "duplicate_json_field" && f.path == tc.path {
+					inner = append(inner, f)
+				}
+			}
+			if len(inner) != 1 || inner[0].key != tc.key {
+				t.Fatalf("duplicate_json_field at %s: %+v (all: %+v), want one with the key %q of its own element",
+					tc.path, inner, foundOf(got), tc.key)
+			}
+		})
+	}
+}
+
 // TestParse_AssigneeAsCreate — FR-007: assignee and unassigned read as
 // skein_create reads them: the assignee trimmed, a blank one absent.
 func TestParse_AssigneeAsCreate(t *testing.T) {

@@ -444,7 +444,7 @@ func (p *parser) readValue(path []string) (*node, error) {
 				}
 				if seen[name] {
 					// The key of the element is filled in once the element
-					// is read (fillDuplicateKeys).
+					// is read (keyDuplicates).
 					p.add(sectionOf(path), at, errcode.DuplicateJSONField.String(), joinPath(append(path, "."+name)), "",
 						"the member appears more than once in the object")
 					continue
@@ -458,10 +458,15 @@ func (p *parser) readValue(path []string) (*node, error) {
 			return n, nil
 		case '[':
 			n := &node{kind: kindArray}
+			keyMember := elementKeyMember(path)
 			for p.dec.More() {
+				found := len(p.diags)
 				child, err := p.readValue(append(path, "["+strconv.Itoa(len(n.elems))+"]"))
 				if err != nil {
 					return nil, err
+				}
+				if keyMember != "" {
+					p.keyDuplicates(found, elementKey(child, keyMember))
 				}
 				n.elems = append(n.elems, child)
 			}
@@ -754,7 +759,6 @@ func (p *parser) readTop(root *node, m *Manifest) {
 			m.atEdges = append(m.atEdges, objectOffsets(el))
 		}
 	}
-	p.fillDuplicateKeys(m)
 }
 
 // objectOffsets is offsets of an element, nil when it is not an object.
@@ -765,20 +769,51 @@ func objectOffsets(el *node) map[string]int {
 	return offsets(el)
 }
 
-// fillDuplicateKeys gives a duplicate_json_field finding inside an element
-// of items or edges the key of the element, when the key is readable: the
-// finding is made while the element is still being read.
-func (p *parser) fillDuplicateKeys(m *Manifest) {
-	for i := range p.diags {
-		d := &p.diags[i]
-		if d.Code != errcode.DuplicateJSONField.String() || d.Key != "" {
+// elementKeyMember is the member that keys an element of the array at
+// path: key for top-level items, from for top-level edges, none elsewhere.
+// A repeated top-level items or edges array is keyed the same way, by its
+// own elements.
+func elementKeyMember(path []string) string {
+	if len(path) != 1 {
+		return ""
+	}
+	switch path[0] {
+	case ".items":
+		return "key"
+	case ".edges":
+		return "from"
+	}
+	return ""
+}
+
+// elementKey is the key of an element as readItem and readEdge read it: the
+// first value of member, when it is a string without a defect; "" when it
+// is not readable.
+func elementKey(el *node, member string) string {
+	if el.kind != kindObject {
+		return ""
+	}
+	for _, m := range el.members {
+		if m.name != member {
 			continue
 		}
-		switch {
-		case d.section == sectionItems && d.index < len(m.Items):
-			d.Key = m.Items[d.index].Key
-		case d.section == sectionEdges && d.index < len(m.Edges):
-			d.Key = m.Edges[d.index].From
+		if m.value.kind != kindString || keyDefect(m.value.str) != "" {
+			return ""
+		}
+		return norm.NFC.String(m.value.str)
+	}
+	return ""
+}
+
+// keyDuplicates gives the duplicate_json_field findings made since found —
+// while one element was read — the key of that element (INV-22).
+func (p *parser) keyDuplicates(found int, key string) {
+	if key == "" {
+		return
+	}
+	for i := found; i < len(p.diags); i++ {
+		if d := &p.diags[i]; d.Code == errcode.DuplicateJSONField.String() && d.Key == "" {
+			d.Key = key
 		}
 	}
 }
