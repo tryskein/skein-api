@@ -121,10 +121,21 @@ func callError(ctx context.Context, err error) error {
 			return err
 		}
 	}
-	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-		return fmt.Errorf("%w: %w", ErrPinTimeout, err)
+	if ctx.Err() == nil && !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) {
+		return err
 	}
-	return err
+	// The end of the window is the cause, whatever step reported it: the
+	// error keeps the context error and only the text of the step, so a
+	// read cut by the window is not a storage failure.
+	cause := ctx.Err()
+	switch {
+	case cause != nil:
+	case errors.Is(err, context.Canceled):
+		cause = context.Canceled
+	default:
+		cause = context.DeadlineExceeded
+	}
+	return fmt.Errorf("%w: %w: %v", ErrPinTimeout, cause, err)
 }
 
 func (p *Pinner) pin(ctx context.Context, uploadID, caller uuid.UUID, expected *[32]byte, actor attachments.Actor) (Pinned, error) {
