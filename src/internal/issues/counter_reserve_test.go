@@ -725,3 +725,66 @@ func TestChildCounters_NewParentAndReservations(t *testing.T) {
 		}
 	})
 }
+
+// TestReserve_CounterSkipsTakenIDsEverywhere — a counter range starts past
+// every canonical prefix-N any issue holds, in any project and over the
+// whole range of the counter; an id with leading zeros is not a number of
+// the counter; a range past the largest counter value is refused; an
+// ordinary create after a reservation takes the next number.
+func TestReserve_CounterSkipsTakenIDsEverywhere(t *testing.T) {
+	e := newArbEnv(t)
+	ctx := context.Background()
+	q, qp := e.project()
+	other, _ := e.project()
+	var c int
+	if err := e.pool.QueryRow(ctx, `SELECT counter FROM project_counters WHERE project_id = $1`, q).Scan(&c); err != nil {
+		t.Fatal(err)
+	}
+	create := func(cell string) string {
+		t.Helper()
+		dto, err := e.store.CreateIssue(ctx, q, qp, "counter",
+			CreateIssueInput{Title: "ordinary", Type: "task", Priority: 2}, e.user, e.actor)
+		if err != nil {
+			t.Fatalf("%s: the ordinary create: %v", cell, err)
+		}
+		return dto.ID
+	}
+	reserve := func(cell string, n int) IDRange {
+		t.Helper()
+		r, err := ReserveCounterRange(ctx, e.pool, q, n, longHold)
+		if err != nil {
+			t.Fatalf("%s: reserve: %v", cell, err)
+		}
+		return r
+	}
+
+	// The next number of q is held by an issue of another project; a
+	// number with a leading zero far ahead is not a number of the counter.
+	seedIssue(t, e.pool, other, e.user, fmt.Sprintf("%s-%d", qp, c+1), "the next number, in another project")
+	seedIssue(t, e.pool, other, e.user, fmt.Sprintf("%s-0%d", qp, c+50), "a leading zero")
+	if r := reserve("past another project", 2); r.First != c+2 || r.Last != c+3 {
+		t.Errorf("the range %+v, want %d..%d: past %s-%d of another project, not past %s-0%d", r, c+2, c+3, qp, c+1, qp, c+50)
+	}
+	if id, want := create("after the range"), fmt.Sprintf("%s-%d", qp, c+4); id != want {
+		t.Errorf("the ordinary create after the range got %s, want %s", id, want)
+	}
+
+	// A ten-digit number is a number of the counter.
+	seedIssue(t, e.pool, other, e.user, qp+"-2000000000", "ten digits")
+	if r := reserve("past ten digits", 1); r.First != 2000000001 || r.Last != 2000000001 {
+		t.Errorf("the range %+v, want 2000000001", r)
+	}
+	if id, want := create("after ten digits"), qp+"-2000000002"; id != want {
+		t.Errorf("the ordinary create got %s, want %s", id, want)
+	}
+
+	// The range must fit the counter: past its largest value it is refused
+	// and the counter does not move.
+	seedIssue(t, e.pool, other, e.user, qp+"-2147483646", "the value before the largest")
+	if _, err := ReserveCounterRange(ctx, e.pool, q, 2, longHold); !errors.Is(err, ErrCounterRangeExhausted) {
+		t.Errorf("a range past the largest counter value: %v, want ErrCounterRangeExhausted", err)
+	}
+	if r := reserve("the last value", 1); r.First != 2147483647 || r.Last != 2147483647 {
+		t.Errorf("the range %+v, want the largest counter value 2147483647", r)
+	}
+}

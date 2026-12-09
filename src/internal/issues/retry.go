@@ -36,6 +36,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/google/uuid"
@@ -269,10 +270,11 @@ type ReserveOptions struct {
 // projectID for an import into that project: the counter moves past them,
 // and the ids prefix-First … prefix-Last are the import's to insert.
 // Values a failed import does not use stay unused (gaps are allowed). The
-// range starts past the counter and past every number an issue of the
-// project already holds as prefix-N — an id given explicitly
-// (idMode=custom) does not move the counter — so no value of the range is
-// taken.
+// range starts past the counter and past every number any issue already
+// holds as the canonical prefix-N — ids are unique across projects, and an
+// id given explicitly (idMode=custom) does not move the counter — so no
+// value of the range is taken. A range that would pass the largest counter
+// value is ErrCounterRangeExhausted.
 func ReserveCounterRange(ctx context.Context, pool *pgxpool.Pool, projectID uuid.UUID, n int, opts ReserveOptions) (IDRange, error) {
 	return reserveRange(ctx, pool, projectID, ProjectCounterKey(projectID), n, opts,
 		func(ctx context.Context, tx pgx.Tx) (int, error) {
@@ -284,25 +286,39 @@ func ReserveCounterRange(ctx context.Context, pool *pgxpool.Pool, projectID uuid
 			var last int
 			err = tx.QueryRow(ctx, `
 WITH taken AS (
-    SELECT COALESCE(MAX(CAST(substring(id from $3) AS bigint)), 0) AS max_taken
-      FROM issues WHERE project_id = $1 AND id ~ $3
+    SELECT COALESCE(MAX(v), 0) AS max_taken
+      FROM (SELECT CAST(substring(id from $3) AS bigint) AS v FROM issues WHERE id ~ $3) n
+     WHERE v <= $4
 )
 UPDATE project_counters SET counter = GREATEST(counter, (SELECT max_taken FROM taken)) + $2
- WHERE project_id = $1 RETURNING counter`,
-				projectID, n, counterSuffixRegex(prefix)).Scan(&last)
-			if errors.Is(err, pgx.ErrNoRows) {
+ WHERE project_id = $1 AND GREATEST(counter, (SELECT max_taken FROM taken)) + $2 <= $4
+RETURNING counter`,
+				projectID, n, counterSuffixRegex(prefix), int64(math.MaxInt32)).Scan(&last)
+			if !errors.Is(err, pgx.ErrNoRows) {
+				return last, err
+			}
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM project_counters WHERE project_id = $1)`,
+				projectID).Scan(&exists); err != nil {
+				return 0, fmt.Errorf("reading the counter of project %s: %w", projectID, err)
+			}
+			if !exists {
 				return 0, ErrCounterNotInitialised
 			}
-			return last, err
+			return 0, ErrCounterRangeExhausted
 		})
 }
 
-// counterSuffixRegex matches an id prefix-N of a project counter and
-// captures N; numbers of more than nine digits are past any counter and
-// are not matched, so the capture fits a counter value.
+// counterSuffixRegex matches an id prefix-N as the counter writes it — N
+// without leading zeros, of at most ten digits — and captures N; the
+// caller drops the numbers past the largest counter value.
 func counterSuffixRegex(prefix string) string {
-	return "^" + regexpEscape(prefix) + `-([0-9]{1,9})$`
+	return "^" + regexpEscape(prefix) + `-([1-9][0-9]{0,9})$`
 }
+
+// ErrCounterRangeExhausted — the project counter has no room for the
+// range: it would pass the largest value of the counter.
+var ErrCounterRangeExhausted = errors.New("the project counter has no room for the reserved range")
 
 // ReserveChildRange reserves n child suffixes of the existing issue
 // parentID for an import into targetProject (the parent may live in
