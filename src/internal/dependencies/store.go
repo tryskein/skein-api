@@ -333,6 +333,9 @@ func CreateInTx(
 	// become an ancestor of itself.
 	switch depType {
 	case DepBlocks, DepWaitsFor:
+		if input.AcyclicProven {
+			break
+		}
 		if err := CheckBlocksCycle(ctx, tx, fromID, input.ToID); err != nil {
 			return nil, err
 		}
@@ -347,8 +350,10 @@ func CreateInTx(
 		if from.Status == statusStanding && to.Status == statusStanding {
 			return nil, ErrNestedStandingForbidden
 		}
-		if err := CheckParentChildCycle(ctx, tx, fromID, input.ToID); err != nil {
-			return nil, err
+		if !input.AcyclicProven {
+			if err := CheckParentChildCycle(ctx, tx, fromID, input.ToID); err != nil {
+				return nil, err
+			}
 		}
 		// Single-parent invariant: a child may have at most ONE
 		// parent-child edge. If from already points at a DIFFERENT

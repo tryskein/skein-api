@@ -222,6 +222,13 @@ type CreateDepInput struct {
 	Type string `json:"type"`
 	// Gate is allowed only on waits-for. Stored under metadata.gate.
 	Gate *string `json:"gate,omitempty"`
+	// AcyclicProven skips the cycle walk of blocks, waits-for and
+	// parent-child: the caller has already proven that the edge closes no
+	// cycle. Only the issue-tree import sets it, after its graph check of
+	// the whole manifest (INV-6); type, gate, visibility, space, the
+	// standing rules, the single-parent rule and the dependency.created
+	// event stay exactly as on every other path. Never read from the wire.
+	AcyclicProven bool `json:"-"`
 }
 
 // DependencyDTO is the wire shape returned by POST. List responses use

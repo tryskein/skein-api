@@ -733,6 +733,72 @@ SELECT EXISTS(
 	return CloseLinkCreated, nil
 }
 
+// ErrCloseTargetConflict — an edge of the close link's type already runs the
+// other way between the issue and its close target (INV-24): the import
+// cannot add the close link without contradicting it.
+type ErrCloseTargetConflict struct{ FromID, ToID, Type string }
+
+func (e *ErrCloseTargetConflict) Error() string {
+	return fmt.Sprintf("close_target_conflict: a %s edge already runs %s -> %s", e.Type, e.FromID, e.ToID)
+}
+
+// LinkImportCloseTarget writes the close link of an issue the import created
+// closed with outcome duplicate or superseded (INV-24): exactly the edge an
+// ordinary close with that outcome would insert — closed → target as
+// duplicates, target → closed as supersedes — and exactly once. When the
+// manifest's own edges already wrote that triple, nothing more is written
+// and the answer is CloseLinkExisted; an edge of the same type the other
+// way is *ErrCloseTargetConflict. The target is checked as an ordinary
+// close checks it (EnsureCloseTargetVisible: visible, in the space of the
+// issue's project), and the edge goes through dependencies.CreateInTx with
+// its event; no cycle walk is needed, neither type takes part in one.
+func LinkImportCloseTarget(
+	ctx context.Context,
+	tx pgx.Tx,
+	issueID, targetID, outcome string,
+	caller DependenciesCaller,
+	actor Actor,
+) (CloseLinkState, error) {
+	if outcome != CloseOutcomeDuplicate && outcome != CloseOutcomeSuperseded {
+		return CloseLinkNone, newValidationError("close_target_not_allowed",
+			"a close target goes only with outcome duplicate or superseded")
+	}
+	var ownerProject uuid.UUID
+	if err := tx.QueryRow(ctx, `SELECT project_id FROM issues WHERE id = $1`, issueID).Scan(&ownerProject); err != nil {
+		return CloseLinkNone, fmt.Errorf("loading the project of %s: %w", issueID, err)
+	}
+	if _, err := EnsureCloseTargetVisible(ctx, tx, targetID, ownerProject, caller); err != nil {
+		return CloseLinkNone, err
+	}
+	fromID, toID, depType := closeLinkEdge(issueID, targetID, outcome)
+
+	var same, reverse bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS(SELECT 1 FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = $3),
+       EXISTS(SELECT 1 FROM dependencies WHERE from_id = $2 AND to_id = $1 AND type = $3)`,
+		fromID, toID, depType).Scan(&same, &reverse); err != nil {
+		return CloseLinkNone, fmt.Errorf("checking %s edges between %s and %s: %w", depType, fromID, toID, err)
+	}
+	if reverse {
+		return CloseLinkNone, &ErrCloseTargetConflict{FromID: toID, ToID: fromID, Type: depType}
+	}
+	if same {
+		return CloseLinkExisted, nil
+	}
+	if _, err := dependencies.CreateInTx(ctx, tx, fromID,
+		dependencies.CreateDepInput{ToID: toID, Type: depType, AcyclicProven: true},
+		dependencies.CallerAccess{UserID: caller.UserID, Role: caller.Role},
+		dependencies.Actor{
+			UserID:    actor.UserID,
+			Username:  actor.Username,
+			Role:      actor.Role,
+			SessionID: actor.SessionID,
+		}); err != nil {
+		return CloseLinkNone, err
+	}
+	return CloseLinkCreated, nil
+}
+
 // closeOutcomePayload assembles the payload of the close and outcome-change events.
 //
 // One rule for all three events (issue.status_changed, issue.closed,
