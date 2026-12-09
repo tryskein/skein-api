@@ -146,3 +146,38 @@ func TestAgentImportStatic_OtherMethods(t *testing.T) {
 		}
 	}
 }
+
+// TestAgentImportStatic_ServesUploadHelper — matrix row 94 (US-0, FR-019):
+// GET /agent/v1/import-helper without a credential returns the upload helper
+// of the repository byte for byte, as a Python script; a request carrying
+// credentials gets the same bytes.
+func TestAgentImportStatic_ServesUploadHelper(t *testing.T) {
+	const helperFile = "../imports/assets/helper/skein-import-upload.py"
+	want, err := os.ReadFile(filepath.FromSlash(helperFile))
+	if err != nil {
+		t.Fatalf("read %s: %v", helperFile, err)
+	}
+	if len(want) == 0 {
+		t.Fatalf("%s is empty", helperFile)
+	}
+	r := importStaticRouter(t)
+	for _, creds := range []bool{false, true} {
+		req := httptest.NewRequest(http.MethodGet, mcpentry.PathImportHelper, nil)
+		if creds {
+			req.Header.Set("Authorization", "Bearer ska_not-a-key")
+			req.Header.Set("X-Skein-Api-Key", "ska_not-a-key")
+		}
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s (credentials %v) = %d, want 200", mcpentry.PathImportHelper, creds, rec.Code)
+		}
+		if ct := rec.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/x-python") {
+			t.Errorf("GET %s: Content-Type %q, want text/x-python", mcpentry.PathImportHelper, ct)
+		}
+		if !bytes.Equal(rec.Body.Bytes(), want) {
+			t.Errorf("GET %s (credentials %v) does not serve %s byte for byte (%d bytes, file %d)",
+				mcpentry.PathImportHelper, creds, helperFile, rec.Body.Len(), len(want))
+		}
+	}
+}
