@@ -64,6 +64,10 @@ type passEnd struct {
 	Errors   []Diagnostic
 	Created  []CreatedIssue
 	Counters CompletedCounters
+	// HoldCharge keeps the charge of the snapshot in the reservation of
+	// the pass instead of the counter of the space: the long write
+	// transaction of an atomic pass, which SettleCharges follows.
+	HoldCharge bool
 }
 
 // unitContribution is what a committed unit adds to the outcome of its pass
@@ -83,7 +87,7 @@ func finishPass(ctx context.Context, tx pgx.Tx, rec passRecord, end passEnd) (uu
 	if err != nil {
 		return uuid.Nil, err
 	}
-	snapID, _, err := RecordSnapshot(ctx, tx, rec.ID, rec.Project, rec.PassNo, snap, len(end.Created) > 0)
+	snapID, _, err := recordSnapshot(ctx, tx, rec.ID, rec.Project, rec.PassNo, snap, len(end.Created) > 0, end.HoldCharge)
 	if err != nil {
 		return uuid.Nil, err
 	}

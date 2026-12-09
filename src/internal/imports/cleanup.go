@@ -122,6 +122,7 @@ func (c *Cleaner) Pass(ctx context.Context) error {
 		{"path (b) bytes", c.dropUsedBytes, false},
 		{"upload rows", c.dropUploads, false},
 		{"failed records", c.dropFailedRecords, false},
+		{"held charges", func(ctx context.Context) (int, error) { return SettleCharges(ctx, c.Pool, uuid.Nil) }, false},
 		{"terms", once(c.terms), false},
 		{"object queue", func(ctx context.Context) (int, error) { return c.drainQueue(ctx, cur) }, true},
 	}
@@ -485,7 +486,7 @@ func (c *Cleaner) terms(ctx context.Context) error {
 			{"admitted slots", `DELETE FROM import_report_slots WHERE state = 'admitted' AND deadline <= now()`, nil},
 			{"abandoned reservations", `
 DELETE FROM import_storage_reservations r USING imports i
- WHERE i.id = r.import_record_id AND (i.state <> 'running' OR r.pass_no <> i.pass_no)`, nil},
+ WHERE i.id = r.import_record_id AND NOT r.charged AND (i.state <> 'running' OR r.pass_no <> i.pass_no)`, nil},
 			{"call log", `DELETE FROM import_file_calls WHERE called_at <= now() - make_interval(secs => $1)`,
 				[]any{CallLogTerm.Seconds()}},
 		}

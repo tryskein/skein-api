@@ -357,6 +357,8 @@ type ImportStorageReservation struct {
 	PassNo         int32              `json:"pass_no"`
 	Bytes          int64              `json:"bytes"`
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	// The row holds the charge of a recorded snapshot (its size in bytes) until it is moved to space_storage_usage, not a reservation.
+	Charged bool `json:"charged"`
 }
 
 // The content of the import_summary push of one notification row: the number of issues the import pass assigned to the recipient, the number of nodes they are in, and the node when there is one (sk-720, INV-26).

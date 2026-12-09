@@ -69,3 +69,13 @@ COMMENT ON COLUMN import_edges.type IS
     'Dependency type of the edge; for a close_target row the link of the close outcome (duplicates or supersedes).';
 COMMENT ON COLUMN import_edges.gate IS
     'Gate of a waits-for edge.';
+
+-- The charge of the snapshot of an atomic pass is kept in the reservation
+-- of the pass (charged) by the long write transaction, which does not
+-- update the counter of the space; a short transaction moves it to
+-- space_storage_usage after the commit.
+ALTER TABLE import_storage_reservations
+    ADD COLUMN charged boolean NOT NULL DEFAULT false;
+
+COMMENT ON COLUMN import_storage_reservations.charged IS
+    'The row holds the charge of a recorded snapshot (its size in bytes) until it is moved to space_storage_usage, not a reservation.';

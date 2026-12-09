@@ -2,15 +2,30 @@
 --
 -- Drops: imports.root_parent_id and imports.warnings, the parent and close-target columns of
 -- import_items and the source, target, type and gate columns of
--- import_edges, with their constraints, and every row of import_edges: an
+-- import_edges, with their constraints, import_storage_reservations.charged
+-- and every row of import_edges: an
 -- edge row means nothing without its ends, and the up migration adds its
 -- columns to an empty table. Records accepted after the up migration lose
 -- the structure their snapshots are built from: a running record can then
 -- be terminalized only by a process of the newer version, and a snapshot
 -- built after up again reports no edges for a record accepted before the
--- rollback.
+-- rollback. The charges held by import_storage_reservations.charged are
+-- moved to space_storage_usage before the column is dropped, so no charge
+-- is lost.
 
 DELETE FROM import_edges;
+
+WITH charged AS (
+    DELETE FROM import_storage_reservations WHERE charged RETURNING space_id, bytes
+), by_space AS (
+    SELECT space_id, sum(bytes) AS bytes FROM charged GROUP BY space_id
+)
+INSERT INTO space_storage_usage (space_id, bytes, updated_at)
+SELECT space_id, bytes, now() FROM by_space
+ON CONFLICT (space_id) DO UPDATE
+   SET bytes = space_storage_usage.bytes + EXCLUDED.bytes, updated_at = now();
+
+ALTER TABLE import_storage_reservations DROP COLUMN charged;
 
 ALTER TABLE import_edges
     DROP CONSTRAINT import_edges_one_target,

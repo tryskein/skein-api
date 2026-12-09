@@ -217,14 +217,19 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 	res, err := x.runAll(ctx, l, out)
 	if err == nil {
 		stopPulse()
-		// The lease of the committed pass is removed within a budget of its
-		// own: a busy pool leaves it to the janitor instead of holding the
-		// end of the execution (and Stop) past E.
+		// The lease of the committed pass is removed, and the charge of its
+		// snapshot moved to the counter of the space, within a budget of
+		// their own: a busy pool leaves them to the janitor and the sweep
+		// instead of holding the end of the execution (and Stop) past E.
 		dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), TerminalizeBudget)
 		derr := dropLease(dctx, x.Pool, out.RecordID)
+		_, serr := SettleCharges(dctx, x.Pool, out.RecordID)
 		dcancel()
 		if derr != nil {
 			slog.WarnContext(ctx, "import lease left for the janitor", "record", out.RecordID, "error", derr.Error())
+		}
+		if serr != nil {
+			slog.WarnContext(ctx, "import storage charge left for the sweep", "record", out.RecordID, "error", serr.Error())
 		}
 		return res
 	}
@@ -670,7 +675,7 @@ UPDATE import_items i SET planned_issue_id = u.id, state = 'applied'
 		return ExecutionResult{}, fmt.Errorf("reading the import record: %w", err)
 	}
 	if _, err := finishPass(ctx, tx, rec, passEnd{State: ResultSucceeded,
-		Created: created, Counters: counters}); err != nil {
+		Created: created, Counters: counters, HoldCharge: true}); err != nil {
 		return ExecutionResult{}, err
 	}
 	if err := l.fence(ctx, tx, ResultSucceeded); err != nil {

@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/attachments"
 )
@@ -96,4 +97,43 @@ func ReleaseReservation(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, pass
 		return fmt.Errorf("releasing the import storage reservation: %w", err)
 	}
 	return nil
+}
+
+// SettleCharges moves the charges held by charged reservations (of record
+// recordID, or of any record for uuid.Nil) to the storage counters of
+// their spaces, each once, in one short transaction: at most cleanupBatch
+// of them, oldest first. It returns how many it moved. A charge held by a transaction that has not committed is not
+// seen; one another call is moving is skipped.
+func SettleCharges(ctx context.Context, pool *pgxpool.Pool, recordID uuid.UUID) (int, error) {
+	var n int
+	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+WITH charged AS (
+    DELETE FROM import_storage_reservations r
+     WHERE r.id IN (SELECT id FROM import_storage_reservations
+                     WHERE charged AND ($1::uuid IS NULL OR import_record_id = $1)
+                     ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)
+    RETURNING r.space_id, r.bytes
+), by_space AS (
+    SELECT space_id, sum(bytes)::bigint AS bytes FROM charged GROUP BY space_id
+), moved AS (
+    INSERT INTO space_storage_usage (space_id, bytes, updated_at)
+    SELECT space_id, bytes, now() FROM by_space
+    ON CONFLICT (space_id) DO UPDATE
+       SET bytes = space_storage_usage.bytes + EXCLUDED.bytes, updated_at = now()
+    RETURNING 1
+)
+SELECT (SELECT count(*) FROM charged)::int`, nilUUID(recordID), cleanupBatch).Scan(&n)
+	})
+	if err != nil {
+		return 0, fmt.Errorf("moving the held import storage charges: %w", err)
+	}
+	return n, nil
+}
+
+func nilUUID(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }

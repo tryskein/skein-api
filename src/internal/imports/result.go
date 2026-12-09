@@ -420,6 +420,18 @@ func ErrorCodes(codes []string) map[string]int {
 // space. It returns the id of the snapshot that stands for the pass and
 // whether it is new.
 func RecordSnapshot(ctx context.Context, tx pgx.Tx, recordID, project uuid.UUID, passNo int, s Snapshot, progressed bool) (uuid.UUID, bool, error) {
+	return recordSnapshot(ctx, tx, recordID, project, passNo, s, progressed, false)
+}
+
+// recordSnapshot is RecordSnapshot; hold keeps the charge of a new
+// snapshot in the reservation of the pass, turned charged, instead of
+// charging the counter of the space. The counter is a row every write of
+// storage in the space updates: a long serializable transaction that
+// updates it fails whenever one of them commits meanwhile. The held charge
+// counts in the quota of the imports as the reservation did, and
+// SettleCharges moves it to the counter.
+func recordSnapshot(ctx context.Context, tx pgx.Tx, recordID, project uuid.UUID, passNo int, s Snapshot,
+	progressed, hold bool) (uuid.UUID, bool, error) {
 	if err := ReleaseReservation(ctx, tx, recordID, passNo); err != nil {
 		return uuid.Nil, false, err
 	}
@@ -449,6 +461,14 @@ INSERT INTO import_result_snapshots (import_record_id, pass_no, document, size_b
 SELECT $1, $2, d, octet_length(d::text) FROM (SELECT $3::jsonb AS d) x
 RETURNING id, size_bytes`, recordID, passNo, doc).Scan(&id, &size); err != nil {
 		return uuid.Nil, false, fmt.Errorf("recording the snapshot of pass %d: %w", passNo, err)
+	}
+	if hold {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO import_storage_reservations (space_id, import_record_id, pass_no, bytes, charged)
+SELECT p.space_id, $2, $3, $4, true FROM projects p WHERE p.id = $1`, project, recordID, passNo, size); err != nil {
+			return uuid.Nil, false, fmt.Errorf("holding the charge of the snapshot of pass %d: %w", passNo, err)
+		}
+		return id, true, nil
 	}
 	if err := attachments.AdjustStorage(ctx, tx, project, size); err != nil {
 		return uuid.Nil, false, err
