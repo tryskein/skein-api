@@ -1,0 +1,99 @@
+package imports
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"skein-api/internal/attachments"
+)
+
+// Quota is the storage quota of the spaces, as the attachments have it
+// (attachments.Store.SetStorageQuotas): nil — no limit.
+type Quota struct {
+	SpaceBytes    *int64
+	PersonalBytes *int64
+}
+
+// ErrQuotaReservation — a reservation of no bytes or of a pass already
+// reserved; a defect of the caller.
+var ErrQuotaReservation = errors.New("an import storage reservation needs a positive size and a pass without one")
+
+// Reserve reserves, inside tx, bytes of the quota of the space of project for
+// the result snapshot of pass passNo of record recordID, before the pass
+// writes anything (the acceptance, each continuation). The quota is soft, as
+// for attachments: the reservation is granted while the space's charged
+// bytes plus its active reservations are below the quota, even if these
+// bytes take it over; otherwise ErrStorageQuotaExceeded wrapping the
+// *attachments.ErrStorageQuota with the figures, and nothing is reserved.
+//
+// Reservations of one space are serialized by a transaction lock of the
+// space, so two reservations at the edge of the quota cannot both pass;
+// other spaces are not held. caller is the user the figures may be shown to
+// (a participant of the space).
+func (q Quota) Reserve(ctx context.Context, tx pgx.Tx, project, recordID uuid.UUID, passNo int, bytes int64, caller uuid.UUID) error {
+	if bytes <= 0 || passNo < 1 {
+		return ErrQuotaReservation
+	}
+	var (
+		space       uuid.UUID
+		spaceShort  string
+		personal    bool
+		participant bool
+	)
+	if err := tx.QueryRow(ctx, `
+SELECT s.id, s.short_id, s.kind = 'personal',
+       EXISTS (SELECT 1 FROM space_members sm WHERE sm.space_id = s.id AND sm.user_id = $2)
+  FROM projects p JOIN spaces s ON s.id = p.space_id
+ WHERE p.id = $1`, project, caller).Scan(&space, &spaceShort, &personal, &participant); err != nil {
+		return fmt.Errorf("reading the space of project %s: %w", project, err)
+	}
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('skein.import_quota:' || $1::text, 0))`,
+		space); err != nil {
+		return fmt.Errorf("locking the import quota of space %s: %w", space, err)
+	}
+	quota := q.SpaceBytes
+	if personal {
+		quota = q.PersonalBytes
+	}
+	if quota != nil {
+		var used, reserved int64
+		if err := tx.QueryRow(ctx, `
+SELECT COALESCE((SELECT u.bytes FROM space_storage_usage u WHERE u.space_id = $1), 0),
+       COALESCE((SELECT sum(r.bytes) FROM import_storage_reservations r WHERE r.space_id = $1), 0)`,
+			space).Scan(&used, &reserved); err != nil {
+			return fmt.Errorf("reading the storage of space %s: %w", space, err)
+		}
+		if used+reserved >= *quota {
+			return fmt.Errorf("%w: %w", ErrStorageQuotaExceeded, &attachments.ErrStorageQuota{
+				SpaceID: spaceShort, StorageUsedBytes: used, StorageQuotaBytes: *quota, Disclosable: participant})
+		}
+	}
+	tag, err := tx.Exec(ctx, `
+INSERT INTO import_storage_reservations (space_id, import_record_id, pass_no, bytes)
+VALUES ($1, $2, $3, $4)
+ON CONFLICT (import_record_id, pass_no) DO NOTHING`, space, recordID, passNo, bytes)
+	if err != nil {
+		return fmt.Errorf("reserving import storage: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrQuotaReservation
+	}
+	return nil
+}
+
+// ReleaseReservation removes, inside tx, the reservation of pass passNo of
+// record recordID: the terminalization of the pass, whether it charged a
+// snapshot or not, and the cleanup of an abandoned pass. Removing a
+// reservation that is not there is not an error.
+func ReleaseReservation(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, passNo int) error {
+	if _, err := tx.Exec(ctx,
+		`DELETE FROM import_storage_reservations WHERE import_record_id = $1 AND pass_no = $2`,
+		recordID, passNo); err != nil {
+		return fmt.Errorf("releasing the import storage reservation: %w", err)
+	}
+	return nil
+}

@@ -1,4 +1,4 @@
-package attachments
+package attachments_test
 
 // storage_usage_test.go — sk-674.18 T026, matrix row 112 (K-8). Reference —
 // K-8 of the plan, written before the code: the denormalized counter
@@ -8,28 +8,35 @@ package attachments
 // pending uploads are not counted. The cascade of the product is the
 // deletion of a space (spaces/delete.go): its files and its counter go
 // together. Another space's counter is never touched.
+//
+// Since the issue-tree import the counter also carries the result
+// snapshots of imports and the renderings of those snapshots (charged by
+// the imports package through AdjustStorage), so the invariant reads:
+// counter = confirmed attachments + snapshots + renderings of snapshots.
+// The test is an external package so that it can drive the import code.
 
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"skein-api/internal/attachments"
+	"skein-api/internal/authz"
+	"skein-api/internal/imports"
 	"skein-api/internal/spaces"
 	"skein-api/internal/testsupport"
 )
 
 func TestStorageUsage_EqualsTheConfirmedSum(t *testing.T) {
-	pool := newTestPool(t)
+	pool := testsupport.NewTestPool(t)
 	ctx := context.Background()
-	store := NewStore(pool)
-	owner := seedUser(t, pool)
-	var ownerName string
-	if err := pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1`, owner).Scan(&ownerName); err != nil {
-		t.Fatal(err)
-	}
-	actor := Actor{UserID: owner, Username: ownerName, Role: "human"}
+	store := attachments.NewStore(pool)
+	owner, ownerName := testsupport.SeedUser(t, pool, "user")
+	actor := attachments.Actor{UserID: owner, Username: ownerName, Role: "human"}
 	space := testsupport.SeedSpace(t, pool, owner)
 	other := testsupport.SeedSpace(t, pool, owner)
 
@@ -56,11 +63,18 @@ func TestStorageUsage_EqualsTheConfirmedSum(t *testing.T) {
 SELECT COALESCE((SELECT bytes FROM space_storage_usage WHERE space_id = $1), 0),
        COALESCE((SELECT sum(a.size_bytes) FROM attachments a
                    JOIN issues i ON i.id = a.issue_id JOIN projects p ON p.id = i.project_id
-                  WHERE p.space_id = $1 AND a.status = 'ready'), 0)`, space).Scan(&counter, &sum); err != nil {
+                  WHERE p.space_id = $1 AND a.status = 'ready'), 0)
+     + COALESCE((SELECT sum(s.size_bytes) FROM import_result_snapshots s
+                   JOIN imports r ON r.id = s.import_record_id JOIN projects p ON p.id = r.project_id
+                  WHERE p.space_id = $1), 0)
+     + COALESCE((SELECT sum(g.size_bytes) FROM import_renderings g
+                   JOIN import_result_snapshots s ON s.id = g.snapshot_id
+                   JOIN imports r ON r.id = s.import_record_id JOIN projects p ON p.id = r.project_id
+                  WHERE p.space_id = $1), 0)`, space).Scan(&counter, &sum); err != nil {
 			t.Fatal(err)
 		}
 		if counter != sum || counter != want {
-			t.Errorf("%s: the counter %d, the confirmed sum %d, want both %d", step, counter, sum, want)
+			t.Errorf("%s: the counter %d, the stored sum %d, want both %d", step, counter, sum, want)
 		}
 	}
 
@@ -89,6 +103,50 @@ SELECT COALESCE((SELECT bytes FROM space_storage_usage WHERE space_id = $1), 0),
 	}
 	check("DeleteByID of a confirmed file", space, 100)
 	check("the other space throughout", other, 7)
+
+	// An import in the space: the snapshot of its pass and a rendering of
+	// that snapshot are charged to the same counter.
+	importProject, _ := testsupport.SeedProjectInSpace(t, pool, owner, space, "suimp")
+	var record uuid.UUID
+	if err := pool.QueryRow(ctx, `
+INSERT INTO imports (project_id, import_id, sha256, atomic, dup_check, call_kind, state, created_by,
+                     actor_session_id, defaults, executor_token)
+VALUES ($1, 'usage-import', decode(repeat('ef', 32), 'hex'), 'all', 'off', 'human', 'running', $2,
+        'mcp-session-usage', '{}'::jsonb, gen_random_uuid())
+RETURNING id`, importProject, owner).Scan(&record); err != nil {
+		t.Fatalf("insert an import record: %v", err)
+	}
+	var snapshot uuid.UUID
+	if err := pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if err := (imports.Quota{}).Reserve(ctx, tx, importProject, record, 1, 4096, owner); err != nil {
+			return err
+		}
+		var err error
+		snapshot, _, err = imports.RecordSnapshot(ctx, tx, record, importProject, 1, imports.Snapshot{
+			Schema: imports.ResultSchema, ImportID: "usage-import", Project: importProject, State: imports.ResultSucceeded,
+			Items: []imports.SnapshotItem{{Key: "a"}}, Edges: []imports.SnapshotEdge{},
+			Warnings: []imports.SnapshotDiagnostic{}, Errors: []imports.SnapshotDiagnostic{}}, true)
+		return err
+	}); err != nil {
+		t.Fatalf("record the snapshot: %v", err)
+	}
+	var snapshotBytes int64
+	if err := pool.QueryRow(ctx, `SELECT size_bytes FROM import_result_snapshots WHERE id = $1`, snapshot).Scan(&snapshotBytes); err != nil {
+		t.Fatal(err)
+	}
+	check("a snapshot of an import", space, 100+snapshotBytes)
+	results := &imports.Results{Pool: pool, LinkTTL: time.Minute}
+	tok, err := results.Issue(ctx, imports.ResultSource{SnapshotID: snapshot},
+		imports.Reader{UserID: owner, Scope: authz.ForUser(owner)})
+	if err != nil {
+		t.Fatalf("issue a result token: %v", err)
+	}
+	var renderingBytes int64
+	if err := pool.QueryRow(ctx, `SELECT size_bytes FROM import_renderings WHERE id = $1`, tok.RenderingID).Scan(&renderingBytes); err != nil {
+		t.Fatal(err)
+	}
+	check("a rendering of the snapshot", space, 100+snapshotBytes+renderingBytes)
+	check("the other space with an import elsewhere", other, 7)
 
 	// The cascade: deleting the space takes its files and its counter.
 	var short, name string
