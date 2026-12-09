@@ -580,6 +580,46 @@ SELECT $2 || '-' || g, $1, 1, 'Bulk ' || g, '', 'task', 2, 'open', false, 'human
 	measureReserve(t, s, "after_limit")
 }
 
+// TestImportScale_ExternalRefsAtLimit — the measurement of the externalRef
+// check of FR-016 at the limit: MaxItems items, each with an externalRef an
+// issue of the project already has, in a project of 10 000 issues, imported
+// through REST multipart; the precheck (one query per item) and the call
+// are printed against W. The import succeeds with one warning per item.
+func TestImportScale_ExternalRefsAtLimit(t *testing.T) {
+	s := newScaleStand(t)
+	if _, err := s.pool.Exec(context.Background(), `
+INSERT INTO issues (id, project_id, version, title, description, type, priority, status, pinned, source,
+                    design, acceptance_criteria, notes, external_ref, created_by, created_at, updated_at, metadata)
+SELECT $2 || '-' || (100000 + g), $1, 1, 'Existing ' || g, '', 'task', 2, 'open', false, 'human', '', '', '',
+       'ext-' || g, $3, now(), now(), '{}'::jsonb
+  FROM generate_series(1, 10000) g`, s.project, s.prefix, s.user); err != nil {
+		t.Fatalf("seeding the issues of the project: %v", err)
+	}
+	items := make([]string, imports.MaxItems)
+	for i := range items {
+		items[i] = fmt.Sprintf(`{"key":"k%04d","type":"task","title":"Item %d","externalRef":"ext-%d"}`, i, i, 1+i*10)
+	}
+	data := []byte(fmt.Sprintf(`{"schema":%q,"importId":"scale-extref","project":%q,"items":[%s]}`,
+		imports.SchemaV1, s.project, strings.Join(items, ",")))
+
+	before := scrapePhases(t)
+	called := time.Now()
+	ans := s.restImport(data, `{}`)
+	t.Logf("MEASURE_IMPORT extref rest_status=%d call_seconds=%.3f w_seconds=%.0f", ans.status,
+		time.Since(called).Seconds(), imports.ResponseWindow.Seconds())
+	printPhases(t, "extref", before, scrapePhases(t))
+	if ans.status != http.StatusOK {
+		t.Fatalf("the import answered %d, want 200: %.500s", ans.status, ans.body)
+	}
+	var doc imports.ResultDocument
+	if err := json.Unmarshal(ans.body, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.State != imports.ResultSucceeded || len(doc.Warnings) != imports.MaxItems {
+		t.Errorf("the import ended %s with %d warnings, want succeeded with %d", doc.State, len(doc.Warnings), imports.MaxItems)
+	}
+}
+
 // measureReserve prints the time of a reservation of MaxItems values of the
 // project counter and of the child counter of the stack's parent, and the
 // plan of the read of taken numbers, at the current volume of issues.

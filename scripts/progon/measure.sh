@@ -36,6 +36,10 @@
 #                that shell, the general record for powershell; no record of
 #                the registry names pwsh, so its row is measured on a copy of
 #                the registry with one record that does)
+# and the rows of FR-016 for skein_import (TestImportBudget_FR016 holds them
+# to their budgets): its tools/list entry, the responses permit, success,
+# repeat, partial_link_changed, refusal_1, refusal_200 and running, and the
+# parts of the print of the path of US-1 with their sum us1_total.
 # Rows of SC-009 and SC-012 their owner tasks have not filled yet are listed
 # as skipped TAP points "awaiting <task>" (see `pending` below): the run
 # names them, and a green run does not read as covering them. A task that
@@ -66,6 +70,21 @@ for point in RESP:no_client RESP:client_general_posix RESP:client_fixture3_posix
 	PART:windows_powershell_delta_max; do
 	kind="MEASURE_${point%%:*}"
 	label="$tool.${point#*:}"
+	if ! printf '%s\n' "$rows" | awk -v k="$kind" -v l="$label" '$1 == k && $NF == l { found = 1 } END { exit found ? 0 : 1 }'; then
+		printf '%s\n' "$resp" >&2
+		echo "measure: the row $kind $label was not measured" >&2
+		exit 1
+	fi
+done
+
+# Every row of FR-016 for skein_import (the agent listener's address
+# counted at 40 characters) must be a row of its own.
+for point in PART:tools_list_entry RESP:permit RESP:success RESP:repeat RESP:partial_link_changed \
+	RESP:refusal_1 RESP:refusal_200 RESP:running PART:print.permit_args PART:print.import_args \
+	PART:print.upload_token_file PART:print.result_token_file PART:print.upload_command \
+	PART:print.download_command PART:print.us1_total; do
+	kind="MEASURE_${point%%:*}"
+	label="skein_import.${point#*:}"
 	if ! printf '%s\n' "$rows" | awk -v k="$kind" -v l="$label" '$1 == k && $NF == l { found = 1 } END { exit found ? 0 : 1 }'; then
 		printf '%s\n' "$resp" >&2
 		echo "measure: the row $kind $label was not measured" >&2

@@ -363,6 +363,16 @@ func TestMeasureToolResponses(t *testing.T) {
 	measureMonitorStart(m, noClient, fixture)
 	measureMonitorRealRegistry(m, pool, monitorCtx, fx.referenceID)
 
+	// FR-016 — skein_import on the production registration, the same rows
+	// TestImportBudget_FR016 holds to their budgets.
+	for _, r := range importBudgetRows(t) {
+		prefix := "MEASURE_RESP"
+		if r.part {
+			prefix = "MEASURE_PART"
+		}
+		m.emit(prefix, "skein_import."+r.label, r.text)
+	}
+
 	fmt.Printf("MEASURE_RESP_TOTAL %d %d\n", m.totalBytes, m.rows)
 
 	// The harness asserts nothing about the numbers — the SC gates live
