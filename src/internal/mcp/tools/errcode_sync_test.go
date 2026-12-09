@@ -244,7 +244,7 @@ func TestErrCodes_ClassAndTransience(t *testing.T) {
 		"upload_missing": biz, "upload_snapshot_gone": biz, "upload_size_mismatch": biz,
 		"upload_project_mismatch": biz, "import_too_large": biz, "sha256_mismatch": biz,
 		"project_mismatch": biz, "attachment_import_pending": biz,
-		"duplicate_key": biz, "parent_cycle": biz, "unit_order_cycle": biz, "gate_not_allowed": biz,
+		"duplicate_key": biz, "unknown_key": biz, "parent_cycle": biz, "unit_order_cycle": biz, "gate_not_allowed": biz,
 		"dependency_self_reference": biz, "duplicate_edge": biz, "close_target_conflict": biz,
 		"id_not_allowed": biz, "id_required": biz, "import_rejected": biz,
 		"import_id_conflict": biz, "import_options_conflict": biz, "import_timeout": biz,

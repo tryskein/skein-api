@@ -230,6 +230,7 @@ var Codes = map[string]Expect{
 	"project_mismatch":          every(422, false),
 	"attachment_import_pending": every(422, false),
 	"duplicate_key":             every(422, false),
+	"unknown_key":               every(422, false),
 	"parent_cycle":              every(422, false),
 	"unit_order_cycle":          every(422, false),
 	"gate_not_allowed":          every(422, false),

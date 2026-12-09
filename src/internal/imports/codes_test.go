@@ -51,7 +51,7 @@ func TestCatalogue_SpecCodes(t *testing.T) {
 		"upload_limit_exceeded": err, "import_too_large": err,
 		"sha256_mismatch": err, "project_mismatch": err, "import_not_found": err,
 		"result_not_found": err, "attachment_import_pending": err,
-		"schema_unsupported": err, "unknown_field": err, "duplicate_json_field": err, "invalid_json": err, "duplicate_key": err,
+		"schema_unsupported": err, "unknown_field": err, "duplicate_json_field": err, "invalid_json": err, "duplicate_key": err, "unknown_key": err,
 		"parent_cycle": err, "unit_order_cycle": err, "gate_not_allowed": err,
 		"dependency_self_reference": err, "duplicate_edge": err, "close_target_conflict": err,
 		"id_not_allowed": err, "id_required": err, "import_rejected": err,

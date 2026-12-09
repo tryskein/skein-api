@@ -36,6 +36,7 @@
 
     {"code": "import_rejected", "class": "semantic", "retryable": false, "action": "Fix every error the response lists and import again."},
     {"code": "duplicate_key", "class": "semantic", "retryable": false, "action": "Give each item its own key; keys are compared in NFC."},
+    {"code": "unknown_key", "class": "semantic", "retryable": false, "action": "Point the member the path names at the key of an item of the manifest."},
     {"code": "parent_cycle", "class": "semantic", "retryable": false, "action": "Break the cycle of parent keys the path lists."},
     {"code": "unit_order_cycle", "class": "semantic", "retryable": false, "action": "Break the cycle between units (parents and close targets by key), or import with atomic=all."},
     {"code": "gate_not_allowed", "class": "semantic", "retryable": false, "action": "Remove gate, or set the edge type to waits-for."},

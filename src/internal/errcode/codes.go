@@ -207,7 +207,10 @@ var (
 	// Semantics of the manifest.
 	//
 	// DuplicateKey — two items of the manifest have the same key in NFC.
-	DuplicateKey            = define("duplicate_key", ClassBusiness, Permanent)
+	DuplicateKey = define("duplicate_key", ClassBusiness, Permanent)
+	// UnknownKey — a parent, a close target or an end of an edge names a
+	// key no item of the manifest has.
+	UnknownKey              = define("unknown_key", ClassBusiness, Permanent)
 	ParentCycle             = define("parent_cycle", ClassBusiness, Permanent)
 	UnitOrderCycle          = define("unit_order_cycle", ClassBusiness, Permanent)
 	GateNotAllowed          = define("gate_not_allowed", ClassBusiness, Permanent)

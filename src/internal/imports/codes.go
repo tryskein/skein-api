@@ -84,6 +84,7 @@ var codes = []errcode.Code{
 	errcode.InvalidJSON,
 	errcode.ValidationError,
 	errcode.DuplicateKey,
+	errcode.UnknownKey,
 	errcode.ImportRejected,
 	errcode.ParentCycle,
 	errcode.UnitOrderCycle,
