@@ -52,6 +52,11 @@ and then `skein_update(status=…)`. A side-quest is a new issue with the
 inline edge `dependencies: [{toId: <parent>, type: "discovered-from"}]`;
 do not abandon the parent.
 
+Import: a tree written in advance (a plan, many issues with edges) goes
+in one `skein_import` manifest, not `skein_epic_create` and calls. Read
+its schema first (address in the tool description); on
+`import_rejected` fix every listed error.
+
 Read the whole trail before substantive work. The trigger is
 `commentsTruncated=true` on a show without `commentsSince` — meaning
 "fewer entries were listed than the population holds" or the listing
