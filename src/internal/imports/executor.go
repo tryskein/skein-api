@@ -145,6 +145,10 @@ type ExecutionResult struct {
 	// Lost — the execution lost its lease or was fenced: the janitor or a
 	// repeat ends the pass.
 	Lost bool
+	// HandedOver — the execution ended without ending its pass: it gave
+	// up its lease with its findings (Code first), and the janitor or a
+	// repeat ends the pass with them.
+	HandedOver bool
 	// Err is an error that left the record running for the janitor.
 	Err error
 }
@@ -158,7 +162,7 @@ func (x *Executor) Start(ctx context.Context, out Outcome) *Execution {
 	x.mu.Lock()
 	if x.stopping {
 		x.mu.Unlock()
-		ex.result = x.endOwn(ctx, out, []Diagnostic{DiagExecutorLost()})
+		ex.result = x.endOwn(ctx, out, []Diagnostic{DiagExecutorLost()}, false)
 		close(ex.done)
 		return ex
 	}
@@ -228,19 +232,22 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 
 	// The wait for a pass slot is part of the execution and ends with E.
 	var (
-		res ExecutionResult
-		err error
+		res  ExecutionResult
+		err  error
+		pass bool
 	)
 	if passSlotSeam != nil {
 		passSlotSeam(out.RecordID)
 	}
 	select {
 	case x.passes <- struct{}{}:
+		pass = true
 		defer func() { <-x.passes }()
 		res, err = x.runAll(ctx, l, out)
 	case <-ctx.Done():
 		err = fmt.Errorf("waiting for a pass slot: %w", context.Cause(ctx))
 	}
+	endOwn := func(diags []Diagnostic) ExecutionResult { return x.endOwn(ctx, out, diags, pass) }
 	if err == nil {
 		stopPulse()
 		// The lease of the committed pass is removed, and the charge of its
@@ -265,24 +272,24 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 		slog.WarnContext(ctx, "import executor lost its lease", "record", out.RecordID)
 		return ExecutionResult{Lost: true}
 	case errors.Is(cause, errExecutionTimeout):
-		return x.endOwn(ctx, out, []Diagnostic{{Code: errcode.ImportTimeout.String(),
+		return endOwn([]Diagnostic{{Code: errcode.ImportTimeout.String(),
 			Reason: "the import did not finish within its execution limit; nothing was written"}})
 	case errors.Is(cause, errStopping):
-		return x.endOwn(ctx, out, []Diagnostic{DiagExecutorLost()})
+		return endOwn([]Diagnostic{DiagExecutorLost()})
 	}
 	var ref *refusal
 	switch {
 	case errors.As(err, &ref):
-		return x.endOwn(ctx, out, ref.diags)
+		return endOwn(ref.diags)
 	case errors.Is(err, ErrGrantRevoked):
-		return x.endOwn(ctx, out, []Diagnostic{{Code: errcode.ImportGrantRevoked.String(),
+		return endOwn([]Diagnostic{{Code: errcode.ImportGrantRevoked.String(),
 			Reason: "the key of the original call no longer grants this write"}})
 	case errors.Is(err, issues.ErrSerializationRetry):
-		return x.endOwn(ctx, out, []Diagnostic{{Code: errcode.ImportFailed.String(),
+		return endOwn([]Diagnostic{{Code: errcode.ImportFailed.String(),
 			Reason: "the write of the import kept losing serialization races; nothing was written, the same file may be imported again"}})
 	}
 	slog.ErrorContext(ctx, "import execution failed", "record", out.RecordID, "error", err.Error())
-	return x.endOwn(ctx, out, []Diagnostic{DiagExecutorLost()})
+	return endOwn([]Diagnostic{DiagExecutorLost()})
 }
 
 // executionLimitSeam, when set by a test, receives the time an execution is
@@ -298,25 +305,83 @@ var passSlotSeam func(recordID uuid.UUID)
 var allAttemptSeam func(recordID uuid.UUID)
 
 // endOwn ends the executor's own pass as failed with diags, in a context
-// detached from the execution's, within TerminalizeBudget: the wait for a
-// terminalization slot included, so a mass end of executions (E of a queue
-// of passes, the stop) takes no more of the pool than its slots.
-func (x *Executor) endOwn(ctx context.Context, out Outcome, diags []Diagnostic) ExecutionResult {
+// detached from the execution's, within TerminalizeBudget. The cause is
+// first stored with the lease, which is given up (handOver): whoever ends
+// the pass — this execution, the janitor of any replica, a repeat — ends
+// it with diags. The execution then ends the pass itself in its pass slot:
+// the one it holds (pass), or one it gets within the budget. Without a slot
+// it leaves the end to the janitor and returns at once, so a mass end of
+// executions (E of a queue of passes, the stop) takes no connection beyond
+// the slots of the executor and stays within the budget.
+func (x *Executor) endOwn(ctx context.Context, out Outcome, diags []Diagnostic, pass bool) ExecutionResult {
 	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), TerminalizeBudget)
 	defer cancel()
-	ended, err := terminalizeWithin(tctx, x.Pool, out.RecordID, TerminalizeBy{Token: out.ExecutorToken, Errors: diags})
-	if err != nil {
-		slog.ErrorContext(ctx, "import executor could not end its pass; the janitor will", "record", out.RecordID, "error", err.Error())
-		return ExecutionResult{Err: err}
-	}
-	if !ended {
-		return ExecutionResult{Lost: true}
-	}
 	code := ""
 	if len(diags) > 0 {
 		code = diags[0].Code
 	}
-	return ExecutionResult{State: ResultFailed, Code: code}
+	herr := x.handOver(tctx, out, diags)
+	if herr != nil {
+		slog.WarnContext(ctx, "import executor could not store the cause of its end", "record", out.RecordID, "error", herr.Error())
+	}
+	if !pass {
+		select {
+		case x.passes <- struct{}{}:
+			pass = true
+			defer func() { <-x.passes }()
+		case <-tctx.Done():
+		}
+	}
+	var err error
+	if pass {
+		var ended bool
+		ended, err = Terminalize(tctx, x.Pool, out.RecordID, TerminalizeBy{Token: out.ExecutorToken, Errors: diags})
+		switch {
+		case err == nil && ended:
+			return ExecutionResult{State: ResultFailed, Code: code}
+		case err == nil:
+			return ExecutionResult{Lost: true}
+		}
+	}
+	if herr == nil {
+		return ExecutionResult{HandedOver: true, Code: code}
+	}
+	if err == nil {
+		err = herr
+	}
+	slog.ErrorContext(ctx, "import executor could not end its pass; the janitor will", "record", out.RecordID, "error", err.Error())
+	return ExecutionResult{Err: err}
+}
+
+// handOverSeam, when set by a test, runs before an execution gives up its
+// lease with the cause of its end.
+var handOverSeam func(recordID uuid.UUID)
+
+// handOver stores diags with the lease of out and gives the lease up: it
+// expires at once, so the janitor takes the pass on its next round with
+// diags as the cause. One short statement, in a slot of the statements on
+// leases. A lease that is gone (the pass ended, or another took it) is left
+// as it is.
+func (x *Executor) handOver(ctx context.Context, out Outcome, diags []Diagnostic) error {
+	if handOverSeam != nil {
+		handOverSeam(out.RecordID)
+	}
+	doc, err := encodeEndErrors(diags)
+	if err != nil {
+		return err
+	}
+	select {
+	case x.pulses <- struct{}{}:
+	case <-ctx.Done():
+		return fmt.Errorf("waiting to give up the lease of the import: %w", ctx.Err())
+	}
+	defer func() { <-x.pulses }()
+	if _, err := x.Pool.Exec(ctx, `
+UPDATE import_leases SET end_errors = $3, expires_at = LEAST(expires_at, clock_timestamp())
+ WHERE import_record_id = $1 AND token = $2`, out.RecordID, out.ExecutorToken, doc); err != nil {
+		return fmt.Errorf("giving up the lease of the import: %w", err)
+	}
+	return nil
 }
 
 // refusal — the live state refuses the pass: diags name why; nothing was

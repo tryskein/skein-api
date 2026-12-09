@@ -82,8 +82,13 @@ func newLease(recordID, token uuid.UUID, until time.Time) *lease {
 func (l *lease) until() time.Time { return time.UnixMicro(l.confirmed.Load()).UTC() }
 
 // leaseEndMargin is the time the janitor may take to end an import after
-// its lease expired: one interval of its passes and the budget of one
-// terminalization.
+// its lease expired: one interval of its passes to find it and one
+// TerminalizeBudget for the pass that ends it. The janitor ends the records
+// on a connection of its own, in sets of one transaction, waiting for no
+// slot of the pool and no other record (janitor.go); its locks wait at most
+// janitorLockTimeout. The margin holds while that pass ends the records
+// that expired together within TerminalizeBudget — a matter of the cost of
+// ending a record, not of the number of slots.
 const leaseEndMargin = JanitorInterval + TerminalizeBudget
 
 // pulseSeam, when set by a test, runs before each renewal; returning false
@@ -98,9 +103,11 @@ var pulseLostSeam func(recordID uuid.UUID, fenced bool)
 // slots is free. It runs on its own at READ COMMITTED and touches only
 // import_leases, so it neither waits for the write transaction of the
 // executor nor aborts it. The lease is never renewed past acceptance + E +
-// term − leaseEndMargin: an executor that dies at the end of E is ended by
-// the janitor within E + term of the acceptance (INV-20). false: the lease
-// is gone or expired.
+// term − leaseEndMargin, whether the execution works or still waits for a
+// pass slot: an executor that dies at the end of E is ended by the janitor
+// within leaseEndMargin of that expiry, so within E + term of the
+// acceptance (INV-20). A lease that expired — or that its execution gave up
+// (handOver) — is never renewed again. false: the lease is gone or expired.
 func (l *lease) renew(ctx context.Context, pool *pgxpool.Pool, slots chan struct{}) (bool, error) {
 	select {
 	case slots <- struct{}{}:

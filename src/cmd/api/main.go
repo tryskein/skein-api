@@ -532,11 +532,11 @@ func main() {
 	// Pool metrics (skein_db_pool_*) read this pool's Stat() at scrape time.
 	storage.ObservePool(pool)
 	slog.Info("connected to database")
-	// The background work of the imports takes a share of the pool; on a
-	// smaller pool it would leave ordinary requests too few connections.
-	if err := imports.CheckPool(pool.Config().MaxConns); err != nil {
-		slog.Error("database pool too small", "error", err.Error())
-		os.Exit(1)
+	// The background work of the imports takes a share of the pool; below
+	// the recommended size it leaves ordinary requests fewer connections.
+	if maxConns := pool.Config().MaxConns; imports.PoolBelowRecommended(maxConns) {
+		slog.Warn("database pool smaller than recommended for the imports",
+			"maxConns", maxConns, "recommended", imports.RecommendedPoolConnections)
 	}
 
 	// Apply pending migrations in-process. The project guidelines on migrations

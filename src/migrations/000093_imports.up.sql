@@ -100,13 +100,16 @@ COMMENT ON COLUMN imports.pass_no IS
 CREATE TABLE import_leases (
     import_record_id uuid        PRIMARY KEY REFERENCES imports(id) ON DELETE CASCADE,
     token            uuid        NOT NULL,
-    expires_at       timestamptz NOT NULL
+    expires_at       timestamptz NOT NULL,
+    end_errors       jsonb
 );
 
 CREATE INDEX idx_import_leases_expires ON import_leases (expires_at);
 
 COMMENT ON TABLE import_leases IS
     'Lease of the executor of a running import; renewed by short transactions, removed by terminalization.';
+COMMENT ON COLUMN import_leases.end_errors IS
+    'Findings the live executor gave up its lease with (the execution limit, a refusal, a stop); the terminalization by another process ends the import with them. NULL: the executor stopped without a known cause.';
 
 CREATE TABLE import_items (
     import_record_id uuid          NOT NULL REFERENCES imports(id) ON DELETE CASCADE,

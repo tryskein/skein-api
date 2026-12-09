@@ -288,6 +288,8 @@ type ImportLease struct {
 	ImportRecordID pgtype.UUID        `json:"import_record_id"`
 	Token          pgtype.UUID        `json:"token"`
 	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+	// Findings the live executor gave up its lease with (the execution limit, a refusal, a stop); the terminalization by another process ends the import with them. NULL: the executor stopped without a known cause.
+	EndErrors []byte `json:"end_errors"`
 }
 
 // Object keys of import rows already deleted (space deletion), left for the sweeper; no foreign keys.

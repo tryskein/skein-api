@@ -7,7 +7,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/attachments"
 	"skein-api/internal/spaces"
@@ -105,9 +104,9 @@ func ReleaseReservation(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, pass
 // their spaces, each once, in one short transaction: at most cleanupBatch
 // of them, oldest first. It returns how many it moved. A charge held by a transaction that has not committed is not
 // seen; one another call is moving is skipped.
-func SettleCharges(ctx context.Context, pool *pgxpool.Pool, recordID uuid.UUID) (int, error) {
+func SettleCharges(ctx context.Context, db txBeginner, recordID uuid.UUID) (int, error) {
 	var n int
-	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	err := pgx.BeginTxFunc(ctx, db, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 WITH charged AS (
     DELETE FROM import_storage_reservations r

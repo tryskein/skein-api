@@ -122,11 +122,12 @@ starts either way and logs a warning naming the variable.
   production deployments are expected to set it explicitly.
 - **Careful:** a value below `2` is silently raised to `2` in
   `storage.NewPool` (pgx requires `MaxConns >= MinConns`, and `MinConns` is
-  fixed at 2). A pool below `6` refuses startup: the background work of the
-  imports holds a share of the pool (a quarter for the passes of the
-  executor, an eighth for the renewals of their leases, an eighth but at
-  least two for their terminalizations), and on a smaller pool it would leave
-  ordinary requests too few connections. It is deliberately not derived from CPU count — `runtime.NumCPU()`
+  fixed at 2). Recommended: at least `4`. The background work of the imports
+  holds a share of the pool (a quarter, at least one, for the passes of the
+  executor; an eighth, at least one, for the short statements on their
+  leases); below `4` it leaves ordinary requests fewer than two connections,
+  and the process logs a warning at startup. The import janitor opens one
+  more connection per process, outside the pool. It is deliberately not derived from CPU count — `runtime.NumCPU()`
   reports the node's cores, not the pod's CPU limit, which previously produced
   ~193 connections per pod and exhausted the server (`SQLSTATE 53300`).
 

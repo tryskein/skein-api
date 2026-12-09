@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"regexp"
 	"slices"
@@ -1077,9 +1078,9 @@ func eventually(t *testing.T, what string, cond func() bool) {
 // pool stays free for ordinary work.
 func TestExecutor_BoundedReservations(t *testing.T) {
 	e := newXEnv(t)
-	small := boundedPool(t, MinPoolConnections)
-	if got := PassConnections(MinPoolConnections); got != 1 {
-		t.Fatalf("PassConnections(%d) = %d, want 1", MinPoolConnections, got)
+	small := boundedPool(t, RecommendedPoolConnections)
+	if got := PassConnections(RecommendedPoolConnections); got != 1 {
+		t.Fatalf("PassConnections(%d) = %d, want 1", RecommendedPoolConnections, got)
 	}
 	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
 	t.Cleanup(func() {
@@ -1098,7 +1099,7 @@ func TestExecutor_BoundedReservations(t *testing.T) {
 	if n := advisoryWaiters(t, e.pool); n != 1 {
 		t.Errorf("%d importers wait for the lock, want 1", n)
 	}
-	if n, most := small.Stat().AcquiredConns(), int32(PassConnections(MinPoolConnections)+PulseConnections(MinPoolConnections)); n > most {
+	if n, most := small.Stat().AcquiredConns(), int32(PassConnections(RecommendedPoolConnections)+PulseConnections(RecommendedPoolConnections)); n > most {
 		t.Errorf("waiting importers hold %d connections of the pool, want at most %d", n, most)
 	}
 	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -1121,7 +1122,7 @@ func TestExecutor_BoundedReservations(t *testing.T) {
 // ordinary query still finds one. Every import then completes.
 func TestExecutor_BoundedPasses(t *testing.T) {
 	e := newXEnv(t)
-	small := boundedPool(t, MinPoolConnections)
+	small := boundedPool(t, RecommendedPoolConnections)
 	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -1160,10 +1161,10 @@ func TestExecutor_BoundedPasses(t *testing.T) {
 	eventually(t, "every execution at the pass slots and one in its writes", func() bool {
 		return slotWaits.Load() == 4 && inWrites.Load() == 1
 	})
-	if n := most.Load(); n != int32(PassConnections(MinPoolConnections)) {
-		t.Errorf("%d passes were in their write transactions at once, want %d", n, PassConnections(MinPoolConnections))
+	if n := most.Load(); n != int32(PassConnections(RecommendedPoolConnections)) {
+		t.Errorf("%d passes were in their write transactions at once, want %d", n, PassConnections(RecommendedPoolConnections))
 	}
-	if n, bound := small.Stat().AcquiredConns(), int32(PassConnections(MinPoolConnections)+PulseConnections(MinPoolConnections)); n > bound {
+	if n, bound := small.Stat().AcquiredConns(), int32(PassConnections(RecommendedPoolConnections)+PulseConnections(RecommendedPoolConnections)); n > bound {
 		t.Errorf("the importers hold %d connections of the pool, want at most %d", n, bound)
 	}
 	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
@@ -1180,19 +1181,23 @@ func TestExecutor_BoundedPasses(t *testing.T) {
 }
 
 // TestExecutor_QueueTimesOutWithinItsSlots — E of a whole queue of passes:
-// with one pass held in its write transaction and the others waiting for a
-// pass slot, E ends every one of them; each is ended as import_timeout
-// through the terminalization slots, and an ordinary query still finds a
-// connection of the minimal pool meanwhile.
+// with one pass held in its write transaction and the others waiting for
+// the only pass slot, E ends every one of them as import_timeout. The ends
+// take no more than the pass slot (one terminalization at a time) and the
+// slot of the statements on leases, so an ordinary query finds a connection
+// of the pool while a terminalization holds its own; an end that gets no
+// slot within its budget gives up its lease with its cause, and the janitor
+// ends it with the same cause.
 func TestExecutor_QueueTimesOutWithinItsSlots(t *testing.T) {
 	e := newXEnv(t)
-	small := boundedPool(t, MinPoolConnections)
+	small := boundedPool(t, RecommendedPoolConnections)
 	clock := &handClock{}
 	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), clock)
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
 		_ = x.Stop(ctx)
+		_, _ = JanitorPass(context.Background(), e.pool)
 	})
 	held := make(chan struct{})
 	setSeam(t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
@@ -1200,20 +1205,91 @@ func TestExecutor_QueueTimesOutWithinItsSlots(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	})
+	const n = 5
+	var slotWaits atomic.Int32
+	setSeam(t, &passSlotSeam, func(uuid.UUID) { slotWaits.Add(1) })
+	// The first terminalization is held until an ordinary query has run
+	// beside it; each records how many terminalizations and connections
+	// are under way.
+	var inEnds, mostEnds, mostConns atomic.Int32
+	queried := make(chan struct{})
+	var queryOnce sync.Once
+	t.Cleanup(func() { queryOnce.Do(func() { close(queried) }) })
+	first := make(chan struct{})
+	setSeam(t, &terminalizeSeam, func(uuid.UUID) {
+		k := inEnds.Add(1)
+		defer inEnds.Add(-1)
+		raise(&mostEnds, k)
+		raise(&mostConns, small.Stat().AcquiredConns())
+		closeOnce(first)
+		<-queried
+	})
 	var runs []*Execution
-	for i := range 5 {
-		out := e.accept(tree("x-queue-"+string(rune('a'+i)), e.p, "", []string{it("a", "")}, nil))
+	var outs []Outcome
+	for i := range n {
+		out := e.accept(tree(fmt.Sprintf("x-queue-%d", i), e.p, "", []string{it("a", "")}, nil))
+		outs = append(outs, out)
 		runs = append(runs, x.Start(e.ctx, out))
 	}
-	waitClosed(t, held, "no pass reached its writes")
+	// Every execution has registered its timer and come to the pass slot,
+	// and one holds the slot in its writes.
+	eventually(t, "every execution at the pass slot and one in its writes", func() bool {
+		return slotWaits.Load() == n && isClosed(held)
+	})
 	clock.fire()
-	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	if _, err := small.Exec(qctx, `SELECT 1`); err != nil {
-		t.Errorf("an ordinary query found no free connection while the queue ended: %v", err)
+	waitClosed(t, first, "no execution ended its pass")
+	qctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	_, qerr := small.Exec(qctx, `SELECT 1`)
+	cancel()
+	queryOnce.Do(func() { close(queried) })
+	if qerr != nil {
+		t.Errorf("an ordinary query found no free connection while an end held its own: %v", qerr)
 	}
 	for i, ex := range runs {
-		wantFailed(t, "x-queue-"+string(rune('a'+i)), e.wait(ex), errcode.ImportTimeout.String())
+		res := e.wait(ex)
+		if res.Code != errcode.ImportTimeout.String() || (res.State != ResultFailed && !res.HandedOver) {
+			t.Errorf("execution %d ended %+v, want failed or handed over with import_timeout", i, res)
+		}
+	}
+	if k, bound := mostEnds.Load(), int32(PassConnections(RecommendedPoolConnections)); k > bound {
+		t.Errorf("%d terminalizations ran at once, want at most the %d pass slots", k, bound)
+	}
+	if k, bound := mostConns.Load(), int32(PassConnections(RecommendedPoolConnections)+PulseConnections(RecommendedPoolConnections)); k > bound {
+		t.Errorf("the ends held %d connections of the pool, want at most %d", k, bound)
+	}
+	if _, err := JanitorPass(context.Background(), e.pool); err != nil {
+		t.Fatalf("the janitor pass: %v", err)
+	}
+	for i, out := range outs {
+		var code string
+		if err := e.pool.QueryRow(context.Background(), `
+SELECT document->'errors'->0->>'code' FROM import_result_snapshots WHERE import_record_id = $1
+ ORDER BY pass_no DESC LIMIT 1`, out.RecordID).Scan(&code); err != nil {
+			t.Fatalf("reading the snapshot of record %d: %v", i, err)
+		}
+		if code != errcode.ImportTimeout.String() {
+			t.Errorf("record %d ended with %q, want import_timeout", i, code)
+		}
+	}
+}
+
+// raise sets most to v when v is larger.
+func raise(most *atomic.Int32, v int32) {
+	for {
+		m := most.Load()
+		if v <= m || most.CompareAndSwap(m, v) {
+			return
+		}
+	}
+}
+
+// isClosed tells whether ch is closed.
+func isClosed(ch chan struct{}) bool {
+	select {
+	case <-ch:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -1291,5 +1367,104 @@ func TestExecutor_ExecutionLimitFromTheAcceptance(t *testing.T) {
 	}
 	if res := e.wait(ex); res.State != ResultSucceeded {
 		t.Errorf("the import ended %+v", res)
+	}
+}
+
+// TestExecutor_EndWithoutASlotKeepsItsCause — INV-19, INV-20: executions
+// that end while the only pass slot is held — by their execution limit or
+// by the stop of the process — end within their budget and give up their
+// leases with their cause; the janitor ends their records with it, and
+// their pairs are free for a new import.
+func TestExecutor_EndWithoutASlotKeepsItsCause(t *testing.T) {
+	for _, tc := range []struct {
+		name, code string
+		end        func(t *testing.T, x *Executor, clock *handClock)
+	}{
+		{"the execution limit", errcode.ImportTimeout.String(), func(_ *testing.T, _ *Executor, clock *handClock) { clock.fire() }},
+		{"the stop", errcode.ImportFailed.String(), func(t *testing.T, x *Executor, _ *handClock) {
+			go func() {
+				sctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				defer cancel()
+				_ = x.Stop(sctx)
+			}()
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			e := newXEnv(t)
+			small := boundedPool(t, RecommendedPoolConnections)
+			clock := &handClock{}
+			x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), clock)
+			held, release := make(chan struct{}), make(chan struct{})
+			var once sync.Once
+			open := func() { once.Do(func() { close(release) }) }
+			t.Cleanup(func() {
+				open()
+				sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+				defer cancel()
+				_ = x.Stop(sctx)
+				_, _ = JanitorPass(context.Background(), e.pool)
+			})
+			// The pass in the only slot keeps it until the test releases it,
+			// whatever its context.
+			setSeam(t, &allWritesSeam, func(context.Context, uuid.UUID) error {
+				closeOnce(held)
+				<-release
+				return nil
+			})
+			waiting := make(chan uuid.UUID, 4)
+			setSeam(t, &passSlotSeam, func(id uuid.UUID) { waiting <- id })
+			prefix := "x-cause-" + strings.ReplaceAll(tc.name, " ", "-")
+			busy := e.accept(tree(prefix+"-busy", e.p, "", []string{it("a", "")}, nil))
+			busyRun := x.Start(e.ctx, busy)
+			<-waiting
+			waitClosed(t, held, "the pass did not take the only slot")
+			var outs []Outcome
+			var runs []*Execution
+			for i := range 2 {
+				out := e.accept(tree(fmt.Sprintf("%s-%d", prefix, i), e.p, "", []string{it("a", "")}, nil))
+				outs = append(outs, out)
+				runs = append(runs, x.Start(e.ctx, out))
+				<-waiting
+			}
+			tc.end(t, x, clock)
+			for i, ex := range runs {
+				res := e.wait(ex)
+				if !res.HandedOver || res.Code != tc.code {
+					t.Errorf("execution %d ended %+v, want handed over with %s", i, res, tc.code)
+				}
+			}
+			for i, out := range outs {
+				if s := e.state(out.RecordID); s != RecordRunning {
+					t.Errorf("record %d is %s before the janitor, want running", i, s)
+				}
+			}
+			if _, err := JanitorPass(context.Background(), e.pool); err != nil {
+				t.Fatalf("the janitor pass: %v", err)
+			}
+			for i, out := range outs {
+				if s := e.state(out.RecordID); s != RecordFailed {
+					t.Errorf("record %d is %s after the janitor, want failed", i, s)
+				}
+				var code string
+				if err := e.pool.QueryRow(context.Background(), `
+SELECT document->'errors'->0->>'code' FROM import_result_snapshots WHERE import_record_id = $1
+ ORDER BY pass_no DESC LIMIT 1`, out.RecordID).Scan(&code); err != nil {
+					t.Fatalf("reading the snapshot of record %d: %v", i, err)
+				}
+				if code != tc.code {
+					t.Errorf("record %d ended with %q, want the cause %s", i, code, tc.code)
+				}
+				again := e.accept(tree(fmt.Sprintf("%s-%d", prefix, i), e.p, "", []string{it("a", "")}, nil))
+				if again.RecordID == out.RecordID {
+					t.Errorf("the pair of record %d is still taken", i)
+				}
+				// The new record is not executed: its lease is given up for
+				// the janitor of the cleanup.
+				e.exec(`UPDATE import_leases SET expires_at = clock_timestamp() - interval '1 second'
+				         WHERE import_record_id = $1`, again.RecordID)
+			}
+			open()
+			e.wait(busyRun)
+		})
 	}
 }

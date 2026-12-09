@@ -197,16 +197,29 @@ func Terminalize(ctx context.Context, pool *pgxpool.Pool, recordID uuid.UUID, by
 				return fmt.Errorf("removing the lease of the import: %w", err)
 			}
 		} else {
-			var live bool
+			var (
+				live   bool
+				stored []byte
+			)
 			if err := tx.QueryRow(ctx, `
 WITH gone AS (
-    DELETE FROM import_leases WHERE import_record_id = $1 AND expires_at <= clock_timestamp() RETURNING 1)
-SELECT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id = $1 AND expires_at > clock_timestamp())`,
-				rec.ID).Scan(&live); err != nil {
+    DELETE FROM import_leases WHERE import_record_id = $1 AND expires_at <= clock_timestamp() RETURNING end_errors)
+SELECT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id = $1 AND expires_at > clock_timestamp()),
+       (SELECT end_errors FROM gone)`,
+				rec.ID).Scan(&live, &stored); err != nil {
 				return fmt.Errorf("removing the expired lease of the import: %w", err)
 			}
 			if live {
 				return errNotTerminalized
+			}
+			// The findings the executor gave up its lease with are the
+			// known cause of the end, whoever ends the pass.
+			if stored != nil {
+				diags, err := storedEndErrors(stored)
+				if err != nil {
+					return err
+				}
+				by.Errors = diags
 			}
 		}
 

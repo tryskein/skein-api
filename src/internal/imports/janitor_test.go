@@ -2,12 +2,18 @@ package imports
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skein-api/internal/apikeys"
+	"skein-api/internal/issues"
 )
 
 // TestJanitor_OneFailingRecordDoesNotHoldTheRest: a record whose end fails
@@ -52,58 +58,90 @@ func TestJanitor_OneFailingRecordDoesNotHoldTheRest(t *testing.T) {
 	}
 }
 
-// TestJanitor_HeldRecordDoesNotDelayTheRest — INV-20: the janitor ends the
-// records it found side by side, each by its own deadline. While the end
-// of the first is held past its whole budget, the others are already
-// ended, well within the bound of their leases (expiry + leaseEndMargin).
-func TestJanitor_HeldRecordDoesNotDelayTheRest(t *testing.T) {
+// TestJanitor_EndsEveryExpiredRecordWithinItsBound — INV-20: more records
+// expire together than one set of the janitor holds, while the pool of the
+// process is taken whole — its pass slot held by a pass in its writes, every
+// other connection acquired. The janitor, on a connection of its own, ends
+// every one of them, and the last end is visible before the deadline of the
+// earliest lease (its expiry plus leaseEndMargin), counted from the database.
+func TestJanitor_EndsEveryExpiredRecordWithinItsBound(t *testing.T) {
 	e := newXEnv(t)
 	ctx := context.Background()
-	var ids []uuid.UUID
-	for _, k := range []string{"j1-held", "j1-b", "j1-c"} {
-		ids = append(ids, e.accept(tree(k, e.p, "", []string{it("a", "")}, nil)).RecordID)
-	}
-	held := ids[0]
-	gate := make(chan struct{})
+	small := boundedPool(t, RecommendedPoolConnections)
+	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
+	held, release := make(chan struct{}), make(chan struct{})
 	var once sync.Once
-	open := func() { once.Do(func() { close(gate) }) }
+	open := func() { once.Do(func() { close(release) }) }
 	t.Cleanup(func() {
 		open()
-		_, _ = JanitorPass(context.Background(), e.pool)
+		sctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = x.Stop(sctx)
 	})
-	setSeam(t, &terminalizeSeam, func(id uuid.UUID) {
-		if id == held {
-			<-gate
+	setSeam(t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
+		closeOnce(held)
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
 		}
 	})
+	busy := e.accept(tree("j1-busy", e.p, "", []string{it("a", "")}, nil))
+	x.Start(e.ctx, busy)
+	waitClosed(t, held, "the pass did not take the pass slot")
+	var conns []*pgxpool.Conn
+	for small.Stat().AcquiredConns() < small.Config().MaxConns {
+		c, err := small.Acquire(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, c)
+	}
+	t.Cleanup(func() {
+		for _, c := range conns {
+			c.Release()
+		}
+	})
+
+	var ids []uuid.UUID
+	for i := range 2*janitorBatch + 3 {
+		ids = append(ids, e.accept(tree(fmt.Sprintf("j1-%02d", i), e.p, "", []string{it("a", "")}, nil)).RecordID)
+	}
+	t.Cleanup(func() { _, _ = JanitorPass(context.Background(), e.pool) })
 	var expired time.Time
 	if err := e.pool.QueryRow(ctx, `
-UPDATE import_leases SET expires_at = clock_timestamp() - interval '1 second'
- WHERE import_record_id = ANY($1) RETURNING expires_at`, ids).Scan(&expired); err != nil {
+WITH u AS (UPDATE import_leases SET expires_at = clock_timestamp() - interval '1 second'
+            WHERE import_record_id = ANY($1) RETURNING expires_at)
+SELECT min(expires_at) FROM u`, ids).Scan(&expired); err != nil {
 		t.Fatal(err)
 	}
 
-	pass := make(chan error, 1)
-	go func() {
-		_, err := JanitorPass(ctx, e.pool)
-		pass <- err
-	}()
-	eventually(t, "the records after the held one ended", func() bool {
-		return countOf(t, e.pool, `SELECT count(*) FROM imports WHERE id = ANY($1) AND state = 'failed'`, ids[1:]) == 2
-	})
-	if n := countOf(t, e.pool, `
-SELECT count(*) FROM imports
- WHERE id = ANY($1) AND finished_at > $2::timestamptz + ($3::bigint * interval '1 microsecond')`,
-		ids[1:], expired, leaseEndMargin.Microseconds()); n != 0 {
-		t.Errorf("%d records ended past the expiry of their lease plus the margin", n)
+	conn, err := pgx.ConnectConfig(ctx, e.pool.Config().ConnConfig.Copy())
+	if err != nil {
+		t.Fatal(err)
 	}
-	if s := e.state(held); s != RecordRunning {
-		t.Errorf("the held record is %s while its end is held", s)
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	ended, err := JanitorPass(ctx, conn)
+	if err != nil {
+		t.Fatalf("the janitor pass: %v", err)
 	}
-	open()
-	select {
-	case <-pass:
-	case <-time.After(60 * time.Second):
-		t.Fatal("the janitor pass did not end")
+	var visible time.Time
+	if err := e.pool.QueryRow(ctx, `SELECT clock_timestamp()`).Scan(&visible); err != nil {
+		t.Fatal(err)
+	}
+	if deadline := expired.Add(leaseEndMargin); visible.After(deadline) {
+		t.Errorf("the ends were visible at %s, past the deadline of the earliest lease %s", visible, deadline)
+	}
+	for i, id := range ids {
+		if s := e.state(id); s != RecordFailed {
+			t.Errorf("record %d of %d is %s after the pass, want failed", i+1, len(ids), s)
+		}
+		if !slices.Contains(ended, id) {
+			t.Errorf("record %d of %d is not among the records the pass ended", i+1, len(ids))
+		}
+	}
+	if s := e.state(busy.RecordID); s != RecordRunning {
+		t.Errorf("the record with a live lease is %s, want running", s)
 	}
 }

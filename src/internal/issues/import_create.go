@@ -6,7 +6,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skein-api/internal/signals"
 )
 
 // import_create.go — the rules createIssueInTx applies to an issue of the
@@ -119,8 +120,8 @@ const ImportTxAttempts = createMaxAttempts
 // published after the commit), and replays it on a class-40 abort. When
 // the attempts run out the answer is ErrSerializationRetry: nothing was
 // written and the same work may be tried again.
-func RunImportTx(ctx context.Context, pool *pgxpool.Pool, op string, fn func(tx pgx.Tx) error) error {
-	err := retrySerializable(ctx, pool, op, ImportTxAttempts, fn)
+func RunImportTx(ctx context.Context, db signals.TxBeginner, op string, fn func(tx pgx.Tx) error) error {
+	err := retrySerializable(ctx, db, op, ImportTxAttempts, fn)
 	if err != nil && isRetryableTxError(err) {
 		return fmt.Errorf("%w: %s: %w", ErrSerializationRetry, op, err)
 	}
