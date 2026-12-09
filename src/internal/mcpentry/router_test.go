@@ -52,6 +52,7 @@ type tableRig struct {
 	router                         http.Handler
 	mcp, loader, script, poll, doc *countingHandler
 	monitorToken                   *countingHandler
+	importUpload, importResult     *countingHandler
 	computedPath                   string
 }
 
@@ -76,6 +77,7 @@ func newTableRigAt(t *testing.T, base string) *tableRig {
 	rig := &tableRig{
 		mcp: &countingHandler{}, loader: &countingHandler{}, script: &countingHandler{},
 		poll: &countingHandler{}, doc: &countingHandler{}, monitorToken: &countingHandler{},
+		importUpload: &countingHandler{}, importResult: &countingHandler{},
 		computedPath: desc.WellKnownPath,
 	}
 	document := handler.ProtectedResourceMetadata(desc)
@@ -92,6 +94,8 @@ func newTableRigAt(t *testing.T, base string) *tableRig {
 		MonitorLoader: rig.loader,
 		MonitorScript: rig.script,
 		MonitorPoll:   rig.poll,
+		ImportUpload:  rig.importUpload,
+		ImportResult:  rig.importResult,
 		OAuth:         desc,
 		OAuthDocument: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			rig.doc.ServeHTTP(httptest.NewRecorder(), r)
@@ -115,7 +119,8 @@ func (s *tableRig) serve(method, path string, set func(http.Header)) *httptest.R
 // received is the total number of calls of every receiver and of the monitor
 // token check.
 func (s *tableRig) received() int {
-	return s.mcp.count() + s.loader.count() + s.script.count() + s.poll.count() + s.doc.count() + s.monitorToken.count()
+	return s.mcp.count() + s.loader.count() + s.script.count() + s.poll.count() + s.doc.count() + s.monitorToken.count() +
+		s.importUpload.count() + s.importResult.count()
 }
 
 // captureJSONLog makes a JSON logger at Debug the default for the test.
@@ -206,10 +211,15 @@ func TestRouterTable_PathsOutsideTheTableAre404(t *testing.T) {
 
 // TestRouterTable_MonitorRoutesAreGETOnly — matrix row 20: the monitor routes
 // answer 405 with Allow: GET to POST, PUT, DELETE and HEAD, before the token
-// check; the OAuth documents answer 404 to a method other than GET.
+// check; the OAuth documents answer 404 to a method other than GET. Rows 95
+// and 95b: the upload form, the result file and the upload helper of the
+// import answer the same 405, before their handlers.
 func TestRouterTable_MonitorRoutesAreGETOnly(t *testing.T) {
 	s := newTableRig(t)
-	for _, path := range []string{PathMonitorLoader, PathMonitorScript, PathNotificationsPoll} {
+	for _, path := range []string{PathMonitorLoader, PathMonitorScript, PathNotificationsPoll,
+		// Rows 95 and 95b: the routes of the import, with their handlers
+		// counted like the others.
+		PathImportUpload, PathImportResult, PathImportHelper} {
 		for _, method := range []string{http.MethodPost, http.MethodPut, http.MethodDelete, http.MethodHead} {
 			rec := s.serve(method, path, nil)
 			if rec.Code != http.StatusMethodNotAllowed {
