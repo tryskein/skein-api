@@ -56,8 +56,9 @@ go run ./internal/publicapi/openapi/requiredgen "$tmp_dir/public_swagger.json"
 # A part of a multipart body is bound to such a schema by the operation
 # extension x-skein-part-schemas, {"<part>": "<component>"} (swag keeps an
 # operation extension on the responses object): the part becomes a JSON part,
-# contentMediaType application/json with contentSchema the component, and the
-# encoding of the body says the same. An unknown part or component stops the
+# its schema a reference to the component (the parsed value of the part, a
+# JSON object), its description kept beside the reference, and the encoding
+# of the body says application/json. An unknown part or component stops the
 # script.
 #
 # Two @Failure lines of one status make a oneOf (swag v2). Its alternatives
@@ -150,11 +151,10 @@ for route, ops in doc["paths"].items():
                 sys.exit(f"{where}: x-skein-part-schemas names the part {part!r} the body does not have")
             if name not in schemas:
                 sys.exit(f"{where}: x-skein-part-schemas names the component {name!r} the document does not have")
-            prop = props[part]
-            prop.pop("format", None)
-            prop["type"] = "string"
-            prop["contentMediaType"] = "application/json"
-            prop["contentSchema"] = {"$ref": "#/components/schemas/" + name}
+            ref = {"$ref": "#/components/schemas/" + name}
+            if "description" in props[part]:
+                ref["description"] = props[part]["description"]
+            props[part] = ref
             body.setdefault("encoding", {})[part] = {"contentType": "application/json"}
 
 

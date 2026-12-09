@@ -167,9 +167,8 @@ func TestPublicImportContract_ManifestSchema(t *testing.T) {
 		t.Fatal("importIssues has no multipart body")
 	}
 	file := form.Schema.Value.Properties["file"]
-	if file == nil || file.Value.ContentMediaType != "application/json" || file.Value.ContentSchema == nil ||
-		file.Value.ContentSchema.Ref != "#/components/schemas/"+manifestComponent {
-		t.Fatalf("the part file is not a JSON part of %s: %+v", manifestComponent, file)
+	if file == nil || file.Ref != "#/components/schemas/"+manifestComponent {
+		t.Fatalf("the part file is not %s: %+v", manifestComponent, file)
 	}
 	if enc := form.Encoding["file"]; enc == nil || enc.ContentType != "application/json" {
 		t.Errorf("the encoding of the part file is %+v, want application/json", enc)
@@ -215,8 +214,24 @@ func TestPublicImportContract_ManifestSchema(t *testing.T) {
 	if err := schema.Validate(example); err != nil {
 		t.Errorf("the served example manifest does not match %s: %v", manifestComponent, err)
 	}
-	// Each manifest is valid as it is, and refused with the attribute
-	// nosuchattribute added to its last item or edge.
+	// The body of the whole request: the part params (its text) and the
+	// part file, the manifest as the object its JSON encoding carries.
+	body, err := c.Compile(docURL + "#/paths/~1api~1v1~1imports/post/requestBody/content/multipart~1form-data/schema")
+	if err != nil {
+		t.Fatalf("compile the multipart body of importIssues: %v", err)
+	}
+	request := func(manifest any) any {
+		return map[string]any{"params": `{"dryRun":true}`, "file": manifest}
+	}
+	if err := body.Validate(request(example)); err != nil {
+		t.Errorf("a request with the example manifest in file does not match the body: %v", err)
+	}
+	if err := body.Validate(request(string(imports.ExampleV1()))); err == nil {
+		t.Error("a request with the manifest as a string in file matches the body: the part is not the parsed object")
+	}
+	// Each manifest is valid as it is, alone and as the part file of a
+	// request, and refused both ways with the attribute nosuchattribute
+	// added to its last item or edge.
 	for _, c := range []struct {
 		name, manifest, list string
 	}{
@@ -233,10 +248,16 @@ func TestPublicImportContract_ManifestSchema(t *testing.T) {
 		if err := schema.Validate(v); err != nil {
 			t.Fatalf("%s: the manifest is refused before the change: %v", c.name, err)
 		}
+		if err := body.Validate(request(v)); err != nil {
+			t.Fatalf("%s: the request is refused before the change: %v", c.name, err)
+		}
 		list := v.(map[string]any)[c.list].([]any)
 		list[len(list)-1].(map[string]any)["nosuchattribute"] = json.Number("1")
 		if err := schema.Validate(v); err == nil {
 			t.Errorf("%s with an attribute the schema does not have is accepted", c.name)
+		}
+		if err := body.Validate(request(v)); err == nil {
+			t.Errorf("a request whose manifest has %s with an attribute the schema does not have is accepted", c.name)
 		}
 	}
 }

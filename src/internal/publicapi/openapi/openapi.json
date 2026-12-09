@@ -7080,12 +7080,8 @@
                             "schema": {
                                 "properties": {
                                     "file": {
-                                        "description": "multipart/form-data, second and last part: the manifest file, at most 10 MiB",
-                                        "type": "string",
-                                        "contentMediaType": "application/json",
-                                        "contentSchema": {
-                                            "$ref": "#/components/schemas/ImportManifestV1"
-                                        }
+                                        "$ref": "#/components/schemas/ImportManifestV1",
+                                        "description": "multipart/form-data, second and last part: the manifest file, at most 10 MiB"
                                     },
                                     "params": {
                                         "description": "multipart/form-data, first part: the parameters as a JSON object (dryRun, atomic, dupCheck, expectedSha256, kind), at most 64 KiB",
