@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -1230,5 +1231,54 @@ func closeOnce(ch chan struct{}) {
 	case <-ch:
 	default:
 		close(ch)
+	}
+}
+
+// TestExecutor_ExecutionLimitFromTheAcceptance — one start of E: an
+// acceptance that takes a while to commit leaves its execution that much
+// less of E, so the executor, the cap of its lease and the janitor count
+// from the same moment and a live executor reaches the end of its E before
+// its lease can no longer be renewed.
+func TestExecutor_ExecutionLimitFromTheAcceptance(t *testing.T) {
+	e := newXEnv(t)
+	entered := make(chan struct{})
+	gate := make(chan struct{})
+	var once sync.Once
+	open := func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(open)
+	setSeam(t, &acceptedSeam, func(uuid.UUID) {
+		closeOnce(entered)
+		<-gate
+	})
+	limits := make(chan time.Duration, 1)
+	setSeam(t, &executionLimitSeam, func(_ uuid.UUID, d time.Duration) {
+		select {
+		case limits <- d:
+		default:
+		}
+	})
+	accepted := make(chan Outcome, 1)
+	go func() { accepted <- e.accept(tree("x-e-start", e.p, "", []string{it("a", "")}, nil)) }()
+	waitClosed(t, entered, "the acceptance did not write its record")
+	const held = 300 * time.Millisecond
+	started := time.Now()
+	if _, err := e.pool.Exec(context.Background(), `SELECT pg_sleep($1)`, held.Seconds()); err != nil {
+		t.Fatal(err)
+	}
+	open()
+	out := <-accepted
+	waited := time.Since(started)
+	ex := e.x.Start(e.ctx, out)
+	select {
+	case d := <-limits:
+		if d > ExecutionLimit-waited {
+			t.Errorf("the execution was given %s of E after an acceptance that took %s, want at most %s",
+				d, waited, ExecutionLimit-waited)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the execution did not start")
+	}
+	if res := e.wait(ex); res.State != ResultSucceeded {
+		t.Errorf("the import ended %+v", res)
 	}
 }

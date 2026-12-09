@@ -203,7 +203,17 @@ func (x *Executor) Stop(ctx context.Context) error {
 
 func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out Outcome) ExecutionResult {
 	l := newLease(out.RecordID, out.ExecutorToken, out.LeaseUntil)
-	timer := x.Clock.NewTimer(ExecutionLimit)
+	// E is counted from the acceptance, as the cap of the lease is: the
+	// time the acceptance took to commit and the execution to start is part
+	// of it.
+	limit := ExecutionLimit
+	if !out.acceptedLocal.IsZero() {
+		limit = max(ExecutionLimit-x.Clock.Now().Sub(out.acceptedLocal), 0)
+	}
+	if executionLimitSeam != nil {
+		executionLimitSeam(out.RecordID, limit)
+	}
+	timer := x.Clock.NewTimer(limit)
 	go func() {
 		select {
 		case <-timer.C():
@@ -271,6 +281,10 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 	slog.ErrorContext(ctx, "import execution failed", "record", out.RecordID, "error", err.Error())
 	return x.endOwn(ctx, out, []Diagnostic{DiagExecutorLost()})
 }
+
+// executionLimitSeam, when set by a test, receives the time an execution is
+// given until its E.
+var executionLimitSeam func(recordID uuid.UUID, limit time.Duration)
 
 // endOwn ends the executor's own pass as failed with diags, in a context
 // detached from the execution's, within TerminalizeBudget: the wait for a

@@ -137,6 +137,10 @@ type Outcome struct {
 	ExecutorToken uuid.UUID
 	// LeaseUntil is the expiry of the executor's lease the acceptance wrote.
 	LeaseUntil time.Time
+	// acceptedLocal is the time of the Clock of the intake when the record
+	// was written (accepted_at, by the clock of the database, is the same
+	// moment): E of the execution is counted from it.
+	acceptedLocal time.Time
 	// Running: the importId of the record and when to repeat (1…30 s).
 	ImportID   string
 	RetryAfter time.Duration
@@ -552,11 +556,19 @@ func (e *Intake) accept(ctx, window context.Context, adm Admission, call Call, u
 		token := uuid.Must(uuid.NewRandom())
 		err = tx.QueryRow(ctx, `
 INSERT INTO imports (project_id, import_id, sha256, atomic, dup_check, call_kind, state, created_by,
-                     api_key_id, actor_session_id, defaults, executor_token)
-VALUES ($1, $2, $3, $4, $5, $6, 'running', $7, $8, $9, $10, $11)
+                     api_key_id, actor_session_id, defaults, executor_token, accepted_at)
+VALUES ($1, $2, $3, $4, $5, $6, 'running', $7, $8, $9, $10, $11, clock_timestamp())
 ON CONFLICT (project_id, import_id) WHERE state IN ('running', 'succeeded', 'partial') DO NOTHING
 RETURNING id`, pre.ProjectID, m.ImportID, sum[:], call.Options.Atomic, call.Options.DupCheck, call.Options.Kind,
 			auth.UserID, keyID, auth.SessionID, defaults, token).Scan(&out.RecordID)
+		if acceptedSeam != nil && err == nil {
+			acceptedSeam(out.RecordID)
+		}
+		// One start of E for the executor, the cap of its lease and the
+		// janitor: accepted_at is the clock of the statement, and the clock
+		// of the process is read as soon as it returns. The time the
+		// acceptance still takes to commit counts in E.
+		out.acceptedLocal = e.Clock.Now()
 		if errors.Is(err, pgx.ErrNoRows) {
 			return errReclassify
 		}
@@ -604,6 +616,10 @@ func (e *Intake) inWindow(ctx, window context.Context, err error) error {
 	}
 	return err
 }
+
+// acceptedSeam, when set by a test, runs in the accepting transaction right
+// after the record is written.
+var acceptedSeam func(recordID uuid.UUID)
 
 // commitBudget bounds the commit of a transaction of the entry, which the
 // end of the window does not cut.
