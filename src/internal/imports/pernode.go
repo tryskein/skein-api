@@ -531,7 +531,7 @@ func (x *Executor) failUnit(ctx context.Context, l *lease, out Outcome, idx int,
 	out.Manifest.place(diags)
 	SortDiagnostics(diags)
 	stored := encodeStored(diags)
-	failed := failedItems(u, diags)
+	failed := failedItems(out.Manifest, u, diags)
 	items, codes := make([]int32, len(failed)), make([]string, len(failed))
 	for k, f := range failed {
 		items[k], codes[k] = int32(f.Index), f.Code
@@ -565,15 +565,17 @@ type failedItem struct {
 }
 
 // failedItems gives each item of u the finding it failed by: the first
-// finding at the item or one of its members, else the first finding of the
-// unit (diags, sorted).
-func failedItems(u Unit, diags []Diagnostic) []failedItem {
+// finding of its own — at the item or one of its members, or at an edge of
+// edges[] that leaves it (the finding carries its key) — else the first
+// finding of the unit (diags, sorted).
+func failedItems(m *Manifest, u Unit, diags []Diagnostic) []failedItem {
 	out := make([]failedItem, len(u.Items))
 	for k, i := range u.Items {
 		d := diags[0]
-		own := itemPath(i)
+		own, key := itemPath(i), m.Items[i].Key
 		for _, c := range diags {
-			if c.Path == own || strings.HasPrefix(c.Path, own+".") {
+			if c.Path == own || strings.HasPrefix(c.Path, own+".") ||
+				(c.section == sectionEdges && c.Key == key) {
 				d = c
 				break
 			}

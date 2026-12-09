@@ -1163,6 +1163,44 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 		}
 	})
 
+	t.Run("each item of a unit fails by the finding of its own edge", func(t *testing.T) {
+		q1, q1Prefix := e.project("")
+		q2, q2Prefix := e.project("")
+		testsupport.AddProjectMember(t, e.pool, q1, e.bob, "member")
+		t1 := testsupport.SeedIssue(t, e.pool, q1, e.alice, q1Prefix+"-117o", "external", "open", 2)
+		t2 := testsupport.SeedIssue(t, e.pool, q2, e.alice, q2Prefix+"-117o", "external", "open", 2)
+		data := tree("pn117o", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("c", `"parent":"a"`)},
+			[]string{edge(`"from":"b","toId":` + quote(t1) + `,"type":"waits-for"`),
+				edge(`"from":"c","toId":` + quote(t2) + `,"type":"waits-for"`)})
+		failUnits(t, "a")
+		e.file(data)
+		unitWritesSeam = nil
+		narrowTo(t, e.p, e.far)
+		s := e.snap(e.file(data).SnapshotID)
+		revoked, hidden := errcode.ImportGrantRevoked.String(), errcode.IssueNotFound.String()
+		for _, r := range []struct {
+			reader string
+			scope  authz.Scope
+			want   map[string]string
+		}{
+			{"alice", authz.ForUser(e.alice), map[string]string{"b": revoked, "c": revoked}},
+			// bob sees the target of b only: c fails by its own hidden
+			// target, not by the finding of b.
+			{"bob", authz.ForUser(e.bob), map[string]string{"b": revoked, "c": hidden}},
+		} {
+			doc := e.render(s, r.scope)
+			got := map[string]string{}
+			if doc.Partial != nil {
+				for _, f := range doc.Partial.Failed {
+					got[f.Key] = f.Code
+				}
+			}
+			if !maps.Equal(got, r.want) {
+				t.Errorf("%s: partial.failed %v, want %v", r.reader, got, r.want)
+			}
+		}
+	})
+
 	t.Run("the target of a link already written does not stop the pass", func(t *testing.T) {
 		q, qPrefix := e.project("")
 		target := testsupport.SeedIssue(t, e.pool, q, e.alice, qPrefix+"-117w", "external", "open", 2)
