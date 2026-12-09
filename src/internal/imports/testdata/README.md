@@ -1,9 +1,13 @@
 # Import manifest fixtures
 
-Synthetic `skein-import/v1` manifests used by the import tests. Titles,
-descriptions and labels are generated filler text; only the shape of the
-graph matters. Every `blocks` edge goes from a later item to an earlier one,
-so the blocks graph is acyclic, and no edge joins an item to its own parent.
+Synthetic `skein-import/v1` manifests used by the import tests. Titles and
+descriptions are generated filler text. Everything else is part of the
+reference: priorities, labels, parent links and edges. Every `blocks` edge
+goes from a later item to an earlier one, so the blocks graph is acyclic, and
+no edge joins an item to its own parent.
+
+In the tables and notes below, a group is an item with `type: feature`, and
+the tasks are its direct children, of types `bug`, `chore` and `task`.
 
 | File | Bytes | SHA-256 | Items | Parent→child pairs | `blocks` edges | Depth |
 |---|---|---|---|---|---|---|
@@ -21,7 +25,14 @@ so the blocks graph is acyclic, and no edge joins an item to its own parent.
   and a separate root `p1` with the explicit id `cfx-1.1` and one child. The
   children of `cfx-1` therefore start at `cfx-1.2`.
 
-The `project` and `importId` values are placeholders: a test creates a
-project that the `project` value resolves to. The files are byte-exact
-references — a test that needs other values builds its own manifest instead
-of editing these files; a change to a file updates this table.
+## Using the fixtures
+
+The SHA-256 values above describe the committed files only; the files on
+disk are never edited by a test.
+
+Project names are unique within a space and id prefixes are unique across the
+whole database, so each test creates its own project (in its own space or
+under a unique name). A test may replace, in memory, the `project` value and
+the `cfx` prefix (in the `id` values and in `project`) before it sends the
+manifest. Such a test computes the expected SHA-256 itself, from the bytes it
+sent.
