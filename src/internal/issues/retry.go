@@ -303,6 +303,16 @@ func reserveRange(ctx context.Context, pool *pgxpool.Pool, targetProject uuid.UU
 	if opts.WhileHeld != nil {
 		opts.WhileHeld(bctx)
 	}
+	// A hold that ended before the transaction began leaves nothing in
+	// flight: the locks are released as usual and the connection goes back
+	// to the pool. Beginning anyway would fail, and pgx closes a connection
+	// whose begin fails.
+	if bctx.Err() != nil {
+		if err := ctx.Err(); err != nil {
+			return IDRange{}, fmt.Errorf("reserving %d values of %s: %w", n, key, err)
+		}
+		return IDRange{}, ErrCounterHoldExpired
+	}
 	var last int
 	err = pgx.BeginTxFunc(bctx, locks.conn, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		ms := max(budget.Milliseconds(), 1)
