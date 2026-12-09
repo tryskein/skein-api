@@ -73,12 +73,15 @@ const reasonUnreachable = "the issue does not exist or is not visible"
 
 // Check prechecks a parsed manifest for the caller. A refusal of the whole
 // call — the project unreachable, the caller without the right — is the
-// failure; every other defect is a diagnostic of the result.
+// failure; every other defect is a diagnostic of the result. ctx is the
+// window of the call: a precheck that has not finished when the window ends
+// — its result included, even one that came in as it ended — answers
+// import_precheck_timeout (INV-19); a refusal of the call stands.
 func (c DBChecker) Check(ctx context.Context, m *Manifest, opt CheckOptions) (Precheck, *issueops.Failure) {
 	p, f := c.check(ctx, m, opt)
-	if f != nil && f.Code == issueops.ErrCodeInternalError && ctx.Err() != nil {
-		// A step outside this file (resolving the project, the gate of
-		// rights) failed as the window ended.
+	if ctx.Err() != nil && (f == nil || f.Code == issueops.ErrCodeInternalError) {
+		// A result after the window, or a step outside this file (resolving
+		// the project, the gate of rights) that failed as it ended.
 		return Precheck{}, internalFailure(ctx, "precheck", ctx.Err())
 	}
 	return p, f

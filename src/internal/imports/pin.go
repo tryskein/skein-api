@@ -181,7 +181,7 @@ func (p *Pinner) readWinner(ctx context.Context, up Upload, snap snapshotRef, ex
 		return Pinned{}, ErrSha256Mismatch
 	}
 	pin := Pinned{SHA256: snap.sha, Key: snap.key, Size: up.SizeBytes}
-	data, err := p.ReadPinned(ctx, pin)
+	data, err := p.readPinned(ctx, pin)
 	if err != nil {
 		return Pinned{}, err
 	}
@@ -191,7 +191,18 @@ func (p *Pinner) readWinner(ctx context.Context, up Upload, snap snapshotRef, ex
 
 // ReadPinned reads the snapshot of pin and keeps it only when its sha256 is
 // the stored one: a missing or changed snapshot is ErrUploadSnapshotGone.
+// ctx is the window of the call, as for Pin: a read the window ends or cuts
+// is ErrPinTimeout (import_precheck_timeout, INV-19), not a storage
+// failure; ErrPinStorage wraps any other error of the storage.
 func (p *Pinner) ReadPinned(ctx context.Context, pin Pinned) ([]byte, error) {
+	data, err := p.readPinned(ctx, pin)
+	if err != nil {
+		return nil, callError(ctx, err)
+	}
+	return data, nil
+}
+
+func (p *Pinner) readPinned(ctx context.Context, pin Pinned) ([]byte, error) {
 	data, err := p.IO.GetObjectExact(ctx, pin.Key, pin.Size)
 	switch {
 	case errors.Is(err, attachments.ErrObjectNotFound), errors.Is(err, attachments.ErrObjectSizeMismatch):

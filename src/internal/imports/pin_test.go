@@ -578,42 +578,56 @@ func TestPin_UsedRepeatsTheRecord(t *testing.T) {
 
 // TestPin_WindowEnds — INV-19: a call whose window ends before it has its
 // answer is import_precheck_timeout whatever step it stopped — the read of
-// the object, the wait of the winner's transaction — and answers by the end
-// of the window, not after the bookkeeping of its attempt; the upload stays
-// waiting with no winner.
+// the object, the wait of the winner's transaction, the read of a used
+// upload's snapshot — and sends no request after the window ended: no
+// further read or write of the storage, no bookkeeping of its attempt; the
+// upload stays waiting with no winner.
 func TestPin_WindowEnds(t *testing.T) {
 	e := newPinEnv(t)
 	ctx := context.Background()
 	x := []byte(`{"schema":"skein-import/v1","w":1}`)
 	const window = 500 * time.Millisecond
 
-	callIn := func(uploadID uuid.UUID) (time.Duration, error) {
+	callIn := func(uploadID uuid.UUID) error {
 		wctx, cancel := context.WithTimeout(ctx, window)
 		defer cancel()
-		start := time.Now()
 		_, err := e.pin.Pin(wctx, uploadID, e.alice, nil, e.actor)
-		return time.Since(start), err
+		return err
 	}
 
 	t.Run("on the read of the object", func(t *testing.T) {
 		uploadID, _ := e.attachmentUpload(e.p, e.pPrefix, x)
-		e.mem.mu.Lock()
-		e.mem.wait = true
-		e.mem.mu.Unlock()
-		t.Cleanup(func() {
-			e.mem.mu.Lock()
-			e.mem.wait = false
-			e.mem.mu.Unlock()
-		})
-		took, err := callIn(uploadID)
+		e.mem.setWait(t)
+		reads, puts := e.mem.readCount(), e.mem.putCount()
+		err := callIn(uploadID)
 		if !errors.Is(err, ErrPinTimeout) || errors.Is(err, ErrPinStorage) {
 			t.Errorf("window ended on the read: %v, want import_precheck_timeout, not a storage failure", err)
 		}
-		if took > window+2*time.Second {
-			t.Errorf("answered after %v, want by the end of the %v window", took, window)
+		if got := e.mem.readCount() - reads; got != 1 || e.mem.putCount() != puts {
+			t.Errorf("%d reads and %d writes of the storage; want the one read the window cut, nothing after it",
+				got, e.mem.putCount()-puts)
 		}
 		if r := e.row(uploadID); r.state != "waiting" || r.won != 0 || e.attempts(uploadID) != 0 {
 			t.Errorf("after the timeout: %+v, %d attempts; want waiting, none", r, e.attempts(uploadID))
+		}
+	})
+
+	t.Run("on the read of a used upload's snapshot", func(t *testing.T) {
+		uploadID := e.projectUpload(x)
+		if _, err := e.call(uploadID, sum(x)); err != nil {
+			t.Fatal(err)
+		}
+		e.markUsed(uploadID)
+		used, err := e.call(uploadID, nil)
+		if err != nil || !used.Used {
+			t.Fatalf("used upload: %+v, %v", used, err)
+		}
+		e.mem.setWait(t)
+		wctx, cancel := context.WithTimeout(ctx, window)
+		defer cancel()
+		_, err = e.pin.ReadPinned(wctx, used)
+		if !errors.Is(err, ErrPinTimeout) || errors.Is(err, ErrPinStorage) {
+			t.Errorf("window ended on the read of the snapshot: %v, want import_precheck_timeout, not a storage failure", err)
 		}
 	})
 
@@ -628,14 +642,23 @@ func TestPin_WindowEnds(t *testing.T) {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM import_uploads WHERE id = $1 FOR UPDATE`, uploadID); err != nil {
 			t.Fatal(err)
 		}
-		took, err := callIn(uploadID)
+		reads, puts := e.mem.readCount(), e.mem.putCount()
+		err = callIn(uploadID)
 		if !errors.Is(err, ErrPinTimeout) {
 			t.Errorf("window ended in the transaction: %v, want import_precheck_timeout", err)
 		}
-		if took > window+2*time.Second {
-			t.Errorf("answered after %v, want by the end of the %v window", took, window)
-		}
 		_ = tx.Rollback(ctx)
+		if e.mem.readCount()-reads != 1 || e.mem.putCount()-puts != 1 {
+			t.Errorf("%d reads, %d writes; want the object read and its copy written once, nothing after the window",
+				e.mem.readCount()-reads, e.mem.putCount()-puts)
+		}
+		// The attempt is not settled after the window: that would be a
+		// request past it. Its stored deadline leaves it to the sweeper.
+		var attemptState string
+		if err := e.pool.QueryRow(ctx, `SELECT state FROM import_pin_attempts WHERE upload_id = $1`,
+			uploadID).Scan(&attemptState); err != nil || attemptState != "written" {
+			t.Errorf("the attempt after the window: %q, %v; want it left written", attemptState, err)
+		}
 		if r := e.row(uploadID); r.state != "waiting" || r.won != 0 || r.attStatus != attachments.StatusPending {
 			t.Errorf("after the timeout: %+v; want waiting, pending, no winner", r)
 		}

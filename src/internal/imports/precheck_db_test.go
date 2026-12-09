@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/dependencies"
+	"skein-api/internal/issueops"
 	"skein-api/internal/projects"
 	"skein-api/internal/testsupport"
 )
@@ -375,4 +376,52 @@ func TestPrecheckDB_WindowEnds(t *testing.T) {
 			}
 		})
 	}
+
+	// The window ends while the precheck's own query of the database is in
+	// flight: the query waits for a lock another transaction holds, and the
+	// window is cancelled only once the database shows that wait.
+	t.Run("during its query of the database", func(t *testing.T) {
+		parent := e.issue(e.p, e.pPrefix, "winroot", "open")
+		m := parsed(t, e.manifestFor(`"root":{"parentId":"`+parent+`"}`, []string{it("a", "")}, nil))
+		bg := context.Background()
+		lock, err := e.pool.Begin(bg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = lock.Rollback(bg) }()
+		if _, err := lock.Exec(bg, `LOCK TABLE issues IN ACCESS EXCLUSIVE MODE`); err != nil {
+			t.Fatal(err)
+		}
+
+		wctx, cancel := context.WithCancel(bg)
+		defer cancel()
+		out := make(chan *issueops.Failure, 1)
+		go func() {
+			_, f := e.checker.Check(wctx, m, CheckOptions{UserID: e.alice})
+			out <- f
+		}()
+		const rootQuery = `SELECT project_id, status FROM issues WHERE id = $1`
+		deadline := time.Now().Add(30 * time.Second)
+		for {
+			var waiting int
+			if err := e.pool.QueryRow(bg, `
+SELECT count(*) FROM pg_stat_activity
+ WHERE datname = current_database() AND wait_event_type = 'Lock' AND query = $1`, rootQuery).Scan(&waiting); err != nil {
+				t.Fatal(err)
+			}
+			if waiting > 0 {
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("the precheck never waited in its query of root.parentId")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		cancel()
+		f := <-out
+		_ = lock.Rollback(bg)
+		if f == nil || f.Code != "import_precheck_timeout" {
+			t.Errorf("window ended in the precheck query: %+v, want import_precheck_timeout", f)
+		}
+	})
 }
