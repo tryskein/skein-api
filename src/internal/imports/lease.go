@@ -81,6 +81,11 @@ func newLease(recordID, token uuid.UUID, until time.Time) *lease {
 // until is the confirmed expiry.
 func (l *lease) until() time.Time { return time.UnixMicro(l.confirmed.Load()).UTC() }
 
+// leaseEndMargin is the time the janitor may take to end an import after
+// its lease expired: one interval of its passes and the budget of one
+// terminalization.
+const leaseEndMargin = JanitorInterval + TerminalizeBudget
+
 // pulseSeam, when set by a test, runs before each renewal; returning false
 // skips that renewal (a delayed pulse).
 var pulseSeam func(recordID uuid.UUID) bool
@@ -88,7 +93,10 @@ var pulseSeam func(recordID uuid.UUID) bool
 // renew extends the lease by one term while it still holds, once one of
 // slots is free. It runs on its own at READ COMMITTED and touches only
 // import_leases, so it neither waits for the write transaction of the
-// executor nor aborts it. false: the lease is gone or expired.
+// executor nor aborts it. The lease is never renewed past acceptance + E +
+// term − leaseEndMargin: an executor that dies at the end of E is ended by
+// the janitor within E + term of the acceptance (INV-20). false: the lease
+// is gone or expired.
 func (l *lease) renew(ctx context.Context, pool *pgxpool.Pool, slots chan struct{}) (bool, error) {
 	select {
 	case slots <- struct{}{}:
@@ -98,9 +106,14 @@ func (l *lease) renew(ctx context.Context, pool *pgxpool.Pool, slots chan struct
 	defer func() { <-slots }()
 	var until time.Time
 	err := pool.QueryRow(ctx, `
-UPDATE import_leases SET expires_at = clock_timestamp() + ($3::bigint * interval '1 microsecond')
- WHERE import_record_id = $1 AND token = $2 AND expires_at > clock_timestamp()
-RETURNING expires_at`, l.recordID, l.token, leaseTerm.Microseconds()).Scan(&until)
+UPDATE import_leases l
+   SET expires_at = GREATEST(l.expires_at, LEAST(
+           clock_timestamp() + ($3::bigint * interval '1 microsecond'),
+           i.accepted_at + ($4::bigint * interval '1 microsecond')))
+  FROM imports i
+ WHERE l.import_record_id = $1 AND l.token = $2 AND l.expires_at > clock_timestamp() AND i.id = l.import_record_id
+RETURNING l.expires_at`, l.recordID, l.token, leaseTerm.Microseconds(),
+		(ExecutionLimit + leaseTerm - leaseEndMargin).Microseconds()).Scan(&until)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

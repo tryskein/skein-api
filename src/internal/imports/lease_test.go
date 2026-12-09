@@ -491,3 +491,44 @@ func TestLease_LatePulseAfterTheFence(t *testing.T) {
 		t.Errorf("the project has %v of the import, want the one issue", ids)
 	}
 }
+
+// TestLease_RenewalEndsWithE — INV-20: a renewal never extends the lease
+// past acceptance + E + term − the time the janitor takes to end an
+// import, so an executor that dies at the end of E is ended within E +
+// term of the acceptance. Early in E a renewal extends it by a full term.
+func TestLease_RenewalEndsWithE(t *testing.T) {
+	e := newXEnv(t)
+	ctx := context.Background()
+	out := e.accept(tree("x-lease-e", e.p, "", []string{it("a", "")}, nil))
+	l := newLease(out.RecordID, out.ExecutorToken, out.LeaseUntil)
+	slots := make(chan struct{}, 1)
+	renewAt := func(sinceAccepted time.Duration) (until, bound, floor time.Time) {
+		t.Helper()
+		e.exec(`UPDATE imports SET accepted_at = clock_timestamp() - ($2::bigint * interval '1 microsecond') WHERE id = $1`,
+			out.RecordID, sinceAccepted.Microseconds())
+		e.exec(`UPDATE import_leases SET expires_at = clock_timestamp() + interval '1 second' WHERE import_record_id = $1`, out.RecordID)
+		held, err := l.renew(ctx, e.pool, slots)
+		if err != nil || !held {
+			t.Fatalf("the renewal: %v, %v", held, err)
+		}
+		if err := e.pool.QueryRow(ctx, `
+SELECT i.accepted_at + ($2::bigint * interval '1 microsecond'), clock_timestamp()
+  FROM imports i WHERE i.id = $1`, out.RecordID, (ExecutionLimit+leaseTerm-leaseEndMargin).Microseconds()).
+			Scan(&bound, &floor); err != nil {
+			t.Fatal(err)
+		}
+		return l.until(), bound, floor
+	}
+
+	until, bound, now := renewAt(ExecutionLimit)
+	if until.After(bound) {
+		t.Errorf("at the end of E the lease was renewed until %s, past %s", until, bound)
+	}
+	if !until.After(now.Add(time.Second)) {
+		t.Errorf("at the end of E the lease was not extended: until %s at %s", until, now)
+	}
+	until, _, now = renewAt(0)
+	if until.Before(now.Add(leaseTerm - time.Second)) {
+		t.Errorf("early in E the lease was renewed until %s, want a full term after %s", until, now)
+	}
+}
