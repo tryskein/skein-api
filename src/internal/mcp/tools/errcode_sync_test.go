@@ -217,17 +217,16 @@ func TestErrCodes_ClassAndTransience(t *testing.T) {
 		// Issue-tree import. Not found or outside the reach: the upload, the
 		// import of a project and importId, the result of a token.
 		"upload_not_found": nf, "import_not_found": nf, "result_not_found": nf,
-		// Format of the call or of the manifest (400 at the parsing layer).
-		"dry_run_requires_file": {errcode.ClassFormat, false},
-		"schema_unsupported":    {errcode.ClassFormat, false},
-		"unknown_field":         {errcode.ClassFormat, false},
-		"duplicate_json_field":  {errcode.ClassFormat, false},
-		// Hourly limit of import calls with a file (429): the sliding hour
-		// moves on without the client.
-		"import_rate_limited": {errcode.ClassRateLimited, true},
-		// Another file with the same importId is being imported (409); the
-		// importId frees itself when that import fails.
-		"import_in_progress": {errcode.ClassConflict, true},
+		// Format of the manifest (400 at the parsing layer).
+		"schema_unsupported":   {errcode.ClassFormat, false},
+		"unknown_field":        {errcode.ClassFormat, false},
+		"duplicate_json_field": {errcode.ClassFormat, false},
+		// The spec of POST /api/v1/imports answers the refusals of an import
+		// call with 422: dryRun without a file; the hourly limit of calls
+		// with a file and another file of the same importId still running
+		// are transient (the hour moves on, the running import ends).
+		"dry_run_requires_file": biz,
+		"import_rate_limited":   bizT, "import_in_progress": bizT,
 		// The key of the original call lost the write authority (403).
 		"import_grant_revoked": perm,
 		// Unavailable (503): the snapshot store, the closed admission of a
@@ -236,8 +235,10 @@ func TestErrCodes_ClassAndTransience(t *testing.T) {
 		"import_admission_closed": {errcode.ClassUnavailable, true},
 		// Business (422), transient: too many waiting uploads (they are used
 		// or expire), an execution failure a repeat may get past, the check
-		// before any write cut by the response window.
+		// before any write cut by the response window, the space quota
+		// ("retryable once room is freed").
 		"upload_limit_exceeded": bizT, "import_failed": bizT, "import_precheck_timeout": bizT,
+		"storage_quota_exceeded": bizT,
 		// Business (422).
 		"upload_missing": biz, "upload_snapshot_gone": biz, "upload_size_mismatch": biz,
 		"upload_project_mismatch": biz, "import_too_large": biz, "sha256_mismatch": biz,
@@ -246,7 +247,7 @@ func TestErrCodes_ClassAndTransience(t *testing.T) {
 		"dependency_self_reference": biz, "duplicate_edge": biz, "close_target_conflict": biz,
 		"id_not_allowed": biz, "id_required": biz, "import_rejected": biz,
 		"import_id_conflict": biz, "import_options_conflict": biz, "import_timeout": biz,
-		"storage_quota_exceeded": biz, "target_deleted": biz, "link_changed_after_import": biz,
+		"target_deleted": biz, "link_changed_after_import": biz,
 	}
 	all := errcode.All()
 	if len(all) == 0 {
