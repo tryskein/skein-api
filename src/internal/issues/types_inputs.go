@@ -105,6 +105,40 @@ type CreateIssueInput struct {
 	// true. REST create never sets it, so it neither reads the setting nor
 	// assigns anyone (INV-4) — by construction, not by inspecting Source.
 	AssignCreatorByDefault bool
+
+	// Import is set only by the issue-tree import: the issue is created in
+	// the target status of its manifest, under an id issued in advance,
+	// in one insert (R-8). nil on every other create path, which then
+	// behaves exactly as before.
+	Import *ImportCreate
+}
+
+// ImportCreate is what the import adds to a create (R-8, INV-24).
+//
+// The issue lands in Status with the columns the ordinary transition to
+// that status writes — in_progress stamps started_at; closed writes the
+// outcome, the reason and closed_at — but without a lock and without the
+// events of claiming, of a status change or of closing: issue.created
+// carries the final state and the mark of the import. An assignee who
+// resolves to a user is recorded as having accepted an issue created
+// closed, deferred or standing, and such an issue does not require the
+// author's review unless ReviewRequired says so.
+type ImportCreate struct {
+	// ImportID is the importId of the manifest; issue.created carries it.
+	ImportID string
+	// Status is the target status: open, in_progress, deferred, closed
+	// or standing.
+	Status string
+	// CloseOutcome and ClosedReason are written with status closed.
+	CloseOutcome string
+	ClosedReason string
+	// PresetID is the id issued in advance (FR-006); when set, no
+	// counter, child counter or hash is consulted.
+	PresetID string
+	// ClosedParentFromImport is the id of a parent this import created
+	// closed; a child may be created under that parent, and only under
+	// it. Every other closed parent still refuses children.
+	ClosedParentFromImport string
 }
 
 // DependencyEdgeInput is the per-edge shape accepted by CreateIssueInput.

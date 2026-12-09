@@ -571,6 +571,14 @@ func (s *Store) createIssueInTx(
 		inheritedComponentIDs []uuid.UUID
 		childVerdict          ancestorVerdict
 	)
+	if input.Import != nil {
+		if err := checkImportCreate(input.Import); err != nil {
+			return "", nil, verdictNoAssignedAncestor, err
+		}
+		// A standing target status takes the standing create path: no
+		// default assignee, the nested-standing ban.
+		input.Standing = input.Import.Status == StatusStanding
+	}
 	err := func(tx pgx.Tx) error {
 		// K-7 (sk-674.18 T018): an assignee is set under the shared lock
 		// of the project's space, first, so it serialises with a user
@@ -634,7 +642,7 @@ func (s *Store) createIssueInTx(
 			}
 			// Closed parents reject children — once an epic is closed, it's
 			// frozen. (R1.3 spec: parent_archived → 422.)
-			if parent.Status == StatusClosed {
+			if parent.Status == StatusClosed && !importClosedParent(&input, parent.ID) {
 				return &ErrParentNotEligible{
 					Code:    "parent_closed",
 					Message: "parent issue is closed; cannot add children",
@@ -653,10 +661,17 @@ func (s *Store) createIssueInTx(
 			if input.Standing && parent.Status == StatusStanding {
 				return ErrNestedStandingForbidden
 			}
+			if preset := importPresetID(&input); preset != "" {
+				chosenID = preset
+				break
+			}
 			chosenID, err = nextChildID(ctx, tx, *input.ParentID)
 			if err != nil {
 				return fmt.Errorf("claiming child id: %w", err)
 			}
+
+		case importPresetID(&input) != "":
+			chosenID = importPresetID(&input)
 
 		case defaultIDMode == "custom":
 			if strings.TrimSpace(input.ID) == "" {
@@ -869,7 +884,15 @@ func (s *Store) createIssueInTx(
 		// ANY create path — standing simply keeps accepted_at NULL too.)
 		var acceptedAtArg, acceptedByArg any
 		var acceptedAtOnCreate time.Time
-		if !input.Standing && assigneeUserID == creatorID && assigneeUserID != uuid.Nil {
+		switch {
+		case importAccepts(&input, assigneeUserID):
+			// INV-24: an issue imported closed, deferred or standing is
+			// created accepted by its assignee, so it never waits in the
+			// assignee's unaccepted set.
+			acceptedAtOnCreate = time.Now().UTC()
+			acceptedAtArg = acceptedAtOnCreate
+			acceptedByArg = assigneeUserID
+		case !input.Standing && assigneeUserID == creatorID && assigneeUserID != uuid.Nil:
 			acceptedAtOnCreate = time.Now().UTC()
 			acceptedAtArg = acceptedAtOnCreate
 			acceptedByArg = creatorID
@@ -886,6 +909,19 @@ func (s *Store) createIssueInTx(
 		if input.Standing {
 			insertStatus = StatusStanding
 		}
+		// R-8: the import writes its target status, and the columns the
+		// ordinary transition to it writes, in this one insert.
+		var startedNow, closedNow bool
+		var closedReasonArg, closeOutcomeArg any
+		if imp := input.Import; imp != nil {
+			insertStatus = imp.Status
+			startedNow = imp.Status == StatusInProgress
+			if imp.Status == StatusClosed {
+				closedNow = true
+				closedReasonArg = imp.ClosedReason
+				closeOutcomeArg = imp.CloseOutcome
+			}
+		}
 
 		// sk-303.14 / T009: the "review required" flag is set EXPLICITLY
 		// on every create path. This is the only issue-insert point in
@@ -900,9 +936,16 @@ func (s *Store) createIssueInTx(
 		// "issues created before the release do not require review"
 		// (SC-015). Relying on it here would pass the historical
 		// default off as the author's personal default.
-		reviewRequired, err := resolveReviewRequiredOnCreate(ctx, tx, att.creator, input.ReviewRequired)
-		if err != nil {
-			return err
+		var reviewRequired bool
+		if importWithoutReview(&input) {
+			// INV-24: an issue imported closed, deferred or standing does
+			// not wait for the author's review unless the manifest asks.
+			reviewRequired = false
+		} else {
+			reviewRequired, err = resolveReviewRequiredOnCreate(ctx, tx, att.creator, input.ReviewRequired)
+			if err != nil {
+				return err
+			}
 		}
 
 		_, err = tx.Exec(ctx, `
@@ -913,7 +956,8 @@ INSERT INTO issues (
     design, acceptance_criteria, notes,
     estimated_minutes, due_at, defer_until,
     external_ref, created_by, created_at, updated_at, metadata,
-    accepted_at, accepted_by, review_required
+    accepted_at, accepted_by, review_required,
+    started_at, closed_at, closed_reason, close_outcome
 ) VALUES (
     $1, $2, $3, 1,
     $4, $5, $6, $7, $21, false,
@@ -921,7 +965,8 @@ INSERT INTO issues (
     $11, $12, $13,
     $14, $15, $16,
     $17, $18, now(), now(), '{}'::jsonb,
-    $19, $20, $22
+    $19, $20, $22,
+    CASE WHEN $23::boolean THEN now() END, CASE WHEN $24::boolean THEN now() END, $25::text, $26::text
 )`,
 			chosenID, projectID, parentArg,
 			input.Title, input.Description, input.Type, input.Priority,
@@ -930,6 +975,7 @@ INSERT INTO issues (
 			estimatedArg, dueArg, deferArg,
 			externalRefArg, creatorID,
 			acceptedAtArg, acceptedByArg, insertStatus, reviewRequired,
+			startedNow, closedNow, closedReasonArg, closeOutcomeArg,
 		)
 		if err != nil {
 			if name, ok := isUniqueViolation(err); ok && name == "issues_pkey" {
@@ -994,7 +1040,23 @@ ON CONFLICT DO NOTHING`, chosenID, label); err != nil {
 			"componentIds": input.ComponentIDs,
 			"labels":       input.Labels,
 		}
-		eventID, err := WriteIssueEvent(ctx, tx, EventIssueCreated, chosenID, projectID, actor, "", nil, snap, "")
+		var eventID int64
+		if imp := input.Import; imp != nil {
+			// R-8: the creation event carries the final state and the
+			// mark of the import, machine-readable in the payload.
+			if imp.Status == StatusClosed {
+				snap["closeOutcome"] = imp.CloseOutcome
+				snap["closedReason"] = imp.ClosedReason
+			}
+			if acceptedAtArg != nil {
+				snap["acceptedBy"] = acceptedByArg
+				snap["acceptedAt"] = acceptedAtOnCreate
+			}
+			eventID, err = WriteIssueEventWithPayload(ctx, tx, EventIssueCreated, chosenID, projectID, actor, "",
+				nil, snap, ImportEventReason(imp.ImportID), map[string]any{"importId": imp.ImportID})
+		} else {
+			eventID, err = WriteIssueEvent(ctx, tx, EventIssueCreated, chosenID, projectID, actor, "", nil, snap, "")
+		}
 		if err != nil {
 			return err
 		}
@@ -1005,7 +1067,9 @@ ON CONFLICT DO NOTHING`, chosenID, label); err != nil {
 		// every automatic acceptance, and calling fan-out for an event
 		// that has no reason by construction would only add a query and a
 		// failure mode to the create path.
-		if acceptance.WriteEvent {
+		// An import writes no event besides issue.created (R-8): its
+		// snapshot carries the acceptance.
+		if acceptance.WriteEvent && input.Import == nil {
 			if _, err := WriteIssueEvent(ctx, tx, EventIssueAccepted, chosenID, projectID,
 				actor, "accepted_at",
 				map[string]any{"acceptedBy": nil, "acceptedAt": nil},
@@ -1125,6 +1189,13 @@ ON CONFLICT DO NOTHING`, chosenID, label); err != nil {
 		}
 		if creatorAutoWatches(source, hasParent) {
 			if err := notifications.AddIssueWatcher(ctx, tx, chosenID, creatorID, notifications.ReasonCreator); err != nil {
+				return err
+			}
+		}
+		// INV-24: an issue imported closed loses the automatic
+		// subscriptions an ordinary close removes.
+		if input.Import != nil && input.Import.Status == StatusClosed {
+			if _, err := notifications.StripAutoWatchersOnClose(ctx, tx, chosenID); err != nil {
 				return err
 			}
 		}
