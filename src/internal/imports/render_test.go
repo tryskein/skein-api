@@ -261,6 +261,9 @@ func TestRender_OneRowPerRendering(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if before.RenderingID != first.RenderingID {
+		t.Error("bob, who sees what alice sees, got a rendering of his own")
+	}
 	oldDoc, err := e.results.Read(ctx, before.Token)
 	if err != nil {
 		t.Fatal(err)
@@ -273,8 +276,8 @@ func TestRender_OneRowPerRendering(t *testing.T) {
 	if after.RenderingID == before.RenderingID {
 		t.Error("a wider horizon gave the same rendering")
 	}
-	if n := e.renderings(snapshot); n != 3 {
-		t.Errorf("%d rendering rows, want 3 (alice; bob before and after the change)", n)
+	if n := e.renderings(snapshot); n != 2 {
+		t.Errorf("%d rendering rows, want 2 (the view of alice and bob before the change; bob after it)", n)
 	}
 	again, err := e.results.Read(ctx, before.Token)
 	if err != nil || string(again) != string(oldDoc) {

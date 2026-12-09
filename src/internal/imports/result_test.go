@@ -186,14 +186,15 @@ func TestResult_NodeCountersMatchTheListing(t *testing.T) {
 	}
 	node := doc.Nodes[0]
 
-	listed, err := e.store.ListAllIssues(ctx, issues.ListAllIssuesArgs{Scope: authz.ForUser(e.alice), Caller: e.alice,
+	// The listing reads its horizon from the request context: alice's.
+	asAlice := auth.WithUserRole(auth.WithUserID(ctx, e.alice), "user")
+	listed, err := e.store.ListAllIssues(asAlice, issues.ListAllIssuesArgs{Scope: authz.ForUser(e.alice), Caller: e.alice,
 		CallerUsername: e.aName, ParentID: &root, Limit: 100})
 	if err != nil {
 		t.Fatalf("list the children: %v", err)
 	}
 	// The listing row carries isBlocked; the number of unavailable blocking
 	// links is on the issue card read by the same caller.
-	asAlice := auth.WithUserRole(auth.WithUserID(ctx, e.alice), "user")
 	var blocked, unavailable int
 	for _, it := range listed.Items {
 		if it.IsBlocked {
@@ -364,8 +365,15 @@ func TestResult_TokenTermAndForm(t *testing.T) {
 				t.Errorf("the valid result names %q: %s", id, raw)
 			}
 		}
-		if strings.Contains(string(raw), `"items"`) || strings.Contains(string(raw), `"nodes"`) {
-			t.Errorf("the valid result carries items or nodes: %s", raw)
+		var top map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &top); err != nil {
+			t.Fatal(err)
+		}
+		if _, ok := top["items"]; ok {
+			t.Errorf("the valid result carries items: %s", raw)
+		}
+		if _, ok := top["nodes"]; ok {
+			t.Errorf("the valid result carries nodes: %s", raw)
 		}
 	})
 
