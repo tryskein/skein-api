@@ -21,6 +21,24 @@ import (
 	"skein-api/internal/testsupport"
 )
 
+// markUsed records an import of the upload and marks the upload used by
+// it, as the import that applies the upload does.
+func (e *pinEnv) markUsed(uploadID uuid.UUID) {
+	e.t.Helper()
+	if _, err := e.pool.Exec(context.Background(), `
+WITH rec AS (
+INSERT INTO imports (project_id, import_id, sha256, atomic, dup_check, call_kind, state,
+                     created_by, actor_session_id, defaults, finished_at)
+SELECT u.project_id, 'used-' || left(u.id::text, 8), u.snapshot_sha256, 'all', 'off', 'human', 'failed',
+       u.created_by, 'test-session', '{}'::jsonb, now()
+  FROM import_uploads u WHERE u.id = $1
+RETURNING id)
+UPDATE import_uploads SET state = 'used', import_record_id = (SELECT id FROM rec) WHERE id = $1`,
+		uploadID); err != nil {
+		e.t.Fatalf("mark the upload used: %v", err)
+	}
+}
+
 // memIO is an in-memory attachments.ObjectIO. A read waits for wait, when
 // set, until the context of the read ends, and fails with its error as the
 // storage client does.
@@ -445,9 +463,7 @@ func TestPin_RetryWindow(t *testing.T) {
 		t.Errorf("past R the stored state changed: %+v", r)
 	}
 
-	if _, err := e.pool.Exec(ctx, `UPDATE import_uploads SET state = 'used' WHERE id = $1`, uploadID); err != nil {
-		t.Fatal(err)
-	}
+	e.markUsed(uploadID)
 	if _, err := e.call(uploadID, nil); !errors.Is(err, ErrUploadNotFound) {
 		t.Errorf("used past R: %v, want upload_not_found", err)
 	}
@@ -466,9 +482,7 @@ func TestPin_UsedRepeatsTheRecord(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.pool.Exec(ctx, `UPDATE import_uploads SET state = 'used' WHERE id = $1`, uploadID); err != nil {
-		t.Fatal(err)
-	}
+	e.markUsed(uploadID)
 	puts := e.mem.putCount()
 
 	got, err := e.call(uploadID, sum([]byte("other bytes")))
