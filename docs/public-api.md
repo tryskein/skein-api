@@ -490,6 +490,8 @@ the import itself runs on to its outcome either way, within 120 s.
 | lease of a running import | 30 s, renewed by the executor |
 | hold of an issue counter, L | 5 s; an ordinary issue create waits for an import's hold at most about this long |
 | calls with a file per user | 60 in a sliding hour; then `import_rate_limited` with `Retry-After`; on a multipart call it is answered before the part `file` is read, with `Connection: close` |
+| reports held per user | 1620, 27 times the hourly calls: a call with a file holds one from its admission until its report expires; past it, `import_rate_limited` with `Retry-After` |
+| from admitting a call to its report, D | 230 s: reading the body, W, E and the lease |
 | waiting uploads per user and project | 10 (`upload_limit_exceeded`) |
 | the upload form and every result link | `SKEIN_ATTACHMENT_URL_TTL_SECONDS` |
 | an unused upload | lives at least 1 h after its permission |
