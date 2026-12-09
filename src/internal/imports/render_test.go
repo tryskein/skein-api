@@ -98,7 +98,10 @@ func TestRender_ReaderHorizon(t *testing.T) {
 	s := e.snapshot(SnapshotInput{ImportID: "res-import", Project: e.p, State: ResultPartial, Manifest: m,
 		IssueIDs: []string{root, child, other}, EdgeStates: []string{EdgeWritten, EdgeRefused},
 		Errors: []Diagnostic{parentClosed, standing},
-		Partial: &SnapshotPartial{Committed: []string{"root", "child", "other"}, NotStarted: []string{}, Failed: []PartialFinding{},
+		// A failed item whose finding is at root.parentId: the reader gets
+		// for it the code the finding itself gets.
+		Partial: &SnapshotPartial{Committed: []string{"root", "child", "other"}, NotStarted: []string{},
+			Failed:       []PartialFinding{{Key: "other", Code: parentClosed.Code, Origin: rootParentPath}},
 			WaitingEdges: []string{}, RefusedEdges: []PartialFinding{{Path: "edges[1]", Code: standing.Code, TargetProject: &q}}}})
 
 	full := e.render(s, authz.ForUser(e.alice))
@@ -124,6 +127,11 @@ func TestRender_ReaderHorizon(t *testing.T) {
 	if narrow.Partial == nil || narrow.Partial.RefusedEdges[0].Code != errcode.IssueNotFound.String() ||
 		full.Partial.RefusedEdges[0].Code != errcode.BlockerTargetStanding.String() {
 		t.Errorf("refused edges: narrow %+v, full %+v", narrow.Partial, full.Partial)
+	}
+	if len(narrow.Partial.Failed) != 1 || narrow.Partial.Failed[0].Code != errcode.ParentNotFound.String() ||
+		narrow.Partial.Failed[0].Origin != "" || narrow.Partial.Failed[0].TargetProject != nil ||
+		full.Partial.Failed[0].Code != errcode.ParentClosed.String() {
+		t.Errorf("failed items: narrow %+v, full %+v; want the code of root.parentId, as in errors", narrow.Partial.Failed, full.Partial.Failed)
 	}
 	if narrow.ErrorCodes[errcode.IssueNotFound.String()] != 1 || narrow.ErrorCodes[errcode.ParentNotFound.String()] != 1 {
 		t.Errorf("narrow errorCodes %v: counted by the codes the reader gets", narrow.ErrorCodes)

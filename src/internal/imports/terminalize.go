@@ -167,7 +167,7 @@ func partialOf(plan recordPlan) *SnapshotPartial {
 		case "applied":
 			p.Committed = append(p.Committed, it.Key)
 		case "failed":
-			p.Failed = append(p.Failed, PartialFinding{Key: it.Key, Code: plan.ItemCodes[i], origin: plan.ItemOrigins[i]})
+			p.Failed = append(p.Failed, PartialFinding{Key: it.Key, Code: plan.ItemCodes[i], Origin: plan.ItemOrigins[i]})
 		default:
 			p.NotStarted = append(p.NotStarted, it.Key)
 		}
@@ -178,7 +178,7 @@ func partialOf(plan recordPlan) *SnapshotPartial {
 		case EdgeWaiting:
 			p.WaitingEdges = append(p.WaitingEdges, path)
 		case EdgeRefused:
-			p.RefusedEdges = append(p.RefusedEdges, PartialFinding{Path: path, Code: code, origin: origin})
+			p.RefusedEdges = append(p.RefusedEdges, PartialFinding{Path: path, Code: code, Origin: origin})
 		}
 	}
 	for i, e := range m.Edges {

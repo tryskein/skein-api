@@ -645,28 +645,40 @@ func (h horizon) target(t SnapshotTarget) targetVerdict { return h.targets[t] }
 // reader's horizon, only the code of an unreachable target.
 func (h horizon) finding(d SnapshotDiagnostic) ReportDiagnostic {
 	r := d.ReportDiagnostic
-	if d.TargetProject == nil || h.visible[*d.TargetProject] {
+	code, hidden := h.masked(r.Code, r.Path, d.TargetProject)
+	if !hidden {
 		return r
-	}
-	code := errcode.IssueNotFound.String()
-	if r.Path == rootParentPath {
-		code = errcode.ParentNotFound.String()
 	}
 	return ReportDiagnostic{Code: code, Path: r.Path, Key: r.Key, Reason: reasonUnreachable, Line: r.Line, Column: r.Column}
 }
 
+// findings are the failed items and refused links of a per-node pass as
+// the reader may see them: masked by the path of the finding each came
+// from, as finding masks that finding (INV-29).
 func (h horizon) findings(in []PartialFinding) []PartialFinding {
 	out := make([]PartialFinding, len(in))
 	for i, f := range in {
-		if f.TargetProject != nil && !h.visible[*f.TargetProject] {
-			if f.Path == rootParentPath {
-				f.Code = errcode.ParentNotFound.String()
-			} else {
-				f.Code = errcode.IssueNotFound.String()
-			}
+		origin := f.Origin
+		if origin == "" {
+			origin = f.Path
 		}
-		f.TargetProject = nil
+		f.Code, _ = h.masked(f.Code, origin, f.TargetProject)
+		f.TargetProject, f.Origin = nil, ""
 		out[i] = f
 	}
 	return out
+}
+
+// masked is the code of a finding at path about an existing issue of
+// project tp as the reader may see it: outside the reader's horizon, the
+// code of an unreachable target — parent_not_found for root.parentId,
+// issue_not_found otherwise — and hidden true.
+func (h horizon) masked(code, path string, tp *uuid.UUID) (string, bool) {
+	if tp == nil || h.visible[*tp] {
+		return code, false
+	}
+	if path == rootParentPath {
+		return errcode.ParentNotFound.String(), true
+	}
+	return errcode.IssueNotFound.String(), true
 }
