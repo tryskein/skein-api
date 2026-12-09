@@ -53,16 +53,21 @@ const admissionLockKey = "skein.import_admission:"
 func Admit(ctx context.Context, pool interface {
 	BeginTx(ctx context.Context, opts pgx.TxOptions) (pgx.Tx, error)
 }, user uuid.UUID) (Admission, error) {
-	var out Admission
+	var (
+		out     Admission
+		expired int64
+	)
 	err := pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1 || $2::text, 0))`,
 			admissionLockKey, user); err != nil {
 			return fmt.Errorf("locking the admission of user %s: %w", user, err)
 		}
-		if _, err := tx.Exec(ctx, `
-DELETE FROM import_report_slots WHERE user_id = $1 AND state = 'admitted' AND deadline <= now()`, user); err != nil {
+		tag, err := tx.Exec(ctx, `
+DELETE FROM import_report_slots WHERE user_id = $1 AND state = 'admitted' AND deadline <= now()`, user)
+		if err != nil {
 			return fmt.Errorf("freeing expired admissions: %w", err)
 		}
+		expired = tag.RowsAffected()
 		var (
 			calls      int
 			callsRetry float64
@@ -105,9 +110,15 @@ RETURNING id`, user, AdmissionToReportLimit.Seconds()).Scan(&out.SlotID); err !=
 		out.UserID = user
 		return nil
 	})
+	var limited *ErrRateLimited
+	if errors.As(err, &limited) {
+		importSlotEventsTotal.WithLabelValues("refused").Inc()
+	}
 	if err != nil {
 		return Admission{}, err
 	}
+	importSlotEventsTotal.WithLabelValues("expired").Add(float64(expired))
+	importSlotEventsTotal.WithLabelValues("admitted").Inc()
 	return out, nil
 }
 
@@ -129,9 +140,11 @@ var ErrSlotGone = errors.New("the report slot of the import call is no longer he
 func (a Admission) Release(ctx context.Context, q interface {
 	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
 }) error {
-	if _, err := q.Exec(ctx, `DELETE FROM import_report_slots WHERE id = $1 AND state = 'admitted'`, a.SlotID); err != nil {
+	tag, err := q.Exec(ctx, `DELETE FROM import_report_slots WHERE id = $1 AND state = 'admitted'`, a.SlotID)
+	if err != nil {
 		return fmt.Errorf("freeing the report slot: %w", err)
 	}
+	importSlotEventsTotal.WithLabelValues("released").Add(float64(tag.RowsAffected()))
 	return nil
 }
 

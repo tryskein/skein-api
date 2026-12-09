@@ -171,6 +171,7 @@ func (x *Executor) Start(ctx context.Context, out Outcome) *Execution {
 	if x.stopping {
 		x.mu.Unlock()
 		ex.result = x.endOwn(ctx, out, []Diagnostic{DiagExecutorLost()}, false)
+		countPassEnd(ex.result.State)
 		close(ex.done)
 		return ex
 	}
@@ -183,6 +184,7 @@ func (x *Executor) Start(ctx context.Context, out Outcome) *Execution {
 		defer x.wg.Done()
 		defer close(ex.done)
 		ex.result = x.run(ectx, cancel, out)
+		countPassEnd(ex.result.State)
 		cancel(errExecutionEnded)
 		if executionEndSeam != nil {
 			executionEndSeam(out.RecordID)
@@ -247,6 +249,7 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 		err  error
 		pass bool
 	)
+	waited := time.Now()
 	select {
 	case x.passes <- struct{}{}:
 		pass = true
@@ -263,12 +266,15 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 		}
 	}
 	if pass {
+		observePhase(phaseSlotWait, waited)
 		defer func() { <-x.passes }()
+		wrote := time.Now()
 		if out.Atomic == AtomicPerNode {
 			res, err = x.runPerNode(ctx, l, out)
 		} else {
 			res, err = x.runAll(ctx, l, out)
 		}
+		observePhase(phaseWrite, wrote)
 	}
 	endOwn := func(diags []Diagnostic) ExecutionResult { return x.endOwn(ctx, out, diags, pass) }
 	if err == nil {

@@ -107,6 +107,9 @@ type Call struct {
 	// partial record the call met first: the call continues only that
 	// pass (INV-17, INV-32).
 	seen *seenPasses
+	// sized tells that the size of the call's file was observed: once per
+	// call over its classifications.
+	sized *bool
 }
 
 // seenPasses is the pass of each partial record a call met first, kept
@@ -243,6 +246,7 @@ func (e *Intake) enterIn(ctx, window context.Context, adm Admission, call Call) 
 		return Outcome{}, ErrNoFile
 	}
 	call.seen = &seenPasses{}
+	call.sized = new(bool)
 	for range entryTries {
 		out, given, err = e.enter(ctx, window, adm, call)
 		if !errors.Is(err, errReclassify) {
@@ -279,8 +283,10 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 			return Outcome{}, false, e.inWindow(ctx, window, err)
 		}
 		up = &found
+		read := time.Now()
 		if call.DryRun {
 			data, sum, err = e.dryRunBytes(window, found, call.ExpectedSha256)
+			observePhase(phasePin, read)
 		} else {
 			var (
 				out    Outcome
@@ -288,6 +294,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 				record *uuid.UUID
 			)
 			data, sum, record, out, done, err = e.pinned(ctx, window, found, call)
+			observePhase(phasePin, read)
 			if record != nil {
 				return e.used(ctx, window, adm, call, found, *record, nil)
 			}
@@ -325,6 +332,10 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		}
 	}
 
+	if call.sized != nil && !*call.sized {
+		*call.sized = true
+		importManifestBytes.Observe(float64(len(data)))
+	}
 	var uploadID, owner *uuid.UUID
 	if up != nil {
 		uploadID, owner = &up.ID, &up.ProjectID
@@ -451,7 +462,9 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	if precheckSeam != nil {
 		precheckSeam(window)
 	}
+	checked := time.Now()
 	pre, f := e.Checker.Check(window, m, opts)
+	observePhase(phasePrecheck, checked)
 	if f != nil {
 		if f.Code == errcode.ImportPrecheckTimeout.String() {
 			return Outcome{}, false, fmt.Errorf("%w: %w", ErrPrecheckTimeout, f)
@@ -736,10 +749,23 @@ UPDATE import_uploads SET state = 'used', import_record_id = $2
 		out.ExecutorToken, out.Authority = token, auth
 		return nil
 	})
+	countReservation(err)
 	if err != nil {
 		return Outcome{}, false, err
 	}
 	return out, true, nil
+}
+
+// countReservation counts the reservation of a pass by the end of the
+// transaction that opened the pass: reserved once it committed, refused
+// when the quota refused it.
+func countReservation(err error) {
+	switch {
+	case err == nil:
+		importReservationEventsTotal.WithLabelValues("reserved").Inc()
+	case errors.Is(err, ErrStorageQuotaExceeded):
+		importReservationEventsTotal.WithLabelValues("refused").Inc()
+	}
 }
 
 // inWindow is err of a step of the call run in its window: a step cut by
@@ -881,6 +907,7 @@ RETURNING id`, row.project, row.importID, row.owner, row.upload, adm.UserID, row
 	if err != nil {
 		return uuid.Nil, err
 	}
+	importOutcomesTotal.WithLabelValues(report.State).Inc()
 	return id, nil
 }
 

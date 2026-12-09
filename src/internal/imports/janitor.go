@@ -125,6 +125,9 @@ func JanitorPass(ctx context.Context, db janitorDB) ([]uuid.UUID, error) {
 		}
 		ended = append(ended, set.ended...)
 		failed = append(failed, set.failed...)
+		for _, state := range set.states {
+			countPassEnd(state)
+		}
 		if set.taken < janitorBatch {
 			break
 		}
@@ -159,6 +162,8 @@ type janitorSetResult struct {
 	taken  int
 	ended  []uuid.UUID
 	failed []uuid.UUID
+	// states are the states the ended records ended in, as ended lists them.
+	states []string
 }
 
 // janitorSet ends, in one transaction, up to janitorBatch running records
@@ -211,9 +216,15 @@ SELECT i.id, i.project_id, i.import_id, i.sha256, i.atomic, i.dup_check, i.call_
 			janitorSetSeam(ids)
 		}
 		for _, x := range list {
-			err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error { return endExpired(ctx, sp, x.rec, x.stored) })
+			var state string
+			err := pgx.BeginFunc(ctx, tx, func(sp pgx.Tx) error {
+				var err error
+				state, err = endExpired(ctx, sp, x.rec, x.stored)
+				return err
+			})
 			if err == nil {
 				res.ended = append(res.ended, x.rec.ID)
+				res.states = append(res.states, state)
 				continue
 			}
 			if retryableTx(err) || ctx.Err() != nil {
@@ -232,26 +243,29 @@ SELECT i.id, i.project_id, i.import_id, i.sha256, i.atomic, i.dup_check, i.call_
 
 // endExpired ends rec, whose row tx holds and whose lease has expired, with
 // the findings its executor gave up the lease with (stored, JSON), or as
-// lost. The charge of its snapshot is held for SettleCharges.
-func endExpired(ctx context.Context, tx pgx.Tx, rec passRecord, stored []byte) error {
+// lost. The charge of its snapshot is held for SettleCharges. It returns the
+// state the record ended in.
+func endExpired(ctx context.Context, tx pgx.Tx, rec passRecord, stored []byte) (string, error) {
 	if _, err := tx.Exec(ctx, `DELETE FROM import_leases WHERE import_record_id = $1`, rec.ID); err != nil {
-		return fmt.Errorf("removing the expired lease of the import: %w", err)
+		return "", fmt.Errorf("removing the expired lease of the import: %w", err)
 	}
 	diags, err := storedEndErrors(stored)
 	if err != nil {
-		return err
+		return "", err
 	}
 	end, err := contributedEnd(ctx, tx, rec)
 	if err != nil {
-		return err
+		return "", err
 	}
 	end.addCause(diags)
 	end.HoldCharge = true
 	if _, err := tx.Exec(ctx, `UPDATE imports SET state = $2, finished_at = clock_timestamp() WHERE id = $1`, rec.ID, end.State); err != nil {
-		return fmt.Errorf("ending the import record: %w", err)
+		return "", fmt.Errorf("ending the import record: %w", err)
 	}
-	_, err = finishPass(ctx, tx, rec, end)
-	return err
+	if _, err := finishPass(ctx, tx, rec, end); err != nil {
+		return "", err
+	}
+	return end.State, nil
 }
 
 // storedDiagnostic is a finding as import_leases.end_errors holds it: every

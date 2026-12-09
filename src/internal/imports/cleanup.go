@@ -523,23 +523,29 @@ RETURNING import_record_id, size_bytes`},
 // result tokens and the renderings no live token reads (the space gets
 // their charge back once), and the call log past its hour.
 func (c *Cleaner) terms(ctx context.Context) error {
-	return pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	var slots, reservations int64
+	err := pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		steps := []struct {
-			what string
-			sql  string
-			args []any
+			what    string
+			sql     string
+			args    []any
+			removed *int64
 		}{
-			{"attempts", `DELETE FROM import_attempts WHERE expires_at <= now()`, nil},
-			{"admitted slots", `DELETE FROM import_report_slots WHERE state = 'admitted' AND deadline <= now()`, nil},
+			{"attempts", `DELETE FROM import_attempts WHERE expires_at <= now()`, nil, nil},
+			{"admitted slots", `DELETE FROM import_report_slots WHERE state = 'admitted' AND deadline <= now()`, nil, &slots},
 			{"abandoned reservations", `
 DELETE FROM import_storage_reservations r USING imports i
- WHERE i.id = r.import_record_id AND NOT r.charged AND (i.state <> 'running' OR r.pass_no <> i.pass_no)`, nil},
+ WHERE i.id = r.import_record_id AND NOT r.charged AND (i.state <> 'running' OR r.pass_no <> i.pass_no)`, nil, &reservations},
 			{"call log", `DELETE FROM import_file_calls WHERE called_at <= now() - make_interval(secs => $1)`,
-				[]any{CallLogTerm.Seconds()}},
+				[]any{CallLogTerm.Seconds()}, nil},
 		}
 		for _, st := range steps {
-			if _, err := tx.Exec(ctx, st.sql, st.args...); err != nil {
+			tag, err := tx.Exec(ctx, st.sql, st.args...)
+			if err != nil {
 				return fmt.Errorf("removing %s: %w", st.what, err)
+			}
+			if st.removed != nil {
+				*st.removed = tag.RowsAffected()
 			}
 		}
 		if _, err := SweepRenderings(ctx, tx, time.Now()); err != nil {
@@ -547,6 +553,12 @@ DELETE FROM import_storage_reservations r USING imports i
 		}
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	importSlotEventsTotal.WithLabelValues("expired").Add(float64(slots))
+	importReservationEventsTotal.WithLabelValues("abandoned").Add(float64(reservations))
+	return nil
 }
 
 // drainQueue removes the queued objects; a key leaves the queue only after

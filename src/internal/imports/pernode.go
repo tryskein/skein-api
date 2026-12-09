@@ -1036,8 +1036,10 @@ func (e *Intake) continueFile(ctx, window context.Context, adm Admission, call C
 	}
 	// The check runs with the dupCheck of the record: its warnings are the
 	// warnings of this pass (FR-013).
+	checked := time.Now()
 	pre, f := e.Checker.Check(window, m, CheckOptions{UserID: call.UserID, ProjectID: rec.Project,
 		PerNode: true, Progress: pg, DupCheck: rec.Options.DupCheck == DupCheckWarn})
+	observePhase(phasePrecheck, checked)
 	if f != nil {
 		if f.Code == errcode.ImportPrecheckTimeout.String() {
 			return Outcome{}, false, fmt.Errorf("%w: %w", ErrPrecheckTimeout, f)
@@ -1363,6 +1365,7 @@ DELETE FROM import_report_slots WHERE import_record_id = $1 AND state = 'report'
 		out.ExecutorToken, out.Authority = token, a
 		return nil
 	})
+	countReservation(err)
 	if err != nil {
 		return Outcome{}, false, err
 	}

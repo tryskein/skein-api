@@ -536,6 +536,16 @@ object does not change its original origin.
   `skein_public_api_rate_limited_total` (by `limit`) and
   `skein_public_api_scope_refusals_total` (by `required_right`) —
   `internal/publicapi/metrics.go`.
+- Imports, through REST and MCP alike (`internal/imports/metrics.go`):
+  `skein_import_outcomes_total` (by `outcome`: `succeeded`, `partial`,
+  `failed` per terminal pass, `rejected`, `valid` per call),
+  `skein_import_phase_duration_seconds` (by `phase`: `pin`, `precheck`,
+  `slot_wait`, `write`, `render`), `skein_import_manifest_bytes`,
+  `skein_import_report_slot_events_total` (by `event`: `admitted`, `refused`,
+  `released`, `expired`), `skein_import_storage_reservation_events_total` (by
+  `event`: `reserved`, `refused`, `released`, `abandoned`) and
+  `skein_import_result_renderings_total` (by `result`: `rendered`, `reused`).
+  Their labels are those closed sets: no body, token or identifier.
 - **The ordinary 4xx answers of the public API — 401, 403, 404, 409, 412, 422,
   428, 429 — are not alerts.** They are how a public API answers its clients.
   Alert on 5xx, and on a sustained surge of one authentication failure reason

@@ -118,7 +118,10 @@ func (r *Results) Issue(ctx context.Context, src ResultSource, reader Reader) (R
 	if (src.SnapshotID == uuid.Nil) == (src.AttemptID == uuid.Nil) {
 		return ResultToken{}, fmt.Errorf("a result source names exactly one of a snapshot and an attempt")
 	}
-	var out ResultToken
+	var (
+		out   ResultToken
+		fresh bool
+	)
 	err := pgx.BeginTxFunc(ctx, r.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
 		snap, project, lifeEnd, err := loadSource(ctx, tx, src, reader.UserID)
 		if err != nil {
@@ -134,7 +137,9 @@ func (r *Results) Issue(ctx context.Context, src ResultSource, reader Reader) (R
 				expires = lifeEnd
 			}
 		}
+		rendered := time.Now()
 		doc, err := Render(ctx, tx, snap, reader.Scope)
+		observePhase(phaseRender, rendered)
 		if err != nil {
 			return err
 		}
@@ -146,10 +151,11 @@ func (r *Results) Issue(ctx context.Context, src ResultSource, reader Reader) (R
 		if r.beforeRenderingInsert != nil {
 			r.beforeRenderingInsert()
 		}
-		renderingID, stored, err := storeRendering(ctx, tx, src, project, digest, body)
+		renderingID, stored, inserted, err := storeRendering(ctx, tx, src, project, digest, body)
 		if err != nil {
 			return err
 		}
+		fresh = inserted
 		token, tokenDigest, err := newResultToken()
 		if err != nil {
 			return err
@@ -169,6 +175,11 @@ VALUES ($1, $2, $3, $4)`, tokenDigest[:], renderingID, reader.UserID, expires); 
 	if err != nil {
 		return ResultToken{}, err
 	}
+	result := "reused"
+	if fresh {
+		result = "rendered"
+	}
+	importRenderingsTotal.WithLabelValues(result).Inc()
 	return out, nil
 }
 
@@ -218,11 +229,11 @@ SELECT s.document, s.created_at, i.project_id, i.state
 
 // storeRendering inserts the rendering (src, digest) unless it is stored
 // already, charging a new rendering of a snapshot to project, and returns
-// its id and its document as stored. The pair is unique in the table, so
-// two first issues of one rendering store one row and charge it once. The
-// existing row is locked against the sweep until the token that points at
-// it commits.
-func storeRendering(ctx context.Context, tx pgx.Tx, src ResultSource, project uuid.UUID, digest [32]byte, body []byte) (uuid.UUID, []byte, error) {
+// its id, its document as stored and whether this call inserted it. The
+// pair is unique in the table, so two first issues of one rendering store
+// one row and charge it once. The existing row is locked against the sweep
+// until the token that points at it commits.
+func storeRendering(ctx context.Context, tx pgx.Tx, src ResultSource, project uuid.UUID, digest [32]byte, body []byte) (uuid.UUID, []byte, bool, error) {
 	srcCol, srcID := "snapshot_id", src.SnapshotID
 	if src.AttemptID != uuid.Nil {
 		srcCol, srcID = "attempt_id", src.AttemptID
@@ -242,26 +253,26 @@ RETURNING id, size_bytes, document`, srcID, digest[:], body).Scan(&id, &size, &s
 		case err == nil:
 			if project != uuid.Nil {
 				if err := attachments.AdjustStorage(ctx, tx, project, size); err != nil {
-					return uuid.Nil, nil, err
+					return uuid.Nil, nil, false, err
 				}
 			}
-			return id, stored, nil
+			return id, stored, true, nil
 		case !errors.Is(err, pgx.ErrNoRows):
-			return uuid.Nil, nil, fmt.Errorf("storing the rendering: %w", err)
+			return uuid.Nil, nil, false, fmt.Errorf("storing the rendering: %w", err)
 		}
 		err = tx.QueryRow(ctx, `
 SELECT id, document FROM import_renderings WHERE `+srcCol+` = $1 AND digest = $2 FOR KEY SHARE`,
 			srcID, digest[:]).Scan(&id, &stored)
 		if err == nil {
-			return id, stored, nil
+			return id, stored, false, nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil, nil, fmt.Errorf("reading the stored rendering: %w", err)
+			return uuid.Nil, nil, false, fmt.Errorf("reading the stored rendering: %w", err)
 		}
 		// The sweep removed the row between the insert and the lock: insert
 		// it again.
 	}
-	return uuid.Nil, nil, fmt.Errorf("storing the rendering: removed by the sweep %d times", renderingInsertTries)
+	return uuid.Nil, nil, false, fmt.Errorf("storing the rendering: removed by the sweep %d times", renderingInsertTries)
 }
 
 // newResultToken draws a result token and its sha256 digest.
