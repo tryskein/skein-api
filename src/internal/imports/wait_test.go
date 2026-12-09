@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"skein-api/internal/apikeys"
 	"skein-api/internal/authz"
 	"skein-api/internal/errcode"
 )
@@ -470,4 +471,44 @@ func TestWait_EarlyTerminalization(t *testing.T) {
 	if ids := e.imported("w80"); len(ids) != 0 {
 		t.Errorf("the lost pass wrote %v", ids)
 	}
+}
+
+// TestWait_OutcomeNeedsTheRightToCreate — INV-30: the outcome of a record
+// is given only to a caller who may create issues in its project now, on
+// every way to it: the same file, the used upload and the repeat without a
+// file answer import_not_found to a reader of the project and to the owner
+// of the upload whose key no longer writes there.
+func TestWait_OutcomeNeedsTheRightToCreate(t *testing.T) {
+	e := newWEnv(t)
+	data := tree("w30", e.p, "", []string{it("a", "")}, nil)
+	up := e.projectUpload(data)
+	first, err := e.answer(e.ctx, e.byUpload(up))
+	if err != nil || first.Kind != OutcomeResult {
+		t.Fatalf("the import: %+v, %v", first, err)
+	}
+	read := apikeys.Grant{Level: apikeys.LevelRead, Scope: apikeys.Scope{Mode: apikeys.ScopeProjects, Projects: []uuid.UUID{e.p}}}
+	notFound := func(t *testing.T, cell string, out Outcome, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrImportNotFound) {
+			t.Errorf("%s: %+v, %v; want import_not_found", cell, out, err)
+		}
+	}
+
+	t.Run("a reader of the project with the same file", func(t *testing.T) {
+		key := seedKey(t, e.pool, e.bob, read)
+		bob := callCtx(e.bob, key, read, "mcp-session-reader")
+		out, err := e.answer(bob, Call{UserID: e.bob, Bytes: data})
+		notFound(t, "the same file", out, err)
+		out, err = e.again(bob, e.bob, "w30")
+		notFound(t, "the repeat without a file", out, err)
+	})
+
+	t.Run("the owner of the upload whose key no longer writes", func(t *testing.T) {
+		key := seedKey(t, e.pool, e.alice, read)
+		alice := callCtx(e.alice, key, read, "mcp-session-narrowed")
+		out, err := e.answer(alice, e.byUpload(up))
+		notFound(t, "the used upload", out, err)
+		out, err = e.answer(alice, e.byBytes(data))
+		notFound(t, "the same file", out, err)
+	})
 }

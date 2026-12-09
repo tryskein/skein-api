@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/attachments"
+	"skein-api/internal/authz"
 	"skein-api/internal/errcode"
 	"skein-api/internal/issueops"
 )
@@ -299,7 +300,21 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		row.manifest = m
 		return row
 	}
-	switch ClassifyRecord(rec, sum, call.Options, call.DryRun) {
+	branch := ClassifyRecord(rec, sum, call.Options, call.DryRun)
+	if branch != BranchNewRecord && branch != BranchDryRun {
+		// Every answer about the record of the pair is given only to a
+		// caller who may create issues in the project, as a repeat without
+		// a file gives it (INV-30); a new record and a dry run are checked
+		// by the precheck.
+		ok, err := e.mayCreate(ctx, project)
+		if err != nil {
+			return Outcome{}, false, err
+		}
+		if !ok {
+			return Outcome{}, false, ErrImportNotFound
+		}
+	}
+	switch branch {
 	case BranchInProgress:
 		return Outcome{}, false, &ErrInProgress{RecordID: rec.ID, RetryAfter: RunningRetryAfter(rec.AcceptedAt, e.Clock.Now())}
 	case BranchIDConflict:
@@ -378,21 +393,49 @@ func (e *Intake) pinned(ctx, window context.Context, up Upload, call Call) ([]by
 		if rerr != nil {
 			return nil, [32]byte{}, Outcome{}, true, rerr
 		}
-		rec, rerr := LoadRecordByID(ctx, e.Pool, recordID)
-		if rerr != nil || rec == nil {
-			return nil, [32]byte{}, Outcome{}, true, errors.Join(rerr, ErrUploadNotFound)
-		}
-		switch ClassifyUsed(*rec) {
-		case BranchRunning:
-			return nil, [32]byte{}, Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID}, true, nil
-		case BranchReport:
-			out, _, serr := e.stored(ctx, *rec, OutcomeReport)
-			return nil, [32]byte{}, out, true, serr
-		}
-		out, _, serr := e.stored(ctx, *rec, OutcomeResult)
-		return nil, [32]byte{}, out, true, serr
+		out, uerr := e.byUsedUpload(ctx, up.ProjectID, recordID)
+		return nil, [32]byte{}, out, true, uerr
 	}
 	return pin.Bytes, pin.SHA256, Outcome{}, false, nil
+}
+
+// byUsedUpload answers a call by an upload that became the record
+// recordID in project: its outcome, whatever the parameters of the call
+// (INV-32), to a caller who may still create issues in the project
+// (INV-30); ErrImportNotFound to any other.
+func (e *Intake) byUsedUpload(ctx context.Context, project, recordID uuid.UUID) (Outcome, error) {
+	rec, err := LoadRecordByID(ctx, e.Pool, recordID)
+	if err != nil || rec == nil {
+		return Outcome{}, errors.Join(err, ErrUploadNotFound)
+	}
+	ok, err := e.mayCreate(ctx, project)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if !ok {
+		return Outcome{}, ErrImportNotFound
+	}
+	switch ClassifyUsed(*rec) {
+	case BranchRunning:
+		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID}, nil
+	case BranchReport:
+		out, _, err := e.stored(ctx, *rec, OutcomeReport)
+		return out, err
+	}
+	out, _, err := e.stored(ctx, *rec, OutcomeResult)
+	return out, err
+}
+
+// mayCreate tells whether the caller of ctx may create issues in project
+// now: the right to be given the outcome of a record there (INV-30).
+func (e *Intake) mayCreate(ctx context.Context, project uuid.UUID) (bool, error) {
+	if _, err := authz.Can(ctx, e.Pool, authz.FromContext(ctx), authz.ActionWrite, project); err != nil {
+		if errors.Is(err, authz.ErrNotVisible) || errors.Is(err, authz.ErrForbidden) {
+			return false, nil
+		}
+		return false, fmt.Errorf("checking the right to create issues in project %s: %w", project, err)
+	}
+	return true, nil
 }
 
 // dryRunBytes reads the file a dry run checks without pinning it: the

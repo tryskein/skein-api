@@ -9,7 +9,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
-	"skein-api/internal/authz"
 	"skein-api/internal/issueops"
 )
 
@@ -94,12 +93,9 @@ func (e *Intake) Again(ctx context.Context, r Repeat) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
-	creates := true
-	if _, err := authz.Can(ctx, e.Pool, authz.FromContext(ctx), authz.ActionWrite, project); err != nil {
-		if !errors.Is(err, authz.ErrNotVisible) && !errors.Is(err, authz.ErrForbidden) {
-			return Outcome{}, fmt.Errorf("checking the right to create issues in project %s: %w", project, err)
-		}
-		creates = false
+	creates, err := e.mayCreate(ctx, project)
+	if err != nil {
+		return Outcome{}, err
 	}
 	rec, err := LoadRecord(ctx, e.Pool, project, r.ImportID)
 	if err != nil {
