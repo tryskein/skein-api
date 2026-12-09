@@ -209,11 +209,12 @@ func TestReasonPrefsREST_ActiveOnlyNarrowDefault(t *testing.T) {
 	}
 	t.Logf("registry currently reserves %d reason(s)", reservedSeen)
 
-	// Narrow default: a fresh account has exactly nine visible reasons enabled.
+	// Narrow default: a fresh account has exactly ten visible reasons enabled.
 	// Before the reminders were activated there were five — seven in storage minus two reserved;
 	// after both categories were activated the numbers matched at seven, sk-489 added
 	// an eighth ("Closed issue outcome changed", on for both channels),
-	// sk-674.18 T040 — a ninth ("Space invitation", push only).
+	// sk-674.18 T040 — a ninth ("Space invitation", push only), sk-720 — a
+	// tenth ("Import summary", push only, on by default).
 	// The storage number is not retold here: it is checked by its own
 	// test in internal/notifications.
 	enabled := 0
@@ -222,8 +223,8 @@ func TestReasonPrefsREST_ActiveOnlyNarrowDefault(t *testing.T) {
 			enabled++
 		}
 	}
-	if enabled != 9 {
-		t.Errorf("a fresh account shows %d enabled reasons in the form, want 9", enabled)
+	if enabled != 10 {
+		t.Errorf("a fresh account shows %d enabled reasons in the form, want 10", enabled)
 	}
 	// And no reason ended up enabled on both channels "just in case"
 	// where the default does not provide for that.
