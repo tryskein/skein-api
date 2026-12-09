@@ -1147,6 +1147,10 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 		e.file(data)
 		unitWritesSeam = nil
 		e.exec(`DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`, q, e.alice)
+		// The later calls get a key without q, which alice no longer sees;
+		// the record keeps the key of its original call.
+		e.extra = slices.DeleteFunc(e.extra, func(p uuid.UUID) bool { return p == q })
+		e.widenKey()
 		if _, err := authz.ProjectAccess(ctx, e.pool, authz.ForUser(e.alice), q); !errors.Is(err, authz.ErrNotVisible) {
 			t.Fatalf("alice still sees the project of the target: %v", err)
 		}
