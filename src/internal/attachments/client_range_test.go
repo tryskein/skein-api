@@ -9,6 +9,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -23,33 +24,56 @@ import (
 	"skein-api/internal/storage"
 )
 
-// rangeStub serves one object: HEAD reports statSize, GET answers body
-// whatever the Range asked for.
+// rangeStub serves one object. HEAD reports statSize — a stale size, when
+// the object changed since — and GET answers the current body: the bytes
+// the Range asks for, as S3 does, or the whole body when ignoreRange is
+// set; missing answers GET with NoSuchKey.
 type rangeStub struct {
-	statSize int64
-	body     []byte
+	statSize    int64
+	body        []byte
+	ignoreRange bool
+	missing     bool
 
-	mu     sync.Mutex
-	ranges []string
+	mu      sync.Mutex
+	ranges  []string
+	methods []string
 }
 
 func (s *rangeStub) handler(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.methods = append(s.methods, r.Method)
+	s.mu.Unlock()
 	h := w.Header()
 	h.Set("Last-Modified", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC).Format(http.TimeFormat))
 	h.Set("ETag", `"0123456789abcdef0123456789abcdef"`)
-	h.Set("Content-Type", "application/json")
 	switch r.Method {
 	case http.MethodHead:
+		h.Set("Content-Type", "application/json")
 		h.Set("Content-Length", strconv.FormatInt(s.statSize, 10))
 		w.WriteHeader(http.StatusOK)
 	case http.MethodGet:
 		s.mu.Lock()
 		s.ranges = append(s.ranges, r.Header.Get("Range"))
 		s.mu.Unlock()
-		h.Set("Content-Length", strconv.Itoa(len(s.body)))
-		h.Set("Content-Range", "bytes 0-"+strconv.Itoa(len(s.body)-1)+"/"+strconv.FormatInt(s.statSize, 10))
+		if s.missing {
+			h.Set("Content-Type", "application/xml")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><Error><Code>NoSuchKey</Code>` +
+				`<Message>The specified key does not exist.</Message></Error>`))
+			return
+		}
+		served := s.body
+		if !s.ignoreRange {
+			var last int
+			if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=0-%d", &last); err == nil && last+1 < len(served) {
+				served = served[:last+1]
+			}
+		}
+		h.Set("Content-Type", "application/json")
+		h.Set("Content-Length", strconv.Itoa(len(served)))
+		h.Set("Content-Range", "bytes 0-"+strconv.Itoa(len(served)-1)+"/"+strconv.Itoa(len(s.body)))
 		w.WriteHeader(http.StatusPartialContent)
-		_, _ = w.Write(s.body)
+		_, _ = w.Write(served)
 	default:
 		w.WriteHeader(http.StatusBadRequest)
 	}
@@ -59,6 +83,12 @@ func (s *rangeStub) recorded() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]string(nil), s.ranges...)
+}
+
+func (s *rangeStub) requests() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.methods...)
 }
 
 func stubAdapter(t *testing.T, stub *rangeStub) *S3ClientAdapter {
@@ -75,13 +105,16 @@ func stubAdapter(t *testing.T, stub *rangeStub) *S3ClientAdapter {
 	return &S3ClientAdapter{C: &storage.S3Client{Internal: cl, Public: cl, Bucket: "skein-attachments"}}
 }
 
-// TestGetObjectExact_ReadsExactlyTheDeclaredSize — row 35.
+// TestGetObjectExact_ReadsExactlyTheDeclaredSize — row 35: one GET of n+1
+// bytes and nothing else; exactly n bytes pass, fewer or more are
+// upload_size_mismatch, and an endpoint serving more than asked is read no
+// further than n+1.
 func TestGetObjectExact_ReadsExactlyTheDeclaredSize(t *testing.T) {
 	const n = 64
 	payload := bytes.Repeat([]byte("x"), n)
 	ctx := context.Background()
 
-	t.Run("exactly n: asks for n bytes and reads them", func(t *testing.T) {
+	t.Run("exactly n: one GET of n+1 bytes, n read", func(t *testing.T) {
 		stub := &rangeStub{statSize: n, body: payload}
 		got, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", n)
 		if err != nil {
@@ -90,8 +123,11 @@ func TestGetObjectExact_ReadsExactlyTheDeclaredSize(t *testing.T) {
 		if !bytes.Equal(got, payload) {
 			t.Errorf("read %d bytes, want the %d of the object", len(got), n)
 		}
-		if r := stub.recorded(); len(r) != 1 || r[0] != "bytes=0-"+strconv.Itoa(n-1) {
-			t.Errorf("Range headers %q, want exactly bytes=0-%d", r, n-1)
+		if r := stub.recorded(); len(r) != 1 || r[0] != "bytes=0-"+strconv.Itoa(n) {
+			t.Errorf("Range headers %q, want exactly bytes=0-%d", r, n)
+		}
+		if m := stub.requests(); len(m) != 1 || m[0] != http.MethodGet {
+			t.Errorf("requests %q, want one GET", m)
 		}
 	})
 
@@ -103,16 +139,55 @@ func TestGetObjectExact_ReadsExactlyTheDeclaredSize(t *testing.T) {
 		}
 	})
 
-	t.Run("n+1 served: refused, never more than n+1 read", func(t *testing.T) {
-		// The stub says n on HEAD, then answers more than asked for.
+	t.Run("n+1: upload_size_mismatch", func(t *testing.T) {
+		stub := &rangeStub{statSize: n + 1, body: append(append([]byte(nil), payload...), 'y')}
+		_, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", n)
+		if !errors.Is(err, ErrObjectSizeMismatch) {
+			t.Errorf("an object of n+1 bytes: %v, want upload_size_mismatch", err)
+		}
+	})
+
+	t.Run("more served than asked: refused, never more than n+1 read", func(t *testing.T) {
 		over := append(append([]byte(nil), payload...), bytes.Repeat([]byte("y"), 4*n)...)
-		stub := &rangeStub{statSize: n, body: over}
+		stub := &rangeStub{statSize: n, body: over, ignoreRange: true}
 		got, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", n)
 		if err == nil {
 			t.Fatalf("an answer longer than asked passed: %d bytes", len(got))
 		}
 		if len(got) > n+1 {
 			t.Errorf("returned %d bytes, want none past n+1", len(got))
+		}
+	})
+}
+
+// TestGetObjectExact_OneVersion — row 35 (INV-23: the size read is the size
+// of the bytes read): the object changed after its size was last known is
+// judged by the version the one read returns, and an object gone by the
+// read is ErrObjectNotFound, not a storage failure.
+func TestGetObjectExact_OneVersion(t *testing.T) {
+	const n = 64
+	payload := bytes.Repeat([]byte("x"), n)
+	ctx := context.Background()
+
+	t.Run("replaced by a longer version: upload_size_mismatch", func(t *testing.T) {
+		// A stat would still say n; the object now is n+5 bytes.
+		stub := &rangeStub{statSize: n, body: append(append([]byte(nil), payload...), []byte("zzzzz")...)}
+		got, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", n)
+		if !errors.Is(err, ErrObjectSizeMismatch) {
+			t.Errorf("a replaced object: %d bytes, %v; want upload_size_mismatch", len(got), err)
+		}
+		for _, m := range stub.requests() {
+			if m != http.MethodGet {
+				t.Errorf("request %s: want only the one GET, no separate stat", m)
+			}
+		}
+	})
+
+	t.Run("deleted before the read: ErrObjectNotFound", func(t *testing.T) {
+		stub := &rangeStub{statSize: n, body: payload, missing: true}
+		_, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", n)
+		if !errors.Is(err, ErrObjectNotFound) {
+			t.Errorf("a deleted object: %v, want ErrObjectNotFound", err)
 		}
 	})
 }

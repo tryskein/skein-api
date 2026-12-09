@@ -60,8 +60,8 @@ type S3Access interface {
 // apart from S3Access because only the import needs it.
 type ObjectIO interface {
 	// GetObjectExact reads the object key, which must be exactly size
-	// bytes: it asks for that range and reads at most one byte more. Any
-	// other size is ErrObjectSizeMismatch.
+	// bytes, in one request that reads at most one byte more. Any other
+	// size is ErrObjectSizeMismatch; no object is ErrObjectNotFound.
 	GetObjectExact(ctx context.Context, key string, size int64) ([]byte, error)
 	// PutObject writes data under key. ctx must carry a deadline: the
 	// write is bounded by it.
@@ -176,9 +176,12 @@ func (a *S3ClientAdapter) RemoveObject(ctx context.Context, key string) error {
 	return a.C.Internal.RemoveObject(ctx, a.C.Bucket, key, minio.RemoveObjectOptions{})
 }
 
-// GetObjectExact implements ObjectIO: the stored size must be size, the
-// request asks for bytes 0…size-1, and at most size+1 bytes are read, so
-// an endpoint answering more than asked cannot make the read unbounded.
+// GetObjectExact implements ObjectIO with one request: a GET of bytes
+// 0…size, one more than declared, read through a limit of size+1. The
+// length read is the check: size bytes is the object, more or fewer is
+// ErrObjectSizeMismatch. A separate stat and read could see two versions
+// of the object; one read cannot. An endpoint answering more than asked
+// cannot make the read unbounded.
 func (a *S3ClientAdapter) GetObjectExact(ctx context.Context, key string, size int64) ([]byte, error) {
 	if a == nil || a.C == nil {
 		return nil, ErrStorageDisabled
@@ -186,33 +189,37 @@ func (a *S3ClientAdapter) GetObjectExact(ctx context.Context, key string, size i
 	if size <= 0 {
 		return nil, fmt.Errorf("reading %s: the declared size %d is not positive", key, size)
 	}
-	info, err := a.C.Internal.StatObject(ctx, a.C.Bucket, key, minio.StatObjectOptions{})
-	if err != nil {
-		if r := minio.ToErrorResponse(err); r.Code == "NoSuchKey" || r.StatusCode == http.StatusNotFound {
-			return nil, ErrObjectNotFound
-		}
-		return nil, fmt.Errorf("stat %s: %w", key, err)
-	}
-	if info.Size != size {
-		return nil, ErrObjectSizeMismatch
-	}
 	opts := minio.GetObjectOptions{}
-	if err := opts.SetRange(0, size-1); err != nil {
+	if err := opts.SetRange(0, size); err != nil {
 		return nil, fmt.Errorf("range of %s: %w", key, err)
 	}
 	obj, err := a.C.Internal.GetObject(ctx, a.C.Bucket, key, opts)
 	if err != nil {
-		return nil, fmt.Errorf("get %s: %w", key, err)
+		return nil, readError(key, err)
 	}
 	defer func() { _ = obj.Close() }()
 	data, err := io.ReadAll(io.LimitReader(obj, size+1))
 	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", key, err)
+		return nil, readError(key, err)
 	}
 	if int64(len(data)) != size {
 		return nil, ErrObjectSizeMismatch
 	}
 	return data, nil
+}
+
+// readError names the outcomes of a read the caller tells apart: no object
+// under the key, and an empty object (no byte of the range exists), which
+// is not of the declared positive size.
+func readError(key string, err error) error {
+	r := minio.ToErrorResponse(err)
+	switch {
+	case r.Code == "NoSuchKey" || r.StatusCode == http.StatusNotFound:
+		return ErrObjectNotFound
+	case r.Code == "InvalidRange" || r.StatusCode == http.StatusRequestedRangeNotSatisfiable:
+		return ErrObjectSizeMismatch
+	}
+	return fmt.Errorf("read %s: %w", key, err)
 }
 
 // PutObject implements ObjectIO.
