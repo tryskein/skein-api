@@ -731,6 +731,8 @@ func TestPerNode_ConcurrentContinuation(t *testing.T) {
 	// capture of the record.
 	arrived := make(chan struct{}, 2)
 	release := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+	var released [2]sync.Once
+	free := func(k int) { released[k].Do(func() { close(release[k]) }) }
 	var n atomic.Int32
 	setSeam(t, &precheckSeam, func(context.Context) {
 		k := n.Add(1) - 1
@@ -744,23 +746,43 @@ func TestPerNode_ConcurrentContinuation(t *testing.T) {
 		err error
 	}
 	answers := [2]chan answer{make(chan answer, 1), make(chan answer, 1)}
+	// The calls are released and awaited before the seams are reset, also
+	// when the test ends early.
+	var calls sync.WaitGroup
+	t.Cleanup(func() {
+		free(0)
+		free(1)
+		calls.Wait()
+	})
+	answerOf := func(k int) answer {
+		t.Helper()
+		select {
+		case a := <-answers[k]:
+			return a
+		case <-time.After(120 * time.Second):
+			t.Fatalf("call %d did not answer", k)
+			return answer{}
+		}
+	}
 	for i := range answers {
+		calls.Add(1)
 		go func() {
+			defer calls.Done()
 			out, err := e.answerIn(e.ctx, e.intake, e.byUpload(up))
 			answers[i] <- answer{out, err}
 		}()
 		waitClosed(t, arrived, "a call did not reach the capture")
 	}
-	close(release[0])
-	a0 := <-answers[0]
+	free(0)
+	a0 := answerOf(0)
 	if a0.err != nil || a0.out.Kind != OutcomeResult {
 		t.Fatalf("the first continuation answered %+v, %v", a0.out, a0.err)
 	}
 	if s := e.snap(a0.out.SnapshotID); s.PassNo != 2 || s.State != ResultPartial {
 		t.Fatalf("the first continuation ended pass %d in %s, want pass 2 partial again", s.PassNo, s.State)
 	}
-	close(release[1])
-	a1 := <-answers[1]
+	free(1)
+	a1 := answerOf(1)
 	if a1.err != nil || a1.out.Kind != OutcomeResult || a1.out.SnapshotID != a0.out.SnapshotID {
 		t.Errorf("the second call answered %+v, %v; want the outcome of pass 2 %s", a1.out, a1.err, a0.out.SnapshotID)
 	}
@@ -777,12 +799,29 @@ func TestPerNode_StopReachesTheContinuation(t *testing.T) {
 	e := newPNEnv(t)
 	data := tree("pn120s", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
 	ended, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
+	var once, released sync.Once
+	free := func() { released.Do(func() { close(release) }) }
 	setSeam(t, &executionEndSeam, func(uuid.UUID) {
 		once.Do(func() {
 			close(ended)
 			<-release
 		})
+	})
+	// The executions are released, stopped and awaited before the seams
+	// are reset, also when the test ends early.
+	var started []*Execution
+	t.Cleanup(func() {
+		free()
+		stop, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = e.x.Stop(stop)
+		for _, ex := range started {
+			select {
+			case <-ex.Done():
+			case <-stop.Done():
+				t.Errorf("the execution of %s did not end", ex.RecordID)
+			}
+		}
 	})
 	failUnits(t, "a")
 	c1 := e.byBytes(data)
@@ -792,6 +831,7 @@ func TestPerNode_StopReachesTheContinuation(t *testing.T) {
 		t.Fatalf("the first call answered %+v, %v", first, err)
 	}
 	ex1 := e.x.Start(e.ctx, first)
+	started = append(started, ex1)
 	waitClosed(t, ended, "the first execution did not reach its end")
 	if s := e.state(first.RecordID); s != RecordPartial {
 		t.Fatalf("the record is %s after the first pass, want partial", s)
@@ -815,9 +855,10 @@ func TestPerNode_StopReachesTheContinuation(t *testing.T) {
 		t.Fatalf("the continuation answered %+v, %v", out, err)
 	}
 	ex := e.x.Start(e.ctx, out)
+	started = append(started, ex)
 	waitClosed(t, writing, "the continuation did not reach its unit")
 	// The first execution removes its registration only now.
-	close(release)
+	free()
 	e.wait(ex1)
 
 	stop, cancel := context.WithTimeout(context.Background(), 20*time.Second)
