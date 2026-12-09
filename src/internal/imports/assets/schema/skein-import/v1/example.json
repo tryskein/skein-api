@@ -1,0 +1,65 @@
+{
+  "schema": "skein-import/v1",
+  "importId": "checkout-redesign.v1",
+  "project": "shop",
+  "root": {"parentId": "shop-12"},
+  "items": [
+    {
+      "key": "epic",
+      "type": "epic",
+      "title": "Redesign the checkout",
+      "description": "Replace the three-step checkout with a single page.",
+      "priority": 1,
+      "labels": ["checkout"],
+      "externalRef": "roadmap:checkout"
+    },
+    {
+      "key": "form",
+      "parent": "epic",
+      "type": "feature",
+      "title": "Single-page checkout form",
+      "acceptanceCriteria": "Address, delivery and payment fit on one page.",
+      "priority": 1,
+      "status": "in_progress"
+    },
+    {
+      "key": "validation",
+      "parent": "form",
+      "type": "task",
+      "title": "Validate the address inline",
+      "priority": 2,
+      "labels": ["frontend"]
+    },
+    {
+      "key": "payment",
+      "parent": "form",
+      "type": "task",
+      "title": "Show payment methods for the selected country",
+      "priority": 2,
+      "unassigned": true
+    },
+    {
+      "key": "old-wizard",
+      "parent": "epic",
+      "type": "task",
+      "title": "Polish the step indicator of the old wizard",
+      "status": "closed",
+      "closeOutcome": "superseded",
+      "closedReason": "The single-page form removes the steps.",
+      "closeTarget": "form"
+    },
+    {
+      "key": "rollout",
+      "parent": "epic",
+      "type": "chore",
+      "title": "Roll the new checkout out to all countries",
+      "priority": 3,
+      "status": "deferred"
+    }
+  ],
+  "edges": [
+    {"from": "payment", "to": "validation", "type": "blocks"},
+    {"from": "rollout", "to": "form", "type": "waits-for", "gate": "all-children"},
+    {"from": "form", "toId": "shop-7", "type": "related"}
+  ]
+}

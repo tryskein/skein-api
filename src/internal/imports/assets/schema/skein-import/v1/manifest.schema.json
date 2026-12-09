@@ -1,0 +1,172 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "urn:skein-import:v1:manifest",
+  "title": "Skein issue-tree import manifest, version 1",
+  "description": "A tree of issues and the edges between them, imported into one project as one operation. A member whose value is null counts as absent. The schema checks the structure; rules that depend on more than one member (keys, parents, cycles, close targets, the gate of an edge, ids in custom projects) are checked by the import and reported with the codes of errors.json.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema", "importId", "project", "items"],
+  "properties": {
+    "schema": {
+      "description": "Version of the format.",
+      "const": "skein-import/v1"
+    },
+    "importId": {
+      "description": "Client identifier of the import, unique per project among imports that hold it: 1 to 64 ASCII characters.",
+      "type": "string",
+      "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+    },
+    "project": {
+      "description": "Target project: alias, name or UUID.",
+      "type": "string",
+      "minLength": 1
+    },
+    "root": {
+      "description": "Where the items without a parent are placed.",
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "properties": {
+        "parentId": {
+          "description": "Id of an existing issue the items without a parent become children of.",
+          "type": ["string", "null"],
+          "minLength": 1
+        }
+      }
+    },
+    "items": {
+      "description": "The issues to create, in the order their ids are assigned.",
+      "type": "array",
+      "minItems": 1,
+      "items": {"$ref": "#/$defs/item"}
+    },
+    "edges": {
+      "description": "Dependency edges from an item to another item or to an existing issue.",
+      "type": ["array", "null"],
+      "items": {"$ref": "#/$defs/edge"}
+    }
+  },
+  "$defs": {
+    "key": {
+      "description": "Key of an item within the manifest: 1 to 100 characters, in NFC, without control characters and without leading or trailing whitespace.",
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "pattern": "^[^\\s\u0000-\u001f\u007f-\u009f](?:[^\u0000-\u001f\u007f-\u009f]*[^\\s\u0000-\u001f\u007f-\u009f])?$"
+    },
+    "text": {
+      "type": ["string", "null"]
+    },
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["key", "type", "title"],
+      "properties": {
+        "key": {"$ref": "#/$defs/key"},
+        "parent": {
+          "description": "Key of the parent item.",
+          "anyOf": [{"$ref": "#/$defs/key"}, {"type": "null"}]
+        },
+        "id": {
+          "description": "Explicit id; required for an item placed at the root of a project in custom id mode, refused elsewhere.",
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "type": {
+          "enum": ["bug", "feature", "task", "epic", "chore", "decision", "idea", "note"]
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "description": {"$ref": "#/$defs/text"},
+        "acceptanceCriteria": {"$ref": "#/$defs/text"},
+        "design": {"$ref": "#/$defs/text"},
+        "notes": {"$ref": "#/$defs/text"},
+        "labels": {
+          "type": ["array", "null"],
+          "items": {"type": "string"}
+        },
+        "priority": {
+          "description": "0 (highest) to 4.",
+          "type": ["integer", "null"],
+          "minimum": 0,
+          "maximum": 4
+        },
+        "assignee": {
+          "description": "Username, email or user UUID.",
+          "type": ["string", "null"]
+        },
+        "unassigned": {
+          "description": "Leave the issue without an assignee.",
+          "type": ["boolean", "null"]
+        },
+        "kind": {
+          "description": "Origin of the issue; without it, the kind of the call.",
+          "enum": ["directed", "autonomous", null]
+        },
+        "sourceContext": {"$ref": "#/$defs/text"},
+        "reviewRequired": {
+          "type": ["boolean", "null"]
+        },
+        "componentIds": {
+          "type": ["array", "null"],
+          "items": {"type": "string", "format": "uuid"}
+        },
+        "status": {
+          "description": "Status the issue is created in.",
+          "enum": ["open", "in_progress", "deferred", "closed", "standing", null]
+        },
+        "closeOutcome": {
+          "description": "How a closed item ended.",
+          "enum": ["done", "duplicate", "superseded", "wont_do", null]
+        },
+        "closedReason": {"$ref": "#/$defs/text"},
+        "closeTarget": {
+          "description": "Key of the item a duplicate or superseded item points to.",
+          "anyOf": [{"$ref": "#/$defs/key"}, {"type": "null"}]
+        },
+        "closeTargetId": {
+          "description": "Id of the existing issue a duplicate or superseded item points to.",
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "externalRef": {"$ref": "#/$defs/text"}
+      }
+    },
+    "edge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["from", "type"],
+      "properties": {
+        "from": {"$ref": "#/$defs/key"},
+        "to": {
+          "description": "Key of the target item.",
+          "anyOf": [{"$ref": "#/$defs/key"}, {"type": "null"}]
+        },
+        "toId": {
+          "description": "Id of the existing target issue.",
+          "type": ["string", "null"],
+          "minLength": 1
+        },
+        "type": {
+          "enum": ["blocks", "related", "discovered-from", "supersedes", "duplicates", "waits-for"]
+        },
+        "gate": {
+          "description": "Only on waits-for edges.",
+          "enum": ["all-children", "any-children", null]
+        }
+      },
+      "oneOf": [
+        {
+          "required": ["to"],
+          "properties": {"to": {"type": "string"}, "toId": {"type": "null"}}
+        },
+        {
+          "required": ["toId"],
+          "properties": {"toId": {"type": "string"}, "to": {"type": "null"}}
+        }
+      ]
+    }
+  }
+}
