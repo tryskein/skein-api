@@ -165,3 +165,79 @@ var (
 	CannotClaimStanding           = define("cannot_claim_standing", ClassBusiness, Permanent)
 	StandingHasOpenChildren       = define("standing_has_open_children", ClassBusiness, Permanent)
 )
+
+// Codes of the issue-tree import (skein_import and /api/v1/imports). The
+// client action of each is in the published catalogue of the import
+// (internal/imports/assets/errors.json); imports.MustCoverCatalogue keeps
+// that catalogue and these codes equal.
+var (
+	// Input of the call.
+	DryRunRequiresFile    = define("dry_run_requires_file", ClassFormat, Permanent)
+	UploadNotFound        = define("upload_not_found", ClassNotFound, Permanent)
+	UploadMissing         = define("upload_missing", ClassBusiness, Permanent)
+	UploadSnapshotGone    = define("upload_snapshot_gone", ClassBusiness, Permanent)
+	UploadSizeMismatch    = define("upload_size_mismatch", ClassBusiness, Permanent)
+	UploadProjectMismatch = define("upload_project_mismatch", ClassBusiness, Permanent)
+	// UploadLimitExceeded — too many uploads of the caller wait for an
+	// import; they leave that state by being used or by age.
+	UploadLimitExceeded = define("upload_limit_exceeded", ClassBusiness, Transient)
+	ImportTooLarge      = define("import_too_large", ClassBusiness, Permanent)
+	// ImportRateLimited — the caller made more import calls with a file
+	// in the sliding hour than allowed; refused before the file is read.
+	ImportRateLimited = define("import_rate_limited", ClassRateLimited, Transient)
+	Sha256Mismatch    = define("sha256_mismatch", ClassBusiness, Permanent)
+	ProjectMismatch   = define("project_mismatch", ClassBusiness, Permanent)
+	ImportNotFound    = define("import_not_found", ClassNotFound, Permanent)
+	ResultNotFound    = define("result_not_found", ClassNotFound, Permanent)
+	// AttachmentImportPending — the ordinary confirmation of an attachment
+	// was asked for a pending attachment an import permission holds.
+	AttachmentImportPending = define("attachment_import_pending", ClassBusiness, Permanent)
+
+	// Format of the manifest.
+	SchemaUnsupported  = define("schema_unsupported", ClassFormat, Permanent)
+	UnknownField       = define("unknown_field", ClassFormat, Permanent)
+	DuplicateJSONField = define("duplicate_json_field", ClassFormat, Permanent)
+
+	// Semantics of the manifest.
+	ParentCycle             = define("parent_cycle", ClassBusiness, Permanent)
+	UnitOrderCycle          = define("unit_order_cycle", ClassBusiness, Permanent)
+	GateNotAllowed          = define("gate_not_allowed", ClassBusiness, Permanent)
+	DependencySelfReference = define("dependency_self_reference", ClassBusiness, Permanent)
+	DuplicateEdge           = define("duplicate_edge", ClassBusiness, Permanent)
+	CloseTargetConflict     = define("close_target_conflict", ClassBusiness, Permanent)
+	IDNotAllowed            = define("id_not_allowed", ClassBusiness, Permanent)
+	IDRequired              = define("id_required", ClassBusiness, Permanent)
+	// ImportRejected — the manifest has errors; the response lists them.
+	ImportRejected = define("import_rejected", ClassBusiness, Permanent)
+
+	// Conflicts with an import record of the same importId.
+	//
+	// ImportInProgress — another file with this importId is being
+	// imported; if that import fails, the importId becomes free.
+	ImportInProgress      = define("import_in_progress", ClassConflict, Transient)
+	ImportIDConflict      = define("import_id_conflict", ClassBusiness, Permanent)
+	ImportOptionsConflict = define("import_options_conflict", ClassBusiness, Permanent)
+
+	// Execution.
+	//
+	// ImportFailed — the execution failed without a named refusal (internal
+	// retries exhausted, the executor stopped); a repeat may succeed.
+	ImportFailed = define("import_failed", ClassBusiness, Transient)
+	// ImportTimeout — an atomic import did not finish within E; the same
+	// manifest needs per-node or a split.
+	ImportTimeout = define("import_timeout", ClassBusiness, Permanent)
+	// ImportPrecheckTimeout — the check before any write did not finish
+	// within the response window.
+	ImportPrecheckTimeout = define("import_precheck_timeout", ClassBusiness, Transient)
+	// ImportGrantRevoked — the key of the original call lost the write
+	// authority between phases or passes.
+	ImportGrantRevoked   = define("import_grant_revoked", ClassPermission, Permanent)
+	StorageQuotaExceeded = define("storage_quota_exceeded", ClassBusiness, Permanent)
+	// TargetDeleted — an edge of a per-node import waits for an issue of
+	// the same import that people deleted; the edge is refused for good.
+	TargetDeleted          = define("target_deleted", ClassBusiness, Permanent)
+	LinkChangedAfterImport = define("link_changed_after_import", ClassBusiness, Permanent)
+	ResultUnavailable      = define("result_unavailable", ClassUnavailable, Transient)
+	// ImportAdmissionClosed — the process stops and admits no new import.
+	ImportAdmissionClosed = define("import_admission_closed", ClassUnavailable, Transient)
+)
