@@ -79,6 +79,32 @@ func TestAgentImportStatic_ServesRepositoryFiles(t *testing.T) {
 	}
 }
 
+// TestAgentImportStatic_IgnoresCredentials — INV-16: the documents are public;
+// a request carrying an Authorization header and an API key gets the same 200
+// and the same body as one without.
+func TestAgentImportStatic_IgnoresCredentials(t *testing.T) {
+	r := importStaticRouter(t)
+	for _, d := range importDocuments {
+		t.Run(d.path, func(t *testing.T) {
+			want, err := os.ReadFile(filepath.FromSlash(d.file))
+			if err != nil {
+				t.Fatalf("read %s: %v", d.file, err)
+			}
+			req := httptest.NewRequest(http.MethodGet, d.path, nil)
+			req.Header.Set("Authorization", "Bearer ska_not-a-key")
+			req.Header.Set("X-Skein-Api-Key", "ska_not-a-key")
+			rec := httptest.NewRecorder()
+			r.ServeHTTP(rec, req)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("GET %s with credentials = %d, want 200", d.path, rec.Code)
+			}
+			if !bytes.Equal(rec.Body.Bytes(), want) {
+				t.Errorf("GET %s with credentials does not serve %s byte for byte", d.path, d.file)
+			}
+		})
+	}
+}
+
 // TestAgentImportStatic_UnknownVersion — a version of the format the server
 // does not have is 404.
 func TestAgentImportStatic_UnknownVersion(t *testing.T) {
