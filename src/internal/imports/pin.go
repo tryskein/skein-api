@@ -16,13 +16,17 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math/rand/v2"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/attachments"
+	"skein-api/internal/projects"
+	"skein-api/internal/signals"
 )
 
 // SnapshotKeyPrefix is the prefix of the pinned copies; the upload id and
@@ -91,7 +95,9 @@ var pinReadSeam func(uploadID uuid.UUID)
 // Refusals: ErrUploadNotFound, ErrUploadMissing, ErrSha256Mismatch,
 // attachments.ErrObjectSizeMismatch (upload_size_mismatch),
 // ErrUploadSnapshotGone, ErrPinTimeout, ErrPinStorage (which wraps the
-// error of the storage), and on path (a) ErrStorageQuotaExceeded.
+// error of the storage), and on path (a) ErrStorageQuotaExceeded and, for
+// a caller who lost the write right in the meantime,
+// projects.ErrProjectNotVisible or projects.ErrProjectActionForbidden.
 func (p *Pinner) Pin(ctx context.Context, uploadID, caller uuid.UUID, expected *[32]byte, actor attachments.Actor) (Pinned, error) {
 	got, err := p.pin(ctx, uploadID, caller, expected, actor)
 	if err != nil {
@@ -103,7 +109,8 @@ func (p *Pinner) Pin(ctx context.Context, uploadID, caller uuid.UUID, expected *
 // refusals are the answers of Pin that name a state of the upload; they
 // stand even when the window ends as they are found.
 var refusals = []error{ErrUploadNotFound, ErrUploadMissing, ErrSha256Mismatch,
-	attachments.ErrObjectSizeMismatch, ErrUploadSnapshotGone, ErrStorageQuotaExceeded, ErrPinTimeout}
+	attachments.ErrObjectSizeMismatch, ErrUploadSnapshotGone, ErrStorageQuotaExceeded, ErrPinTimeout,
+	projects.ErrProjectNotVisible, projects.ErrProjectActionForbidden}
 
 // callError is the answer of a call for the error of one of its steps: a
 // refusal is itself; any other error after the end of the window, or
@@ -257,9 +264,10 @@ UPDATE import_pin_attempts SET state = 'written', state_changed_at = now()
 		return Pinned{}, true, nil
 	}
 
-	// 4. The winner's transaction.
+	// 4. The winner's transaction, as the ordinary confirm runs its own.
 	won := false
-	err = pgx.BeginTxFunc(ctx, p.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+	err = p.winnerTx(ctx, func(tx pgx.Tx) error {
+		won = false
 		var (
 			state        string
 			attachmentID *uuid.UUID
@@ -329,6 +337,36 @@ UPDATE import_uploads
 	}
 	got, err := p.readWinner(ctx, up, snap, expected)
 	return got, false, err
+}
+
+// winnerTx runs fn as Confirm runs its transaction: serializable, opened by
+// signals.BeginTxFunc so the announcement of the confirmed attachment
+// reaches the watchers after commit. A serialization failure or a deadlock
+// — such as a cycle of locks with the delete of the attachment — is
+// retried while the window of the call lasts; fn reads the state of the
+// upload again on every try, so a retry ends in the confirm or in a
+// refusal (upload_missing), never in the raw error.
+func (p *Pinner) winnerTx(ctx context.Context, fn func(pgx.Tx) error) error {
+	for try := 1; ; try++ {
+		err := signals.BeginTxFunc(ctx, p.Pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, fn)
+		if err == nil || !retryableTx(err) {
+			return err
+		}
+		pause := min(time.Duration(try)*10*time.Millisecond, 100*time.Millisecond) +
+			time.Duration(rand.Int64N(int64(10*time.Millisecond)))
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("retrying the pin transaction: %w", ctx.Err())
+		case <-time.After(pause):
+		}
+	}
+}
+
+// retryableTx tells a serialization failure (40001) and a deadlock
+// (40P01): the transaction may succeed when run again.
+func retryableTx(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && (pgErr.Code == "40001" || pgErr.Code == "40P01")
 }
 
 // usedPin answers a call on a used upload: the snapshot unread, expected

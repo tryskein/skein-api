@@ -392,9 +392,13 @@ var ErrImportAttachmentGone = errors.New("the pending attachment of the upload i
 // ConfirmImported confirms, inside the caller's transaction, the pending
 // attachment of an import upload with the pinned snapshot (INV-23): the row
 // points to snapshotKey, goes pending → ready only while pending, is
-// charged to the space quota and announced like an ordinary confirm. The
-// quota refuses with *ErrStorageQuota; a row that is no longer pending
-// with ErrImportAttachmentGone.
+// charged to the space quota and announced like an ordinary confirm. Like
+// Confirm, it checks the write right of caller in the transaction, and tx
+// should be serializable and opened by signals.BeginTxFunc so the
+// announcement reaches the watchers. The quota refuses with
+// *ErrStorageQuota; a row that is no longer pending with
+// ErrImportAttachmentGone; a caller without the right with the error of
+// projects.EnsureProjectAction.
 func (s *Store) ConfirmImported(ctx context.Context, tx pgx.Tx, attachmentID uuid.UUID, snapshotKey string,
 	caller uuid.UUID, actor Actor) error {
 	var (
@@ -412,6 +416,9 @@ SELECT i.project_id, a.issue_id, a.filename, a.content_type, a.size_bytes
 	}
 	if err != nil {
 		return fmt.Errorf("loading the import attachment: %w", err)
+	}
+	if _, err := projects.EnsureProjectAction(ctx, tx, projectID, caller, authz.ActionWrite); err != nil {
+		return err
 	}
 	if err := s.checkQuota(ctx, tx, projectID, caller); err != nil {
 		var quota *ErrStorageQuota
