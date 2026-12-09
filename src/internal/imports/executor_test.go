@@ -141,11 +141,16 @@ func (e *xEnv) holding(project uuid.UUID, importID string) int {
    AND state IN ('running', 'succeeded', 'partial')`, project, importID)
 }
 
-// imported is the ids of the issues importID created, in creation order.
+// imported is the ids of the issues importID created in the projects of
+// this test (p, far and extra), in creation order. The projects scope it:
+// the importIds are fixed, so a run on a database that earlier runs filled
+// holds their issues under the same reason.
 func (e *xEnv) imported(importID string) []string {
 	e.t.Helper()
+	projects := append([]uuid.UUID{e.p, e.far}, e.extra...)
 	rows, err := e.pool.Query(context.Background(),
-		`SELECT entity_id FROM events WHERE type = 'issue.created' AND reason = $1 ORDER BY id`, issues.ImportEventReason(importID))
+		`SELECT entity_id FROM events WHERE type = 'issue.created' AND reason = $1
+   AND project_id = ANY($2::uuid[]) ORDER BY id`, issues.ImportEventReason(importID), projects)
 	if err != nil {
 		e.t.Fatal(err)
 	}

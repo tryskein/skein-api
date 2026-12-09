@@ -194,23 +194,33 @@ func TestINV3_EveryTextCutSurvivesInTheSystem(t *testing.T) {
 
 		pStore := projects.NewStore(pool)
 		ctx := withCtx(t, userID, "admin")
-		req := mcpgo.CallToolRequest{}
-		req.Params.Arguments = map[string]any{}
-		res, err := handleProjectList(pStore, nil)(ctx, req)
-		if err != nil || res.IsError {
-			t.Fatalf("project list failed: %v %+v", err, res)
-		}
-		body := extractToolJSON(t, res)
-		items, _ := body["items"].([]any)
+		// The admin sees every project of the database, so the seeded one
+		// can be on any page: walk the pages by nextCursor.
 		var found map[string]any
-		for _, raw := range items {
-			item, _ := raw.(map[string]any)
-			if item["id"] == pid.String() {
-				found = item
+		pages := 0
+		for cursor := ""; found == nil; pages++ {
+			req := mcpgo.CallToolRequest{}
+			req.Params.Arguments = map[string]any{}
+			if cursor != "" {
+				req.Params.Arguments = map[string]any{"cursor": cursor}
 			}
-		}
-		if found == nil {
-			t.Fatalf("seeded project missing from the list: %+v", body)
+			res, err := handleProjectList(pStore, nil)(ctx, req)
+			if err != nil || res.IsError {
+				t.Fatalf("project list failed: %v %+v", err, res)
+			}
+			body := extractToolJSON(t, res)
+			items, _ := body["items"].([]any)
+			for _, raw := range items {
+				item, _ := raw.(map[string]any)
+				if item["id"] == pid.String() {
+					found = item
+				}
+			}
+			next, _ := body["nextCursor"].(string)
+			if found == nil && (body["hasMore"] != true || next == "") {
+				t.Fatalf("seeded project missing from all %d pages of the list", pages+1)
+			}
+			cursor = next
 		}
 		if found["descriptionTruncated"] != true {
 			t.Fatalf("the row did not truncate — this subtest would be proving nothing: %#v",
