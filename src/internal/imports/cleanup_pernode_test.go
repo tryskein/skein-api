@@ -3,7 +3,8 @@ package imports
 // cleanup_pernode_test.go — the passes of the cleaner and the janitor for
 // atomic=per-node (matrix row 122): the reservation of a continuation
 // whose executor was lost, and the bytes of a path (b) upload of a partial
-// import kept for the continuation within R and dropped after it.
+// import kept for the continuation within R and dropped with the upload
+// after it.
 
 import (
 	"context"
@@ -75,8 +76,9 @@ func TestCleanupPerNode(t *testing.T) {
 		if got := e.spaceUsage(e.p) - before; got != snapshot {
 			t.Errorf("the space was charged %d bytes for the lost pass, want only its snapshot: %d", got, snapshot)
 		}
-		if n := e.completed(first.RecordID, 2); n != 1 {
-			t.Errorf("%d events import.completed of the lost pass, want 1", n)
+		// The lost pass created nothing: it writes no import.completed.
+		if n := e.completed(first.RecordID, 2); n != 0 {
+			t.Errorf("%d events import.completed of the lost pass, want none", n)
 		}
 		if again := e.again("cpn-lost"); e.snap(again.SnapshotID).PassNo != 2 {
 			t.Errorf("the repeat does not give the end of the lost pass")
@@ -85,7 +87,10 @@ func TestCleanupPerNode(t *testing.T) {
 
 	t.Run("the bytes of a path (b) upload: kept within R, dropped after", func(t *testing.T) {
 		first, data, up, pin := e.partialRecord("cpn-bytes", true)
-		var uploadKey string
+		var (
+			uploadKey string
+			out       Outcome
+		)
 		if err := e.pool.QueryRow(ctx, `SELECT upload_key FROM import_uploads WHERE id = $1`, up).Scan(&uploadKey); err != nil {
 			t.Fatal(err)
 		}
@@ -102,17 +107,14 @@ func TestCleanupPerNode(t *testing.T) {
 		if e.mem.has(pin.Key) || e.mem.has(uploadKey) {
 			t.Errorf("the bytes are kept past R: copy %v, upload %v", e.mem.has(pin.Key), e.mem.has(uploadKey))
 		}
-		if n := countOf(t, e.pool, `SELECT count(*) FROM import_uploads WHERE id = $1`, up); n != 1 {
-			t.Fatalf("the upload of the partial record was removed")
-		}
-
-		if out := e.answer(e.byUpload(up)); out.SnapshotID != first.SnapshotID {
-			t.Errorf("the call by the uploadId gave %s, want the stored partial %s", out.SnapshotID, first.SnapshotID)
-		}
+		// Past R the uploadId is over (matrix row 53); the record keeps its
+		// outcome under the importId.
+		_, err := e.run(e.byUpload(up))
+		wantErr(t, "the call by the uploadId past R", err, ErrUploadNotFound)
 		e.unchanged("after the bytes are gone", first, "cpn-bytes")
 
 		other, _ := e.pinnedUpload(tree("cpn-bytes", e.p, "", []string{it("z", "")}, nil))
-		out, err := e.answerIn(e.ctx, e.intake, e.byUpload(other))
+		out, err = e.answerIn(e.ctx, e.intake, e.byUpload(other))
 		wantRejected(t, "an upload of another file", out, err, errcode.ImportIDConflict.String())
 		e.unchanged("an upload of another file", first, "cpn-bytes")
 
