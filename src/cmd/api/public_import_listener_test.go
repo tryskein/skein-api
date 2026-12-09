@@ -333,11 +333,11 @@ func TestPublicImportListener_RouteDeadlines(t *testing.T) {
 		c.silent("after the base write deadline, the body open")
 		c.finish()
 		window := s.clock.next(t, "the window of the call")
-		s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID) })
+		s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID, exec) })
 		s.clock.set(window.at)
 		a, _ := c.response()
 		running(t, a, importID)
-		exec()
+		exec.release()
 	})
 
 	t.Run("a slow valid body", func(t *testing.T) {
@@ -392,12 +392,13 @@ func TestPublicImportListener_EarlyRefusal(t *testing.T) {
 	}
 	importID := s.importID()
 	c := s.startImport(t, s.key, s.manifest(importID))
-	a, _ := c.response()
+	a, resp := c.response()
 	if a.status != http.StatusUnprocessableEntity || a.code() != "import_rate_limited" {
 		t.Fatalf("%d %s, want 422 import_rate_limited", a.status, a.body)
 	}
-	if h := a.header.Get("Connection"); !strings.EqualFold(h, "close") {
-		t.Errorf("Connection %q, want close", h)
+	// http.ReadResponse moves a Connection: close header into Close.
+	if !resp.Close {
+		t.Error("the answer does not close the connection (no Connection: close)")
 	}
 	if a.header.Get("Retry-After") == "" {
 		t.Error("no Retry-After")

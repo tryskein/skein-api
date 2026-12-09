@@ -200,7 +200,9 @@ func (u *Uploads) Permit(ctx context.Context, in PermitInput) (Permit, error) {
 	if u.now != nil {
 		now = u.now
 	}
-	expires := now().UTC().Add(u.FormTTL)
+	// The database keeps microseconds: the permit names the same moment the
+	// stored form names.
+	expires := now().UTC().Add(u.FormTTL).Truncate(time.Microsecond)
 	policy, err := u.S3.PresignedPostPolicy(ctx, key, UploadContentType, in.SizeBytes, u.FormTTL)
 	if err != nil {
 		return none, fmt.Errorf("signing the upload form: %w", err)

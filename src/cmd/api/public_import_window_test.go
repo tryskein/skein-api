@@ -9,11 +9,17 @@ package main
 // test moves the clock there. The window of a call is one such timer, so its
 // moment is read off the clock instead of awaited.
 //
-// Two holds keep a call where a case needs it, without a production seam:
-// the checks before acceptance wait for a lock on the table of the import
-// records (the read of the record of the pair runs after the window opens
-// and before the acceptance); the accepted executor waits for a lock on the
-// parent issue of the manifest, as the MCP import tests hold it.
+// Two holds keep a call where a case needs it, without a production seam.
+// The checks before acceptance wait for a lock taken where the admission
+// cannot meet it (the admission inserts a report slot, whose foreign key
+// to the import records takes a lock on their table): a multipart call is
+// held on the table of the import records, locked once the call is
+// admitted and before its body ends; a call by uploadId is held on the row
+// of its upload, which the pinning locks after the window opens. The
+// accepted executor waits for a lock on the parent issue of the manifest,
+// as the MCP import tests hold it. A hold is waited for by the sessions it
+// blocks (pg_blocking_pids), so another hold of the run is never mistaken
+// for it.
 //
 // t0 is the clock's reading when the body of the call ends. Each case is a
 // separate import.
@@ -220,6 +226,9 @@ func newWindowStand(t *testing.T) *windowStand {
 	})
 	w := &classWorld{t: t, pool: pool, h: srv.Handler, owner: user, s3: stub,
 		sfx: strings.ReplaceAll(uuid.NewString()[:8], "-", "")}
+	// The key that prepares uploads lives as long as the stand: made in a
+	// case, it would be removed when that case ends.
+	w.prepKey()
 	return &windowStand{t: t, pool: pool, h: srv.Handler, clock: clock, w: w,
 		key: w.key(user, levelKey(apikeys.LevelWrite)), project: project, parent: parent}
 }
@@ -292,38 +301,49 @@ func (c *call) answer(t *testing.T) answer {
 	}
 }
 
-// holdChecks makes the checks before acceptance wait: the record of the
-// pair is read under a lock this transaction takes first. release ends it.
-func (s *windowStand) holdChecks() (release func()) {
+// hold is a transaction of the test holding a lock: the backend that
+// holds it, and the end of the transaction.
+type hold struct {
+	pid     int
+	release func()
+}
+
+// lock opens a transaction that runs sql and keeps its locks until
+// released (at the latest when the case ends).
+func (s *windowStand) lock(sql string, args ...any) *hold {
 	s.t.Helper()
 	tx, err := s.pool.Begin(context.Background())
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	if _, err := tx.Exec(context.Background(), `LOCK TABLE imports IN ACCESS EXCLUSIVE MODE`); err != nil {
+	h := &hold{}
+	if err := tx.QueryRow(context.Background(), `SELECT pg_backend_pid()`).Scan(&h.pid); err != nil {
+		s.t.Fatal(err)
+	}
+	if _, err := tx.Exec(context.Background(), sql, args...); err != nil {
 		s.t.Fatal(err)
 	}
 	var once sync.Once
-	release = func() { once.Do(func() { _ = tx.Rollback(context.Background()) }) }
-	s.t.Cleanup(release)
-	return release
+	h.release = func() { once.Do(func() { _ = tx.Rollback(context.Background()) }) }
+	s.t.Cleanup(h.release)
+	return h
 }
 
 // holdExecutor makes the accepted executor wait: it writes under the
 // parent issue, which this transaction locks first.
-func (s *windowStand) holdExecutor() (release func()) {
+func (s *windowStand) holdExecutor() *hold {
 	s.t.Helper()
-	tx, err := s.pool.Begin(context.Background())
-	if err != nil {
-		s.t.Fatal(err)
-	}
-	if _, err := tx.Exec(context.Background(), `SELECT 1 FROM issues WHERE id = $1 FOR UPDATE`, s.parent); err != nil {
-		s.t.Fatal(err)
-	}
-	var once sync.Once
-	release = func() { once.Do(func() { _ = tx.Rollback(context.Background()) }) }
-	s.t.Cleanup(release)
-	return release
+	return s.lock(`SELECT 1 FROM issues WHERE id = $1 FOR UPDATE`, s.parent)
+}
+
+// blocking reports whether a session waits for a lock h holds.
+func (s *windowStand) blocking(h *hold) bool {
+	return s.count(`SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))`, h.pid) > 0
+}
+
+// admitted is the number of admitted report slots of the stand's user.
+func (s *windowStand) admitted() int {
+	return s.count(`SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`, s.w.owner)
 }
 
 // until polls cond within the safety bound.
@@ -347,42 +367,51 @@ func (s *windowStand) count(sql string, args ...any) int {
 	return n
 }
 
-// checksWaiting: a session waits for the lock of the table of the records.
-func (s *windowStand) checksWaiting() bool {
-	return s.count(`SELECT count(*) FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
-WHERE NOT l.granted AND c.relname = 'imports'`) > 0
-}
-
-// executorWaiting: the import importID is accepted and a session waits for
-// a lock (its executor, under the held parent).
-func (s *windowStand) executorWaiting(importID string) bool {
+// executorWaiting: the import importID is accepted and its executor waits
+// for the lock exec holds.
+func (s *windowStand) executorWaiting(importID string, exec *hold) bool {
 	return s.count(`SELECT count(*) FROM imports WHERE project_id = $1 AND import_id = $2 AND state = 'running'`,
-		s.project, importID) == 1 && s.count(`SELECT count(*) FROM pg_locks WHERE NOT granted`) > 0
+		s.project, importID) == 1 && s.blocking(exec)
 }
 
 // entry is a way to make an import call with a file.
 type entry struct {
 	name string
-	// start sends the call and writes its body but the last part.
-	start func(s *windowStand, importID string) (c *call, rest []byte)
+	// start sends the call and writes its body but the last part; with
+	// holdChecks it also holds the checks before acceptance of the call
+	// and returns that hold.
+	start func(s *windowStand, importID string, holdChecks bool) (c *call, rest []byte, checks *hold)
 }
 
 var windowEntries = []entry{
-	{"multipart", func(s *windowStand, importID string) (*call, []byte) {
+	{"multipart", func(s *windowStand, importID string, holdChecks bool) (*call, []byte, *hold) {
 		ct, body := importMultipart(s.t, `{}`, s.manifest(importID))
+		before := s.admitted()
 		c := s.send("/api/v1/imports", ct)
 		// The part params, the head of the part file: the admission is made
 		// and the file is being read.
 		cut := bytes.Index(body, []byte(`"items"`))
 		c.write(s.t, body[:cut])
-		return c, body[cut:]
+		if !holdChecks {
+			return c, body[cut:], nil
+		}
+		// The call is admitted and reads its file: the record of the pair,
+		// read after the window opens, waits for its table.
+		s.until("the admission of the call", func() bool { return s.admitted() == before+1 })
+		return c, body[cut:], s.lock(`LOCK TABLE imports IN ACCESS EXCLUSIVE MODE`)
 	}},
-	{"uploadId", func(s *windowStand, importID string) (*call, []byte) {
+	{"uploadId", func(s *windowStand, importID string, holdChecks bool) (*call, []byte, *hold) {
 		upload := s.w.uploadManifest(s.project, s.manifest(importID))
+		var checks *hold
+		if holdChecks {
+			// The pinning of the upload, after the window opens, waits for
+			// its row.
+			checks = s.lock(`SELECT 1 FROM import_uploads WHERE id = $1 FOR UPDATE`, upload)
+		}
 		body := []byte(`{"uploadId":"` + upload + `"}`)
 		c := s.send("/api/v1/imports", "application/json")
 		c.write(s.t, body[:5])
-		return c, body[5:]
+		return c, body[5:], checks
 	}},
 }
 
@@ -486,57 +515,54 @@ func TestPublicImportWindow(t *testing.T) {
 			t.Run(name+", the window shared by the checks and the wait", func(t *testing.T) {
 				s.t, s.w.t = t, t
 				importID := s.importID()
-				checks := s.holdChecks()
 				exec := s.holdExecutor()
-				c, rest := e.start(s, importID)
+				c, rest, checks := e.start(s, importID, true)
 				t0 := s.ended(c, rest, heldBody)
 				s.window(t0)
-				s.until("the checks waiting", s.checksWaiting)
+				s.until("the checks waiting", func() bool { return s.blocking(checks) })
 				s.clock.set(t0.Add(4 * time.Second))
-				checks()
-				s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID) })
+				checks.release()
+				s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID, exec) })
 				s.clock.none(t, "after the acceptance")
 				c.notAnswered(t, "before the clock reached the window's moment")
-				exec()
+				exec.release()
 				succeeded(t, c.answer(t))
 			})
 			t.Run(name+", before the boundary", func(t *testing.T) {
 				s.t, s.w.t = t, t
 				importID := s.importID()
-				checks := s.holdChecks()
 				exec := s.holdExecutor()
-				c, rest := e.start(s, importID)
+				c, rest, checks := e.start(s, importID, true)
 				t0 := s.ended(c, rest, heldBody)
 				s.window(t0)
-				s.until("the checks waiting", s.checksWaiting)
+				s.until("the checks waiting", func() bool { return s.blocking(checks) })
 				s.clock.set(t0.Add(4 * time.Second))
-				checks()
-				s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID) })
+				checks.release()
+				s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID, exec) })
 				s.clock.set(t0.Add(windowWriteTimeout - time.Millisecond))
 				c.notAnswered(t, "1ms before the boundary, the executor held")
-				exec()
+				exec.release()
 				succeeded(t, c.answer(t))
 			})
 			t.Run(name+", at the boundary", func(t *testing.T) {
 				s.t, s.w.t = t, t
 				importID := s.importID()
-				checks := s.holdChecks()
 				exec := s.holdExecutor()
-				c, rest := e.start(s, importID)
+				c, rest, checks := e.start(s, importID, true)
 				t0 := s.ended(c, rest, heldBody)
 				s.window(t0)
-				s.until("the checks waiting", s.checksWaiting)
+				s.until("the checks waiting", func() bool { return s.blocking(checks) })
 				s.clock.set(t0.Add(4 * time.Second))
-				checks()
-				s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID) })
+				checks.release()
+				s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID, exec) })
 				c.notAnswered(t, "before the clock reached the window's moment")
 				s.clock.set(t0.Add(windowWriteTimeout))
 				running(t, c.answer(t), importID)
 				// The executor is still held: the 202 came first.
-				if !s.executorWaiting(importID) {
+				if !s.executorWaiting(importID, exec) {
 					t.Fatal("the executor is no longer held after the 202")
 				}
-				exec()
+				exec.release()
 				again := s.retry(importID)
 				s.clock.next(t, "the window of the repeat")
 				succeeded(t, again.answer(t))
@@ -559,10 +585,10 @@ func TestPublicImportWindow(t *testing.T) {
 				s.t, s.w.t = t, t
 				importID := s.importID()
 				exec := s.holdExecutor()
-				first, rest := windowEntries[0].start(s, importID)
+				first, rest, _ := windowEntries[0].start(s, importID, false)
 				first0 := s.ended(first, rest, false)
 				s.window(first0)
-				s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID) })
+				s.until("the executor of "+importID+" waiting", func() bool { return s.executorWaiting(importID, exec) })
 				s.clock.set(first0.Add(windowWriteTimeout))
 				running(t, first.answer(t), importID)
 
@@ -574,17 +600,17 @@ func TestPublicImportWindow(t *testing.T) {
 				if !atBoundary {
 					s.clock.set(t0.Add(windowWriteTimeout - time.Millisecond))
 					c.notAnswered(t, "1ms before the boundary, the executor held")
-					exec()
+					exec.release()
 					succeeded(t, c.answer(t))
 					return
 				}
 				c.notAnswered(t, "before the clock reached the window's moment")
 				s.clock.set(t0.Add(windowWriteTimeout))
 				running(t, c.answer(t), importID)
-				if !s.executorWaiting(importID) {
+				if !s.executorWaiting(importID, exec) {
 					t.Fatal("the executor is no longer held after the 202")
 				}
-				exec()
+				exec.release()
 				again := s.retry(importID)
 				s.clock.next(t, "the window of the repeat")
 				succeeded(t, again.answer(t))

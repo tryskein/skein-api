@@ -10,6 +10,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -617,8 +618,10 @@ func (s *importStack) waitBlocked(importID string) uuid.UUID {
 	return record
 }
 
-func (s *importStack) slots() int {
-	return s.count(`SELECT count(*) FROM import_report_slots WHERE user_id = $1`, s.user)
+// admittedSlots is the number of slots of calls admitted and not yet given
+// to a record or a report.
+func (s *importStack) admittedSlots() int {
+	return s.count(`SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`, s.user)
 }
 
 // importAnswer decodes the members of an answer the tests read.
@@ -732,14 +735,17 @@ func TestImportMCP_WholeScenario(t *testing.T) {
 		t.Fatalf("the result names %d items, want 6: %+v", len(doc.Items), doc.Items)
 	}
 	parentOf := func(key string) string {
-		var parent *string
-		if err := s.pool.QueryRow(context.Background(), `SELECT parent_id FROM issues WHERE id = $1`, ids[key]).Scan(&parent); err != nil {
-			t.Fatalf("parent of %s: %v", key, err)
-		}
-		if parent == nil {
+		// The parent-child edge holds the parent (issues.parent_id is frozen).
+		var parent string
+		err := s.pool.QueryRow(context.Background(),
+			`SELECT to_id FROM dependencies WHERE from_id = $1 AND type = 'parent-child'`, ids[key]).Scan(&parent)
+		if errors.Is(err, pgx.ErrNoRows) {
 			return ""
 		}
-		return *parent
+		if err != nil {
+			t.Fatalf("parent of %s: %v", key, err)
+		}
+		return parent
 	}
 	status := func(key string) string {
 		var st string
@@ -760,7 +766,7 @@ func TestImportMCP_WholeScenario(t *testing.T) {
 		}
 	}
 	for _, e := range []struct{ from, to, typ string }{
-		{ids["payment"], ids["validation"], "blocks"}, {ids["rollout"], ids["form"], "waits-for"}, {ids["old"], ids["form"], "supersedes"},
+		{ids["payment"], ids["validation"], "blocks"}, {ids["rollout"], ids["form"], "waits-for"}, {ids["form"], ids["old"], "supersedes"}, // the successor supersedes the closed item
 	} {
 		if n := s.count(`SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = $3`, e.from, e.to, e.typ); n != 1 {
 			t.Errorf("edge %s -%s-> %s: %d rows, want 1", e.from, e.typ, e.to, n)
@@ -776,6 +782,7 @@ func TestImportMCP_PublishedEntry(t *testing.T) {
 	s := newImportStack(t)
 
 	t.Run("one item and the reference import: one form", func(t *testing.T) {
+		s.t = t
 		small := s.tool(s.importArgs(s.upload(s.manifest("one-item", []string{importItem("a", "")}, nil)), nil))
 		big := s.tool(s.importArgs(s.upload(s.manifest("reference", []string{
 			`{"key":"epic","type":"epic","title":"Epic"}`,
@@ -812,6 +819,7 @@ func TestImportMCP_PublishedEntry(t *testing.T) {
 		return s.manifest(importID, items, nil)
 	}
 	t.Run("up to five defects all, more the first five and errorCount", func(t *testing.T) {
+		s.t = t
 		for _, n := range []int{5, 7} {
 			a := decodeAnswer(t, s.tool(s.importArgs(s.upload(defects(fmt.Sprintf("defects-%d", n), n)), nil)))
 			if a.Error != "import_rejected" || a.ErrorCount != n || len(a.Errors) != min(n, 5) {
@@ -835,6 +843,7 @@ func TestImportMCP_PublishedEntry(t *testing.T) {
 		`{"from":"e","to":"d","type":"related"}`, `{"from":"e","to":"d","type":"related"}`,
 	})
 	t.Run("twelve and more codes: ten codes and other", func(t *testing.T) {
+		s.t = t
 		res := s.tool(s.importArgs(s.upload(multiphase), nil))
 		a := decodeAnswer(t, res)
 		doc := s.result(a.ResultURL, a.ResultToken)
@@ -866,6 +875,7 @@ func TestImportMCP_PublishedEntry(t *testing.T) {
 	})
 
 	t.Run("many phases: dry run and import give the same, nothing written", func(t *testing.T) {
+		s.t = t
 		before := s.rows()
 		wet := s.tool(s.importArgs(s.upload(multiphase), map[string]any{"dryRun": false}))
 		dry := s.tool(s.importArgs(s.upload(multiphase), map[string]any{"dryRun": true}))
@@ -908,6 +918,7 @@ func TestImportMCP_PublishedEntry(t *testing.T) {
 	})
 
 	t.Run("the fixed file: valid by dry run, then succeeded", func(t *testing.T) {
+		s.t = t
 		fixed := s.manifest("fixed", []string{importItem("a", ""), importItem("b", `"parent":"a"`)},
 			[]string{`{"from":"b","to":"a","type":"related"}`})
 		before := s.rows()[0]
@@ -931,6 +942,7 @@ func TestImportMCP_PublishedEntry(t *testing.T) {
 	})
 
 	t.Run("SC-018: a warning with the existing id in the file, a count in the answer", func(t *testing.T) {
+		s.t = t
 		existing := testsupport.SeedIssue(t, s.pool, s.project, s.user, s.prefix+"-500", "Has the ref", "open", 2)
 		if _, err := s.pool.Exec(context.Background(), `UPDATE issues SET external_ref = 'ref:sc018' WHERE id = $1`, existing); err != nil {
 			t.Fatal(err)
@@ -960,6 +972,7 @@ func TestImportMCP_WindowAndSlots(t *testing.T) {
 	s.useWindowClock()
 
 	t.Run("held import: in progress at W", func(t *testing.T) {
+		s.t = t
 		_, release := s.lockParent()
 		defer release()
 		up := s.upload(s.manifest("window", []string{importItem("a", "")}, nil))
@@ -978,7 +991,9 @@ func TestImportMCP_WindowAndSlots(t *testing.T) {
 	})
 
 	t.Run("cancelled before the acceptance: the slot is freed", func(t *testing.T) {
-		before := s.slots()
+		s.t = t
+		// Only admitted slots: a slot of an earlier record may be freed meanwhile.
+		before := s.admittedSlots()
 		data := s.manifest("cancel-before", []string{importItem("a", "")}, nil)
 		up := s.upload(data)
 		// The pin waits for the upload row the test holds: the call is
@@ -994,17 +1009,18 @@ func TestImportMCP_WindowAndSlots(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan bool, 1)
 		go func() { _, ok := s.toolCtx(ctx, s.importArgs(up, nil)); done <- ok }()
-		s.waitFor(15*time.Second, "the admission of the call", func() bool { return s.slots() == before+1 })
+		s.waitFor(15*time.Second, "the admission of the call", func() bool { return s.admittedSlots() == before+1 })
 		cancel()
 		<-done
 		_ = tx.Rollback(context.Background())
-		s.waitFor(15*time.Second, "the release of the slot", func() bool { return s.slots() == before })
+		s.waitFor(15*time.Second, "the release of the slot", func() bool { return s.admittedSlots() == before })
 		if n := s.count(`SELECT count(*) FROM imports WHERE project_id = $1 AND import_id = 'cancel-before'`, s.project); n != 0 {
 			t.Errorf("a cancelled call left %d records", n)
 		}
 	})
 
 	t.Run("cancelled after the acceptance: the record keeps the slot and ends", func(t *testing.T) {
+		s.t = t
 		_, release := s.lockParent()
 		defer release()
 		up := s.upload(s.manifest("cancel-after", []string{importItem("a", "")}, nil))
@@ -1029,12 +1045,15 @@ func TestImportMCP_WindowAndSlots(t *testing.T) {
 		if state != imports.RecordSucceeded {
 			t.Errorf("the import ended %s, want succeeded: the cancellation stopped it", state)
 		}
-		if n := s.count(held, s.user, record, "report"); n != 1 {
-			t.Errorf("%d slots of the report of the record, want 1", n)
+		// A success holds no report (INV-25): its slot is freed at the end,
+		// not passed on.
+		if n := s.count(`SELECT count(*) FROM import_report_slots WHERE import_record_id = $1`, record); n != 0 {
+			t.Errorf("%d slots of the succeeded record after its end, want 0", n)
 		}
 	})
 
 	t.Run("SC-007: the events carry the MCP session", func(t *testing.T) {
+		s.t = t
 		res := s.tool(s.importArgs(s.upload(s.manifest("session", []string{importItem("a", "")}, nil)), nil))
 		a := decodeAnswer(t, res)
 		if res.isError || a.State != imports.ResultSucceeded {
