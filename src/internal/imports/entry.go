@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/attachments"
+	"skein-api/internal/auth"
 	"skein-api/internal/authz"
 	"skein-api/internal/errcode"
 	"skein-api/internal/issueops"
@@ -444,8 +445,17 @@ func (e *Intake) byUsedUpload(ctx context.Context, project, recordID uuid.UUID) 
 }
 
 // mayCreate tells whether the caller of ctx may create issues in project
-// now: the right to be given the outcome of a record there (INV-30).
+// now: the right to be given the outcome of a record there (INV-30). The
+// authority of a call by a key is the user's relation narrowed by the
+// grant of the key, so the key must grant writes as well, as it must for
+// the writes of the import (Authority.Recheck).
 func (e *Intake) mayCreate(ctx context.Context, project uuid.UUID) (bool, error) {
+	if keyID, ok := auth.APIKeyIDFrom(ctx); ok && keyID != uuid.Nil {
+		grant, ok := auth.KeyGrantFrom(ctx)
+		if !ok || !authz.KeyMeets(grant, authz.KeyRequirement{Right: authz.KeyRightWrite}) {
+			return false, nil
+		}
+	}
 	if _, err := authz.Can(ctx, e.Pool, authz.FromContext(ctx), authz.ActionWrite, project); err != nil {
 		if errors.Is(err, authz.ErrNotVisible) || errors.Is(err, authz.ErrForbidden) {
 			return false, nil

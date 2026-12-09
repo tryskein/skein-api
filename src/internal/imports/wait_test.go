@@ -510,6 +510,8 @@ func TestWait_OutcomeNeedsTheRightToCreate(t *testing.T) {
 		notFound(t, "the used upload", out, err)
 		out, err = e.answer(alice, e.byBytes(data))
 		notFound(t, "the same file", out, err)
+		out, err = e.again(alice, e.alice, "w30")
+		notFound(t, "the repeat without a file", out, err)
 	})
 }
 
