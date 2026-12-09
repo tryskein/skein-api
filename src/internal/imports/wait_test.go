@@ -1,0 +1,473 @@
+package imports
+
+import (
+	"context"
+	"errors"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"skein-api/internal/authz"
+	"skein-api/internal/errcode"
+)
+
+// wEnv: xEnv whose intake answers calls on a hand clock of its own (the
+// window ω of a call ends when the test fires it) and issues links.
+type wEnv struct {
+	*xEnv
+	w       *handClock
+	waiting chan uuid.UUID
+}
+
+func newWEnv(t *testing.T) *wEnv {
+	e := &wEnv{xEnv: newXEnv(t), w: &handClock{}, waiting: make(chan uuid.UUID, 1)}
+	e.intake.Clock = e.w
+	e.intake.Results = &Results{Pool: e.pool, LinkTTL: 10 * time.Minute}
+	setSeam(t, &waitPoll, 50*time.Millisecond)
+	setSeam(t, &awaitSeam, func(record uuid.UUID) {
+		select {
+		case e.waiting <- record:
+		default:
+		}
+	})
+	t.Cleanup(func() {
+		_, _ = e.pool.Exec(context.Background(), `DELETE FROM import_attempts WHERE created_by = ANY($1::uuid[])`,
+			[]uuid.UUID{e.alice, e.bob})
+	})
+	return e
+}
+
+type answered struct {
+	out Outcome
+	err error
+}
+
+// answer runs c through Answer in ctx, with a fresh hourly log.
+func (e *wEnv) answer(ctx context.Context, c Call) (Outcome, error) {
+	e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, c.UserID)
+	if c.Window == 0 {
+		c.Window = ResponseWindow
+	}
+	if c.Options == (CallOptions{}) {
+		c.Options = xOptions()
+	}
+	return e.intake.Answer(ctx, c)
+}
+
+// answerAsync runs the call in its own goroutine.
+func (e *wEnv) answerAsync(ctx context.Context, c Call) <-chan answered {
+	ch := make(chan answered, 1)
+	go func() {
+		out, err := e.answer(ctx, c)
+		ch <- answered{out, err}
+	}()
+	return ch
+}
+
+func (e *wEnv) again(ctx context.Context, user uuid.UUID, importID string) (Outcome, error) {
+	return e.intake.Again(ctx, Repeat{UserID: user, Project: e.p.String(), ImportID: importID, Window: ResponseWindow})
+}
+
+func (e *wEnv) againAsync(importID string) <-chan answered {
+	ch := make(chan answered, 1)
+	go func() {
+		out, err := e.again(e.ctx, e.alice, importID)
+		ch <- answered{out, err}
+	}()
+	return ch
+}
+
+// untilWaiting returns once a call is in its wait.
+func (e *wEnv) untilWaiting() {
+	e.t.Helper()
+	select {
+	case <-e.waiting:
+	default:
+	}
+	select {
+	case <-e.waiting:
+	case <-time.After(60 * time.Second):
+		e.t.Fatal("no call came to its wait")
+	}
+}
+
+func (e *wEnv) got(ch <-chan answered) answered {
+	e.t.Helper()
+	select {
+	case a := <-ch:
+		return a
+	case <-time.After(60 * time.Second):
+		e.t.Fatal("the call did not answer")
+	}
+	return answered{}
+}
+
+// holdWrites holds every pass at its writes until release (or the end of
+// its execution).
+func (e *wEnv) holdWrites() (chan struct{}, func()) {
+	held, rel := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	setSeam(e.t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
+		closeOnce(held)
+		select {
+		case <-rel:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	})
+	return held, func() { once.Do(func() { close(rel) }) }
+}
+
+func (e *wEnv) untilHeld(held chan struct{}) {
+	e.t.Helper()
+	select {
+	case <-held:
+	case <-time.After(60 * time.Second):
+		e.t.Fatal("the pass was never held")
+	}
+}
+
+// recordOf is the newest record of importID in p.
+func (e *wEnv) recordOf(importID string) uuid.UUID {
+	e.t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(), `SELECT id FROM imports WHERE project_id = $1 AND import_id = $2
+ ORDER BY accepted_at DESC LIMIT 1`, e.p, importID).Scan(&id); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}
+
+func wantRunning(t *testing.T, cell string, a answered, importID string) {
+	t.Helper()
+	o := a.out
+	if a.err != nil || o.Kind != OutcomeRunning || o.ImportID != importID || o.RetryAfter < MinRetryAfter ||
+		o.RetryAfter > MaxRetryAfter || o.SnapshotID != uuid.Nil || o.AttemptID != uuid.Nil {
+		t.Errorf("%s: %+v, %v; want «in progress» of %s with retryAfter 1…30 s and no report", cell, o, a.err, importID)
+	}
+}
+
+func wantResult(t *testing.T, cell string, a answered, record uuid.UUID) {
+	t.Helper()
+	if a.err != nil || a.out.Kind != OutcomeResult || a.out.RecordID != record || a.out.SnapshotID == uuid.Nil {
+		t.Errorf("%s: %+v, %v; want the result of %s", cell, a.out, a.err, record)
+	}
+}
+
+// TestWait_InProgressWithinWindow — matrix row 76 (SC-012, INV-19).
+func TestWait_InProgressWithinWindow(t *testing.T) {
+	e := newWEnv(t)
+	held, release := e.holdWrites()
+	data := tree("w76", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+
+	first := e.answerAsync(e.ctx, e.byBytes(data))
+	e.untilHeld(held)
+	e.untilWaiting()
+	e.w.fire()
+	wantRunning(t, "the first call at ω", e.got(first), "w76")
+	record := e.recordOf("w76")
+
+	repeat := e.againAsync("w76")
+	e.untilWaiting()
+	e.w.fire()
+	wantRunning(t, "the repeat by project and importId at ω", e.got(repeat), "w76")
+
+	same := e.answerAsync(e.ctx, e.byBytes(data))
+	e.untilWaiting()
+	e.w.fire()
+	wantRunning(t, "the same file while running, at ω", e.got(same), "w76")
+
+	within := e.answerAsync(e.ctx, e.byBytes(data))
+	e.untilWaiting()
+	release()
+	wantResult(t, "the same file, the hook released within the window", e.got(within), record)
+
+	out, err := e.again(e.ctx, e.alice, "w76")
+	wantResult(t, "the repeat after the release", answered{out, err}, record)
+	if ids := e.imported("w76"); len(ids) != 2 {
+		t.Errorf("the import created %v, want 2 issues", ids)
+	}
+	if n := e.records(e.p, "w76"); n != 1 {
+		t.Errorf("%d records of the importId, want 1", n)
+	}
+}
+
+// TestWait_CallerGone — matrix row 76a (INV-19).
+func TestWait_CallerGone(t *testing.T) {
+	e := newWEnv(t)
+	held, release := e.holdWrites()
+	ctx, cancel := context.WithCancel(e.ctx)
+	defer cancel()
+	call := e.answerAsync(ctx, e.byBytes(tree("w76a", e.p, "", []string{it("a", ""), it("b", ""), it("c", "")}, nil)))
+	e.untilHeld(held)
+	e.untilWaiting()
+	cancel()
+	a := e.got(call)
+	if !errors.Is(a.err, context.Canceled) {
+		t.Errorf("the cancelled call answered %+v, %v; want its cancellation", a.out, a.err)
+	}
+	record := e.recordOf("w76a")
+	if s := e.state(record); s != RecordRunning {
+		t.Fatalf("the record is %s while the pass is held, want running", s)
+	}
+	release()
+	eventually(t, "the import came to its outcome", func() bool { return e.state(record) != RecordRunning })
+	out, err := e.again(e.ctx, e.alice, "w76a")
+	wantResult(t, "the repeat", answered{out, err}, record)
+	if ids := e.imported("w76a"); len(ids) != 3 {
+		t.Errorf("the import created %v, want the 3 issues of the manifest", ids)
+	}
+	if n := e.records(e.p, "w76a"); n != 1 {
+		t.Errorf("%d records, want 1: no second execution", n)
+	}
+}
+
+// TestWait_ConcurrentCalls — matrix row 77 (SC-017, INV-32).
+func TestWait_ConcurrentCalls(t *testing.T) {
+	e := newWEnv(t)
+	for _, c := range []struct {
+		name string
+		call func(data []byte) (Call, Call)
+	}{
+		{"the same bytes", func(data []byte) (Call, Call) { return e.byBytes(data), e.byBytes(data) }},
+		{"one upload", func(data []byte) (Call, Call) {
+			up := e.projectUpload(data)
+			return e.byUpload(up), e.byUpload(up)
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			importID := "w77-" + c.name[len(c.name)-5:]
+			data := tree(importID, e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+			one, two := c.call(data)
+			start := make(chan struct{})
+			results := make(chan answered, 2)
+			for _, call := range []Call{one, two} {
+				go func() {
+					<-start
+					call.Window, call.Options = ResponseWindow, xOptions()
+					out, err := e.intake.Answer(e.ctx, call)
+					results <- answered{out, err}
+				}()
+			}
+			e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, e.alice)
+			close(start)
+			a, b := e.got(results), e.got(results)
+			record := e.recordOf(importID)
+			wantResult(t, "the first call", a, record)
+			wantResult(t, "the second call", b, record)
+			if ids := e.imported(importID); len(ids) != 2 {
+				t.Errorf("the calls created %v, want one tree of 2", ids)
+			}
+			if n := e.records(e.p, importID); n != 1 {
+				t.Errorf("%d records, want 1", n)
+			}
+		})
+	}
+}
+
+// TestWait_RepeatOfOutcome — matrix row 78 (SC-004, SC-014, SC-015, INV-11).
+func TestWait_RepeatOfOutcome(t *testing.T) {
+	e := newWEnv(t)
+	ctx := context.Background()
+	root := e.issue(e.p, e.pPrefix, "78r", "open")
+	data := tree("w78", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", ""), it("b", "")}, nil)
+	up := e.projectUpload(data)
+	first, err := e.answer(e.ctx, e.byUpload(up))
+	if err != nil || first.Kind != OutcomeResult {
+		t.Fatalf("the import: %+v, %v", first, err)
+	}
+	record := first.RecordID
+	counts := func() [2]int {
+		return [2]int{
+			countOf(t, e.pool, `SELECT count(*) FROM events WHERE project_id = $1`, e.p),
+			countOf(t, e.pool, `SELECT count(*) FROM notifications n JOIN events v ON v.id = n.event_id WHERE v.project_id = $1`, e.p),
+		}
+	}
+	before := counts()
+
+	out, err := e.answer(e.ctx, e.byBytes(data))
+	if wantResult(t, "the same file", answered{out, err}, record); out.SnapshotID != first.SnapshotID {
+		t.Errorf("the same file got snapshot %s, want %s", out.SnapshotID, first.SnapshotID)
+	}
+
+	bobKey := seedKey(t, e.pool, e.bob, projectsGrant(e.p))
+	bob := callCtx(e.bob, bobKey, projectsGrant(e.p), "mcp-session-bob")
+	out, err = e.again(bob, e.bob, "w78")
+	wantResult(t, "another user who may create issues, without the file", answered{out, err}, record)
+	bobLink, err := e.intake.Link(ctx, out, Reader{UserID: e.bob, Scope: authz.FromContext(bob)})
+	if err != nil || bobLink.Token == "" {
+		t.Errorf("no link for the other user: %v", err)
+	}
+	aliceLink, err := e.intake.Link(ctx, out, Reader{UserID: e.alice, Scope: authz.FromContext(e.ctx)})
+	if err != nil || aliceLink.Token == bobLink.Token {
+		t.Errorf("the second answer did not get a fresh link: %v", err)
+	}
+
+	e.dropObject(e.row(up).snapKey)
+	out, err = e.again(e.ctx, e.alice, "w78")
+	wantResult(t, "the repeat after the bytes of path (b) are gone", answered{out, err}, record)
+
+	slots, calls := slotsOf(t, e.pool, e.alice), callsOf(t, e.pool, e.alice)
+	wrong := [32]byte{1}
+	c := e.byUpload(up)
+	c.Options, c.ExpectedSha256, c.Window = CallOptions{Atomic: "per-node", DupCheck: "warn", Kind: "agent_autonomous"}, &wrong, ResponseWindow
+	out, err = e.intake.Answer(e.ctx, c)
+	wantResult(t, "the used upload with other atomic, dupCheck, kind and expectedSha256", answered{out, err}, record)
+	if s, n := slotsOf(t, e.pool, e.alice), callsOf(t, e.pool, e.alice); s != slots || n != calls+1 {
+		t.Errorf("the repeat by the used upload left slots %d -> %d, calls %d -> %d", slots, s, calls, n)
+	}
+
+	s := e.lastSnapshot(record)
+	gone := idOf(t, s, "b")
+	e.exec(`DELETE FROM dependencies WHERE from_id = $1 OR to_id = $1`, gone)
+	e.exec(`DELETE FROM issues WHERE id = $1`, gone)
+	e.closeIssue(root)
+	out, err = e.answer(e.ctx, e.byBytes(data))
+	wantResult(t, "the same file after the graph changed", answered{out, err}, record)
+	out, err = e.again(e.ctx, e.alice, "w78")
+	wantResult(t, "the repeat after the graph changed", answered{out, err}, record)
+	if n := countOf(t, e.pool, `SELECT count(*) FROM issues WHERE id = $1`, gone); n != 0 {
+		t.Errorf("the repeat created the deleted issue again")
+	}
+	if ids := e.imported("w78"); len(ids) != 2 {
+		t.Errorf("the import created %v, want 2", ids)
+	}
+	after := counts()
+	if after[1] != before[1] {
+		t.Errorf("the repeats added notifications: %d -> %d", before[1], after[1])
+	}
+	if after[0] != before[0] {
+		t.Errorf("the repeats changed the events: %d -> %d", before[0], after[0])
+	}
+}
+
+// TestWait_UsedWhileRunning — matrix row 78a (OST-3-3).
+func TestWait_UsedWhileRunning(t *testing.T) {
+	e := newWEnv(t)
+	held, release := e.holdWrites()
+	up := e.projectUpload(tree("w78a", e.p, "", []string{it("a", "")}, nil))
+	first := e.answerAsync(e.ctx, e.byUpload(up))
+	e.untilHeld(held)
+	e.untilWaiting()
+	e.w.fire()
+	wantRunning(t, "the first call", e.got(first), "w78a")
+	record := e.recordOf("w78a")
+
+	other := func() Call {
+		c := e.byUpload(up)
+		c.Options, c.Window = CallOptions{Atomic: "per-node", DupCheck: "warn", Kind: "human"}, ResponseWindow
+		return c
+	}
+	slots := slotsOf(t, e.pool, e.alice)
+	e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, e.alice)
+	used := make(chan answered, 1)
+	go func() {
+		out, err := e.intake.Answer(e.ctx, other())
+		used <- answered{out, err}
+	}()
+	e.untilWaiting()
+	e.w.fire()
+	wantRunning(t, "the used upload with other options at ω", e.got(used), "w78a")
+	if s := slotsOf(t, e.pool, e.alice); s != slots {
+		t.Errorf("the call by the used upload kept a slot: %d -> %d", slots, s)
+	}
+
+	go func() {
+		out, err := e.intake.Answer(e.ctx, other())
+		used <- answered{out, err}
+	}()
+	e.untilWaiting()
+	release()
+	wantResult(t, "the used upload, the hook released", e.got(used), record)
+}
+
+// TestWait_ReportChoice — matrix row 79 (INV-25, SC-025).
+func TestWait_ReportChoice(t *testing.T) {
+	e := newWEnv(t)
+	setSeam(t, &allInsertSeam, func(context.Context, uuid.UUID, int) error {
+		return errors.New("a failure forced at the first insert")
+	})
+	failed, err := e.answer(e.ctx, e.byBytes(tree("w79", e.p, "", []string{it("a", "")}, nil)))
+	if err != nil || failed.Kind != OutcomeReport || failed.SnapshotID == uuid.Nil {
+		t.Fatalf("the failed import: %+v, %v", failed, err)
+	}
+	allInsertSeam = nil
+
+	out, err := e.again(e.ctx, e.alice, "w79")
+	if err != nil || out.Kind != OutcomeReport || out.SnapshotID != failed.SnapshotID {
+		t.Errorf("the author got %+v, %v; want the report of the failed record", out, err)
+	}
+
+	rejected, err := e.answer(e.ctx, e.byBytes(tree("w79", e.p, "", []string{it("a", "")},
+		[]string{edge(`"from":"a","to":"nowhere","type":"blocks"`)})))
+	if err != nil || rejected.Kind != OutcomeRejected || rejected.AttemptID == uuid.Nil {
+		t.Fatalf("the rejected attempt: %+v, %v", rejected, err)
+	}
+	out, err = e.again(e.ctx, e.alice, "w79")
+	if err != nil || out.Kind != OutcomeReport || out.AttemptID != rejected.AttemptID {
+		t.Errorf("the author got %+v, %v; want the newer own attempt", out, err)
+	}
+
+	g := projectsGrant(e.p)
+	bob := callCtx(e.bob, seedKey(t, e.pool, e.bob, g), g, "mcp-session-bob")
+	out, err = e.again(bob, e.bob, "w79")
+	if err != nil || out.Kind != OutcomeReport || out.SnapshotID != failed.SnapshotID || out.AttemptID != uuid.Nil {
+		t.Errorf("another user who may create issues got %+v, %v; want the report of the failed record only", out, err)
+	}
+	if _, err := e.intake.Link(context.Background(), Outcome{AttemptID: rejected.AttemptID},
+		Reader{UserID: e.bob, Scope: authz.FromContext(bob)}); !errors.Is(err, ErrResultSourceNotFound) {
+		t.Errorf("the attempt of another was linked for bob: %v", err)
+	}
+
+	og := projectsGrant(e.far)
+	outsider := callCtx(e.bob, seedKey(t, e.pool, e.bob, og), og, "mcp-session-outsider")
+	if _, err := e.again(outsider, e.bob, "w79"); !errors.Is(err, ErrImportNotFound) {
+		t.Errorf("a caller who may not create issues in the project got %v, want ErrImportNotFound", err)
+	}
+	if code := errcode.ImportNotFound.String(); code != "import_not_found" {
+		t.Errorf("the code of the refusal is %s", code)
+	}
+
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_result_snapshots WHERE id = $1`, failed.SnapshotID); n != 1 {
+		t.Errorf("the report of the failed record is gone")
+	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_attempts WHERE id = $1`, rejected.AttemptID); n != 1 {
+		t.Errorf("the attempt is gone")
+	}
+}
+
+// TestWait_EarlyTerminalization — matrix row 80 (INV-20).
+func TestWait_EarlyTerminalization(t *testing.T) {
+	e := newWEnv(t)
+	shortLease(t)
+	var record uuid.UUID
+	stallPulse(t, &record)
+	held, release := e.holdWrites()
+	defer release()
+	out := e.accept(tree("w80", e.p, "", []string{it("a", "")}, nil))
+	record = out.RecordID
+	ex := e.x.Start(e.ctx, out)
+	e.untilHeld(held)
+	eventually(t, "the lease expired", func() bool { return e.leaseExpired(record) })
+
+	got, err := e.again(e.ctx, e.alice, "w80")
+	if err != nil || got.Kind != OutcomeReport || got.RecordID != record {
+		t.Fatalf("the repeat got %+v, %v; want the report of the record it ended", got, err)
+	}
+	if s := e.state(record); s != RecordFailed {
+		t.Errorf("the record is %s, want failed", s)
+	}
+	if codes := errorCodesOf(e.lastSnapshot(record)); len(codes) != 1 || codes[0] != DiagExecutorLost().Code {
+		t.Errorf("the report names %v, want the code of a lost executor as the janitor gives it", codes)
+	}
+	release()
+	if res := e.wait(ex); !res.Lost {
+		t.Errorf("the stalled executor ended %+v, want lost", res)
+	}
+	if ids := e.imported("w80"); len(ids) != 0 {
+		t.Errorf("the lost pass wrote %v", ids)
+	}
+}

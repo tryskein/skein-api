@@ -77,8 +77,11 @@ type Intake struct {
 	Quota   Quota
 	Clock   Clock
 	// Executor runs the records the intake accepts; once it stops, the
-	// intake admits no call (ErrAdmissionClosed). nil: always admitting.
+	// intake admits no call (ErrAdmissionClosed). nil: always admitting,
+	// and Answer cannot run an accepted record.
 	Executor *Executor
+	// Results issues the links of the outcomes (Link).
+	Results *Results
 }
 
 // Call is one import call with a file: exactly one of UploadID (the upload
@@ -132,6 +135,9 @@ type Outcome struct {
 	ExecutorToken uuid.UUID
 	// LeaseUntil is the expiry of the executor's lease the acceptance wrote.
 	LeaseUntil time.Time
+	// Running: the importId of the record and when to repeat (1…30 s).
+	ImportID   string
+	RetryAfter time.Duration
 	Manifest   *Manifest
 	Precheck   Precheck
 	Authority  Authority
@@ -145,19 +151,26 @@ type Outcome struct {
 // refused (*ErrRateLimited) reads no byte of the file. A dry run without a
 // file is refused first, before the admission: it carries no file to count.
 // Once the executor stops, every call is refused with ErrAdmissionClosed
-// before the admission, so it takes no slot and no count.
+// before the admission, so it takes no slot and no count. Run neither
+// executes an accepted record nor waits for a running one: Answer does.
 func (e *Intake) Run(ctx context.Context, call Call) (Outcome, error) {
-	if call.DryRun && call.UploadID == uuid.Nil && call.Bytes == nil {
-		return Outcome{}, ErrDryRunRequiresFile
-	}
-	if !e.Executor.Admitting() {
-		return Outcome{}, ErrAdmissionClosed
-	}
-	adm, err := Admit(ctx, e.Pool, call.UserID)
+	adm, err := e.admit(ctx, call)
 	if err != nil {
 		return Outcome{}, err
 	}
 	return e.Enter(ctx, adm, call)
+}
+
+// admit refuses a dry run without a file and a call after the stop, then
+// admits the call.
+func (e *Intake) admit(ctx context.Context, call Call) (Admission, error) {
+	if call.DryRun && call.UploadID == uuid.Nil && call.Bytes == nil {
+		return Admission{}, ErrDryRunRequiresFile
+	}
+	if !e.Executor.Admitting() {
+		return Admission{}, ErrAdmissionClosed
+	}
+	return Admit(ctx, e.Pool, call.UserID)
 }
 
 // Enter runs an admitted call: the state of its upload, its file, the
@@ -165,7 +178,14 @@ func (e *Intake) Run(ctx context.Context, call Call) (Outcome, error) {
 // snapshot and the acceptance. The admission's slot goes to the new record
 // or to the new report of the call, and is freed by every other answer
 // before Enter returns.
-func (e *Intake) Enter(ctx context.Context, adm Admission, call Call) (out Outcome, err error) {
+func (e *Intake) Enter(ctx context.Context, adm Admission, call Call) (Outcome, error) {
+	window, cancel := windowContext(ctx, e.Clock, call.Window)
+	defer cancel()
+	return e.enterIn(ctx, window, adm, call)
+}
+
+// enterIn is Enter within the window of the call.
+func (e *Intake) enterIn(ctx, window context.Context, adm Admission, call Call) (out Outcome, err error) {
 	given := false
 	defer func() {
 		if given {
@@ -183,8 +203,6 @@ func (e *Intake) Enter(ctx context.Context, adm Admission, call Call) (out Outco
 		}
 		return Outcome{}, ErrNoFile
 	}
-	window, cancel := windowContext(ctx, e.Clock, call.Window)
-	defer cancel()
 	for range entryTries {
 		out, given, err = e.enter(ctx, window, adm, call)
 		if !errors.Is(err, errReclassify) {
@@ -293,7 +311,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 			Code: errcode.ImportOptionsConflict.String(), Path: "importId",
 			Reason: "the same file was imported with other atomic, dupCheck or kind"}})
 	case BranchRunning:
-		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: sum}, false, nil
+		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: sum, ImportID: rec.ImportID}, false, nil
 	case BranchResult, BranchContinue:
 		// A partial record does not exist before the continuation opens;
 		// until then its stored outcome is the answer.
@@ -366,7 +384,7 @@ func (e *Intake) pinned(ctx, window context.Context, up Upload, call Call) ([]by
 		}
 		switch ClassifyUsed(*rec) {
 		case BranchRunning:
-			return nil, [32]byte{}, Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256}, true, nil
+			return nil, [32]byte{}, Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID}, true, nil
 		case BranchReport:
 			out, _, serr := e.stored(ctx, *rec, OutcomeReport)
 			return nil, [32]byte{}, out, true, serr
@@ -424,7 +442,7 @@ func (e *Intake) stored(ctx context.Context, rec Record, kind OutcomeKind) (Outc
 		// record without one has lost it.
 		return Outcome{}, false, fmt.Errorf("import record %s in state %s has no snapshot", rec.ID, rec.State)
 	}
-	return Outcome{Kind: kind, RecordID: rec.ID, SnapshotID: id, Sha256: rec.Sha256}, false, nil
+	return Outcome{Kind: kind, RecordID: rec.ID, SnapshotID: id, Sha256: rec.Sha256, ImportID: rec.ImportID}, false, nil
 }
 
 // accept accepts the call as a new record, in one transaction with the
@@ -522,9 +540,6 @@ func (r *attemptRow) keyed(project uuid.UUID, importID string) {
 // reject stores a rejected attempt (or a dry run with findings) with its
 // report and answers OutcomeRejected with code.
 func (e *Intake) reject(ctx context.Context, adm Admission, row attemptRow, code string, findings []Diagnostic) (Outcome, bool, error) {
-	if row.project != nil && row.importID == nil && row.manifest != nil {
-		row.importID = &row.manifest.ImportID
-	}
 	id, err := e.storeAttempt(ctx, adm, row, findings)
 	if err != nil {
 		return Outcome{}, false, err
@@ -539,8 +554,12 @@ func (e *Intake) reject(ctx context.Context, adm Admission, row attemptRow, code
 
 // storeAttempt stores the attempt with its report — a Snapshot document:
 // the items and edges of the manifest by key and type, no ids — and gives
-// the slot to the report.
+// the slot to the report. An attempt with a project is keyed by the importId
+// of its manifest (INV-25).
 func (e *Intake) storeAttempt(ctx context.Context, adm Admission, row attemptRow, findings []Diagnostic) (uuid.UUID, error) {
+	if row.project != nil && row.importID == nil && row.manifest != nil {
+		row.importID = &row.manifest.ImportID
+	}
 	report := Snapshot{Schema: ResultSchema, State: ResultRejected, Sha256: hex.EncodeToString(row.sum[:]),
 		Options: ResultOptions{Atomic: row.options.Atomic, DupCheck: row.options.DupCheck},
 		Items:   []SnapshotItem{}, Edges: []SnapshotEdge{}, Warnings: []SnapshotDiagnostic{}, Errors: []SnapshotDiagnostic{}}

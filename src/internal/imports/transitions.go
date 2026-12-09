@@ -31,6 +31,7 @@ type CallOptions struct {
 // classifies a call against it.
 type Record struct {
 	ID         uuid.UUID
+	ImportID   string
 	State      string
 	Sha256     [32]byte
 	Options    CallOptions
@@ -115,14 +116,14 @@ func ClassifyUsed(rec Record) Branch {
 	return BranchResult
 }
 
-const recordColumns = `id, state, sha256, atomic, dup_check, call_kind, accepted_at`
+const recordColumns = `id, import_id, state, sha256, atomic, dup_check, call_kind, accepted_at`
 
 func scanRecord(row pgx.Row) (*Record, error) {
 	var (
 		r   Record
 		sum []byte
 	)
-	err := row.Scan(&r.ID, &r.State, &sum, &r.Options.Atomic, &r.Options.DupCheck, &r.Options.Kind, &r.AcceptedAt)
+	err := row.Scan(&r.ID, &r.ImportID, &r.State, &sum, &r.Options.Atomic, &r.Options.DupCheck, &r.Options.Kind, &r.AcceptedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

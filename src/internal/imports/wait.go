@@ -1,0 +1,278 @@
+package imports
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"skein-api/internal/authz"
+	"skein-api/internal/issueops"
+)
+
+// ErrImportNotFound — a repeat by project and importId finds nothing the
+// caller may be given: no record holding the importId, no report of a
+// failed record within its term, no own attempt within its term
+// (import_not_found, INV-25).
+var ErrImportNotFound = errors.New("no import of this importId that the caller may see")
+
+// errNoExecutor — Answer met an accepted record without an executor to run
+// it: a defect of the wiring.
+var errNoExecutor = errors.New("the import intake has no executor to run an accepted record")
+
+// waitPoll is how often a waiting call reads a record executed elsewhere
+// (another call, another replica).
+var waitPoll = 250 * time.Millisecond
+
+// awaitSeam, when set by a test, runs at the start of every round of a
+// wait, before the record is read.
+var awaitSeam func(record uuid.UUID)
+
+// Answer runs a call with a file to its answer within the window of the
+// call (INV-19): it admits and enters the call, executes an accepted record
+// and waits for it, waits for a running one it met, and answers the
+// outcome or «in progress» with retryAfter once the window ends.
+//
+// The slot of the call is given to the new record or report, or freed
+// before the wait. The execution is not bound to ctx: a caller gone during
+// the wait (ctx done) gets ctx's error, and the import runs on to its
+// outcome, which a repeat finds.
+func (e *Intake) Answer(ctx context.Context, call Call) (Outcome, error) {
+	adm, err := e.admit(ctx, call)
+	if err != nil {
+		return Outcome{}, err
+	}
+	window, cancel := windowContext(ctx, e.Clock, call.Window)
+	defer cancel()
+	out, err := e.enterIn(ctx, window, adm, call)
+	if err != nil {
+		return Outcome{}, err
+	}
+	switch out.Kind {
+	case OutcomeAccepted:
+		if e.Executor == nil {
+			return Outcome{}, errNoExecutor
+		}
+		ex := e.Executor.Start(ctx, out)
+		return e.await(ctx, window, out.RecordID, ex.Done())
+	case OutcomeRunning:
+		return e.await(ctx, window, out.RecordID, nil)
+	}
+	return out, nil
+}
+
+// Repeat is a repeat without a file, by project and importId.
+type Repeat struct {
+	UserID uuid.UUID
+	// Project is the project handle of the call (alias, name or id).
+	Project  string
+	ImportID string
+	// Window is the window of the call: W for MCP, ω for REST.
+	Window time.Duration
+}
+
+// Again answers a repeat by project and importId (INV-25): the outcome of
+// the record holding the importId — waited for within the window while it
+// runs — to a caller who may create issues in the project; for a free
+// importId the newer of the report of the last failed record (to such a
+// caller) and the caller's own last attempt of the pair, each within its
+// term; otherwise ErrImportNotFound. Attempts of others are never given. A
+// repeat does not recheck anything of the graph: the outcome is stored.
+// The project of the handle is resolved as every call resolves it; a
+// project the caller does not see holds nothing the caller may be given
+// either (ErrImportNotFound), and any other refusal of the handle is
+// returned as it is.
+func (e *Intake) Again(ctx context.Context, r Repeat) (Outcome, error) {
+	project, err := issueops.ResolveProjectHandle(ctx, e.Pool, e.Checker.Projects, r.Project, r.UserID)
+	var hidden *issueops.ProjectNotFoundError
+	if errors.As(err, &hidden) {
+		return Outcome{}, ErrImportNotFound
+	}
+	if err != nil {
+		return Outcome{}, err
+	}
+	creates := true
+	if _, err := authz.Can(ctx, e.Pool, authz.FromContext(ctx), authz.ActionWrite, project); err != nil {
+		if !errors.Is(err, authz.ErrNotVisible) && !errors.Is(err, authz.ErrForbidden) {
+			return Outcome{}, fmt.Errorf("checking the right to create issues in project %s: %w", project, err)
+		}
+		creates = false
+	}
+	rec, err := LoadRecord(ctx, e.Pool, project, r.ImportID)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if creates && rec != nil && rec.State != RecordFailed {
+		if rec.State == RecordRunning {
+			window, cancel := windowContext(ctx, e.Clock, r.Window)
+			defer cancel()
+			return e.await(ctx, window, rec.ID, nil)
+		}
+		out, _, err := e.stored(ctx, *rec, OutcomeResult)
+		return out, err
+	}
+
+	var (
+		best   Outcome
+		bestAt time.Time
+	)
+	if creates && rec != nil {
+		// The pair is free: rec is its newest failed record.
+		id, at, found, err := liveFailedReport(ctx, e.Pool, rec.ID)
+		if err != nil {
+			return Outcome{}, err
+		}
+		if found {
+			best, bestAt = Outcome{Kind: OutcomeReport, RecordID: rec.ID, SnapshotID: id, Sha256: rec.Sha256,
+				ImportID: rec.ImportID}, at
+		}
+	}
+	id, at, found, err := liveOwnAttempt(ctx, e.Pool, project, r.ImportID, r.UserID)
+	if err != nil {
+		return Outcome{}, err
+	}
+	if found && (best.Kind == 0 || at.After(bestAt)) {
+		best = Outcome{Kind: OutcomeReport, AttemptID: id, ImportID: r.ImportID}
+	}
+	if best.Kind == 0 {
+		return Outcome{}, ErrImportNotFound
+	}
+	return best, nil
+}
+
+// Link issues a fresh link to the outcome out (a result or a report) for
+// reader (R-5): every answer carries a new one.
+func (e *Intake) Link(ctx context.Context, out Outcome, reader Reader) (ResultToken, error) {
+	if e.Results == nil {
+		return ResultToken{}, errors.New("the import intake has no results to issue links")
+	}
+	return e.Results.Issue(ctx, ResultSource{SnapshotID: out.SnapshotID, AttemptID: out.AttemptID}, reader)
+}
+
+// await waits within window for record to end and answers its outcome:
+// the result, or the report of a failed record; «in progress» with
+// retryAfter when the window ends first. A record whose lease has expired
+// (or is gone) is ended by the wait itself, before the janitor (INV-20).
+// done, when not nil, tells that the local execution ended.
+func (e *Intake) await(ctx, window context.Context, record uuid.UUID, done <-chan struct{}) (Outcome, error) {
+	for {
+		if awaitSeam != nil {
+			awaitSeam(record)
+		}
+		rec, err := LoadRecordByID(ctx, e.Pool, record)
+		if err != nil {
+			return Outcome{}, callerGone(ctx, err)
+		}
+		if rec == nil {
+			return Outcome{}, fmt.Errorf("import record %s is gone while it is awaited", record)
+		}
+		if rec.State != RecordRunning {
+			kind := OutcomeResult
+			if rec.State == RecordFailed {
+				kind = OutcomeReport
+			}
+			out, _, err := e.stored(ctx, *rec, kind)
+			return out, callerGone(ctx, err)
+		}
+		lost, err := leaseLost(ctx, e.Pool, record)
+		if err != nil {
+			return Outcome{}, callerGone(ctx, err)
+		}
+		if lost {
+			if _, err := Terminalize(ctx, e.Pool, record,
+				TerminalizeBy{Errors: []Diagnostic{DiagExecutorLost()}}); err != nil {
+				return Outcome{}, callerGone(ctx, err)
+			}
+			continue
+		}
+		poll := time.NewTimer(waitPoll)
+		select {
+		case <-window.Done():
+			poll.Stop()
+			if err := ctx.Err(); err != nil {
+				return Outcome{}, err
+			}
+			return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID,
+				RetryAfter: RunningRetryAfter(rec.AcceptedAt, e.Clock.Now())}, nil
+		case <-done:
+			poll.Stop()
+			// Read the record at once; a closed channel is not waited on
+			// again.
+			done = nil
+		case <-poll.C:
+		}
+	}
+}
+
+// callerGone answers err, or the caller's own end when the caller is gone.
+func callerGone(ctx context.Context, err error) error {
+	if err != nil && ctx.Err() != nil {
+		return ctx.Err()
+	}
+	return err
+}
+
+// leaseLost tells, by the database clock, that the lease of a running
+// record has expired or is gone.
+func leaseLost(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, record uuid.UUID) (bool, error) {
+	var lost bool
+	if err := q.QueryRow(ctx, `
+SELECT NOT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id = $1 AND expires_at > clock_timestamp())`,
+		record).Scan(&lost); err != nil {
+		return false, fmt.Errorf("reading the lease of the import: %w", err)
+	}
+	return lost, nil
+}
+
+// reportLife is how old a report may be and still be given: its term less
+// the least remainder (INV-25).
+func reportLife() float64 { return (ReportAvailable - MinReportRemainder).Seconds() }
+
+// liveFailedReport is the newest snapshot of the failed record, when it is
+// still within its term.
+func liveFailedReport(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, record uuid.UUID) (uuid.UUID, time.Time, bool, error) {
+	var (
+		id uuid.UUID
+		at time.Time
+	)
+	err := q.QueryRow(ctx, `
+SELECT id, created_at FROM import_result_snapshots
+ WHERE import_record_id = $1 AND created_at > now() - make_interval(secs => $2)
+ ORDER BY pass_no DESC, created_at DESC LIMIT 1`, record, reportLife()).Scan(&id, &at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, time.Time{}, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, time.Time{}, false, fmt.Errorf("reading the report of the failed import: %w", err)
+	}
+	return id, at, true, nil
+}
+
+// liveOwnAttempt is the caller's newest attempt of the pair, when it is
+// still within its term.
+func liveOwnAttempt(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, project uuid.UUID, importID string, user uuid.UUID) (uuid.UUID, time.Time, bool, error) {
+	var (
+		id uuid.UUID
+		at time.Time
+	)
+	err := q.QueryRow(ctx, `
+SELECT id, created_at FROM import_attempts
+ WHERE project_id = $1 AND import_id = $2 AND created_by = $3 AND created_at > now() - make_interval(secs => $4)
+ ORDER BY created_at DESC LIMIT 1`, project, importID, user, reportLife()).Scan(&id, &at)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, time.Time{}, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, time.Time{}, false, fmt.Errorf("reading the attempts of the import: %w", err)
+	}
+	return id, at, true, nil
+}
