@@ -11,7 +11,9 @@
 -- built after up again reports no edges for a record accepted before the
 -- rollback. The charges held by import_storage_reservations.charged are
 -- moved to space_storage_usage before the column is dropped, so no charge
--- is lost.
+-- is lost. Run the rollback with skein-api stopped on every replica: a
+-- process that still runs may hold a charge in a transaction that commits
+-- after the move, or move one itself, and then the move is not guaranteed.
 
 DELETE FROM import_edges;
 
