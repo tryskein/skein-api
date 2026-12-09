@@ -258,14 +258,19 @@ SELECT COALESCE(jsonb_agg(e->>'code'), '[]'::jsonb)
 	if p.err != nil || p.cmd.ProcessState.ExitCode() != 0 {
 		t.Errorf("exit after SIGTERM = %v (code %d), want 0; output:\n%s", p.err, p.cmd.ProcessState.ExitCode(), p.out.take())
 	}
-	var children, holding int
+	// Children are held by parent-child edges (issues.parent_id is
+	// frozen); the project holds the parent alone, so any other issue of
+	// it is a write of the import too, edge or not.
+	var children, others, holding int
 	if err := pool.QueryRow(context.Background(), `
-SELECT (SELECT count(*) FROM issues WHERE parent_id = $1),
+SELECT (SELECT count(*) FROM dependencies WHERE to_id = $1 AND type = 'parent-child'),
+       (SELECT count(*) FROM issues WHERE project_id = $2 AND id <> $1),
        (SELECT count(*) FROM imports WHERE project_id = $2 AND import_id = 'stop-75b' AND state IN ('running', 'succeeded', 'partial'))`,
-		parent, project).Scan(&children, &holding); err != nil {
+		parent, project).Scan(&children, &others, &holding); err != nil {
 		t.Fatal(err)
 	}
-	if children != 0 || holding != 0 {
-		t.Errorf("%d issues under the parent and %d records holding the importId, want none", children, holding)
+	if children != 0 || others != 0 || holding != 0 {
+		t.Errorf("%d issues under the parent, %d other issues in the project and %d records holding the importId, want none",
+			children, others, holding)
 	}
 }
