@@ -215,13 +215,13 @@ VALUES ($1, true, true, now())`, user); err != nil {
 		want Defaults
 	}{
 		{"at the top of the project", CallInput{ProjectID: project, Kind: "agent_directed", AssignByDefault: true},
-			Defaults{Kind: "agent_directed", AssignByDefault: true, Assignee: username, ReviewRequired: true}},
+			Defaults{Kind: "agent_directed", AssignByDefault: true, Assignee: username, Review: true}},
 		{"under the creator's own parent", CallInput{ProjectID: project, RootParentID: ownParent, Kind: "agent_directed", AssignByDefault: true},
-			Defaults{Kind: "agent_directed", AssignByDefault: true, Assignee: username, ReviewRequired: true}},
+			Defaults{Kind: "agent_directed", AssignByDefault: true, Assignee: username, Review: true}},
 		{"under someone else's parent", CallInput{ProjectID: project, RootParentID: foreignParent, Kind: "agent_autonomous", AssignByDefault: true},
-			Defaults{Kind: "agent_autonomous", AssignByDefault: true, ForeignAncestor: true, ReviewRequired: true}},
+			Defaults{Kind: "agent_autonomous", AssignByDefault: true, ForeignAncestor: true, Review: true}},
 		{"without the assignee default", CallInput{ProjectID: project, Kind: "api"},
-			Defaults{Kind: "api", ReviewRequired: true}},
+			Defaults{Kind: "api", Review: true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -283,7 +283,7 @@ UPDATE user_notification_prefs SET assign_agent_issues_to_me = false, review_req
 			t.Fatalf("load: %v", err)
 		}
 		want := Authority{UserID: user, APIKeyID: key, SessionID: "mcp-session-accept",
-			Defaults: Defaults{Kind: "agent_directed", AssignByDefault: true, Assignee: username, ReviewRequired: true}}
+			Defaults: Defaults{Kind: "agent_directed", AssignByDefault: true, Assignee: username, Review: true}}
 		if got != want {
 			t.Errorf("loaded authority = %+v, want %+v", got, want)
 		}

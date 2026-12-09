@@ -699,6 +699,16 @@ func createInput(it Item, d Defaults, importID, id string) issues.CreateIssueInp
 	if status == "" {
 		status = issues.StatusOpen
 	}
+	// The review flag is the input of the create, set in the literal: the
+	// card fields of the review are filled only by their gate.
+	var review *bool
+	switch {
+	case it.WantsReview != nil:
+		review = it.WantsReview
+	case status == issues.StatusOpen || status == issues.StatusInProgress:
+		r := d.Review
+		review = &r
+	}
 	in := issues.CreateIssueInput{
 		Title:              it.Title,
 		Description:        deref(it.Description),
@@ -711,6 +721,7 @@ func createInput(it Item, d Defaults, importID, id string) issues.CreateIssueInp
 		Notes:              deref(it.Notes),
 		Labels:             it.Labels,
 		ExternalRef:        it.ExternalRef,
+		ReviewRequired:     review,
 		Import: &issues.ImportCreate{
 			ImportID: importID, Status: status, CloseOutcome: it.CloseOutcome,
 			ClosedReason: deref(it.ClosedReason), PresetID: id,
@@ -734,13 +745,6 @@ func createInput(it Item, d Defaults, importID, id string) issues.CreateIssueInp
 	case !it.Unassigned && d.Assignee != "" && !d.ForeignAncestor && status != issues.StatusStanding:
 		a := d.Assignee
 		in.Assignee, in.Import.DefaultAssignee = &a, true
-	}
-	switch {
-	case it.WantsReview != nil:
-		in.ReviewRequired = it.WantsReview
-	case status == issues.StatusOpen || status == issues.StatusInProgress:
-		r := d.ReviewRequired
-		in.ReviewRequired = &r
 	}
 	return in
 }

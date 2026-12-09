@@ -49,8 +49,8 @@ type Defaults struct {
 	// ForeignAncestor — the rule of someone else's ancestor, decided at the
 	// root parent of the manifest, keeps the default from assigning.
 	ForeignAncestor bool `json:"foreignAncestor"`
-	// ReviewRequired is the default of the author's review flag.
-	ReviewRequired bool `json:"reviewRequired"`
+	// Review is the default of the author's review flag.
+	Review bool `json:"reviewRequired"`
 }
 
 // Authority is the identity and the write authority of the original call of
@@ -108,7 +108,7 @@ func CaptureAuthority(ctx context.Context, tx pgx.Tx, in CallInput) (Authority, 
 			AssignByDefault: in.AssignByDefault,
 			Assignee:        d.Assignee,
 			ForeignAncestor: d.ForeignAncestor,
-			ReviewRequired:  d.ReviewRequired,
+			Review:          d.Review,
 		},
 	}, nil
 }

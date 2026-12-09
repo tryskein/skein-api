@@ -23,8 +23,8 @@ type CallDefaults struct {
 	// creator cannot see, so the default does not assign (US-6 item 4).
 	// Read only when the call asked for the default and the setting is on.
 	ForeignAncestor bool
-	// ReviewRequired is the creator's personal «review required» default.
-	ReviewRequired bool
+	// Review is the creator's personal «review required» default.
+	Review bool
 }
 
 // ResolveCallDefaults resolves, inside tx, the defaults of a create call by
@@ -50,7 +50,7 @@ func ResolveCallDefaults(
 	if err != nil {
 		return CallDefaults{}, fmt.Errorf("resolving the review default: %w", err)
 	}
-	out.ReviewRequired = review
+	out.Review = review
 	if !assignByDefault {
 		return out, nil
 	}
