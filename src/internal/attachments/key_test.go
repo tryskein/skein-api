@@ -51,4 +51,18 @@ func TestAttachmentIDFromKey(t *testing.T) {
 	if _, ok := AttachmentIDFromKey("a/b/not-a-uuid/file"); ok {
 		t.Fatalf("expected ok=false when UUID slot isn't a UUID")
 	}
+
+	// Objects of the issue-tree import are not attachments at any depth,
+	// even where a UUID sits in the attachment slot: the reconciliation of
+	// orphans must never take an import snapshot for an attachment.
+	for _, k := range []string{
+		"imports/snap/33333333-3333-3333-3333-333333333333/44444444-4444-4444-4444-444444444444",
+		"imports/up/33333333-3333-3333-3333-333333333333/22222222-2222-2222-2222-222222222222/manifest.json",
+		"imports/a/b/22222222-2222-2222-2222-222222222222/x",
+		"imports/22222222-2222-2222-2222-222222222222/x/y/z",
+	} {
+		if id, ok := AttachmentIDFromKey(k); ok {
+			t.Errorf("import object %q classified as attachment %s", k, id)
+		}
+	}
 }

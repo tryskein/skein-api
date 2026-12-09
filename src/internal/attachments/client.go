@@ -1,9 +1,11 @@
 package attachments
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/url"
 	"strings"
 	"time"
@@ -51,6 +53,28 @@ type S3Access interface {
 	// Used by the cleanup goroutine for orphan reconciliation.
 	ListKeys(ctx context.Context, prefix string, fn func(key string) error) error
 }
+
+// ObjectIO is whole-object access for the issue-tree import: reading an
+// uploaded manifest of a known size and writing its pinned copy. It is
+// apart from S3Access because only the import needs it.
+type ObjectIO interface {
+	// GetObjectExact reads the object key, which must be exactly size
+	// bytes: it asks for that range and reads at most one byte more. Any
+	// other size is ErrObjectSizeMismatch.
+	GetObjectExact(ctx context.Context, key string, size int64) ([]byte, error)
+	// PutObject writes data under key. ctx must carry a deadline: the
+	// write is bounded by it.
+	PutObject(ctx context.Context, key string, data []byte, contentType string) error
+}
+
+// ErrObjectSizeMismatch — the object is not of the size it was declared
+// with (upload_size_mismatch).
+var ErrObjectSizeMismatch = errors.New("upload_size_mismatch: the object is not of the declared size")
+
+// ErrNoDeadline — a write was asked for under a context without a deadline.
+var ErrNoDeadline = errors.New("an object write needs a context with a deadline")
+
+var _ ObjectIO = (*S3ClientAdapter)(nil)
 
 // S3ClientAdapter wraps *storage.S3Client with the S3Access
 // interface. Lives here so storage.S3Client stays a generic SDK
@@ -146,6 +170,57 @@ func (a *S3ClientAdapter) RemoveObject(ctx context.Context, key string) error {
 		return ErrStorageDisabled
 	}
 	return a.C.Internal.RemoveObject(ctx, a.C.Bucket, key, minio.RemoveObjectOptions{})
+}
+
+// GetObjectExact implements ObjectIO: the stored size must be size, the
+// request asks for bytes 0…size-1, and at most size+1 bytes are read, so
+// an endpoint answering more than asked cannot make the read unbounded.
+func (a *S3ClientAdapter) GetObjectExact(ctx context.Context, key string, size int64) ([]byte, error) {
+	if a == nil || a.C == nil {
+		return nil, ErrStorageDisabled
+	}
+	if size <= 0 {
+		return nil, fmt.Errorf("reading %s: the declared size %d is not positive", key, size)
+	}
+	info, err := a.C.Internal.StatObject(ctx, a.C.Bucket, key, minio.StatObjectOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("stat %s: %w", key, err)
+	}
+	if info.Size != size {
+		return nil, ErrObjectSizeMismatch
+	}
+	opts := minio.GetObjectOptions{}
+	if err := opts.SetRange(0, size-1); err != nil {
+		return nil, fmt.Errorf("range of %s: %w", key, err)
+	}
+	obj, err := a.C.Internal.GetObject(ctx, a.C.Bucket, key, opts)
+	if err != nil {
+		return nil, fmt.Errorf("get %s: %w", key, err)
+	}
+	defer func() { _ = obj.Close() }()
+	data, err := io.ReadAll(io.LimitReader(obj, size+1))
+	if err != nil {
+		return nil, fmt.Errorf("read %s: %w", key, err)
+	}
+	if int64(len(data)) != size {
+		return nil, ErrObjectSizeMismatch
+	}
+	return data, nil
+}
+
+// PutObject implements ObjectIO.
+func (a *S3ClientAdapter) PutObject(ctx context.Context, key string, data []byte, contentType string) error {
+	if a == nil || a.C == nil {
+		return ErrStorageDisabled
+	}
+	if _, ok := ctx.Deadline(); !ok {
+		return ErrNoDeadline
+	}
+	if _, err := a.C.Internal.PutObject(ctx, a.C.Bucket, key, bytes.NewReader(data), int64(len(data)),
+		minio.PutObjectOptions{ContentType: contentType}); err != nil {
+		return fmt.Errorf("put %s: %w", key, err)
+	}
+	return nil
 }
 
 // StatObject probes for object existence. Returns nil iff the object is

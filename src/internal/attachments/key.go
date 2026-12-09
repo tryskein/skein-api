@@ -8,6 +8,12 @@ import (
 	"github.com/google/uuid"
 )
 
+// ImportKeyPrefix is the prefix of every object of the issue-tree import
+// (uploads under imports/up/, pinned snapshots under imports/snap/). No
+// attachment key starts with it: an attachment key starts with a project
+// UUID.
+const ImportKeyPrefix = "imports/"
+
 // BuildS3Key composes the deterministic S3 key for an attachment.
 //
 // Layout: "{projectID}/{issueID}/{attachmentID}/{filename}".
@@ -37,6 +43,11 @@ func BuildS3Key(projectID uuid.UUID, issueID string, attachmentID uuid.UUID, fil
 // shape — the caller treats unrecognised keys as out-of-band uploads
 // and skips them in cleanup.
 func AttachmentIDFromKey(key string) (uuid.UUID, bool) {
+	// Objects of the issue-tree import live under their own prefix and
+	// are never attachments, whatever their depth or path segments.
+	if strings.HasPrefix(key, ImportKeyPrefix) {
+		return uuid.Nil, false
+	}
 	parts := strings.Split(key, "/")
 	// Must be at least: project/issue/attachment/filename.
 	if len(parts) < 4 {
