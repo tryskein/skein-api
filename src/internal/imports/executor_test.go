@@ -349,6 +349,24 @@ func TestExecutor_LiveStateChanged(t *testing.T) {
 		refused(t, "x69-root", tree("x69-root", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", "")}, nil),
 			errcode.ParentClosed.String())
 	})
+	t.Run("the existing parent deleted before its range is reserved", func(t *testing.T) {
+		root := e.issue(e.p, e.pPrefix, "69g", "open")
+		var once bool
+		setSeam(t, &reserveSeam, func(context.Context) {
+			if !once {
+				once = true
+				e.exec(`DELETE FROM issues WHERE id = $1`, root)
+			}
+		})
+		out, res := e.execute(tree("x69-gone", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", "")}, nil))
+		wantFailed(t, "x69-gone", res, errcode.ParentNotFound.String())
+		if errs := e.lastSnapshot(out.RecordID).Errors; len(errs) != 1 || errs[0].Path != rootParentPath {
+			t.Errorf("the refusal names %+v, want one finding at %s", errs, rootParentPath)
+		}
+		if ids := e.imported("x69-gone"); len(ids) != 0 {
+			t.Errorf("x69-gone wrote %v", ids)
+		}
+	})
 	t.Run("the target deleted", func(t *testing.T) {
 		target := e.issue(e.p, e.pPrefix, "69d", "open")
 		change(t, func() { e.exec(`DELETE FROM issues WHERE id = $1`, target) })

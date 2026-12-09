@@ -25,6 +25,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/auth"
@@ -389,6 +390,12 @@ func (x *Executor) planTops(ctx context.Context, m *Manifest, t allTarget) (topP
 		r, err := x.reserveRange(ctx, func(ctx context.Context) (issues.IDRange, error) {
 			return issues.ReserveChildRange(ctx, x.Pool, t.ID, m.RootParentID, len(free), issues.ReserveOptions{Budget: LockHoldRenew})
 		})
+		if isForeignKeyViolation(err) {
+			// root.parentId was deleted after the acceptance: its child
+			// counter has no issue to hang on. The same refusal as the
+			// check inside the write gives it (INV-28).
+			return nil, refuse(errcode.ParentNotFound.String(), rootParentPath, "", reasonUnreachable)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -430,6 +437,12 @@ func (x *Executor) reserveRange(ctx context.Context, reserve func(context.Contex
 		reserveSeam(ctx)
 	}
 	return reserve(ctx)
+}
+
+// isForeignKeyViolation tells a row that refers to a row that is gone.
+func isForeignKeyViolation(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
 // reserveSeam, when set by a test, runs while a reservation slot is held,
