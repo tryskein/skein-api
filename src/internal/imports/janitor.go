@@ -58,9 +58,18 @@ SELECT i.id FROM imports i
 	}
 	var ended []uuid.UUID
 	for _, id := range candidates {
-		ok, err := Terminalize(ctx, pool, id, TerminalizeBy{SkipLocked: true, Errors: []Diagnostic{DiagExecutorLost()}})
+		if ctx.Err() != nil {
+			return ended, ctx.Err()
+		}
+		// Each record is ended within a budget of its own, and a record
+		// that cannot be ended is logged and left for the next pass: it
+		// does not hold the records after it (INV-20).
+		tctx, cancel := context.WithTimeout(ctx, TerminalizeBudget)
+		ok, err := Terminalize(tctx, pool, id, TerminalizeBy{SkipLocked: true, Errors: []Diagnostic{DiagExecutorLost()}})
+		cancel()
 		if err != nil {
-			return ended, fmt.Errorf("ending import record %s: %w", id, err)
+			slog.ErrorContext(ctx, "import janitor could not end a record", "record", id, "error", err.Error())
+			continue
 		}
 		if ok {
 			ended = append(ended, id)
