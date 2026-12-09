@@ -41,9 +41,11 @@ import (
 	"github.com/getkin/kin-openapi/openapi3filter"
 	"github.com/getkin/kin-openapi/routers"
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"skein-api/internal/apikeys"
 	"skein-api/internal/auth"
+	"skein-api/internal/imports"
 	"skein-api/internal/issues"
 	"skein-api/internal/publicapi"
 )
@@ -262,19 +264,27 @@ func responseProblems(doc *openapi3.T, rt publicapi.Route, c opCall, a answer) [
 
 // undeclaredMembers appends to out each member of the objects of v that s
 // does not declare, recursively through properties, items, additional
-// properties and the non-null variant of anyOf / oneOf. An object schema
-// without properties (free-form) declares any member.
+// properties, allOf, the non-null variant of anyOf and the alternative of
+// oneOf that v matches (the alternatives it does not match are other forms
+// of the response, not its declaration). An object schema without
+// properties (free-form) declares any member.
 func undeclaredMembers(s *openapi3.SchemaRef, v any, at string, out *[]string) {
 	if s == nil || s.Value == nil || v == nil {
 		return
 	}
 	sch := s.Value
-	for _, variants := range [][]*openapi3.SchemaRef{sch.AnyOf, sch.OneOf} {
-		for _, variant := range variants {
-			if variant.Value != nil && !variant.Value.Type.Is(openapi3.TypeNull) {
-				undeclaredMembers(variant, v, at, out)
-			}
+	for _, variant := range sch.AnyOf {
+		if variant.Value != nil && !variant.Value.Type.Is(openapi3.TypeNull) {
+			undeclaredMembers(variant, v, at, out)
 		}
+	}
+	for _, variant := range sch.OneOf {
+		if variant.Value != nil && variant.Value.VisitJSON(v) == nil {
+			undeclaredMembers(variant, v, at, out)
+		}
+	}
+	for _, part := range sch.AllOf {
+		undeclaredMembers(part, v, at, out)
 	}
 	switch val := v.(type) {
 	case map[string]any:
@@ -310,8 +320,7 @@ func undeclaredMembers(s *openapi3.SchemaRef, v any, at string, out *[]string) {
 // resolveProject without a match, listWatching of a project watched for all
 // types (eventTypes null), closeIssue whose read-back after the commit
 // fails, releaseIssueLock of an issue nobody holds, an import as a dry run,
-// and the refusal of an import with its report (its body against the
-// schema ImportRefusal).
+// and the two forms of the 422 of importIssues and retryImport.
 // A response changed by one undeclared or one missing required member is
 // refused by the same check. Red when a response of an operation does not
 // match the schema the document describes for it.
@@ -480,36 +489,93 @@ func TestPublicResponsesMatchOpenAPI(t *testing.T) {
 		})
 	}
 
-	// The refusal of an import with its report: the body matches the schema
-	// ImportRefusal and carries nothing it does not declare. The body alone:
-	// every refusal of the surface is declared as application/json and sent
-	// as application/problem+json, a convention this row does not judge.
-	t.Run("importIssues refused with a report", func(t *testing.T) {
-		upload := w.uploadManifest(w.p, w.manifest(w.p, w.fresh("imp"), "nosuchtype"))
-		key := keyOf(ops[publicapi.OperationImportIssues])
-		a := w.do(key, opCall{http.MethodPost, base + "imports", map[string]any{"uploadId": upload}, nil}, "", nil)
-		if a.status != http.StatusUnprocessableEntity || a.code() != "import_rejected" {
-			t.Fatalf("%d %s, want 422 import_rejected", a.status, a.body)
-		}
-		schema := doc.Components.Schemas["publicapi.ImportRefusal"]
-		if schema == nil {
-			t.Fatal("no schema publicapi.ImportRefusal in the document")
-		}
-		var body any
-		if err := json.Unmarshal(a.body, &body); err != nil {
-			t.Fatalf("the body is not JSON: %v", err)
-		}
-		if err := schema.Value.VisitJSON(body, openapi3.MultiErrors()); err != nil {
-			t.Errorf("the refusal does not match ImportRefusal: %v\nbody: %s", err, a.body)
-		}
-		var extra []string
-		undeclaredMembers(schema, body, "", &extra)
-		for _, p := range extra {
-			t.Errorf("%s\nbody: %s", p, a.body)
-		}
-		m := a.object(t)
-		if errs, _ := m["errors"].([]any); len(errs) == 0 || m["resultUrl"] == nil || m["errorCount"] == nil {
-			t.Errorf("a refusal without its report: %s", a.body)
+	// The 422 of the imports has two forms (FR-021): a refusal with a report
+	// (ImportRefusal: the findings and the link) and one without (the
+	// problem document, ImportProblem, with retryAfter and Retry-After when
+	// it says when to come back). Each answer of each form, on importIssues
+	// and on retryImport, is application/problem+json, matches the document
+	// (responseProblems: status, headers, content type, the oneOf of the 422,
+	// nothing undeclared) and exactly one alternative of that oneOf — the
+	// one of its form. Red when a form is declared as the other, when the
+	// alternatives overlap, or when the 422 leaves problem+json.
+	t.Run("the two forms of the 422 of the imports", func(t *testing.T) {
+		rejectedID := w.fresh("imp")
+		rejected := w.uploadManifest(w.p, w.manifest(w.p, rejectedID, "nosuchtype"))
+		for _, c := range []struct {
+			name, op string
+			call     func(t *testing.T) opCall
+			code     string
+			report   bool
+			// retryAfter — the answer says when to come back.
+			retryAfter bool
+		}{
+			{"importIssues, a manifest refused with its report", publicapi.OperationImportIssues, func(*testing.T) opCall {
+				return opCall{http.MethodPost, base + "imports", map[string]any{"uploadId": rejected}, nil}
+			}, "import_rejected", true, false},
+			{"retryImport, the report of the refused manifest", publicapi.OperationRetryImport, func(*testing.T) opCall {
+				return opCall{http.MethodPost, base + "imports/retry", map[string]any{"project": w.p.String(), "importId": rejectedID}, nil}
+			}, "import_rejected", true, false},
+			{"importIssues, an upload nobody made", publicapi.OperationImportIssues, func(*testing.T) opCall {
+				return opCall{http.MethodPost, base + "imports", map[string]any{"uploadId": uuid.NewString()}, nil}
+			}, "upload_not_found", false, false},
+			{"retryImport, an importId without anything to give", publicapi.OperationRetryImport, func(*testing.T) opCall {
+				return opCall{http.MethodPost, base + "imports/retry", map[string]any{"project": w.p.String(), "importId": w.fresh("none")}, nil}
+			}, "import_not_found", false, false},
+			{"importIssues, the calls with a file of the hour spent", publicapi.OperationImportIssues, func(t *testing.T) opCall {
+				upload, _ := w.importUpload(w.p)
+				if _, err := w.pool.Exec(context.Background(), `INSERT INTO import_file_calls (user_id)
+ SELECT $1 FROM generate_series(1, $2)`, w.owner, imports.HourlyFileCalls); err != nil {
+					t.Fatalf("spending the calls of the hour: %v", err)
+				}
+				t.Cleanup(func() {
+					_, _ = w.pool.Exec(context.Background(), `DELETE FROM import_file_calls WHERE user_id = $1`, w.owner)
+				})
+				return opCall{http.MethodPost, base + "imports", map[string]any{"uploadId": upload}, nil}
+			}, "import_rate_limited", false, true},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				key := keyOf(ops[c.op])
+				call := c.call(t)
+				a := w.do(key, call, "", nil)
+				if a.status != http.StatusUnprocessableEntity || a.code() != c.code {
+					t.Fatalf("%d %s, want 422 %s", a.status, a.body, c.code)
+				}
+				if ct := a.header.Get("Content-Type"); ct != publicapi.ProblemContentType {
+					t.Errorf("Content-Type %q, want %s", ct, publicapi.ProblemContentType)
+				}
+				for _, p := range responseProblems(doc, routes[c.op], call, a) {
+					t.Errorf("the 422 does not match the document: %s\nbody: %s", p, a.body)
+				}
+				var body any
+				if err := json.Unmarshal(a.body, &body); err != nil {
+					t.Fatalf("the body is not JSON: %v", err)
+				}
+				var matched []string
+				for _, alt := range importRefusalForms(t, doc, routes[c.op]) {
+					if alt.schema.Value.VisitJSON(body) == nil {
+						matched = append(matched, alt.name)
+					}
+				}
+				want := "publicapi.ImportProblem"
+				if c.report {
+					want = "publicapi.ImportRefusal"
+				}
+				if len(matched) != 1 || matched[0] != want {
+					t.Errorf("the body matches the forms %v, want exactly %s\nbody: %s", matched, want, a.body)
+				}
+				m := a.object(t)
+				if _, has := m["resultUrl"]; has != c.report {
+					t.Errorf("resultUrl present %v, want %v: %s", has, c.report, a.body)
+				}
+				retryAfter, has := m["retryAfter"].(float64)
+				header := a.header.Get("Retry-After")
+				switch {
+				case c.retryAfter && (!has || retryAfter < 1 || header != strconv.Itoa(int(retryAfter))):
+					t.Errorf("retryAfter %v and Retry-After %q, want the same whole seconds, at least 1", m["retryAfter"], header)
+				case !c.retryAfter && (has || header != ""):
+					t.Errorf("retryAfter %v and Retry-After %q on %s, want neither", m["retryAfter"], header, c.code)
+				}
+			})
 		}
 	})
 

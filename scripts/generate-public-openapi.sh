@@ -47,7 +47,27 @@ go run ./internal/publicapi/openapi/requiredgen "$tmp_dir/public_swagger.json"
 # reference, "anyOf": [<the reference>, {"type": "null"}]; an enum of the
 # property gets null as well. x-nullable with a value other than true, or on
 # any other shape, stops the script: the tag would otherwise be silently lost.
-python3 -I - "$tmp_dir/public_swagger.json" <<'PY'
+#
+# A schema served on its own is carried whole as a component, not restated in
+# Go: SCHEMA_FILES names each (the manifest of the import, the same bytes the
+# agent listener serves). Its $schema and $id are dropped and its internal
+# references ("#/$defs/…") point into the component.
+#
+# A part of a multipart body is bound to such a schema by the operation
+# extension x-skein-part-schemas, {"<part>": "<component>"} (swag keeps an
+# operation extension on the responses object): the part becomes a JSON part,
+# contentMediaType application/json with contentSchema the component, and the
+# encoding of the body says the same. An unknown part or component stops the
+# script.
+#
+# Two @Failure lines of one status make a oneOf (swag v2). Its alternatives
+# must exclude each other, or a body would match both: each alternative that
+# does not declare a member another alternative requires becomes
+# {"allOf": [<it>], "not": {"anyOf": [{"required": [<member>]}, …]}}.
+# Alternatives that still cannot be told apart by their members stop the
+# script.
+python3 -I - "$tmp_dir/public_swagger.json" \
+  "ImportManifestV1=$src_dir/internal/imports/assets/schema/skein-import/v1/manifest.schema.json" <<'PY'
 import json
 import sys
 
@@ -86,6 +106,88 @@ def walk(node, where):
 
 
 walk(doc, "#")
+
+schemas = doc["components"]["schemas"]
+
+
+def rebase(node, base):
+    if isinstance(node, dict):
+        ref = node.get("$ref")
+        if isinstance(ref, str):
+            if not ref.startswith("#/"):
+                sys.exit(f"{base}: reference {ref!r} leaves the schema")
+            node["$ref"] = base + ref[1:]
+        for v in node.values():
+            rebase(v, base)
+    elif isinstance(node, list):
+        for v in node:
+            rebase(v, base)
+
+
+for arg in sys.argv[2:]:
+    name, _, file = arg.partition("=")
+    if name in schemas:
+        sys.exit(f"component {name} is generated from Go as well as read from {file}")
+    with open(file, encoding="utf-8") as f:
+        embedded = json.load(f)
+    embedded.pop("$schema", None)
+    embedded.pop("$id", None)
+    rebase(embedded, "#/components/schemas/" + name)
+    schemas[name] = embedded
+
+for route, ops in doc["paths"].items():
+    for method, op in ops.items():
+        parts = op.get("responses", {}).pop("x-skein-part-schemas", None)
+        if parts is None:
+            continue
+        where = f"{method.upper()} {route}"
+        body = op.get("requestBody", {}).get("content", {}).get("multipart/form-data")
+        if body is None:
+            sys.exit(f"{where}: x-skein-part-schemas without a multipart body")
+        props = body["schema"].get("properties", {})
+        for part, name in parts.items():
+            if part not in props:
+                sys.exit(f"{where}: x-skein-part-schemas names the part {part!r} the body does not have")
+            if name not in schemas:
+                sys.exit(f"{where}: x-skein-part-schemas names the component {name!r} the document does not have")
+            prop = props[part]
+            prop.pop("format", None)
+            prop["type"] = "string"
+            prop["contentMediaType"] = "application/json"
+            prop["contentSchema"] = {"$ref": "#/components/schemas/" + name}
+            body.setdefault("encoding", {})[part] = {"contentType": "application/json"}
+
+
+def resolved(alt, where):
+    ref = alt.get("$ref", "")
+    prefix = "#/components/schemas/"
+    if not ref.startswith(prefix) or ref[len(prefix):] not in schemas:
+        sys.exit(f"{where}: an alternative of oneOf is not a component reference")
+    return schemas[ref[len(prefix):]]
+
+
+for route, ops in doc["paths"].items():
+    for method, op in ops.items():
+        for status, response in op.get("responses", {}).items():
+            for media, content in response.get("content", {}).items():
+                schema = content.get("schema", {})
+                alts = schema.get("oneOf")
+                if not alts:
+                    continue
+                where = f"{method.upper()} {route} {status} {media}"
+                shapes = [resolved(a, where) for a in alts]
+                declared = [set(s.get("properties", {})) for s in shapes]
+                required = [set(s.get("required", [])) for s in shapes]
+                for i, alt in enumerate(alts):
+                    foreign = sorted(set().union(*(required[j] for j in range(len(alts)) if j != i)) - declared[i])
+                    if foreign:
+                        # allOf, not a sibling of $ref: tools of OpenAPI 3.0
+                        # ignore the siblings of a reference.
+                        alts[i] = {"allOf": [alt], "not": {"anyOf": [{"required": [m]} for m in foreign]}}
+                for i in range(len(alts)):
+                    for j in range(i + 1, len(alts)):
+                        if not (required[j] - declared[i]) and not (required[i] - declared[j]):
+                            sys.exit(f"{where}: alternatives {i} and {j} of oneOf cannot be told apart by their members")
 with open(path, "w", encoding="utf-8") as f:
     json.dump(doc, f, indent=4, ensure_ascii=False)
 PY

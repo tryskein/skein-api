@@ -187,6 +187,19 @@ type ImportRefusal struct {
 	ResultExpiresAt time.Time `json:"resultExpiresAt"`
 }
 
+// ImportProblem is a 422 of importIssues or retryImport without a report:
+// the problem document of the refusal. A refusal that says when to come
+// back (import_rate_limited, import_in_progress) carries retryAfter, the
+// same whole seconds as the header Retry-After; an ambiguous project, its
+// candidates. It never carries the members of a report (errorCount,
+// errors, resultUrl): those make an ImportRefusal.
+type ImportProblem struct {
+	ProblemDocument
+	// RetryAfter is the whole seconds to wait before calling again, at
+	// least 1, on import_rate_limited and import_in_progress only.
+	RetryAfter int `json:"retryAfter,omitempty"`
+}
+
 // createImportUpload permits an upload of a manifest.
 //
 // @Summary Start an import upload
@@ -195,10 +208,9 @@ type ImportRefusal struct {
 // @Description The owner of the key must be able to write in the project. Limits: the file at most the file limit (import_too_large); a bounded number of uploads of the owner waiting in one project (upload_limit_exceeded, retryable). Side effects: a waiting upload; with issueId, a pending attachment of the issue. No event.
 // @Tags Imports
 // @Accept json
-// @Produce json
 // @Security SkeinApiKey[write]
 // @Param body body importUploadBody true "The file to upload"
-// @Success 200 {object} ImportUpload "The upload and its form"
+// @Produce application/problem+json
 // @Failure 400 {object} ProblemDocument "Malformed body, unknown field or parameter, a kind outside directed|autonomous (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks write (code insufficient_scope); the owner may not write in the project (code forbidden)"
@@ -208,6 +220,8 @@ type ImportRefusal struct {
 // @Failure 429 {object} ProblemDocument "Rate limited (code rate_limited, Retry-After)"
 // @Failure 500 {object} ProblemDocument "Internal error (code internal_error)"
 // @Failure 503 {object} ProblemDocument "Storage is not configured or unavailable (code attachments_unavailable, retryable); the database is unavailable (code database_unavailable)"
+// @Produce json
+// @Success 200 {object} ImportUpload "The upload and its form"
 // @Router /api/v1/imports/uploads [post]
 // @ID createImportUpload
 func (a *importsAPI) createImportUpload(w http.ResponseWriter, r *http.Request) {
@@ -266,23 +280,27 @@ func (a *importsAPI) createImportUpload(w http.ResponseWriter, r *http.Request) 
 // @Description Limits: the file at most 10 MiB (import_too_large); a multipart body at most the file limit plus 64 KiB, read within 60 s from the start of the request (payload_too_large, request_body_timeout); a JSON body at most 1 MiB; a bounded number of calls with a file per hour (import_rate_limited, retryable, refused before the file part is read, with Connection: close). The owner of the key must be able to create issues in the project of the manifest. Side effects: the issues, edges and events of the manifest (issue.created and the rest, by the key's owner); with dupCheck warn, warnings in the result.
 // @Tags Imports
 // @Accept json,mpfd
-// @Produce json
 // @Security SkeinApiKey[write]
 // @Param body body importBody false "The import of an upload (application/json)"
 // @Param params formData string true "multipart/form-data, first part: the parameters as a JSON object (dryRun, atomic, dupCheck, expectedSha256, kind), at most 64 KiB"
 // @Param file formData file true "multipart/form-data, second and last part: the manifest file, at most 10 MiB"
-// @Success 200 {object} ImportResult "The outcome: the result file and its link"
-// @Success 202 {object} ImportRunning "Still running when the window ended"
-// @Header 202 {integer} Retry-After "Seconds to wait before repeating"
+// @x-skein-part-schemas {"file": "ImportManifestV1"}
+// @Produce application/problem+json
 // @Failure 400 {object} ProblemDocument "Malformed body or multipart, the parts out of order, unknown field or parameter, a kind outside directed|autonomous (code validation_error); the body did not arrive within the read limit (code request_body_timeout, retryable)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks write (code insufficient_scope); the owner may not write in the project (code forbidden)"
 // @Failure 413 {object} ProblemDocument "Body over its limit (code payload_too_large)"
 // @Failure 415 {object} ProblemDocument "Body is neither application/json nor multipart/form-data (code unsupported_media_type)"
-// @Failure 422 {object} ImportRefusal "A refusal: with a report (import_rejected, import_failed, sha256_mismatch, import_id_conflict, import_options_conflict) the findings and the link; without one a value missing or invalid (validation_error), the upload (upload_not_found, upload_missing, upload_snapshot_gone, upload_size_mismatch), the file (import_too_large), the calls with a file in the hour (import_rate_limited, retryAfter), another file of the importId running (import_in_progress, retryAfter), the check before any write cut by the window (import_precheck_timeout), dryRun without a file (dry_run_requires_file), the space quota (storage_quota_exceeded)"
+// @Failure 422 {object} ImportRefusal "A refusal with a report (ImportRefusal: import_rejected, import_failed with retryable, sha256_mismatch, import_id_conflict, import_options_conflict, and project_not_found, ambiguous_project or validation_error for the project the file names) carries the findings and the link; a refusal without one (ImportProblem) a value missing or invalid (validation_error), the upload (upload_not_found, upload_missing, upload_snapshot_gone, upload_size_mismatch), the file (import_too_large), the calls with a file in the hour (import_rate_limited, retryAfter and Retry-After), another file of the importId running (import_in_progress, retryAfter and Retry-After), the check before any write cut by the window (import_precheck_timeout), dryRun without a file (dry_run_requires_file), the space quota (storage_quota_exceeded). The form is told by the members: only a refusal with a report carries errorCount and resultUrl."
+// @Failure 422 {object} ImportProblem "A refusal with a report (ImportRefusal: import_rejected, import_failed with retryable, sha256_mismatch, import_id_conflict, import_options_conflict, and project_not_found, ambiguous_project or validation_error for the project the file names) carries the findings and the link; a refusal without one (ImportProblem) a value missing or invalid (validation_error), the upload (upload_not_found, upload_missing, upload_snapshot_gone, upload_size_mismatch), the file (import_too_large), the calls with a file in the hour (import_rate_limited, retryAfter and Retry-After), another file of the importId running (import_in_progress, retryAfter and Retry-After), the check before any write cut by the window (import_precheck_timeout), dryRun without a file (dry_run_requires_file), the space quota (storage_quota_exceeded). The form is told by the members: only a refusal with a report carries errorCount and resultUrl."
 // @Failure 429 {object} ProblemDocument "Rate limited (code rate_limited, Retry-After)"
 // @Failure 500 {object} ProblemDocument "Internal error (code internal_error)"
 // @Failure 503 {object} ProblemDocument "The process stops and admits no import (code import_admission_closed, retryable); storage unavailable (attachments_unavailable); the database is unavailable (code database_unavailable)"
+// @Produce json
+// @Success 200 {object} ImportResult "The outcome: the result file and its link"
+// @Success 202 {object} ImportRunning "Still running when the window ended"
+// @Header 202 {integer} Retry-After "Seconds to wait before repeating"
+// @Header 422 {integer} Retry-After "Seconds to wait before calling again: import_rate_limited and import_in_progress only, the same as retryAfter"
 // @Router /api/v1/imports [post]
 // @ID importIssues
 func (a *importsAPI) importIssues(w http.ResponseWriter, r *http.Request) {
@@ -535,21 +553,23 @@ func (a *importsAPI) call(r *http.Request, o importCallOptions, window time.Dura
 // @Description Answers the import of the manifest importId in the project — the same repeat as the MCP tool skein_import, action import with project and importId and no upload: the outcome of the import that holds the importId, waited for within the operation window ω while it runs; for a free importId, the newer of the report of its last failed import and the caller's own last refused attempt, each within its term. A repeat sends no file and checks nothing again: the outcome is stored. The answers are those of importIssues (200, 202 with Retry-After, 422 with the findings). The outcome of an import goes only to an owner who may create issues in the project; any other caller, and an importId without anything to give, gets import_not_found. Nothing is written but a fresh link.
 // @Tags Imports
 // @Accept json
-// @Produce json
 // @Security SkeinApiKey[write]
 // @Param body body retryImportBody true "The import to repeat"
-// @Success 200 {object} ImportResult "The outcome: the result file and its link"
-// @Success 202 {object} ImportRunning "Still running when the window ended"
-// @Header 202 {integer} Retry-After "Seconds to wait before repeating"
+// @Produce application/problem+json
 // @Failure 400 {object} ProblemDocument "Malformed body, unknown field or parameter (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks write (code insufficient_scope)"
 // @Failure 413 {object} ProblemDocument "Body over 1 MiB (code payload_too_large)"
 // @Failure 415 {object} ProblemDocument "Body is not application/json (code unsupported_media_type)"
-// @Failure 422 {object} ImportRefusal "The report of a refusal (import_rejected, import_failed with retryable, sha256_mismatch, import_id_conflict, import_options_conflict) with the findings and the link; nothing to give for this importId (import_not_found); project or importId missing (validation_error); an ambiguous project (ambiguous_project)"
+// @Failure 422 {object} ImportRefusal "A refusal with a report (ImportRefusal: import_rejected, import_failed with retryable, sha256_mismatch, import_id_conflict, import_options_conflict, and project_not_found, ambiguous_project or validation_error for the project the file named) carries the findings and the link; a refusal without one (ImportProblem): nothing to give for this importId (import_not_found), project or importId missing (validation_error), an ambiguous project (ambiguous_project). The form is told by the members: only a refusal with a report carries errorCount and resultUrl."
+// @Failure 422 {object} ImportProblem "A refusal with a report (ImportRefusal: import_rejected, import_failed with retryable, sha256_mismatch, import_id_conflict, import_options_conflict, and project_not_found, ambiguous_project or validation_error for the project the file named) carries the findings and the link; a refusal without one (ImportProblem): nothing to give for this importId (import_not_found), project or importId missing (validation_error), an ambiguous project (ambiguous_project). The form is told by the members: only a refusal with a report carries errorCount and resultUrl."
 // @Failure 429 {object} ProblemDocument "Rate limited (code rate_limited, Retry-After)"
 // @Failure 500 {object} ProblemDocument "Internal error (code internal_error)"
 // @Failure 503 {object} ProblemDocument "The database is unavailable (code database_unavailable)"
+// @Produce json
+// @Success 200 {object} ImportResult "The outcome: the result file and its link"
+// @Success 202 {object} ImportRunning "Still running when the window ended"
+// @Header 202 {integer} Retry-After "Seconds to wait before repeating"
 // @Router /api/v1/imports/retry [post]
 // @ID retryImport
 func (a *importsAPI) retryImport(w http.ResponseWriter, r *http.Request) {

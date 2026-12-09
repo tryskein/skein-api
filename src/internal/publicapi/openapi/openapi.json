@@ -2486,6 +2486,137 @@
                 ],
                 "type": "object"
             },
+            "publicapi.ImportProblem": {
+                "properties": {
+                    "attachmentId": {
+                        "description": "AttachmentID is the attachment of attachment_not_found.",
+                        "type": "string"
+                    },
+                    "candidates": {
+                        "description": "Candidates are the projects an ambiguous_project handle matched.",
+                        "items": {
+                            "$ref": "#/components/schemas/spaces.AmbiguousProjectCandidate"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "code": {
+                        "description": "Code is the machine code of the refusal — the same one MCP answers.",
+                        "type": "string"
+                    },
+                    "commentId": {
+                        "description": "CommentID is the comment of comment_not_found.",
+                        "type": "string"
+                    },
+                    "componentId": {
+                        "description": "ComponentID is the component of component_not_found.",
+                        "type": "string"
+                    },
+                    "currentVersion": {
+                        "description": "CurrentVersion is the current version of the object of a\nversion_conflict.",
+                        "type": "integer"
+                    },
+                    "degraded": {
+                        "description": "Degraded is true on duplicate_suspected when only the lexical check\nran.",
+                        "type": "boolean"
+                    },
+                    "detail": {
+                        "description": "Detail explains the refusal to a human.",
+                        "type": "string"
+                    },
+                    "duplicates": {
+                        "description": "Duplicates are the similar issues of duplicate_suspected.",
+                        "items": {
+                            "$ref": "#/components/schemas/dependencies.DuplicateCandidate"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "field": {
+                        "description": "Field names the refused value: the path of a body member\n(labels[1], dependencies[0].reason), a query parameter, or path.",
+                        "type": "string"
+                    },
+                    "filterId": {
+                        "description": "FilterID is the watch filter of watch_filter_not_found.",
+                        "type": "string"
+                    },
+                    "issueId": {
+                        "description": "The members below name the object a \"not found\" refusal is about,\none member per code whichever operation refused (objectMembers).\nIssueID is the issue of issue_not_found.",
+                        "type": "string"
+                    },
+                    "lockedBy": {
+                        "description": "LockedBy is the holder of the lock of locked_by_other and\nalready_claimed.",
+                        "type": "string"
+                    },
+                    "notificationId": {
+                        "description": "NotificationID is the notification of notification_not_found.",
+                        "type": "string"
+                    },
+                    "operationId": {
+                        "description": "OperationID is the operation insufficient_scope refused.",
+                        "type": "string"
+                    },
+                    "parentId": {
+                        "description": "ParentID is the parent of parent_not_found.",
+                        "type": "string"
+                    },
+                    "project": {
+                        "description": "Project is the project of project_not_found and ambiguous_project,\nas the request named it (UUID, prefix, alias or name).",
+                        "type": "string"
+                    },
+                    "reminderId": {
+                        "description": "ReminderID is the reminder of reminder_not_found.",
+                        "type": "string"
+                    },
+                    "requiredRight": {
+                        "description": "RequiredRight is the key right insufficient_scope requires: read,\nwrite, manage or admin.",
+                        "type": "string"
+                    },
+                    "requiredScope": {
+                        "description": "RequiredScope is \"spaces or all\" when insufficient_scope also\nrequires a wide key scope.",
+                        "type": "string"
+                    },
+                    "retryAfter": {
+                        "description": "RetryAfter is the whole seconds to wait before calling again, at\nleast 1, on import_rate_limited and import_in_progress only.",
+                        "type": "integer"
+                    },
+                    "retryable": {
+                        "description": "Retryable is true for a transient code: the same request may succeed\nlater without any change.",
+                        "type": "boolean"
+                    },
+                    "space": {
+                        "description": "Space is the short id of the space of space_not_found.",
+                        "type": "string"
+                    },
+                    "status": {
+                        "description": "Status is the HTTP status.",
+                        "type": "integer"
+                    },
+                    "title": {
+                        "description": "Title is the phrase of the status.",
+                        "type": "string"
+                    },
+                    "type": {
+                        "description": "Type is always \"about:blank\": the code says what happened.",
+                        "type": "string"
+                    },
+                    "user": {
+                        "description": "User is the user of user_not_found and member_not_found, as the\nrequest named it (UUID or username).",
+                        "type": "string"
+                    },
+                    "validation": {
+                        "description": "Validation names the case of a validation_error refused by the\ndomain: the validator's own code (invalid_title,\nclose_target_required, nul_character, …).",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "status",
+                    "title",
+                    "type"
+                ],
+                "type": "object"
+            },
             "publicapi.ImportRefusal": {
                 "properties": {
                     "attachmentId": {
@@ -5593,6 +5724,347 @@
                     "username"
                 ],
                 "type": "object"
+            },
+            "ImportManifestV1": {
+                "title": "Skein issue-tree import manifest, version 1",
+                "description": "A tree of issues and the edges between them, imported into one project as one operation. A member whose value is null counts as absent. The schema checks the structure; rules that depend on more than one member (keys, parents, cycles, close targets, the gate of an edge, ids in custom projects) are checked by the import and reported with the codes of errors.json.",
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                    "schema",
+                    "importId",
+                    "project",
+                    "items"
+                ],
+                "properties": {
+                    "schema": {
+                        "description": "Version of the format.",
+                        "const": "skein-import/v1"
+                    },
+                    "importId": {
+                        "description": "Client identifier of the import, unique per project among imports that hold it: 1 to 64 ASCII characters.",
+                        "type": "string",
+                        "pattern": "^[A-Za-z0-9._:-]{1,64}$"
+                    },
+                    "project": {
+                        "description": "Target project: alias, name or UUID.",
+                        "type": "string",
+                        "minLength": 1
+                    },
+                    "root": {
+                        "description": "Where the items without a parent are placed.",
+                        "type": [
+                            "object",
+                            "null"
+                        ],
+                        "additionalProperties": false,
+                        "properties": {
+                            "parentId": {
+                                "description": "Id of an existing issue the items without a parent become children of.",
+                                "type": [
+                                    "string",
+                                    "null"
+                                ],
+                                "minLength": 1
+                            }
+                        }
+                    },
+                    "items": {
+                        "description": "The issues to create, in the order their ids are assigned.",
+                        "type": "array",
+                        "minItems": 1,
+                        "items": {
+                            "$ref": "#/components/schemas/ImportManifestV1/$defs/item"
+                        }
+                    },
+                    "edges": {
+                        "description": "Dependency edges from an item to another item or to an existing issue.",
+                        "type": [
+                            "array",
+                            "null"
+                        ],
+                        "items": {
+                            "$ref": "#/components/schemas/ImportManifestV1/$defs/edge"
+                        }
+                    }
+                },
+                "$defs": {
+                    "key": {
+                        "description": "Key of an item within the manifest: 1 to 100 characters, in NFC, without control characters and without leading or trailing whitespace (any Unicode whitespace).",
+                        "type": "string",
+                        "minLength": 1,
+                        "maxLength": 100,
+                        "pattern": "^[^    -     　\u0000-\u001f-](?:[^\u0000-\u001f-]*[^    -     　\u0000-\u001f-])?$"
+                    },
+                    "text": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "item": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "key",
+                            "type",
+                            "title"
+                        ],
+                        "properties": {
+                            "key": {
+                                "$ref": "#/components/schemas/ImportManifestV1/$defs/key"
+                            },
+                            "parent": {
+                                "description": "Key of the parent item.",
+                                "anyOf": [
+                                    {
+                                        "$ref": "#/components/schemas/ImportManifestV1/$defs/key"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "id": {
+                                "description": "Explicit id; required for an item placed at the root of a project in custom id mode, refused elsewhere.",
+                                "type": [
+                                    "string",
+                                    "null"
+                                ],
+                                "minLength": 1
+                            },
+                            "type": {
+                                "enum": [
+                                    "bug",
+                                    "feature",
+                                    "task",
+                                    "epic",
+                                    "chore",
+                                    "decision",
+                                    "idea",
+                                    "note"
+                                ]
+                            },
+                            "title": {
+                                "description": "Title with at least one character other than whitespace. The server trims leading and trailing whitespace and checks the length of what remains (at most 1000 characters).",
+                                "type": "string",
+                                "pattern": "[^\t-\r    -     　]"
+                            },
+                            "description": {
+                                "$ref": "#/components/schemas/ImportManifestV1/$defs/text"
+                            },
+                            "acceptanceCriteria": {
+                                "$ref": "#/components/schemas/ImportManifestV1/$defs/text"
+                            },
+                            "design": {
+                                "$ref": "#/components/schemas/ImportManifestV1/$defs/text"
+                            },
+                            "notes": {
+                                "$ref": "#/components/schemas/ImportManifestV1/$defs/text"
+                            },
+                            "labels": {
+                                "type": [
+                                    "array",
+                                    "null"
+                                ],
+                                "items": {
+                                    "type": "string"
+                                }
+                            },
+                            "priority": {
+                                "description": "0 (highest) to 4.",
+                                "type": [
+                                    "integer",
+                                    "null"
+                                ],
+                                "minimum": 0,
+                                "maximum": 4
+                            },
+                            "assignee": {
+                                "description": "Username, email or user UUID.",
+                                "type": [
+                                    "string",
+                                    "null"
+                                ]
+                            },
+                            "unassigned": {
+                                "description": "Leave the issue without an assignee.",
+                                "type": [
+                                    "boolean",
+                                    "null"
+                                ]
+                            },
+                            "kind": {
+                                "description": "Origin of the issue; without it, the kind of the call.",
+                                "enum": [
+                                    "directed",
+                                    "autonomous",
+                                    null
+                                ]
+                            },
+                            "sourceContext": {
+                                "$ref": "#/components/schemas/ImportManifestV1/$defs/text"
+                            },
+                            "reviewRequired": {
+                                "type": [
+                                    "boolean",
+                                    "null"
+                                ]
+                            },
+                            "componentIds": {
+                                "type": [
+                                    "array",
+                                    "null"
+                                ],
+                                "items": {
+                                    "type": "string",
+                                    "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
+                                }
+                            },
+                            "status": {
+                                "description": "Status the issue is created in.",
+                                "enum": [
+                                    "open",
+                                    "in_progress",
+                                    "deferred",
+                                    "closed",
+                                    "standing",
+                                    null
+                                ]
+                            },
+                            "closeOutcome": {
+                                "description": "How a closed item ended.",
+                                "enum": [
+                                    "done",
+                                    "duplicate",
+                                    "superseded",
+                                    "wont_do",
+                                    null
+                                ]
+                            },
+                            "closedReason": {
+                                "$ref": "#/components/schemas/ImportManifestV1/$defs/text"
+                            },
+                            "closeTarget": {
+                                "description": "Key of the item a duplicate or superseded item points to.",
+                                "anyOf": [
+                                    {
+                                        "$ref": "#/components/schemas/ImportManifestV1/$defs/key"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "closeTargetId": {
+                                "description": "Id of the existing issue a duplicate or superseded item points to.",
+                                "type": [
+                                    "string",
+                                    "null"
+                                ],
+                                "minLength": 1
+                            },
+                            "externalRef": {
+                                "$ref": "#/components/schemas/ImportManifestV1/$defs/text"
+                            }
+                        }
+                    },
+                    "edge": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                            "from",
+                            "type"
+                        ],
+                        "properties": {
+                            "from": {
+                                "$ref": "#/components/schemas/ImportManifestV1/$defs/key"
+                            },
+                            "to": {
+                                "description": "Key of the target item.",
+                                "anyOf": [
+                                    {
+                                        "$ref": "#/components/schemas/ImportManifestV1/$defs/key"
+                                    },
+                                    {
+                                        "type": "null"
+                                    }
+                                ]
+                            },
+                            "toId": {
+                                "description": "Id of the existing target issue.",
+                                "type": [
+                                    "string",
+                                    "null"
+                                ],
+                                "minLength": 1
+                            },
+                            "type": {
+                                "enum": [
+                                    "blocks",
+                                    "related",
+                                    "discovered-from",
+                                    "supersedes",
+                                    "duplicates",
+                                    "waits-for"
+                                ]
+                            },
+                            "gate": {
+                                "description": "Only on waits-for edges; null means no gate.",
+                                "enum": [
+                                    "all-children",
+                                    "any-children",
+                                    null
+                                ]
+                            }
+                        },
+                        "if": {
+                            "required": [
+                                "gate"
+                            ],
+                            "properties": {
+                                "gate": {
+                                    "type": "string"
+                                }
+                            }
+                        },
+                        "then": {
+                            "properties": {
+                                "type": {
+                                    "const": "waits-for"
+                                }
+                            }
+                        },
+                        "oneOf": [
+                            {
+                                "required": [
+                                    "to"
+                                ],
+                                "properties": {
+                                    "to": {
+                                        "type": "string"
+                                    },
+                                    "toId": {
+                                        "type": "null"
+                                    }
+                                }
+                            },
+                            {
+                                "required": [
+                                    "toId"
+                                ],
+                                "properties": {
+                                    "toId": {
+                                        "type": "string"
+                                    },
+                                    "to": {
+                                        "type": "null"
+                                    }
+                                }
+                            }
+                        ]
+                    }
+                }
             }
         },
         "securitySchemes": {
@@ -6609,8 +7081,11 @@
                                 "properties": {
                                     "file": {
                                         "description": "multipart/form-data, second and last part: the manifest file, at most 10 MiB",
-                                        "format": "binary",
-                                        "type": "string"
+                                        "type": "string",
+                                        "contentMediaType": "application/json",
+                                        "contentSchema": {
+                                            "$ref": "#/components/schemas/ImportManifestV1"
+                                        }
                                     },
                                     "params": {
                                         "description": "multipart/form-data, first part: the parameters as a JSON object (dryRun, atomic, dupCheck, expectedSha256, kind), at most 64 KiB",
@@ -6622,6 +7097,11 @@
                                     "file"
                                 ],
                                 "type": "object"
+                            },
+                            "encoding": {
+                                "file": {
+                                    "contentType": "application/json"
+                                }
                             }
                         }
                     },
@@ -6659,7 +7139,7 @@
                     },
                     "400": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6669,7 +7149,7 @@
                     },
                     "401": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6679,7 +7159,7 @@
                     },
                     "403": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6689,7 +7169,7 @@
                     },
                     "413": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6699,7 +7179,7 @@
                     },
                     "415": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6709,17 +7189,65 @@
                     },
                     "422": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/publicapi.ImportRefusal"
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/publicapi.ImportRefusal"
+                                        },
+                                        {
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/publicapi.ImportProblem"
+                                                }
+                                            ],
+                                            "not": {
+                                                "anyOf": [
+                                                    {
+                                                        "required": [
+                                                            "errorCount"
+                                                        ]
+                                                    },
+                                                    {
+                                                        "required": [
+                                                            "errors"
+                                                        ]
+                                                    },
+                                                    {
+                                                        "required": [
+                                                            "resultExpiresAt"
+                                                        ]
+                                                    },
+                                                    {
+                                                        "required": [
+                                                            "resultToken"
+                                                        ]
+                                                    },
+                                                    {
+                                                        "required": [
+                                                            "resultUrl"
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    ]
                                 }
                             }
                         },
-                        "description": "A refusal: with a report (import_rejected, import_failed, sha256_mismatch, import_id_conflict, import_options_conflict) the findings and the link; without one a value missing or invalid (validation_error), the upload (upload_not_found, upload_missing, upload_snapshot_gone, upload_size_mismatch), the file (import_too_large), the calls with a file in the hour (import_rate_limited, retryAfter), another file of the importId running (import_in_progress, retryAfter), the check before any write cut by the window (import_precheck_timeout), dryRun without a file (dry_run_requires_file), the space quota (storage_quota_exceeded)"
+                        "description": "A refusal with a report (ImportRefusal: import_rejected, import_failed with retryable, sha256_mismatch, import_id_conflict, import_options_conflict, and project_not_found, ambiguous_project or validation_error for the project the file names) carries the findings and the link; a refusal without one (ImportProblem) a value missing or invalid (validation_error), the upload (upload_not_found, upload_missing, upload_snapshot_gone, upload_size_mismatch), the file (import_too_large), the calls with a file in the hour (import_rate_limited, retryAfter and Retry-After), another file of the importId running (import_in_progress, retryAfter and Retry-After), the check before any write cut by the window (import_precheck_timeout), dryRun without a file (dry_run_requires_file), the space quota (storage_quota_exceeded). The form is told by the members: only a refusal with a report carries errorCount and resultUrl.",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before calling again: import_rate_limited and import_in_progress only, the same as retryAfter",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
                     },
                     "429": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6729,7 +7257,7 @@
                     },
                     "500": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6739,7 +7267,7 @@
                     },
                     "503": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6809,7 +7337,7 @@
                     },
                     "400": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6819,7 +7347,7 @@
                     },
                     "401": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6829,7 +7357,7 @@
                     },
                     "403": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6839,7 +7367,7 @@
                     },
                     "413": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6849,7 +7377,7 @@
                     },
                     "415": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6859,17 +7387,57 @@
                     },
                     "422": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/publicapi.ImportRefusal"
+                                    "oneOf": [
+                                        {
+                                            "$ref": "#/components/schemas/publicapi.ImportRefusal"
+                                        },
+                                        {
+                                            "allOf": [
+                                                {
+                                                    "$ref": "#/components/schemas/publicapi.ImportProblem"
+                                                }
+                                            ],
+                                            "not": {
+                                                "anyOf": [
+                                                    {
+                                                        "required": [
+                                                            "errorCount"
+                                                        ]
+                                                    },
+                                                    {
+                                                        "required": [
+                                                            "errors"
+                                                        ]
+                                                    },
+                                                    {
+                                                        "required": [
+                                                            "resultExpiresAt"
+                                                        ]
+                                                    },
+                                                    {
+                                                        "required": [
+                                                            "resultToken"
+                                                        ]
+                                                    },
+                                                    {
+                                                        "required": [
+                                                            "resultUrl"
+                                                        ]
+                                                    }
+                                                ]
+                                            }
+                                        }
+                                    ]
                                 }
                             }
                         },
-                        "description": "The report of a refusal (import_rejected, import_failed with retryable, sha256_mismatch, import_id_conflict, import_options_conflict) with the findings and the link; nothing to give for this importId (import_not_found); project or importId missing (validation_error); an ambiguous project (ambiguous_project)"
+                        "description": "A refusal with a report (ImportRefusal: import_rejected, import_failed with retryable, sha256_mismatch, import_id_conflict, import_options_conflict, and project_not_found, ambiguous_project or validation_error for the project the file named) carries the findings and the link; a refusal without one (ImportProblem): nothing to give for this importId (import_not_found), project or importId missing (validation_error), an ambiguous project (ambiguous_project). The form is told by the members: only a refusal with a report carries errorCount and resultUrl."
                     },
                     "429": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6879,7 +7447,7 @@
                     },
                     "500": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6889,7 +7457,7 @@
                     },
                     "503": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6941,7 +7509,7 @@
                     },
                     "400": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6951,7 +7519,7 @@
                     },
                     "401": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6961,7 +7529,7 @@
                     },
                     "403": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6971,7 +7539,7 @@
                     },
                     "413": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6981,7 +7549,7 @@
                     },
                     "415": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -6991,7 +7559,7 @@
                     },
                     "422": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -7001,7 +7569,7 @@
                     },
                     "429": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -7011,7 +7579,7 @@
                     },
                     "500": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }
@@ -7021,7 +7589,7 @@
                     },
                     "503": {
                         "content": {
-                            "application/json": {
+                            "application/problem+json": {
                                 "schema": {
                                     "$ref": "#/components/schemas/publicapi.ProblemDocument"
                                 }

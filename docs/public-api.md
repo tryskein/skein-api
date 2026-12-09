@@ -421,9 +421,17 @@ the 10 most frequent codes, the rest under `other`) and the link to the report:
 `import_rejected` (nothing was written), `import_failed` with `retryable`,
 always present (true only when every finding of the report is retryable,
 false otherwise),
-`sha256_mismatch`, `import_id_conflict`, `import_options_conflict`. The same
-bytes under another multipart boundary are the same file: a repeat finds its
-import. `Idempotency-Key` is refused as on every operation that does not
+`sha256_mismatch`, `import_id_conflict`, `import_options_conflict`, and
+`project_not_found`, `ambiguous_project` or `validation_error` for the project
+the file names. A 422 without a report is the problem document of the refusal
+(a value missing, the upload, the file, `import_not_found`, …); on
+`import_rate_limited` and `import_in_progress` it carries `retryAfter` and the
+header `Retry-After`, the same whole seconds. The OpenAPI document declares
+the two forms as a `oneOf` of `ImportRefusal` and `ImportProblem`; only a
+refusal with a report carries `errorCount` and `resultUrl`. Every error of the
+three import operations is `application/problem+json`, as on every operation.
+The same bytes under another multipart boundary are the same file: a repeat
+finds its import. `Idempotency-Key` is refused as on every operation that does not
 accept it: `importId` is the key of an import.
 
 **The window.** A call waits for the outcome for ω = min(20 s,
@@ -466,6 +474,14 @@ must let `POST /api/v1/imports` through with a body of the file limit plus the
 envelope and for the read limit above; with a smaller body limit or timeout
 there the multipart form fails at the proxy, and the two-step form through
 `imports/uploads` still works.
+
+**The manifest format.** The part `file` of the multipart form is a JSON
+part described by the component `ImportManifestV1` of the OpenAPI document:
+the version 1 manifest schema (`skein-import/v1`), whole, with every attribute
+of an item and an edge — the same schema the agent listener serves at
+`/agent/v1/schemas/skein-import/v1/manifest.schema.json`. The schema checks
+the structure; rules across members (keys, parents, cycles, close targets)
+are checked by the import and reported as findings.
 
 **The result format.** The document names its format in `schema`
 (`skein-import-result/v1`); every attribute of an item, a node and a finding
