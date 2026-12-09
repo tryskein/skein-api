@@ -190,6 +190,186 @@ type Event struct {
 	PublishedAt    pgtype.Timestamptz `json:"published_at"`
 }
 
+// Import records of skein_import: one per accepted import; running, succeeded and partial hold (project_id, import_id).
+type Import struct {
+	ID        pgtype.UUID `json:"id"`
+	ProjectID pgtype.UUID `json:"project_id"`
+	// The importId of the manifest, compared byte for byte.
+	ImportID string `json:"import_id"`
+	// sha256 of the manifest bytes the record applies.
+	Sha256   []byte `json:"sha256"`
+	Atomic   string `json:"atomic"`
+	DupCheck string `json:"dup_check"`
+	// The kind of the original call, the default kind of the items.
+	CallKind  string      `json:"call_kind"`
+	State     string      `json:"state"`
+	CreatedBy pgtype.UUID `json:"created_by"`
+	// Key of the original call; the write authority is re-checked against its grant before each write transaction.
+	ApiKeyID pgtype.UUID `json:"api_key_id"`
+	// MCP session of the original call; NULL for the public REST API.
+	McpSessionID *string `json:"mcp_session_id"`
+	// Defaults resolved at acceptance (assignee, foreign ancestor rule, review flag, kind); every pass applies them.
+	Defaults []byte `json:"defaults"`
+	// Token of the executor of the current pass; the fencing statement of a commit compares it.
+	ExecutorToken pgtype.UUID `json:"executor_token"`
+	// Number of the current or last pass.
+	PassNo     int32              `json:"pass_no"`
+	AcceptedAt pgtype.Timestamptz `json:"accepted_at"`
+	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+}
+
+// Calls with a file that did not become an import record (rejected, dry run): report and expiry; project and import_id are NULL when not parsed.
+type ImportAttempt struct {
+	ID        pgtype.UUID        `json:"id"`
+	ProjectID pgtype.UUID        `json:"project_id"`
+	ImportID  *string            `json:"import_id"`
+	UploadID  pgtype.UUID        `json:"upload_id"`
+	CreatedBy pgtype.UUID        `json:"created_by"`
+	State     string             `json:"state"`
+	Report    []byte             `json:"report"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+}
+
+// State of each edge of an import record: origin edge is the index in edges[], origin close_target the index of the closed item in items[].
+type ImportEdge struct {
+	ImportRecordID pgtype.UUID `json:"import_record_id"`
+	Origin         string      `json:"origin"`
+	Position       int32       `json:"position"`
+	State          string      `json:"state"`
+	ErrorCode      *string     `json:"error_code"`
+}
+
+// Import calls carrying a file, per user: the sliding hourly limit shared by MCP and REST.
+type ImportFileCall struct {
+	ID       int64              `json:"id"`
+	UserID   pgtype.UUID        `json:"user_id"`
+	CalledAt pgtype.Timestamptz `json:"called_at"`
+}
+
+// State of each manifest item of an import record; planned_issue_id has no foreign key (people may delete the issue).
+type ImportItem struct {
+	ImportRecordID pgtype.UUID `json:"import_record_id"`
+	ItemIndex      int32       `json:"item_index"`
+	ItemKey        string      `json:"item_key"`
+	PlannedIssueID *string     `json:"planned_issue_id"`
+	State          string      `json:"state"`
+	ErrorCode      *string     `json:"error_code"`
+}
+
+// Lease of the executor of a running import; renewed by short transactions, removed by terminalization.
+type ImportLease struct {
+	ImportRecordID pgtype.UUID        `json:"import_record_id"`
+	Token          pgtype.UUID        `json:"token"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
+}
+
+// Object keys of import rows already deleted (space deletion), left for the sweeper; no foreign keys.
+type ImportObjectSweep struct {
+	ObjectKey  string             `json:"object_key"`
+	EnqueuedAt pgtype.Timestamptz `json:"enqueued_at"`
+}
+
+// Attempts to pin an upload, each with its own copy; the object of a lost or abandoned attempt is deleted only after that transition.
+type ImportPinAttempt struct {
+	ID             pgtype.UUID        `json:"id"`
+	UploadID       pgtype.UUID        `json:"upload_id"`
+	ObjectKey      string             `json:"object_key"`
+	State          string             `json:"state"`
+	Deadline       pgtype.Timestamptz `json:"deadline"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	StateChangedAt pgtype.Timestamptz `json:"state_changed_at"`
+}
+
+// Result file or report rendered for a reader: one row per (snapshot or attempt report, digest of the rendered document).
+type ImportRendering struct {
+	ID         pgtype.UUID        `json:"id"`
+	SnapshotID pgtype.UUID        `json:"snapshot_id"`
+	AttemptID  pgtype.UUID        `json:"attempt_id"`
+	Digest     []byte             `json:"digest"`
+	Document   []byte             `json:"document"`
+	SizeBytes  int64              `json:"size_bytes"`
+	CreatedAt  pgtype.Timestamptz `json:"created_at"`
+}
+
+// Per-user slots bounding the reports held (INV-25): admitted until the deadline, then held by a record or a report, or freed.
+type ImportReportSlot struct {
+	ID             pgtype.UUID        `json:"id"`
+	UserID         pgtype.UUID        `json:"user_id"`
+	State          string             `json:"state"`
+	Deadline       pgtype.Timestamptz `json:"deadline"`
+	ImportRecordID pgtype.UUID        `json:"import_record_id"`
+	AttemptID      pgtype.UUID        `json:"attempt_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+// Immutable result snapshot of each terminal pass of an import record; the last one is what a repeat returns.
+type ImportResultSnapshot struct {
+	ID             pgtype.UUID `json:"id"`
+	ImportRecordID pgtype.UUID `json:"import_record_id"`
+	PassNo         int32       `json:"pass_no"`
+	Document       []byte      `json:"document"`
+	// octet_length of the document, charged to the space quota.
+	SizeBytes int64              `json:"size_bytes"`
+	CreatedAt pgtype.Timestamptz `json:"created_at"`
+}
+
+// Short-lived result tokens, stored as digests; each reads one rendering for one user until expires_at.
+type ImportResultToken struct {
+	TokenDigest []byte             `json:"token_digest"`
+	RenderingID pgtype.UUID        `json:"rendering_id"`
+	UserID      pgtype.UUID        `json:"user_id"`
+	CreatedAt   pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt   pgtype.Timestamptz `json:"expires_at"`
+}
+
+// Space quota reserved for the result snapshot of a pass before the pass starts; removed by its terminalization.
+type ImportStorageReservation struct {
+	ID             pgtype.UUID        `json:"id"`
+	SpaceID        pgtype.UUID        `json:"space_id"`
+	ImportRecordID pgtype.UUID        `json:"import_record_id"`
+	PassNo         int32              `json:"pass_no"`
+	Bytes          int64              `json:"bytes"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+}
+
+// What a committed unit adds to the outcome of its pass; read by the terminalization of the pass.
+type ImportUnitContribution struct {
+	ImportRecordID pgtype.UUID        `json:"import_record_id"`
+	PassNo         int32              `json:"pass_no"`
+	UnitIndex      int32              `json:"unit_index"`
+	Contribution   []byte             `json:"contribution"`
+	CommittedAt    pgtype.Timestamptz `json:"committed_at"`
+}
+
+// Uploads of import manifests: kind project (no issue) and kind attachment (a pending attachment of an issue).
+type ImportUpload struct {
+	ID           pgtype.UUID `json:"id"`
+	Kind         string      `json:"kind"`
+	ProjectID    pgtype.UUID `json:"project_id"`
+	AttachmentID pgtype.UUID `json:"attachment_id"`
+	CreatedBy    pgtype.UUID `json:"created_by"`
+	Filename     string      `json:"filename"`
+	SizeBytes    int64       `json:"size_bytes"`
+	// waiting -> pinned -> used; waiting -> expired by age only.
+	State string `json:"state"`
+	// Object key the signed form writes to.
+	UploadKey string `json:"upload_key"`
+	// Digest of the descriptor token; the token itself is never stored.
+	DescriptorTokenDigest []byte `json:"descriptor_token_digest"`
+	// The signed POST form, kept only for the descriptor.
+	Form []byte `json:"form"`
+	// Object key of the winning pinned copy.
+	SnapshotKey    *string            `json:"snapshot_key"`
+	SnapshotSha256 []byte             `json:"snapshot_sha256"`
+	ImportRecordID pgtype.UUID        `json:"import_record_id"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	FormExpiresAt  pgtype.Timestamptz `json:"form_expires_at"`
+	PinnedAt       pgtype.Timestamptz `json:"pinned_at"`
+	// End of the retry window R counted from pinning.
+	RetryUntil pgtype.Timestamptz `json:"retry_until"`
+}
+
 type InstanceSetting struct {
 	ID                 int16              `json:"id"`
 	AdminEnabled       bool               `json:"admin_enabled"`
