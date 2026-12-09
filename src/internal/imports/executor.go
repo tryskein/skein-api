@@ -215,7 +215,13 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 	res, err := x.runAll(ctx, l, out)
 	if err == nil {
 		stopPulse()
-		if derr := dropLease(context.WithoutCancel(ctx), x.Pool, out.RecordID); derr != nil {
+		// The lease of the committed pass is removed within a budget of its
+		// own: a busy pool leaves it to the janitor instead of holding the
+		// end of the execution (and Stop) past E.
+		dctx, dcancel := context.WithTimeout(context.WithoutCancel(ctx), TerminalizeBudget)
+		derr := dropLease(dctx, x.Pool, out.RecordID)
+		dcancel()
+		if derr != nil {
 			slog.WarnContext(ctx, "import lease left for the janitor", "record", out.RecordID, "error", derr.Error())
 		}
 		return res
