@@ -27,12 +27,17 @@ import (
 // rangeStub serves one object. HEAD reports statSize — a stale size, when
 // the object changed since — and GET answers the current body: the bytes
 // the Range asks for, as S3 does, or the whole body when ignoreRange is
-// set; missing answers GET with NoSuchKey.
+// set; missing answers GET with NoSuchKey. partial, when positive, cuts a
+// partial answer to that many bytes, as a server may (RFC 9110 §15.3.7),
+// its Content-Range still naming the whole size; whole answers 200 with
+// the whole body and no Content-Range, as a server that ignores Range.
 type rangeStub struct {
 	statSize    int64
 	body        []byte
 	ignoreRange bool
 	missing     bool
+	partial     int
+	whole       bool
 
 	mu      sync.Mutex
 	ranges  []string
@@ -62,12 +67,22 @@ func (s *rangeStub) handler(w http.ResponseWriter, r *http.Request) {
 				`<Message>The specified key does not exist.</Message></Error>`))
 			return
 		}
+		if s.whole {
+			h.Set("Content-Type", "application/json")
+			h.Set("Content-Length", strconv.Itoa(len(s.body)))
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(s.body)
+			return
+		}
 		served := s.body
 		if !s.ignoreRange {
 			var last int
 			if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=0-%d", &last); err == nil && last+1 < len(served) {
 				served = served[:last+1]
 			}
+		}
+		if s.partial > 0 && s.partial < len(served) {
+			served = served[:s.partial]
 		}
 		h.Set("Content-Type", "application/json")
 		h.Set("Content-Length", strconv.Itoa(len(served)))
@@ -180,6 +195,29 @@ func TestGetObjectExact_OneVersion(t *testing.T) {
 			if m != http.MethodGet {
 				t.Errorf("request %s: want only the one GET, no separate stat", m)
 			}
+		}
+	})
+
+	t.Run("a partial answer of exactly n bytes of a longer object: upload_size_mismatch", func(t *testing.T) {
+		// Content-Range: bytes 0-63/69 — the body has the declared size,
+		// the object does not.
+		long := append(append([]byte(nil), payload...), []byte("zzzzz")...)
+		stub := &rangeStub{statSize: n, body: long, partial: n}
+		got, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", n)
+		if !errors.Is(err, ErrObjectSizeMismatch) {
+			t.Errorf("an object of %d bytes answered with %d of them: %d bytes, %v; want upload_size_mismatch",
+				len(long), n, len(got), err)
+		}
+	})
+
+	t.Run("a whole answer ignoring the range: judged by the object read", func(t *testing.T) {
+		stub := &rangeStub{statSize: n, body: payload, whole: true}
+		if got, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", n); err != nil || !bytes.Equal(got, payload) {
+			t.Errorf("an object of n bytes answered whole: %d bytes, %v; want its n bytes", len(got), err)
+		}
+		longer := &rangeStub{statSize: n, body: append(append([]byte(nil), payload...), 'y'), whole: true}
+		if _, err := stubAdapter(t, longer).GetObjectExact(ctx, "imports/up/u/manifest.json", n); !errors.Is(err, ErrObjectSizeMismatch) {
+			t.Errorf("an object of n+1 bytes answered whole: %v, want upload_size_mismatch", err)
 		}
 	})
 

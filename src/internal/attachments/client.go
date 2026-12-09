@@ -8,6 +8,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -193,11 +194,26 @@ func (a *S3ClientAdapter) GetObjectExact(ctx context.Context, key string, size i
 	if err := opts.SetRange(0, size); err != nil {
 		return nil, fmt.Errorf("range of %s: %w", key, err)
 	}
-	obj, err := a.C.Internal.GetObject(ctx, a.C.Bucket, key, opts)
+	obj, _, header, err := minio.Core{Client: a.C.Internal}.GetObject(ctx, a.C.Bucket, key, opts)
 	if err != nil {
 		return nil, readError(key, err)
 	}
 	defer func() { _ = obj.Close() }()
+	// A partial answer names the whole size of the object in its
+	// Content-Range: a server may answer fewer bytes than the range asked
+	// for (RFC 9110 §15.3.7), so the length of the body alone does not
+	// tell an object of the declared size from a longer one. An answer
+	// without Content-Range ignored the range and carries the whole object,
+	// whose length the bounded read below measures.
+	if cr := header.Get("Content-Range"); cr != "" {
+		total, err := contentRangeTotal(cr)
+		if err != nil {
+			return nil, fmt.Errorf("read %s: %w", key, err)
+		}
+		if total != size {
+			return nil, ErrObjectSizeMismatch
+		}
+	}
 	data, err := io.ReadAll(io.LimitReader(obj, size+1))
 	if err != nil {
 		return nil, readError(key, err)
@@ -206,6 +222,28 @@ func (a *S3ClientAdapter) GetObjectExact(ctx context.Context, key string, size i
 		return nil, ErrObjectSizeMismatch
 	}
 	return data, nil
+}
+
+// contentRangeTotal is the whole size of the object in a Content-Range of
+// a byte range ("bytes 0-63/69" → 69); an unknown size ("*") is -1, which
+// no declared size equals.
+func contentRangeTotal(cr string) (int64, error) {
+	rest, ok := strings.CutPrefix(cr, "bytes ")
+	if !ok {
+		return 0, fmt.Errorf("content range %q is not a byte range", cr)
+	}
+	_, total, ok := strings.Cut(rest, "/")
+	if !ok {
+		return 0, fmt.Errorf("content range %q has no size", cr)
+	}
+	if total == "*" {
+		return -1, nil
+	}
+	n, err := strconv.ParseInt(total, 10, 64)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("content range %q has no valid size", cr)
+	}
+	return n, nil
 }
 
 // readError names the outcomes of a read the caller tells apart: no object
