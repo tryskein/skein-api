@@ -340,14 +340,16 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		row.manifest = m
 		return e.reject(ctx, window, adm, row, errcode.ImportRejected.String(), parsed)
 	}
-	project, err := issueops.ResolveProjectHandle(ctx, e.Pool, e.Checker.Projects, m.Project, call.UserID)
+	windowRead(window, "project")
+	project, err := issueops.ResolveProjectHandle(window, e.Pool, e.Checker.Projects, m.Project, call.UserID)
 	if err != nil {
 		// The file names no project the caller reaches: the attempt has
 		// no key (INV-25). A failure to read the projects is a failure of
 		// the server, not a finding of the file: no attempt is stored.
+		// The read is within the window of the call (INV-19).
 		f := issueops.ProjectFailure(err)
-		if f.Code == issueops.ErrCodeInternalError {
-			return Outcome{}, false, fmt.Errorf("resolving the project of the manifest: %w", err)
+		if f.Code == issueops.ErrCodeInternalError || window.Err() != nil {
+			return Outcome{}, false, e.inWindow(ctx, window, fmt.Errorf("resolving the project of the manifest: %w", err))
 		}
 		row := attemptOf(nil, owner, uploadID, sum, call)
 		row.manifest = m
@@ -429,7 +431,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: sum, ImportID: rec.ImportID,
 			AcceptedAt: rec.AcceptedAt}, false, nil
 	case BranchResult:
-		return e.stored(ctx, *rec, OutcomeResult)
+		return e.storedIn(ctx, window, *rec, OutcomeResult)
 	case BranchContinue:
 		return e.continueFile(ctx, window, adm, call, up, *rec, data)
 	}
@@ -542,12 +544,12 @@ func (e *Intake) used(ctx, window context.Context, adm Admission, call Call, up 
 		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID,
 			AcceptedAt: rec.AcceptedAt}, false, nil
 	case BranchReport:
-		return e.stored(ctx, *rec, OutcomeReport)
+		return e.storedIn(ctx, window, *rec, OutcomeReport)
 	case BranchContinue:
 		if data == nil {
 			data, err = e.uploadCopy(window, up)
 			if errors.Is(err, ErrUploadSnapshotGone) {
-				return e.stored(ctx, *rec, OutcomeResult)
+				return e.storedIn(ctx, window, *rec, OutcomeResult)
 			}
 			if err != nil {
 				return Outcome{}, false, e.inWindow(ctx, window, err)
@@ -555,7 +557,7 @@ func (e *Intake) used(ctx, window context.Context, adm Admission, call Call, up 
 		}
 		return e.continueFile(ctx, window, adm, call, &up, *rec, data)
 	}
-	return e.stored(ctx, *rec, OutcomeResult)
+	return e.storedIn(ctx, window, *rec, OutcomeResult)
 }
 
 // mayCreate tells whether the caller of ctx may create issues in project
@@ -642,6 +644,15 @@ func (e *Intake) stored(ctx context.Context, rec Record, kind OutcomeKind) (Outc
 		return Outcome{}, false, fmt.Errorf("import record %s in state %s has no snapshot", rec.ID, rec.State)
 	}
 	return Outcome{Kind: kind, RecordID: rec.ID, SnapshotID: id, Sha256: rec.Sha256, ImportID: rec.ImportID}, false, nil
+}
+
+// storedIn is stored read by a call within its window: the end of the
+// window ends the read, and the call answers import_precheck_timeout
+// (INV-19).
+func (e *Intake) storedIn(ctx, window context.Context, rec Record, kind OutcomeKind) (Outcome, bool, error) {
+	windowRead(window, "stored")
+	out, given, err := e.stored(window, rec, kind)
+	return out, given, e.inWindow(ctx, window, err)
 }
 
 // accept accepts the call as a new record, in one transaction with the

@@ -896,9 +896,7 @@ func (e *Intake) continueFile(ctx, window context.Context, adm Admission, call C
 	data []byte) (Outcome, bool, error) {
 	if call.seen != nil {
 		if pass, ok := (*call.seen)[rec.ID]; ok && pass != rec.PassNo {
-			windowRead(window, "continued by another call")
-			out, given, err := e.stored(window, rec, OutcomeResult)
-			return out, given, e.inWindow(ctx, window, err)
+			return e.storedIn(ctx, window, rec, OutcomeResult)
 		}
 		(*call.seen)[rec.ID] = rec.PassNo
 	}

@@ -772,7 +772,7 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 		}
 	}
 
-	for _, read := range []string{"upload in scope", "used by", "pair"} {
+	for _, read := range []string{"upload in scope", "used by", "project", "pair"} {
 		t.Run("a new upload, "+read, func(t *testing.T) {
 			id := "w9-new-" + strings.ReplaceAll(read, " ", "-")
 			up := e.projectUpload(tree(id, e.p, "", []string{it("a", "")}, nil))
@@ -784,7 +784,7 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 			}
 		})
 	}
-	for _, read := range []string{"upload record", "by used upload"} {
+	for _, read := range []string{"upload record", "by used upload", "stored"} {
 		t.Run("a used upload, "+read, func(t *testing.T) {
 			id := "w9-used-" + strings.ReplaceAll(read, " ", "-")
 			up := e.projectUpload(tree(id, e.p, "", []string{it("a", "")}, nil))
@@ -799,6 +799,15 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 			}
 		})
 	}
+	t.Run("the same file, stored", func(t *testing.T) {
+		data := tree("w9-stored", e.p, "", []string{it("a", "")}, nil)
+		if first, err := e.answer(e.ctx, e.byBytes(data)); err != nil || first.Kind != OutcomeResult {
+			t.Fatalf("the import: %+v, %v", first, err)
+		}
+		holdAt(t, "stored")
+		out, err := e.answer(e.ctx, e.byBytes(data))
+		timedOut(t, out, err)
+	})
 	t.Run("the same file, may create", func(t *testing.T) {
 		data := tree("w9-may", e.p, "", []string{it("a", "")}, nil)
 		if first, err := e.answer(e.ctx, e.byBytes(data)); err != nil || first.Kind != OutcomeResult {
