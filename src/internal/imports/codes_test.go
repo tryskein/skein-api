@@ -79,6 +79,7 @@ func TestCatalogue_SpecCodes(t *testing.T) {
 		// Warnings.
 		"dup_check_degraded":     warning,
 		"external_ref_duplicate": warning,
+		"possible_duplicate":     warning,
 	}
 	raw := rawCatalogue(t)
 	for code, w := range cases {

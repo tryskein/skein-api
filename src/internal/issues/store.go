@@ -277,6 +277,13 @@ func checkAssigneeChoice(ctx context.Context, tx pgx.Tx, handle string, project 
 	return nil
 }
 
+// CheckAssigneeChoice is checkAssigneeChoice for a check made before any
+// write, such as the precheck of an import: the write repeats the check
+// under its own lock.
+func CheckAssigneeChoice(ctx context.Context, tx pgx.Tx, handle string, project uuid.UUID) error {
+	return checkAssigneeChoice(ctx, tx, handle, project)
+}
+
 // ErrForbidden is returned by Accept when the caller is not the issue's
 // current assignee: only the assignee accepts; the project owner's rights
 // and role=admin do not let anyone accept for another (US-6, sk-741) —
@@ -1366,6 +1373,12 @@ func (s *Store) fetchParentCrossProject(ctx context.Context, tx pgx.Tx, parentID
 // in the issue's project. We do one COUNT round-trip rather than N×SELECT
 // because component lists are typically tiny (1..3) but the validation
 // must be 100% correct.
+// AssertComponentsInProject is assertComponentsInProject for a check made
+// before any write, such as the precheck of an import.
+func AssertComponentsInProject(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, componentIDs []uuid.UUID) error {
+	return assertComponentsInProject(ctx, tx, projectID, componentIDs)
+}
+
 func assertComponentsInProject(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, componentIDs []uuid.UUID) error {
 	if len(componentIDs) == 0 {
 		return nil

@@ -1,0 +1,351 @@
+package imports
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"reflect"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skein-api/internal/dependencies"
+	"skein-api/internal/projects"
+	"skein-api/internal/testsupport"
+)
+
+// dbEnv: alice imports into her project p. carol owns hidden, in the same
+// space, which alice does not see; alice is a member of far, a project of
+// another space; bob is a member of p.
+type dbEnv struct {
+	t       *testing.T
+	pool    *pgxpool.Pool
+	checker DBChecker
+	alice   uuid.UUID
+	bob     uuid.UUID
+	carol   uuid.UUID
+	p       uuid.UUID
+	pPrefix string
+	hidden  uuid.UUID
+	hPrefix string
+	far     uuid.UUID
+	fPrefix string
+}
+
+func newDBEnv(t *testing.T) *dbEnv {
+	t.Helper()
+	pool := testsupport.NewTestPool(t)
+	e := &dbEnv{t: t, pool: pool}
+	e.alice, _ = testsupport.SeedUser(t, pool, "")
+	e.bob, _ = testsupport.SeedUser(t, pool, "")
+	e.carol, _ = testsupport.SeedUser(t, pool, "")
+	e.p, e.pPrefix = testsupport.SeedProject(t, pool, e.alice, "imp")
+	testsupport.AddProjectMember(t, pool, e.p, e.bob, "member")
+	e.hidden, e.hPrefix = testsupport.SeedProject(t, pool, e.carol, "imphid")
+	space := testsupport.SeedSpace(t, pool, e.alice)
+	e.far, e.fPrefix = testsupport.SeedProjectInSpace(t, pool, e.alice, space, "impfar")
+	e.checker = DBChecker{Pool: pool, Projects: projects.NewStore(pool), Deps: dependencies.NewStore(pool)}
+	return e
+}
+
+// issue seeds an issue of project with the next free suffix of prefix.
+func (e *dbEnv) issue(project uuid.UUID, prefix, suffix, status string) string {
+	e.t.Helper()
+	return testsupport.SeedIssue(e.t, e.pool, project, e.alice, prefix+"-"+suffix, "Seeded "+suffix, status, 2)
+}
+
+func (e *dbEnv) exec(sql string, args ...any) {
+	e.t.Helper()
+	if _, err := e.pool.Exec(context.Background(), sql, args...); err != nil {
+		e.t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func (e *dbEnv) component(project uuid.UUID) uuid.UUID {
+	e.t.Helper()
+	id := uuid.Must(uuid.NewRandom())
+	e.exec(`INSERT INTO components (id, project_id, name, description, created_by, created_at, updated_at)
+VALUES ($1, $2, $3, '', $4, now(), now())`, id, project, "c"+id.String()[:8], e.alice)
+	return id
+}
+
+// manifestFor builds a manifest addressed to project p by its UUID.
+func (e *dbEnv) manifestFor(top string, items, edges []string) string {
+	head := `"importId":"imp-db","project":"` + e.p.String() + `"`
+	if top != "" {
+		head += "," + top
+	}
+	return manifest(head, items, edges)
+}
+
+func (e *dbEnv) check(in string, opt CheckOptions) Precheck {
+	e.t.Helper()
+	m := parsed(e.t, in)
+	if opt.UserID == uuid.Nil {
+		opt.UserID = e.alice
+	}
+	p, f := e.checker.Check(context.Background(), m, opt)
+	if f != nil {
+		e.t.Fatalf("precheck refused the call: %s %s", f.Code, f.Message)
+	}
+	return p
+}
+
+// tableState is the number of rows and the newest xmin of a table: a write
+// in any form moves one of them.
+type tableState struct {
+	rows int64
+	xmin string
+}
+
+var watchedTables = []string{"issues", "dependencies", "events", "projects", "project_counters",
+	"components", "issue_components", "notifications"}
+
+func readTables(t *testing.T, pool *pgxpool.Pool) map[string]tableState {
+	t.Helper()
+	out := map[string]tableState{}
+	for _, table := range watchedTables {
+		var s tableState
+		err := pool.QueryRow(context.Background(),
+			`SELECT count(*), coalesce(max(xmin::text::bigint), 0)::text FROM `+table).Scan(&s.rows, &s.xmin)
+		if err != nil {
+			t.Fatalf("read %s: %v", table, err)
+		}
+		out[table] = s
+	}
+	return out
+}
+
+func reportBytes(t *testing.T, p Precheck) string {
+	t.Helper()
+	errs, count := ReportErrors(p.Diagnostics)
+	warns, _ := ReportErrors(p.Warnings)
+	raw, err := json.Marshal(map[string]any{"errors": errs, "errorCount": count, "warnings": warns})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
+// TestPrecheckDB_OneSummaryNoWrites — matrix row 14 (R-6, INV-22): the
+// precheck gives one summary of the defects of the manifest and of the
+// database in the order of INV-22, writes nothing, and a second run gives
+// the same bytes.
+func TestPrecheckDB_OneSummaryNoWrites(t *testing.T) {
+	e := newDBEnv(t)
+	closed := e.issue(e.p, e.pPrefix, "1", "closed")
+	e.exec(`UPDATE issues SET external_ref = 'EXT-7' WHERE id = $1`, closed)
+	in := e.manifestFor(`"root":{"parentId":"`+closed+`"}`, []string{
+		it("a", `"externalRef":"EXT-7"`),
+		it("b", `"parent":"zz"`),
+		it("c", `"closeTargetId":"`+e.pPrefix+`-999","status":"closed","closeOutcome":"duplicate"`),
+	}, []string{
+		edge(`"from":"a","toId":"` + e.pPrefix + `-998","type":"blocks"`),
+		edge(`"from":"a","to":"a","type":"related"`),
+	})
+
+	before := readTables(t, e.pool)
+	first := e.check(in, CheckOptions{DupCheck: true})
+	second := e.check(in, CheckOptions{DupCheck: true})
+	after := readTables(t, e.pool)
+	if !reflect.DeepEqual(before, after) {
+		t.Errorf("the precheck wrote: tables before %+v, after %+v", before, after)
+	}
+
+	sameFound(t, first.Diagnostics, []found{
+		{"parent_closed", "root.parentId", ""},
+		{"unknown_key", "items[1].parent", "b"},
+		{"issue_not_found", "items[2].closeTargetId", "c"},
+		{"issue_not_found", "edges[0].toId", "a"},
+		{"dependency_self_reference", "edges[1].to", "a"},
+	})
+	if a, b := reportBytes(t, first), reportBytes(t, second); a != b {
+		t.Errorf("two runs differ:\n%s\n%s", a, b)
+	}
+	var refWarn *Diagnostic
+	for i := range first.Warnings {
+		if first.Warnings[i].Code == WarningExternalRefDuplicate {
+			refWarn = &first.Warnings[i]
+		}
+	}
+	if refWarn == nil || !reflect.DeepEqual(refWarn.Existing, []string{closed}) || refWarn.Path != "items[0].externalRef" {
+		t.Errorf("externalRef warning %+v, want items[0].externalRef naming %s", refWarn, closed)
+	}
+}
+
+// TestPrecheckDB_UnreachableIsOneAnswer — matrix row 15 (the edge "not found
+// or not visible", INV-29): for root.parentId, toId, closeTargetId and
+// componentIds, a missing id, an id in a hidden project and an id in
+// another space give the same code and fields, without the state or the id
+// of the target.
+func TestPrecheckDB_UnreachableIsOneAnswer(t *testing.T) {
+	e := newDBEnv(t)
+	hiddenIssue := e.issue(e.hidden, e.hPrefix, "1", "standing")
+	farIssue := e.issue(e.far, e.fPrefix, "1", "closed")
+	missing := e.pPrefix + "-4040"
+	targets := map[string]string{"missing": missing, "hidden": hiddenIssue, "other space": farIssue}
+
+	kinds := []struct {
+		name  string
+		build func(id string) string
+		want  found
+	}{
+		{"root.parentId", func(id string) string {
+			return e.manifestFor(`"root":{"parentId":"`+id+`"}`, []string{it("a", `"status":"standing"`)}, nil)
+		}, found{"parent_not_found", "root.parentId", ""}},
+		{"toId", func(id string) string {
+			return e.manifestFor("", []string{it("a", "")}, []string{edge(`"from":"a","toId":"` + id + `","type":"blocks"`)})
+		}, found{"issue_not_found", "edges[0].toId", "a"}},
+		{"closeTargetId", func(id string) string {
+			return e.manifestFor("", []string{it("a", `"status":"closed","closeOutcome":"superseded","closeTargetId":"`+id+`"`)}, nil)
+		}, found{"issue_not_found", "items[0].closeTargetId", "a"}},
+	}
+	for _, k := range kinds {
+		t.Run(k.name, func(t *testing.T) {
+			var first string
+			for _, variant := range []string{"missing", "hidden", "other space"} {
+				id := targets[variant]
+				p := e.check(k.build(id), CheckOptions{})
+				sameFound(t, p.Diagnostics, []found{k.want})
+				got := reportBytes(t, p)
+				if strings.Contains(got, id) {
+					t.Errorf("%s: the summary names the unreachable id %s: %s", variant, id, got)
+				}
+				if first == "" {
+					first = got
+				} else if got != first {
+					t.Errorf("%s differs from missing:\n%s\n%s", variant, got, first)
+				}
+			}
+		})
+	}
+	t.Run("componentIds", func(t *testing.T) {
+		var first string
+		for _, c := range []uuid.UUID{uuid.Must(uuid.NewRandom()), e.component(e.hidden), e.component(e.far)} {
+			p := e.check(e.manifestFor("", []string{it("a", `"componentIds":["`+c.String()+`"]`)}, nil), CheckOptions{})
+			sameFound(t, p.Diagnostics, []found{{"components_wrong_project", "items[0].componentIds", "a"}})
+			got := reportBytes(t, p)
+			if strings.Contains(got, c.String()) {
+				t.Errorf("the summary names the component %s: %s", c, got)
+			}
+			if first == "" {
+				first = got
+			} else if got != first {
+				t.Errorf("component answers differ:\n%s\n%s", got, first)
+			}
+		}
+	})
+}
+
+// TestPrecheckDB_Warnings — matrix row 16 (SC-018, dupCheck): a matching
+// externalRef warns with the id of the existing issue; dupCheck=warn names
+// at most 5 similar issues of the project; without the semantic layer the
+// search warns dup_check_degraded; none of them refuses.
+func TestPrecheckDB_Warnings(t *testing.T) {
+	e := newDBEnv(t)
+	const title = "Rotate the signing keys of the billing gateway"
+	var seeded []string
+	for i := 1; i <= 8; i++ {
+		id := testsupport.SeedIssue(t, e.pool, e.p, e.alice, fmt.Sprintf("%s-%d", e.pPrefix, i), title, "open", 2)
+		seeded = append(seeded, id)
+	}
+	e.exec(`UPDATE issues SET external_ref = 'EXT-1' WHERE id = $1`, seeded[2])
+	in := e.manifestFor("", []string{
+		item(`"key":"a","type":"task","title":` + quote(title) + `,"externalRef":"EXT-1"`),
+		item(`"key":"b","type":"task","title":"Write the quarterly accessibility audit for the mobile onboarding"`),
+	}, nil)
+
+	p := e.check(in, CheckOptions{DupCheck: true})
+	sameFound(t, p.Diagnostics, nil)
+	byCode := map[string][]Diagnostic{}
+	for _, w := range p.Warnings {
+		byCode[w.Code] = append(byCode[w.Code], w)
+	}
+	if ref := byCode[WarningExternalRefDuplicate]; len(ref) != 1 || !reflect.DeepEqual(ref[0].Existing, []string{seeded[2]}) {
+		t.Errorf("externalRef warnings %+v, want one naming %s", ref, seeded[2])
+	}
+	similar := byCode[WarningPossibleDuplicate]
+	if len(similar) == 0 || similar[0].Path != "items[0]" {
+		t.Fatalf("similar warnings %+v, want one on items[0]", similar)
+	}
+	if n := len(similar[0].Existing); n < 1 || n > MaxSimilar {
+		t.Errorf("similar issues named: %d, want 1..%d", n, MaxSimilar)
+	}
+	for _, id := range similar[0].Existing {
+		if !strings.HasPrefix(id, e.pPrefix+"-") {
+			t.Errorf("similar issue %s is not of the target project", id)
+		}
+	}
+	if deg := byCode[WarningDupCheckDegraded]; len(deg) != 1 {
+		t.Errorf("dup_check_degraded warnings %d, want 1: the store has no embedder", len(deg))
+	}
+
+	quiet := e.check(in, CheckOptions{})
+	if len(quiet.Warnings) != 1 || quiet.Warnings[0].Code != WarningExternalRefDuplicate {
+		t.Errorf("without dupCheck the warnings are %+v, want only the externalRef match", foundOf(quiet.Warnings))
+	}
+}
+
+// TestPrecheckDB_Gates — matrix row 17 (INV-7, INV-24, existing targets):
+// each gate of skein_create and skein_dep_add answers in the precheck.
+func TestPrecheckDB_Gates(t *testing.T) {
+	e := newDBEnv(t)
+	standing := e.issue(e.p, e.pPrefix, "1", "standing")
+	closed := e.issue(e.p, e.pPrefix, "2", "closed")
+
+	t.Run("no right to create in the project", func(t *testing.T) {
+		m := parsed(t, manifest(`"importId":"imp-db","project":"`+e.hidden.String()+`"`, []string{it("a", "")}, nil))
+		_, f := e.checker.Check(context.Background(), m, CheckOptions{UserID: e.alice})
+		if f == nil || f.Code != "project_not_found" {
+			t.Fatalf("got %+v, want project_not_found", f)
+		}
+	})
+
+	cases := []struct {
+		name  string
+		top   string
+		items []string
+		edges []string
+		want  []found
+	}{
+		{name: "assignee by id outside the project",
+			items: []string{it("a", `"assignee":"`+e.carol.String()+`"`)},
+			want:  []found{{"assignee_not_allowed", "items[0].assignee", "a"}}},
+		{name: "assignee by id of a member, and unassigned",
+			items: []string{it("a", `"assignee":"`+e.bob.String()+`"`), it("b", `"unassigned":true`)}},
+		{name: "blocks and waits-for at an existing standing issue, related allowed",
+			items: []string{it("a", "")},
+			edges: []string{edge(`"from":"a","toId":"` + standing + `","type":"blocks"`),
+				edge(`"from":"a","toId":"` + standing + `","type":"waits-for"`),
+				edge(`"from":"a","toId":"` + standing + `","type":"related"`)},
+			want: []found{{"blocker_target_standing", "edges[0].toId", "a"}, {"blocker_target_standing", "edges[1].toId", "a"}}},
+		{name: "standing under an existing standing parent",
+			top:   `"root":{"parentId":"` + standing + `"}`,
+			items: []string{it("a", `"status":"standing"`), it("b", "")},
+			want:  []found{{"nested_standing_forbidden", "items[0].status", "a"}}},
+		{name: "existing closed parent",
+			top:   `"root":{"parentId":"` + closed + `"}`,
+			items: []string{it("a", "")},
+			want:  []found{{"parent_closed", "root.parentId", ""}}},
+		{name: "component of another project",
+			items: []string{it("a", `"componentIds":["`+e.component(e.far).String()+`"]`), it("b", `"componentIds":["`+e.component(e.p).String()+`"]`)},
+			want:  []found{{"components_wrong_project", "items[0].componentIds", "a"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := e.check(e.manifestFor(tc.top, tc.items, tc.edges), CheckOptions{})
+			sameFound(t, p.Diagnostics, tc.want)
+		})
+	}
+
+	t.Run("explicit id already taken", func(t *testing.T) {
+		e.exec(`UPDATE projects SET default_id_mode = 'custom' WHERE id = $1`, e.p)
+		taken := e.issue(e.p, e.pPrefix, "taken", "open")
+		p := e.check(e.manifestFor("", []string{
+			it("a", `"id":"`+taken+`"`), it("b", `"id":"`+e.pPrefix+`-free"`), it("c", `"id":"`+e.pPrefix+`-free"`),
+		}, nil), CheckOptions{})
+		sameFound(t, p.Diagnostics, []found{{"id_taken", "items[0].id", "a"}, {"id_taken", "items[2].id", "c"}})
+	})
+}

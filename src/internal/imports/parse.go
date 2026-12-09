@@ -95,6 +95,9 @@ type Diagnostic struct {
 	Column int
 	// Cycle is the whole path of a cycle, by keys.
 	Cycle []string
+	// Existing are ids of issues of the target project a warning points
+	// at: the issue with the same externalRef, the similar issues.
+	Existing []string
 
 	// section and index order the findings: the top level (0), then items
 	// (1) and edges (2) by index.
@@ -879,6 +882,7 @@ type ReportDiagnostic struct {
 	Column    int      `json:"column,omitempty"`
 	Cycle     []string `json:"cycle,omitempty"`
 	CycleMore int      `json:"cycleMore,omitempty"`
+	Existing  []string `json:"existing,omitempty"`
 }
 
 // BriefDiagnostic is a finding in an MCP response: at most MaxBriefBytes
@@ -898,7 +902,8 @@ type BriefDiagnostic struct {
 
 // Report is the finding in a report.
 func (d Diagnostic) Report() ReportDiagnostic {
-	r := ReportDiagnostic{Code: d.Code, Path: d.Path, Key: d.Key, Reason: d.Reason, Line: d.Line, Column: d.Column}
+	r := ReportDiagnostic{Code: d.Code, Path: d.Path, Key: d.Key, Reason: d.Reason, Line: d.Line, Column: d.Column,
+		Existing: d.Existing}
 	if len(d.Cycle) > 0 {
 		shown := min(len(d.Cycle), maxCycleLinks)
 		r.Cycle = append([]string(nil), d.Cycle[:shown]...)

@@ -71,6 +71,7 @@
     {"code": "import_admission_closed", "class": "input", "retryable": true, "action": "Repeat the call; the service is restarting."},
 
     {"code": "dup_check_degraded", "class": "warning", "retryable": false, "action": "Search for duplicates yourself; similarity search was unavailable."},
-    {"code": "external_ref_duplicate", "class": "warning", "retryable": false, "action": "Check the items that share an externalRef."}
+    {"code": "external_ref_duplicate", "class": "warning", "retryable": false, "action": "Check the items, or the existing issues named, that share an externalRef."},
+    {"code": "possible_duplicate", "class": "warning", "retryable": false, "action": "Check the existing issues named; they are similar to the item."}
   ]
 }

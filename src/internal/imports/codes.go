@@ -40,6 +40,9 @@ const (
 const (
 	WarningDupCheckDegraded     = "dup_check_degraded"
 	WarningExternalRefDuplicate = "external_ref_duplicate"
+	// WarningPossibleDuplicate — dupCheck=warn found issues of the target
+	// project similar to an item.
+	WarningPossibleDuplicate = "possible_duplicate"
 )
 
 // Entry is one code of the catalogue.
@@ -118,7 +121,7 @@ var codes = []errcode.Code{
 	errcode.ImportAdmissionClosed,
 }
 
-var warnings = []string{WarningDupCheckDegraded, WarningExternalRefDuplicate}
+var warnings = []string{WarningDupCheckDegraded, WarningExternalRefDuplicate, WarningPossibleDuplicate}
 
 // Codes returns every errcode code the import answers with. The slice is a
 // copy.
