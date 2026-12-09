@@ -1,7 +1,7 @@
 {
   "schema": "skein-import/errors",
   "classes": {
-    "input": "the call itself: its arguments, the upload, the rights and limits of the caller",
+    "input": "the call is refused before the import is accepted: its arguments, the upload, the rights and limits of the caller, or storage or the service not available for it now",
     "format": "the bytes of the manifest do not follow the format",
     "semantic": "the manifest is well-formed but its content cannot be imported",
     "conflict": "another import record holds the importId",
