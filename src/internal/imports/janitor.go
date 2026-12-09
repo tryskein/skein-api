@@ -245,8 +245,7 @@ func endExpired(ctx context.Context, tx pgx.Tx, rec passRecord, stored []byte) e
 	if err != nil {
 		return err
 	}
-	end.Errors = append(end.Errors, diags...)
-	SortDiagnostics(end.Errors)
+	end.addCause(diags)
 	end.HoldCharge = true
 	if _, err := tx.Exec(ctx, `UPDATE imports SET state = $2, finished_at = clock_timestamp() WHERE id = $1`, rec.ID, end.State); err != nil {
 		return fmt.Errorf("ending the import record: %w", err)

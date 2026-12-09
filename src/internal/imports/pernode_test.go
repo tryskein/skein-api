@@ -539,6 +539,13 @@ func TestPerNode_SecondWindow(t *testing.T) {
 		if n := e.intents(rec, 1, e.bob); n != 1 {
 			t.Errorf("%d intents to the assignee, want 1", n)
 		}
+		// Every unit committed: the end is the one its executor would have
+		// written, without the cause of the end (INV-18, INV-31).
+		s := e.snap(e.lastSnapshot(rec))
+		doc := e.render(s, authz.ForUser(e.alice))
+		if len(s.Errors) != 0 || len(doc.Errors) != 0 || len(doc.ErrorCodes) != 0 {
+			t.Errorf("the succeeded end carries findings: snapshot %v, errorCodes %v", codeMap(s), doc.ErrorCodes)
+		}
 	}
 
 	t.Run("a direct terminalizer waits for the unit", func(t *testing.T) {
@@ -590,6 +597,31 @@ func TestPerNode_SecondWindow(t *testing.T) {
 		}
 		once(t, rec)
 	})
+}
+
+// lastSnapshot is the id of the last snapshot of the record.
+func (e *pnEnv) lastSnapshot(rec uuid.UUID) uuid.UUID {
+	e.t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(), `SELECT id FROM import_result_snapshots WHERE import_record_id = $1
+ ORDER BY pass_no DESC, created_at DESC LIMIT 1`, rec).Scan(&id); err != nil {
+		e.t.Fatalf("the last snapshot of %s: %v", rec, err)
+	}
+	return id
+}
+
+// render is the document of s for a reader of scope.
+func (e *pnEnv) render(s Snapshot, scope authz.Scope) ResultDocument {
+	e.t.Helper()
+	var doc ResultDocument
+	if err := pgx.BeginTxFunc(context.Background(), e.pool, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
+		var err error
+		doc, err = Render(context.Background(), tx, s, scope)
+		return err
+	}); err != nil {
+		e.t.Fatalf("rendering the snapshot: %v", err)
+	}
+	return doc
 }
 
 // replica is a second process on its own pool, the store of the uploads

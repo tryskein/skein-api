@@ -280,8 +280,7 @@ SELECT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id = $1 AND expir
 		if err != nil {
 			return err
 		}
-		end.Errors = append(end.Errors, by.Errors...)
-		SortDiagnostics(end.Errors)
+		end.addCause(by.Errors)
 		if _, err := tx.Exec(ctx, `UPDATE imports SET state = $2, finished_at = now() WHERE id = $1`, rec.ID, end.State); err != nil {
 			return fmt.Errorf("ending the import record: %w", err)
 		}
@@ -298,6 +297,18 @@ SELECT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id = $1 AND expir
 	return state, true, nil
 }
 
+// addCause adds the cause of the end of a pass (the refusal of its
+// executor, its loss, the end of E or of the process) to an end that left
+// work undone: a succeeded end — every unit committed before the executor
+// stopped — is the same as the end its executor would have written, with no
+// finding (INV-18, INV-31).
+func (end *passEnd) addCause(cause []Diagnostic) {
+	if end.State != ResultSucceeded {
+		end.Errors = append(end.Errors, cause...)
+	}
+	SortDiagnostics(end.Errors)
+}
+
 // contributedEnd is the end of a pass ended by Terminalize: the effects of
 // the units the pass committed (their contributions) and the state the
 // whole import accumulated over its passes (INV-18). Failed when no pass
@@ -306,7 +317,7 @@ SELECT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id = $1 AND expir
 // the import wrote are all still in the live graph; partial otherwise. A
 // link that people removed or changed since its pass wrote it is a finding
 // link_changed_after_import (INV-28). The findings of the units of the pass
-// come with it; the caller adds the cause of the end.
+// come with it; the caller adds the cause of the end (addCause).
 func contributedEnd(ctx context.Context, tx pgx.Tx, rec passRecord) (passEnd, error) {
 	end := passEnd{State: ResultFailed, Counters: CompletedCounters{Edges: map[string]int{}}}
 	rows, err := tx.Query(ctx, `
