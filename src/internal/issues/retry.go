@@ -268,19 +268,40 @@ type ReserveOptions struct {
 // ReserveCounterRange reserves n values of the project counter of
 // projectID for an import into that project: the counter moves past them,
 // and the ids prefix-First … prefix-Last are the import's to insert.
-// Values a failed import does not use stay unused (gaps are allowed).
+// Values a failed import does not use stay unused (gaps are allowed). The
+// range starts past the counter and past every number an issue of the
+// project already holds as prefix-N — an id given explicitly
+// (idMode=custom) does not move the counter — so no value of the range is
+// taken.
 func ReserveCounterRange(ctx context.Context, pool *pgxpool.Pool, projectID uuid.UUID, n int, opts ReserveOptions) (IDRange, error) {
 	return reserveRange(ctx, pool, projectID, ProjectCounterKey(projectID), n, opts,
 		func(ctx context.Context, tx pgx.Tx) (int, error) {
+			var prefix string
+			err := tx.QueryRow(ctx, `SELECT id_prefix FROM projects WHERE id = $1`, projectID).Scan(&prefix)
+			if err != nil {
+				return 0, fmt.Errorf("reading the prefix of project %s: %w", projectID, err)
+			}
 			var last int
-			err := tx.QueryRow(ctx, `
-UPDATE project_counters SET counter = counter + $2 WHERE project_id = $1 RETURNING counter`,
-				projectID, n).Scan(&last)
+			err = tx.QueryRow(ctx, `
+WITH taken AS (
+    SELECT COALESCE(MAX(CAST(substring(id from $3) AS bigint)), 0) AS max_taken
+      FROM issues WHERE project_id = $1 AND id ~ $3
+)
+UPDATE project_counters SET counter = GREATEST(counter, (SELECT max_taken FROM taken)) + $2
+ WHERE project_id = $1 RETURNING counter`,
+				projectID, n, counterSuffixRegex(prefix)).Scan(&last)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return 0, ErrCounterNotInitialised
 			}
 			return last, err
 		})
+}
+
+// counterSuffixRegex matches an id prefix-N of a project counter and
+// captures N; numbers of more than nine digits are past any counter and
+// are not matched, so the capture fits a counter value.
+func counterSuffixRegex(prefix string) string {
+	return "^" + regexpEscape(prefix) + `-([0-9]{1,9})$`
 }
 
 // ReserveChildRange reserves n child suffixes of the existing issue

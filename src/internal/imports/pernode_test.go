@@ -824,6 +824,28 @@ func TestPerNode_StopReachesTheContinuation(t *testing.T) {
 	}
 }
 
+// TestPerNode_CounterSkipsTakenNumbers — a number of the project counter
+// an issue holds by an explicit id (idMode=custom, which does not move the
+// counter) is not reserved: the import takes the free numbers after it, in
+// the order of its top items.
+func TestPerNode_CounterSkipsTakenNumbers(t *testing.T) {
+	e := newPNEnv(t)
+	q, prefix := e.project("")
+	var c int
+	if err := e.pool.QueryRow(e.ctx, `SELECT counter FROM project_counters WHERE project_id = $1`, q).Scan(&c); err != nil {
+		t.Fatal(err)
+	}
+	taken := fmt.Sprintf("%s-%d", prefix, c+1)
+	testsupport.SeedIssue(t, e.pool, q, e.alice, taken, "created with an explicit id", "open", 2)
+	e.exec(`UPDATE project_counters SET counter = $2 WHERE project_id = $1`, q, c)
+
+	s := e.snap(e.file(tree("pn130", q, "", []string{it("a", ""), it("b", "")}, nil)).SnapshotID)
+	wantState(t, "the import", s, ResultSucceeded)
+	if a, b := idOf(t, s, "a"), idOf(t, s, "b"); a != fmt.Sprintf("%s-%d", prefix, c+2) || b != fmt.Sprintf("%s-%d", prefix, c+3) {
+		t.Errorf("a is %s and b %s, want the numbers after %s in the order of the items", a, b, taken)
+	}
+}
+
 // TestPerNode_Authority — matrix row 117 (SC-025).
 func TestPerNode_Authority(t *testing.T) {
 	e := newPNEnv(t)
