@@ -88,6 +88,12 @@ func TestNULCharacter_PublicAPI(t *testing.T) {
 			map[string]any{"name": nulText}, nil}, "", "name"},
 		{"listIssues query", opCall{http.MethodGet, "/api/v1/issues", nil, nil}, "q=" + "nul%00byte", "q"},
 		{"getIssue path", opCall{http.MethodGet, "/api/v1/issues/nul%00byte", nil, nil}, "", "path"},
+		{"createImportUpload filename", opCall{http.MethodPost, "/api/v1/imports/uploads",
+			map[string]any{"project": w.p.String(), "filename": nulText, "sizeBytes": 10}, nil}, "", "filename"},
+		{"importIssues uploadId", opCall{http.MethodPost, "/api/v1/imports",
+			map[string]any{"uploadId": nulText}, nil}, "", "uploadId"},
+		{"retryImport importId", opCall{http.MethodPost, "/api/v1/imports/retry",
+			map[string]any{"project": w.p.String(), "importId": nulText}, nil}, "", "importId"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -109,6 +115,31 @@ func TestNULCharacter_PublicAPI(t *testing.T) {
 			}
 		})
 	}
+	// The JSON part params of a multipart import is scanned as a JSON body;
+	// the file is the manifest, whose content the import itself checks.
+	t.Run("importIssues multipart params", func(t *testing.T) {
+		imported := func() int { return w.idemCount(`SELECT count(*) FROM imports WHERE project_id = $1`, w.p) }
+		before, nIssues := imported(), issuesOf()
+		params, err := json.Marshal(map[string]any{"expectedSha256": nulText})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ct, body := importMultipart(t, string(params), w.manifest(w.p, w.fresh("imp"), "task"))
+		a := w.doRaw(key, http.MethodPost, "/api/v1/imports", ct, body)
+		if a.status != http.StatusUnprocessableEntity {
+			t.Fatalf("status %d %s, want 422", a.status, a.body)
+		}
+		got := a.object(t)
+		if got["code"] != "validation_error" || got["validation"] != "nul_character" || got["field"] != "expectedSha256" {
+			t.Errorf("body %s, want code validation_error, validation nul_character, field expectedSha256", a.body)
+		}
+		if imported() != before || issuesOf() != nIssues {
+			t.Errorf("the refused request wrote")
+		}
+		if logged := errs.take(); len(logged) > 0 {
+			t.Errorf("ERROR logged for a client error: %v", logged)
+		}
+	})
 }
 
 func TestNULCharacter_InternalAPIAndMCP(t *testing.T) {

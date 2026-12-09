@@ -28,6 +28,7 @@ import (
 	"skein-api/internal/auth"
 	"skein-api/internal/dependencies"
 	"skein-api/internal/idempotency"
+	"skein-api/internal/imports"
 	"skein-api/internal/issueops"
 	"skein-api/internal/issues"
 	mcppkg "skein-api/internal/mcp"
@@ -90,6 +91,7 @@ func newResourceRigWithStorage(t *testing.T, pool *pgxpool.Pool, s3 attachments.
 		t.Fatalf("NewOpenAPIDocument: %v", err)
 	}
 	rest := publicapi.NewRouter(publicapi.RouterOptions{OperationTimeout: 30 * time.Second, Chain: chain,
+		ImportReadLimit: imports.MultipartReadLimit, ReadTimeout: publicapi.ReadTimeout,
 		Versions: publicapi.IssueVersions{Pool: pool, Issues: issuesStore}, Idempotency: idempotency.NewMiddleware(pool, 30*time.Second)},
 		publicapi.ProductRoutes(publicapi.Deps{
 			Doc: doc, Pool: pool, Projects: projectsStore, Users: usersStore,

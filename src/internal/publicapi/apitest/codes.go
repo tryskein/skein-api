@@ -119,6 +119,10 @@ var Codes = map[string]Expect{
 	"method_not_allowed":     every(405, false),
 	"payload_too_large":      every(413, false),
 	"unsupported_media_type": every(415, false),
+	// The body of an import request did not arrive within the read limit of
+	// the route: refused by the parsing layer, retryable over a faster
+	// connection.
+	"request_body_timeout": {Status: map[Origin]int{Parse: 400}, Retryable: true},
 
 	// Unavailable dependency.
 	"attachments_unavailable": every(503, true),

@@ -13,7 +13,8 @@ package main
 // Idempotency-Key — not from routes.go. It is compared with the flags of
 // routes.go both ways (a wrong flag must not become a wrong reference), and
 // every class is asked of every operation in it. The literal grows with the
-// tasks that add operations (T022 creates it, T023–T028 add their slices).
+// tasks that add operations (T022 creates it, T023–T028 add their slices,
+// and the import adds its three).
 // Object storage is the no-op routingS3: the classes are about the
 // operations, not about S3.
 //
@@ -26,6 +27,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -44,6 +46,7 @@ import (
 	"skein-api/internal/auth"
 	"skein-api/internal/config"
 	"skein-api/internal/dependencies"
+	"skein-api/internal/imports"
 	"skein-api/internal/issueops"
 	"skein-api/internal/issues"
 	"skein-api/internal/notifications"
@@ -52,6 +55,7 @@ import (
 	"skein-api/internal/reminders"
 	"skein-api/internal/search"
 	"skein-api/internal/spaces"
+	"skein-api/internal/storage"
 	"skein-api/internal/testsupport"
 	"skein-api/internal/users"
 )
@@ -78,6 +82,9 @@ type publicOp struct {
 	// noEvent: a write that records no event (the delegation outbox is the
 	// owner's own view).
 	noEvent bool
+	// noKind: a write whose body takes no kind (a repeat of an import,
+	// which writes nothing of its own).
+	noKind bool
 }
 
 // publicOps is the literal of the spec: the operations of T022, then the
@@ -170,6 +177,15 @@ var publicOps = []publicOp{
 	{id: "createUser", method: http.MethodPost, path: "users", right: "admin", body: true, noEvent: true},
 	{id: "updateUser", method: http.MethodPatch, path: "users/{user}", right: "admin", body: true, noEvent: true},
 	{id: "addSpaceMember", method: http.MethodPost, path: "spaces/{space}/members", right: "admin", body: true, noEvent: true},
+
+	// The import (sk-720.3.8.7): the right write, as for creating an issue
+	// — a member of the project may import, so the three are not owner
+	// writes (the owner role row asks a member). A permission and a repeat
+	// record no event; an import writes the events of its issues and goes as
+	// multipart (w.do); a repeat takes only project and importId.
+	{id: "createImportUpload", method: http.MethodPost, path: "imports/uploads", right: "write", body: true, noEvent: true},
+	{id: "importIssues", method: http.MethodPost, path: "imports", right: "write", body: true},
+	{id: "retryImport", method: http.MethodPost, path: "imports/retry", right: "write", body: true, noEvent: true, noKind: true},
 }
 
 // TestPublicAPIClasses_LiteralIsRoutesGo — rows 100 and 101, the literal
@@ -245,6 +261,14 @@ type classWorld struct {
 	repoURL string
 	// attachment is a ready attachment of issue.
 	attachment string
+	// s3 is the object storage of the import; importKey is the owner's key
+	// that prepares the state an import operation needs (a permission, an
+	// upload, a finished import), never the key a class asks with.
+	s3        *s3Stub
+	importKey string
+	// importInto is the project of the manifest w.do sends with a multipart
+	// import (set by call).
+	importInto uuid.UUID
 }
 
 // newClassWorld seeds the world and builds the product public server from
@@ -256,15 +280,22 @@ func newClassWorld(t *testing.T) *classWorld {
 	t.Setenv("SKEIN_INTERNAL_SECRET", wiringInternalSecret)
 	t.Setenv("ENVIRONMENT", "development")
 	t.Setenv("SKEIN_AGENT_PUBLIC_URL", "http://skein-classes.test")
+	stub := newS3Stub(t)
+	for _, kv := range s3StubEnv(stub) {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
 	cfg, err := config.Load()
 	if err != nil {
 		t.Fatalf("config.Load: %v", err)
 	}
-	srv, err := publicAPIServer(cfg, pool, classDeps(pool), slog.New(&recordingHandler{}))
+	deps := classDeps(pool)
+	deps.Imports = publicImportDeps(cfg, classImports(t, pool, cfg))
+	srv, err := publicAPIServer(cfg, pool, deps, slog.New(&recordingHandler{}))
 	if err != nil || srv == nil {
 		t.Fatalf("publicAPIServer: %v %v", srv, err)
 	}
-	w := &classWorld{t: t, pool: pool, h: srv.Handler, sfx: strings.ReplaceAll(uuid.NewString()[:8], "-", "")}
+	w := &classWorld{t: t, pool: pool, h: srv.Handler, s3: stub, sfx: strings.ReplaceAll(uuid.NewString()[:8], "-", "")}
 	w.owner, _ = testsupport.SeedUser(t, pool, "")
 	w.member, _ = testsupport.SeedUser(t, pool, "")
 	w.admin, _ = testsupport.SeedUser(t, pool, "admin")
@@ -323,7 +354,104 @@ VALUES ('issue.created', 'owner', $1, 'human', 'issue', $2, $3)`, w.owner, w.iss
 		_, _ = pool.Exec(ctx, `DELETE FROM events WHERE project_id IN (SELECT id FROM projects WHERE name LIKE $1)`, like)
 		_, _ = pool.Exec(ctx, `DELETE FROM projects WHERE name LIKE $1`, like)
 	})
+	t.Cleanup(func() {
+		// Registered last, so it runs before the projects are removed.
+		for _, q := range []string{
+			`DELETE FROM import_attempts WHERE project_id = ANY($1) OR owner_project_id = ANY($1)`,
+			`DELETE FROM imports WHERE project_id = ANY($1)`,
+			`DELETE FROM import_uploads WHERE project_id = ANY($1)`,
+		} {
+			if _, err := pool.Exec(context.Background(), q, []uuid.UUID{w.p, w.q}); err != nil {
+				t.Errorf("removing the imports of the class projects: %v", err)
+			}
+		}
+	})
 	return w
+}
+
+// classImports is the import service of the product over the storage stub,
+// its executor stopped at the end of the test.
+func classImports(t *testing.T, pool *pgxpool.Pool, cfg *config.Config) *importService {
+	t.Helper()
+	s3Client, err := storage.NewS3Client(context.Background(), storage.S3Config{Endpoint: cfg.S3URL, AccessKey: cfg.S3AccessKey,
+		SecretKey: cfg.S3SecretKey, Bucket: cfg.S3Bucket, Region: cfg.S3Region})
+	if err != nil {
+		t.Fatalf("S3 client on the stub: %v", err)
+	}
+	svc := newImportService(pool, cfg, issues.NewStore(pool), projects.NewStore(pool), dependencies.NewStore(pool), s3Client)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if err := svc.Executor.Stop(ctx); err != nil {
+			t.Errorf("stopping the import executor: %v", err)
+		}
+	})
+	return svc
+}
+
+// prepKey is the owner's key that prepares the state of the import
+// operations.
+func (w *classWorld) prepKey() string {
+	if w.importKey == "" {
+		w.importKey = w.key(w.owner, levelKey(apikeys.LevelWrite))
+	}
+	return w.importKey
+}
+
+// importUpload permits an upload of a fresh one-item manifest of p, posts
+// the file through the form, and returns the upload id and the importId.
+func (w *classWorld) importUpload(p uuid.UUID) (uploadID, importID string) {
+	w.t.Helper()
+	importID = w.fresh("imp")
+	return w.uploadManifest(p, w.manifest(p, importID, "task")), importID
+}
+
+// manifest is a manifest of p with one item of type itemType.
+func (w *classWorld) manifest(p uuid.UUID, importID, itemType string) []byte {
+	return []byte(`{"schema":"` + imports.SchemaV1 + `","importId":"` + importID + `","project":"` + p.String() +
+		`","items":[{"key":"a","type":"` + itemType + `","title":"Imported ` + importID + `"}]}`)
+}
+
+// uploadManifest permits an upload of data in p, posts it through the form
+// and returns the upload id.
+func (w *classWorld) uploadManifest(p uuid.UUID, data []byte) string {
+	w.t.Helper()
+	a := w.do(w.prepKey(), opCall{http.MethodPost, "/api/v1/imports/uploads", map[string]any{"project": p.String(),
+		"filename": "plan.json", "sizeBytes": len(data)}, nil}, "", nil)
+	if a.status != http.StatusOK {
+		w.t.Fatalf("createImportUpload: %d %s", a.status, a.body)
+	}
+	var form publicapi.ImportUpload
+	if err := json.Unmarshal(a.body, &form); err != nil || form.UploadID == uuid.Nil {
+		w.t.Fatalf("the permission %s: %v", a.body, err)
+	}
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	for k, v := range form.Fields {
+		_ = mw.WriteField(k, v)
+	}
+	fw, _ := mw.CreateFormFile("file", "plan.json")
+	_, _ = fw.Write(data)
+	_ = mw.Close()
+	resp, err := http.Post(form.URL, mw.FormDataContentType(), &body)
+	if err != nil {
+		w.t.Fatalf("POST the form: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode/100 != 2 {
+		w.t.Fatalf("POST the form = %d", resp.StatusCode)
+	}
+	return form.UploadID.String()
+}
+
+// finishedImport imports a fresh manifest of p and returns its importId.
+func (w *classWorld) finishedImport(p uuid.UUID) string {
+	w.t.Helper()
+	upload, importID := w.importUpload(p)
+	if a := w.do(w.prepKey(), opCall{http.MethodPost, "/api/v1/imports", map[string]any{"uploadId": upload}, nil}, "", nil); a.status != http.StatusOK {
+		w.t.Fatalf("importIssues: %d %s", a.status, a.body)
+	}
+	return importID
 }
 
 // classDeps are the stores of the product, as main builds them.
@@ -577,6 +705,14 @@ func (w *classWorld) call(op publicOp, p uuid.UUID, key string) opCall {
 		return opCall{http.MethodPost, proj + "/issues", map[string]any{"title": w.fresh("iss"), "type": "task", "force": true}, nil}
 	case "createEpic":
 		return opCall{http.MethodPost, proj + "/epics", map[string]any{"title": w.fresh("epic"), "childTemplates": []map[string]any{{"title": "child"}}}, nil}
+	case "createImportUpload":
+		return opCall{http.MethodPost, base + "imports/uploads", map[string]any{"project": p.String(), "filename": "plan.json", "sizeBytes": 100}, nil}
+	case "importIssues":
+		// The JSON part; w.do adds a fresh manifest of p as the file.
+		w.importInto = p
+		return opCall{http.MethodPost, base + "imports", map[string]any{}, nil}
+	case "retryImport":
+		return opCall{http.MethodPost, base + "imports/retry", map[string]any{"project": p.String(), "importId": w.finishedImport(p)}, nil}
 	}
 	id := w.freshIssue(p)
 	issue := base + "issues/" + id
@@ -707,16 +843,24 @@ func (w *classWorld) do(key string, c opCall, query string, headers map[string]s
 		}
 	}
 	var rd io.Reader = http.NoBody
+	contentType := "application/json"
 	if c.body != nil {
 		raw, err := json.Marshal(c.body)
 		if err != nil {
 			w.t.Fatalf("marshal: %v", err)
 		}
 		rd = bytes.NewReader(raw)
+		// An import without uploadId is the multipart form: the body is its
+		// JSON part, the file a fresh manifest of the call's project.
+		if _, byUpload := c.body["uploadId"]; c.method == http.MethodPost && c.path == "/api/v1/imports" && !byUpload {
+			var body []byte
+			contentType, body = importMultipart(w.t, string(raw), w.manifest(w.importInto, w.fresh("imp"), "task"))
+			rd = bytes.NewReader(body)
+		}
 	}
 	req := httptest.NewRequest(c.method, path, rd)
 	if c.body != nil {
-		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Content-Type", contentType)
 	}
 	req.Header.Set(auth.HeaderAPIKey, key)
 	for k, v := range c.headers {
@@ -728,6 +872,38 @@ func (w *classWorld) do(key string, c opCall, query string, headers map[string]s
 	rec := httptest.NewRecorder()
 	w.h.ServeHTTP(rec, req)
 	return answer{status: rec.Code, header: rec.Header(), body: rec.Body.Bytes()}
+}
+
+// doRaw sends body as is, with contentType, under key.
+func (w *classWorld) doRaw(key, method, path, contentType string, body []byte) answer {
+	w.t.Helper()
+	req := httptest.NewRequest(method, path, bytes.NewReader(body))
+	req.Header.Set("Content-Type", contentType)
+	req.Header.Set(auth.HeaderAPIKey, key)
+	rec := httptest.NewRecorder()
+	w.h.ServeHTTP(rec, req)
+	return answer{status: rec.Code, header: rec.Header(), body: rec.Body.Bytes()}
+}
+
+// importMultipart is the multipart body of an import: the part params
+// with params, then the part file with file. It returns the content type
+// and the body.
+func importMultipart(t *testing.T, params string, file []byte) (string, []byte) {
+	t.Helper()
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	if err := mw.WriteField(publicapi.ImportParamsPart, params); err != nil {
+		t.Fatal(err)
+	}
+	fw, err := mw.CreateFormFile(publicapi.ImportFilePart, "plan.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = fw.Write(file)
+	if err := mw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return mw.FormDataContentType(), body.Bytes()
 }
 
 // withBody is c with the members of extra added to its body.
@@ -942,12 +1118,13 @@ func keysOf(m map[string]any) []string {
 // OST-2-8). Each write by key — without kind, with kind directed and with
 // kind autonomous — writes its events as an agent, never as a human; a kind
 // outside the two is refused with 400. An alias added by key carries the
-// agent's added_by_kind (updateProject, createProject). Red when a write by
+// agent's added_by_kind (updateProject, createProject). A write without
+// kind (noKind: a repeat of an import) is not asked. Red when a write by
 // key is recorded as a human one.
 func TestPublicAPIClasses_OriginOfAWrite(t *testing.T) {
 	w := newClassWorld(t)
 	for _, op := range publicOps {
-		if op.read {
+		if op.read || op.noKind {
 			continue
 		}
 		t.Run(op.id, func(t *testing.T) {
@@ -1051,6 +1228,39 @@ func TestPublicAPIClasses_KeyScope(t *testing.T) {
 			}
 		})
 	}
+	// The import operations with a write key of scope «project P» on Q: the
+	// same refusal as a missing project, nothing written; with a write key of
+	// scope «all» the same requests pass (base line).
+	t.Run("imports", func(t *testing.T) {
+		scopedW := w.key(w.owner, apikeys.Grant{Level: apikeys.LevelWrite, Scope: apikeys.Scope{Mode: apikeys.ScopeProjects, Projects: []uuid.UUID{w.p}}})
+		allW := w.key(w.owner, levelKey(apikeys.LevelWrite))
+		imported := func() int {
+			return w.idemCount(`SELECT count(*) FROM imports WHERE project_id = $1`, w.q) +
+				w.idemCount(`SELECT count(*) FROM import_uploads WHERE project_id = $1`, w.q)
+		}
+		for _, c := range []struct {
+			op   string
+			code string
+		}{
+			{"createImportUpload", "project_not_found"},
+			{"importIssues", "project_not_found"},
+			{"retryImport", "import_not_found"},
+		} {
+			op := publicOps[slices.IndexFunc(publicOps, func(o publicOp) bool { return o.id == c.op })]
+			call := w.call(op, w.q, allW)
+			before, since := imported(), w.lastEvent()
+			if s := w.do(scopedW, call, "", nil); s.status != http.StatusUnprocessableEntity || s.code() != c.code {
+				t.Errorf("%s with the P key: %d %s, want 422 %s", c.op, s.status, s.body, c.code)
+			}
+			if imported() != before {
+				t.Errorf("%s with the P key wrote an import or an upload of Q", c.op)
+			}
+			w.wantNothingWritten(t, c.op+" with the P key", since)
+			if a := w.do(allW, w.call(op, w.q, allW), "", nil); !success(a.status) {
+				t.Errorf("%s, the base line: %d %s", c.op, a.status, a.body)
+			}
+		}
+	})
 	for _, c := range []struct{ path, code string }{
 		{"/api/v1/projects/" + q, "project_not_found"},
 		{"/api/v1/projects/" + q + "/members", "project_not_found"},
@@ -1077,7 +1287,10 @@ func TestPublicAPIClasses_KeyScope(t *testing.T) {
 // manage key who is a plain member of P gets 403 forbidden — the code of
 // the role, not insufficient_scope — on every write to an object of P, and
 // nothing is written; the same key passes once its owner holds the role.
-// Red when the key's right widens the owner's role.
+// The import operations are not owner writes: a member may import. A key
+// whose owner has no role in P at all gets the refusal of a missing project
+// on them, nothing written. Red when the key's right widens the owner's
+// role.
 func TestPublicAPIClasses_OwnerRole(t *testing.T) {
 	w := newClassWorld(t)
 	key := w.key(w.member, levelKey(apikeys.LevelManage))
@@ -1097,6 +1310,23 @@ func TestPublicAPIClasses_OwnerRole(t *testing.T) {
 			if a := w.do(key, w.call(op, w.p, key), "", nil); !success(a.status) {
 				t.Errorf("the owner: %d %s", a.status, a.body)
 			}
+		})
+	}
+	stranger, _ := testsupport.SeedUser(t, w.pool, "")
+	strangerKey := w.key(stranger, levelKey(apikeys.LevelManage))
+	for _, c := range []struct{ op, code string }{
+		{"createImportUpload", "project_not_found"},
+		{"importIssues", "project_not_found"},
+		{"retryImport", "import_not_found"},
+	} {
+		t.Run(c.op+" without a role", func(t *testing.T) {
+			op := publicOps[slices.IndexFunc(publicOps, func(o publicOp) bool { return o.id == c.op })]
+			call := w.call(op, w.p, strangerKey)
+			since := w.lastEvent()
+			if a := w.do(strangerKey, call, "", nil); a.status != http.StatusUnprocessableEntity || a.code() != c.code {
+				t.Fatalf("no role in P: %d %s, want 422 %s", a.status, a.body, c.code)
+			}
+			w.wantNothingWritten(t, c.op, since)
 		})
 	}
 }

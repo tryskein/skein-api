@@ -44,6 +44,25 @@ func (e *Intake) Answer(ctx context.Context, call Call) (Outcome, error) {
 	if err != nil {
 		return Outcome{}, err
 	}
+	return e.AnswerAdmitted(ctx, adm, call)
+}
+
+// AdmitCall admits a call of user whose file is still to be read (a
+// multipart REST call, INV-27): the admission comes before the file, so a
+// refused admission (*ErrRateLimited, ErrAdmissionClosed after the stop)
+// reads no byte of it. The entry then calls AnswerAdmitted with the file
+// it read, or, when the file cannot be read, frees the admission with
+// Admission.Release.
+func (e *Intake) AdmitCall(ctx context.Context, user uuid.UUID) (Admission, error) {
+	if !e.Executor.Admitting() {
+		return Admission{}, ErrAdmissionClosed
+	}
+	return Admit(ctx, e.Pool, user)
+}
+
+// AnswerAdmitted is Answer of a call admitted by AdmitCall. The window of
+// the call starts here, so an entry calls it once the request is read.
+func (e *Intake) AnswerAdmitted(ctx context.Context, adm Admission, call Call) (Outcome, error) {
 	window, cancel := windowContext(ctx, e.Clock, call.Window)
 	defer cancel()
 	out, err := e.enterIn(ctx, window, adm, call)
@@ -151,7 +170,7 @@ func (e *Intake) Again(ctx context.Context, r Repeat) (Outcome, error) {
 // reader (R-5): every answer carries a new one.
 func (e *Intake) Link(ctx context.Context, out Outcome, reader Reader) (ResultToken, error) {
 	if e.Results == nil {
-		return ResultToken{}, errors.New("the import intake has no results to issue links")
+		return ResultToken{}, errNoResults
 	}
 	return e.Results.Issue(ctx, ResultSource{SnapshotID: out.SnapshotID, AttemptID: out.AttemptID}, reader)
 }

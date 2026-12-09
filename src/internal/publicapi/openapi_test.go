@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"skein-api/internal/idempotency"
+	"skein-api/internal/imports"
 	"skein-api/internal/publicapi"
 )
 
@@ -20,6 +21,7 @@ func getDocument(t *testing.T, serverURL string) map[string]json.RawMessage {
 		t.Fatal(err)
 	}
 	h := publicapi.NewRouter(publicapi.RouterOptions{OperationTimeout: 30 * time.Second,
+		ImportReadLimit: imports.MultipartReadLimit, ReadTimeout: publicapi.ReadTimeout,
 		Versions: publicapi.IssueVersions{}, Idempotency: idempotency.NewMiddleware(nil, 30*time.Second)},
 		publicapi.ProductRoutes(publicapi.Deps{Doc: doc}))
 	rec := httptest.NewRecorder()

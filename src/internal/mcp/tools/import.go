@@ -311,75 +311,37 @@ type importRefused struct {
 // rendering of a fresh link issued to the caller (R-5), so the response
 // and the file the link reads say the same.
 func importOutcome(ctx context.Context, deps ImportDeps, userID uuid.UUID, out imports.Outcome) (*mcpgo.CallToolResult, error) {
-	if out.Kind == imports.OutcomeRunning {
-		return skmcp.ToolJSON(importRunning{State: imports.RecordRunning, ImportID: out.ImportID,
-			RetryAfter: int(out.RetryAfter / time.Second)})
-	}
-	link, err := deps.Intake.Link(ctx, out, imports.Reader{UserID: userID, Scope: authz.FromContext(ctx)})
+	p, err := deps.Intake.Present(ctx, out, imports.Reader{UserID: userID, Scope: authz.FromContext(ctx)})
 	if err != nil {
 		return importError(ctx, "import", err)
 	}
-	body, err := deps.Intake.Results.Read(ctx, link.Token)
-	if err != nil {
-		return nil, fmt.Errorf("skein_import: reading the result just issued: %w", err)
+	if p.Running {
+		return skmcp.ToolJSON(importRunning{State: imports.RecordRunning, ImportID: p.ImportID,
+			RetryAfter: int(p.RetryAfter / time.Second)})
 	}
-	var doc imports.ResultDocument
-	if err := json.Unmarshal(body, &doc); err != nil {
-		return nil, fmt.Errorf("skein_import: decoding the result: %w", err)
-	}
+	doc := p.Doc
 	resultURL := strings.TrimRight(deps.AgentPublicURL, "/") + imports.ResultPath
-
-	switch doc.State {
-	case imports.ResultSucceeded, imports.ResultPartial, imports.ResultValid:
+	if !p.Refused {
 		return skmcp.ToolJSON(importSuccess{
 			State: doc.State, ImportID: doc.ImportID, Summary: doc.Summary, Sha256: doc.Sha256,
 			Warnings: len(doc.Warnings), ErrorCodes: doc.ErrorCodes,
-			ResultURL: resultURL, ResultToken: link.Token, ResultExpiresAt: link.ExpiresAt.UTC(),
+			ResultURL: resultURL, ResultToken: p.Link.Token, ResultExpiresAt: p.Link.ExpiresAt.UTC(),
 		})
-	}
-	code := errcode.ImportRejected
-	var retryable *bool
-	switch {
-	case doc.State == imports.ResultFailed:
-		code = errcode.ImportFailed
-		codes := make([]string, len(doc.Errors))
-		for i, e := range doc.Errors {
-			codes[i] = e.Code
-		}
-		r := imports.FailureRetryable(codes)
-		retryable = &r
-	case out.Code != "":
-		c, ok := errcode.Lookup(out.Code)
-		if !ok {
-			return nil, fmt.Errorf("skein_import: the import answered with code %q outside errcode", out.Code)
-		}
-		code = c
 	}
 	brief := make([]imports.BriefDiagnostic, 0, min(len(doc.Errors), imports.MaxResponseDiagnostics))
 	for _, e := range doc.Errors[:min(len(doc.Errors), imports.MaxResponseDiagnostics)] {
 		brief = append(brief, e.Brief())
 	}
 	b, err := json.Marshal(importRefused{
-		Error: code.String(), Message: refusedMessage(code, doc.ErrorCount),
+		Error: p.Code.String(), Message: p.Message(),
 		ImportID: doc.ImportID, ErrorCount: doc.ErrorCount, ErrorCodes: doc.ErrorCodes, Errors: brief,
-		ResultURL: resultURL, ResultToken: link.Token, ResultExpiresAt: link.ExpiresAt.UTC(),
-		Retryable: retryable,
+		ResultURL: resultURL, ResultToken: p.Link.Token, ResultExpiresAt: p.Link.ExpiresAt.UTC(),
+		Retryable: p.Retryable,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("skein_import: encoding the refusal: %w", err)
 	}
 	return mcpgo.NewToolResultError(string(b)), nil
-}
-
-// refusedMessage is the message of a refusal with a report.
-func refusedMessage(code errcode.Code, n int) string {
-	switch code {
-	case errcode.ImportFailed:
-		return fmt.Sprintf("the import failed with %d errors; nothing of it is left", n)
-	case errcode.ImportRejected:
-		return fmt.Sprintf("the manifest has %d errors; nothing was written", n)
-	}
-	return "the call was refused; nothing was written"
 }
 
 // importError answers an error of the service: its refusal, or a failure of

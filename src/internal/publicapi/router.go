@@ -27,7 +27,9 @@ import (
 
 	"skein-api/internal/errcode"
 	"skein-api/internal/handler"
+	"skein-api/internal/imports"
 	"skein-api/internal/issueops"
+	"skein-api/internal/issues"
 	"skein-api/internal/textvalidate"
 )
 
@@ -35,8 +37,42 @@ import (
 // spec "Limits"); a larger one gets 413 payload_too_large.
 const MaxBodyBytes = 1 << 20
 
-// jsonMediaType is the only media type of a request body.
+// jsonMediaType is the media type of a request body; the import route
+// (BodyImport) also takes multipartMediaType (INV-27).
 const jsonMediaType = "application/json"
+
+// multipartMediaType is the media type of an import that sends its file in
+// the request (INV-27): a JSON part of parameters, then the file.
+const multipartMediaType = "multipart/form-data"
+
+// MultipartEnvelopeBytes is the budget of a multipart import body beyond
+// its file (FR-012): the JSON part of parameters, the part headers and the
+// boundaries.
+const MultipartEnvelopeBytes = 64 << 10
+
+// MaxImportBodyBytes is the largest multipart import body: the file limit
+// plus the envelope; a larger body gets 413 payload_too_large. A file past
+// its own limit inside this body is import_too_large.
+const MaxImportBodyBytes = imports.MaxManifestBytes + MultipartEnvelopeBytes
+
+// BodyKind is how a route reads its request and how long it may take.
+type BodyKind uint8
+
+// The body kinds.
+const (
+	// BodyJSON — a JSON body of at most MaxBodyBytes within the server's
+	// read timeout; the operation runs under OperationTimeout. Every route
+	// but the import ones.
+	BodyJSON BodyKind = iota
+	// BodyImport — the import (INV-27): a multipart body of at most
+	// MaxImportBodyBytes read within ImportReadLimit, read by the
+	// operation itself, or a JSON body as BodyJSON; the operation waits
+	// for the outcome within the operation window ω (INV-19).
+	BodyImport
+	// BodyImportWait — a JSON body as BodyJSON, read within the server's
+	// read timeout; the operation waits for an outcome within ω.
+	BodyImportWait
+)
 
 // RouterOptions configures a router.
 type RouterOptions struct {
@@ -57,6 +93,15 @@ type RouterOptions struct {
 	// a repeat answered from the stored outcome is not held to the business
 	// preconditions again (US-7). Required when the table has such a route.
 	Idempotency RouteWrapper
+	// ImportReadLimit is the time from the start of a request of a
+	// BodyImport route to the end of its body (imports.MultipartReadLimit
+	// in production). Required when the table has such a route.
+	ImportReadLimit time.Duration
+	// ReadTimeout is the read timeout of the server the router runs on
+	// (ReadTimeout in production): a BodyImportWait route counts its write
+	// deadline from it. Required when the table has a BodyImport or
+	// BodyImportWait route.
+	ReadTimeout time.Duration
 }
 
 // IdempotencyKeyHeader names the key of a request that may be repeated
@@ -118,6 +163,12 @@ func NewRouter(opts RouterOptions, routes []Route) http.Handler {
 		if rt.Idempotent && opts.Idempotency == nil {
 			panic("publicapi: " + rt.OperationID + " accepts Idempotency-Key but the router has no Idempotency middleware")
 		}
+		if rt.Body != BodyJSON && opts.ReadTimeout <= 0 {
+			panic("publicapi: " + rt.OperationID + " waits for an import but the router has no read timeout")
+		}
+		if rt.Body == BodyImport && opts.ImportReadLimit <= 0 {
+			panic("publicapi: " + rt.OperationID + " reads an import body but the router has no import read limit")
+		}
 		key := rt.Method + " " + rt.Path
 		if other, dup := seen[key]; dup {
 			panic(fmt.Sprintf("publicapi: %s and %s both route %s", other, rt.OperationID, key))
@@ -165,6 +216,30 @@ func routeHandler(opts RouterOptions, rt Route) http.Handler {
 				Detail: rt.OperationID + " does not accept " + IdempotencyKeyHeader})
 			return
 		}
+		if rt.Body == BodyImport && isMultipart(r.Header.Get("Content-Type")) {
+			// The operation reads the parts itself: the parameters, its
+			// admission, then the file (INV-27). Full duplex lets it answer
+			// a refusal before the file is read.
+			if r.ContentLength > MaxImportBodyBytes {
+				WriteProblem(w, Problem{Code: errcode.PayloadTooLarge, Origin: OriginParse})
+				return
+			}
+			if err := http.NewResponseController(w).EnableFullDuplex(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+				slog.ErrorContext(r.Context(), "public API: full duplex could not be enabled on an import",
+					"operationId", rt.OperationID, "error", err.Error())
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, MaxImportBodyBytes)
+			if err := textvalidate.FindNULInURL(r.URL); err != nil {
+				writeNULProblem(w, err)
+				return
+			}
+			r, ok := checkFields(w, r, rt)
+			if !ok {
+				return
+			}
+			op.ServeHTTP(w, r)
+			return
+		}
 		if hasBody(r) {
 			if !isJSON(r.Header.Get("Content-Type")) {
 				WriteProblem(w, Problem{Code: errcode.UnsupportedMediaType, Origin: OriginParse})
@@ -197,14 +272,66 @@ func routeHandler(opts RouterOptions, rt Route) http.Handler {
 		WriteProblem(w, Problem{Code: errcode.RequestCancelled, Origin: OriginDomain,
 			Detail: "the request was cancelled by the client while it was being served"})
 	})(chained)
+	window := imports.OperationWindow(opts.OperationTimeout)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := context.WithTimeout(r.Context(), opts.OperationTimeout)
+		budget := opts.OperationTimeout
+		if rt.Body != BodyJSON {
+			read := importDeadlines(w, r, rt, opts, window)
+			// The operation's own context, ω and the link after it, starts
+			// once the body is read (OperationContext); this one bounds the
+			// whole request up to there.
+			budget = read + window + issues.ReadBackTimeout
+			r = r.WithContext(context.WithValue(r.Context(), windowContextKey{}, window))
+		}
+		ctx, cancel := context.WithTimeout(r.Context(), budget)
 		defer cancel()
 		ctx = context.WithValue(ctx, routeContextKey{}, rt)
 		// The issue operations log their lines as public API ones.
 		ctx = issueops.WithPublicAPI(ctx)
 		cancelAware.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// windowContextKey carries the operation window ω of an import route.
+type windowContextKey struct{}
+
+// importDeadlines sets the deadlines of the connection for a request of an
+// import route, before its body is read (INV-19, INV-27): the read deadline
+// of a BodyImport route is the start plus ImportReadLimit (a BodyImportWait
+// route keeps the server's read timeout), and the write deadline of both
+// is the end of that read time plus the window ω, the read that follows a
+// committed write and the time to write the response — so a slow body
+// within the route's limit, the named refusal of a read past it and the
+// outcome after ω all get their response out. It returns the read time.
+func importDeadlines(w http.ResponseWriter, r *http.Request, rt Route, opts RouterOptions, window time.Duration) time.Duration {
+	start := time.Now()
+	read := opts.ReadTimeout
+	rc := http.NewResponseController(w)
+	if rt.Body == BodyImport {
+		read = opts.ImportReadLimit
+		if err := rc.SetReadDeadline(start.Add(read)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+			slog.ErrorContext(r.Context(), "public API: the read deadline of an import could not be set",
+				"operationId", rt.OperationID, "error", err.Error())
+		}
+	}
+	writeUntil := start.Add(read + window + issues.ReadBackTimeout + ResponseWriteMargin)
+	if err := rc.SetWriteDeadline(writeUntil); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.ErrorContext(r.Context(), "public API: the write deadline of an import could not be set",
+			"operationId", rt.OperationID, "error", err.Error())
+	}
+	return read
+}
+
+// OperationContext is the context of the operation of an import route once
+// its request is read: the window ω the operation waits for the outcome in
+// (the window itself runs on the import's clock), plus the read that
+// issues the link of the outcome. The window counts from the end of the
+// body (INV-19), so the operation calls it after reading the body. It
+// returns the window too.
+func OperationContext(r *http.Request) (context.Context, context.CancelFunc, time.Duration) {
+	window, _ := r.Context().Value(windowContextKey{}).(time.Duration)
+	ctx, cancel := context.WithTimeout(r.Context(), window+issues.ReadBackTimeout)
+	return ctx, cancel, window
 }
 
 // refuseNUL answers 422 validation_error (validation nul_character, field
@@ -263,6 +390,13 @@ func IsBodyTooLarge(err error) bool {
 // length or a body of unknown length (chunked).
 func hasBody(r *http.Request) bool {
 	return r.ContentLength > 0 || (r.ContentLength < 0 && r.Body != nil && r.Body != http.NoBody)
+}
+
+// isMultipart reports whether contentType is multipart/form-data with a
+// boundary.
+func isMultipart(contentType string) bool {
+	mediaType, params, err := mime.ParseMediaType(contentType)
+	return err == nil && strings.EqualFold(mediaType, multipartMediaType) && params["boundary"] != ""
 }
 
 // isJSON reports whether contentType is application/json (parameters such as

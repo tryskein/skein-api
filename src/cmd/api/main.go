@@ -456,10 +456,20 @@ func publicServer(cfg *config.Config, chain publicapi.RouteWrapper, deps publica
 			Chain:            chain,
 			Versions:         publicapi.IssueVersions{Pool: deps.Pool, Issues: deps.Issues},
 			Idempotency:      idempotency.NewMiddleware(deps.Pool, cfg.PublicAPIWriteTimeout),
+			ImportReadLimit:  imports.MultipartReadLimit,
+			ReadTimeout:      publicapi.ReadTimeout,
 		},
 		publicapi.ProductRoutes(deps),
 	)
 	return publicapi.NewServer(":"+cfg.PublicAPIPort, router, cfg.PublicAPIWriteTimeout), nil
+}
+
+// publicImportDeps are the import services of the public API: those of
+// skein_import, with the result file read at the import-result path of the
+// agent listener.
+func publicImportDeps(cfg *config.Config, svc *importService) publicapi.ImportDeps {
+	return publicapi.ImportDeps{Uploads: svc.Uploads, Intake: svc.Intake,
+		ResultURL: strings.TrimRight(cfg.AgentPublicURL, "/") + imports.ResultPath}
 }
 
 // publicAPIServer is the public API server of the process, wired from cfg:
@@ -1166,6 +1176,8 @@ func main() {
 			Store: attachmentsStoreWithQuotas(pool, cfg), S3: s3Access, Bucket: cfg.S3Bucket,
 			MaxSize: cfg.AttachmentMaxSizeBytes, URLTTL: time.Duration(cfg.AttachmentURLTTLSeconds) * time.Second,
 		},
+		// The import service of skein_import (buildRouter).
+		Imports: publicImportDeps(cfg, routers.imports),
 	}, slog.Default())
 	if err != nil {
 		slog.Error("public API setup failed", "error", err.Error())

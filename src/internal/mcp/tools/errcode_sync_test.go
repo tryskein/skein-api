@@ -158,6 +158,10 @@ func TestErrCodes_ClassAndTransience(t *testing.T) {
 		"method_not_allowed":     {errcode.ClassMethod, false},
 		"payload_too_large":      {errcode.ClassPayloadTooLarge, false},
 		"unsupported_media_type": {errcode.ClassMediaType, false},
+		// The body of an import request past the read limit of its route:
+		// format (400 at the parsing layer), transient (a faster connection
+		// gets it through).
+		"request_body_timeout": {errcode.ClassFormat, true},
 		// Format (400 at the parsing layer).
 		"validation_error":         {errcode.ClassFormat, false},
 		"lock_required_session_id": {errcode.ClassFormat, false},

@@ -61,10 +61,16 @@ var (
 	// MethodNotAllowed — the path exists, the method does not (the Allow
 	// header lists the methods it has).
 	MethodNotAllowed = define("method_not_allowed", ClassMethod, Permanent)
-	// PayloadTooLarge — the request body is larger than 1 MiB.
+	// PayloadTooLarge — the request body is larger than 1 MiB (a multipart
+	// import: larger than the file limit plus its envelope).
 	PayloadTooLarge = define("payload_too_large", ClassPayloadTooLarge, Permanent)
-	// UnsupportedMediaType — the request body is not application/json.
+	// UnsupportedMediaType — the request body is not application/json (nor
+	// multipart/form-data on the import route).
 	UnsupportedMediaType = define("unsupported_media_type", ClassMediaType, Permanent)
+	// RequestBodyTimeout — the body of an import request did not arrive
+	// within the read limit of the route; nothing was accepted. The same
+	// request may succeed over a faster connection.
+	RequestBodyTimeout = define("request_body_timeout", ClassFormat, Transient)
 
 	// Optimistic concurrency.
 	VersionConflict = define("version_conflict", ClassVersion, Permanent)

@@ -11,6 +11,7 @@ import (
 	"skein-api/internal/authz"
 	"skein-api/internal/errcode"
 	"skein-api/internal/idempotency"
+	"skein-api/internal/imports"
 	"skein-api/internal/publicapi"
 )
 
@@ -23,6 +24,7 @@ func productRouter(t *testing.T) http.Handler {
 		t.Fatal(err)
 	}
 	return publicapi.NewRouter(publicapi.RouterOptions{OperationTimeout: 30 * time.Second,
+		ImportReadLimit: imports.MultipartReadLimit, ReadTimeout: publicapi.ReadTimeout,
 		Versions: publicapi.IssueVersions{}, Idempotency: idempotency.NewMiddleware(nil, 30*time.Second)},
 		publicapi.ProductRoutes(publicapi.Deps{Doc: doc}))
 }

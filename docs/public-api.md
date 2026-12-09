@@ -308,15 +308,15 @@ Statuses (`internal/publicapi/problem.go#Status`):
 
 | Status | When |
 |---|---|
-| 400 | malformed request: body, unknown parameter, field or filter, `limit` out of range (`validation_error`), unsupported `Idempotency-Key` |
+| 400 | malformed request: body, unknown parameter, field or filter, `limit` out of range (`validation_error`), unsupported `Idempotency-Key`; an import body that did not arrive within the read limit of its route (`request_body_timeout`) |
 | 401 | no key, or a key that does not authenticate (`unauthenticated`) |
 | 403 | missing key right (`insufficient_scope`) or owner role |
 | 404 | the object named by the path does not exist or is outside the key's scope (`issue_not_found`, `component_not_found`, `notification_not_found`, `watch_filter_not_found`, …); unknown path (`route_not_found`) |
 | 405 | the path exists, the method does not; `Allow` lists the methods |
 | 409 | `idempotency_in_progress` |
 | 412 | stale `If-Match` (`version_conflict`) |
-| 413 | body over 1 MiB (`payload_too_large`) |
-| 415 | body is not `application/json` (`unsupported_media_type`) |
+| 413 | body over 1 MiB, a multipart import body over its own limit (`payload_too_large`) |
+| 415 | body is not `application/json` (nor `multipart/form-data` on `POST /api/v1/imports`) (`unsupported_media_type`) |
 | 422 | business refusal (`locked_by_other`, `cannot_claim_closed`, `duplicate_suspected`, …); a value the domain refuses (`validation_error`, its subcode in `validation`); a reference in the body to a missing or out-of-scope object, with the code MCP answers (`parent_not_found`, `issue_not_found`, …); `idempotency_key_reused` |
 | 428 | `If-Match` required and missing (`precondition_required`) |
 | 429 | a limit is exceeded (`rate_limited`), with `Retry-After` |
@@ -385,7 +385,90 @@ is an ordinary error with nothing executed).
 - **Timeouts:** one operation may run `SKEIN_PUBLIC_API_WRITE_TIMEOUT`
   (default `30s`); past it the operation is cancelled and its transaction
   rolled back. Request bodies are limited to 1 MiB
-  (`internal/publicapi/router.go#MaxBodyBytes`).
+  (`internal/publicapi/router.go#MaxBodyBytes`). The import operations have
+  limits of their own: see the next section.
+
+## Importing an issue tree
+
+Three operations import a manifest — one JSON file of items and edges — as
+an issue tree, the same import as the MCP tool `skein_import`. The manifest
+format is described by its JSON Schema, served with an example and the
+catalogue of import codes on the agent listener; the result format is the
+`ImportResult` schema of the OpenAPI document.
+
+- `POST /api/v1/imports` with `multipart/form-data`: the part `params` first
+  (a JSON object: `dryRun`, `atomic`, `dupCheck`, `expectedSha256`, `kind`),
+  then the part `file`, and nothing after it. This is the one operation of the
+  API that takes a body other than JSON.
+- Or in two steps: `POST /api/v1/imports/uploads` (`project` or `issueId`,
+  `filename`, `sizeBytes`) answers `uploadId` and the signed storage form
+  (`url`, `fields`, `expiresAt`); post the file to `url` with every field of
+  `fields`, then the file; then `POST /api/v1/imports` with
+  `application/json` `{"uploadId": …}` and the same parameters.
+- `POST /api/v1/imports/retry` with `{"project", "importId"}` answers the
+  outcome of an import again, waiting for it while it runs, without a file.
+
+**Answers.** 200 is the result file whole — the same document the link it
+carries (`resultUrl` read with `resultToken` in the header
+`X-Skein-Import-Token`, until `resultExpiresAt`) serves: `succeeded`,
+`partial`, or `valid` for a `dryRun` (counts, no ids). 202 means the import
+still runs as the window ends: `retryAfter` and `Retry-After` say when to call
+`retryImport` (or the same call again). 422 with a report carries `errors`
+(at most 200, whole), `errorCount`, `errorCodes` (a map of code to count:
+the 10 most frequent codes, the rest under `other`) and the link to the report:
+`import_rejected` (nothing was written), `import_failed` with `retryable`
+(true only when every finding of the report is retryable),
+`sha256_mismatch`, `import_id_conflict`, `import_options_conflict`. The same
+bytes under another multipart boundary are the same file: a repeat finds its
+import. `Idempotency-Key` is refused as on every operation that does not
+accept it: `importId` is the key of an import.
+
+**The window.** A call waits for the outcome for ω = min(20 s,
+`SKEIN_PUBLIC_API_WRITE_TIMEOUT`), counted from the end of its body, not from
+the start of the request; then it answers 202. The server's write deadline
+for these operations is set before the body is read: the read limit of the
+route, plus ω, plus the time to issue the link and write the response — so a
+slow but valid body, the refusal of a body past its read limit, and the
+outcome after ω all reach the client. With `SKEIN_PUBLIC_API_WRITE_TIMEOUT`
+below 20 s the window shrinks with it and a long import answers 202 sooner;
+the import itself runs on to its outcome either way, within 120 s.
+
+**Limits** (`internal/imports/limits.go`, `internal/imports/parse.go`,
+`internal/imports/upload.go`, `internal/imports/admission.go`):
+
+| Limit | Value |
+|---|---|
+| file | 10 MiB (`import_too_large`) |
+| items, edges, depth of the tree | 1000, 3000, 16 |
+| multipart body | the file limit plus 64 KiB for the part `params` and the envelope (`payload_too_large`) |
+| reading a multipart body | 60 s from the start of the request (`request_body_timeout`) |
+| a JSON body of these operations | 1 MiB, read within the server's read timeout of 30 s |
+| window of one call, W | 20 s, or less as above |
+| execution of one import, E | 120 s; an `all` import past it fails with `import_timeout` |
+| lease of a running import | 30 s, renewed by the executor |
+| hold of an issue counter, L | 5 s; an ordinary issue create waits for an import's hold at most about this long |
+| calls with a file per user | 60 in a sliding hour; then `import_rate_limited` with `Retry-After`; on a multipart call it is answered before the part `file` is read, with `Connection: close` |
+| waiting uploads per user and project | 10 (`upload_limit_exceeded`) |
+| the upload form and every result link | `SKEIN_ATTACHMENT_URL_TTL_SECONDS` |
+| an unused upload | lives at least 1 h after its permission |
+| repeating an import of an upload, R | 24 h from its pin by the first import; calls do not extend it |
+| a report of a refusal or a failure | available 24 h |
+| stop of the process | running imports are cancelled and ended as failed (a repeat may succeed); the stop waits for them at most 5 s, before the servers stop |
+
+The server never splits an import silently: a file past a limit is refused
+whole.
+
+**In front of the server.** A proxy or ingress in front of the public port
+must let `POST /api/v1/imports` through with a body of the file limit plus the
+envelope and for the read limit above; with a smaller body limit or timeout
+there the multipart form fails at the proxy, and the two-step form through
+`imports/uploads` still works.
+
+**The result format.** The document names its format in `schema`
+(`skein-import-result/v1`); every attribute of an item, a node and a finding
+is in the OpenAPI document. A later format, for example one that adds the
+history of an import, comes under a new `schema` value on the same
+operations.
 
 ## Origin of writes
 

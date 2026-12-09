@@ -1080,15 +1080,28 @@ const (
 // whole; a cycle shows its first maxCycleLinks keys and how many more it
 // has.
 type ReportDiagnostic struct {
-	Code      string   `json:"code"`
-	Path      string   `json:"path"`
-	Key       string   `json:"key,omitempty"`
-	Reason    string   `json:"reason"`
-	Line      int      `json:"line,omitempty"`
-	Column    int      `json:"column,omitempty"`
-	Cycle     []string `json:"cycle,omitempty"`
-	CycleMore int      `json:"cycleMore,omitempty"`
-	Existing  []string `json:"existing,omitempty"`
+	// Code is the code of the finding in the catalogue of import codes.
+	Code string `json:"code"`
+	// Path is the path of the member of the manifest the finding is about
+	// (items[3].parent, edges[0].toId); empty for the file as a whole.
+	Path string `json:"path"`
+	// Key is the key of the item the finding is about, when there is one.
+	Key string `json:"key,omitempty"`
+	// Reason says what is wrong; it never quotes the manifest.
+	Reason string `json:"reason"`
+	// Line is the line of a syntax error, from 1; absent for every other
+	// finding.
+	Line int `json:"line,omitempty"`
+	// Column is the column of a syntax error, from 1; absent for every
+	// other finding.
+	Column int `json:"column,omitempty"`
+	// Cycle is a cycle by keys: its first keys, at most 10.
+	Cycle []string `json:"cycle,omitempty"`
+	// CycleMore counts the keys of the cycle past Cycle.
+	CycleMore int `json:"cycleMore,omitempty"`
+	// Existing are the ids of issues of the project a warning points at:
+	// the issue with the same externalRef, the similar issues.
+	Existing []string `json:"existing,omitempty"`
 }
 
 // BriefDiagnostic is a finding in an MCP response: at most MaxBriefBytes

@@ -1346,6 +1346,10 @@ migration, before the HTTP listener opens:
 - **Required:** no · **Default:** `30s` · **Format:** duration `> 0`.
 - **If unset:** `30s`. Zero or negative aborts startup while the public API is
   enabled.
+- **Imports:** the import operations wait for an outcome within
+  min(`20s`, this value), counted from the end of the request body, and the
+  server's write deadline of those requests covers their read limit plus that
+  window (`docs/public-api.md`, «Importing an issue tree»).
 - **Below `10s`:** an issue create that takes its id from a counter an import
   is reserving a range of may wait for the import's hold of that counter
   before it starts. The import's whole hold of that counter — advancing it

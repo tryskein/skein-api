@@ -345,35 +345,61 @@ SELECT i.project_id, sum(g.size_bytes)::bigint, count(*)
 // ResultDocument is the result file and the report as a reader gets them
 // (FR-013).
 type ResultDocument struct {
-	Schema     string             `json:"schema"`
-	ImportID   string             `json:"importId"`
-	Project    uuid.UUID          `json:"project"`
-	State      string             `json:"state"`
-	Sha256     string             `json:"sha256"`
-	Options    ResultOptions      `json:"options"`
-	Summary    ResultSummary      `json:"summary"`
-	Items      []ResultItem       `json:"items,omitempty"`
-	Nodes      []ResultNode       `json:"nodes,omitempty"`
-	Warnings   []ReportDiagnostic `json:"warnings"`
-	Partial    *SnapshotPartial   `json:"partial,omitempty"`
-	Errors     []ReportDiagnostic `json:"errors,omitempty"`
-	ErrorCount int                `json:"errorCount,omitempty"`
-	ErrorCodes map[string]int     `json:"errorCodes,omitempty"`
+	// Schema is the format of the document: skein-import-result/v1.
+	Schema string `json:"schema"`
+	// ImportID is the importId of the manifest; empty when it was not read.
+	ImportID string `json:"importId"`
+	// Project is the project of the import.
+	Project uuid.UUID `json:"project"`
+	// State is succeeded, partial, failed, rejected or valid (a dry run that
+	// found nothing).
+	State string `json:"state" enums:"succeeded,partial,failed,rejected,valid"`
+	// Sha256 is the sha256 of the file, as hex.
+	Sha256 string `json:"sha256"`
+	// Options are the write options of the import.
+	Options ResultOptions `json:"options"`
+	// Summary counts the nodes, the items and the edges by type.
+	Summary ResultSummary `json:"summary"`
+	// Items are the items in manifest order, with their ids; absent for a
+	// dry run and a refusal.
+	Items []ResultItem `json:"items,omitempty"`
+	// Nodes are the items with children; absent for a dry run and a
+	// refusal.
+	Nodes []ResultNode `json:"nodes,omitempty"`
+	// Warnings are the findings that did not stop the import.
+	Warnings []ReportDiagnostic `json:"warnings"`
+	// Partial details a per-node pass.
+	Partial *SnapshotPartial `json:"partial,omitempty"`
+	// Errors are the first findings of a refusal or a failure, at most 200.
+	Errors []ReportDiagnostic `json:"errors,omitempty"`
+	// ErrorCount counts every finding of a refusal or a failure.
+	ErrorCount int `json:"errorCount,omitempty"`
+	// ErrorCodes counts the findings by code: the 10 most frequent codes,
+	// the findings of the rest summed under "other".
+	ErrorCodes map[string]int `json:"errorCodes,omitempty"`
 }
 
 // ResultSummary counts the nodes, the items and the edges by type.
 type ResultSummary struct {
-	Nodes int            `json:"nodes"`
-	Items int            `json:"items"`
+	// Nodes counts the items with children.
+	Nodes int `json:"nodes"`
+	// Items counts the items.
+	Items int `json:"items"`
+	// Edges counts the edges of the manifest by their type.
 	Edges map[string]int `json:"edges"`
 }
 
 // ResultItem is an item of the result file, in manifest order.
 type ResultItem struct {
-	Key         string  `json:"key"`
-	ID          string  `json:"id,omitempty"`
-	Version     int     `json:"version,omitempty"`
-	Status      string  `json:"status,omitempty"`
+	// Key is the key of the item in the manifest.
+	Key string `json:"key"`
+	// ID is the id of the issue of the item.
+	ID string `json:"id,omitempty"`
+	// Version is the version of the issue when the pass wrote it.
+	Version int `json:"version,omitempty"`
+	// Status is the status of the issue when the pass wrote it.
+	Status string `json:"status,omitempty"`
+	// ExternalRef is the externalRef of the item, when it has one.
 	ExternalRef *string `json:"externalRef,omitempty"`
 }
 
@@ -381,12 +407,19 @@ type ResultItem struct {
 // many of them are blocked and unblocked for the reader, and the blocking
 // links of its children to issues the reader does not see (INV-29).
 type ResultNode struct {
-	Key                      string `json:"key"`
-	ID                       string `json:"id"`
-	Children                 int    `json:"children"`
-	Blocked                  int    `json:"blocked"`
-	Unblocked                int    `json:"unblocked"`
-	UnavailableBlockingLinks int    `json:"unavailableBlockingLinks"`
+	// Key is the key of the item in the manifest.
+	Key string `json:"key"`
+	// ID is the id of the issue of the item.
+	ID string `json:"id"`
+	// Children counts its children.
+	Children int `json:"children"`
+	// Blocked counts its children blocked for the reader.
+	Blocked int `json:"blocked"`
+	// Unblocked counts its children not blocked for the reader.
+	Unblocked int `json:"unblocked"`
+	// UnavailableBlockingLinks counts the blocking links of its children to
+	// issues the reader does not see.
+	UnavailableBlockingLinks int `json:"unavailableBlockingLinks"`
 }
 
 // Render renders snapshot s for a reader with scope: blocked children are

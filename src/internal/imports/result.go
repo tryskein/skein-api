@@ -41,7 +41,9 @@ const ErrorCodesOther = "other"
 
 // ResultOptions are the write options of the import.
 type ResultOptions struct {
-	Atomic   string `json:"atomic"`
+	// Atomic is the write mode of the import.
+	Atomic string `json:"atomic"`
+	// DupCheck is the duplicate check of the import: off or warn.
 	DupCheck string `json:"dupCheck"`
 }
 
@@ -116,19 +118,30 @@ type SnapshotDiagnostic struct {
 // committed and not started, the failed items with their codes, the edges
 // waiting and refused for good, by path.
 type SnapshotPartial struct {
-	Committed    []string         `json:"committed"`
-	NotStarted   []string         `json:"notStarted"`
-	Failed       []PartialFinding `json:"failed"`
-	WaitingEdges []string         `json:"waitingEdges"`
+	// Committed are the keys of the items written.
+	Committed []string `json:"committed"`
+	// NotStarted are the keys of the items no unit reached.
+	NotStarted []string `json:"notStarted"`
+	// Failed are the items whose unit was refused, with the code.
+	Failed []PartialFinding `json:"failed"`
+	// WaitingEdges are the paths of the edges that wait for an item not
+	// written yet.
+	WaitingEdges []string `json:"waitingEdges"`
+	// RefusedEdges are the edges refused for good, with the code.
 	RefusedEdges []PartialFinding `json:"refusedEdges"`
 }
 
 // PartialFinding is a failed item (by key) or a refused edge (by path) with
 // its code; TargetProject as in SnapshotDiagnostic.
 type PartialFinding struct {
-	Key           string     `json:"key,omitempty"`
-	Path          string     `json:"path,omitempty"`
-	Code          string     `json:"code"`
+	// Key is the key of a failed item.
+	Key string `json:"key,omitempty"`
+	// Path is the path of a refused edge.
+	Path string `json:"path,omitempty"`
+	// Code is the code of the refusal.
+	Code string `json:"code"`
+	// TargetProject is the project of the existing issue the refusal is
+	// about, when the reader sees it.
 	TargetProject *uuid.UUID `json:"targetProject,omitempty"`
 }
 

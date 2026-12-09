@@ -116,6 +116,10 @@ type Problem struct {
 	Origin     Origin
 	Detail     string
 	Extensions map[string]any
+	// Retryable, when set, decides retryable for this one refusal instead
+	// of the transience of Code: a failed import (import_failed) is
+	// retryable only when every finding of its report is.
+	Retryable *bool
 }
 
 // ProblemDocument is the body of every error response, as the OpenAPI
@@ -217,7 +221,11 @@ func WriteProblem(w http.ResponseWriter, p Problem) {
 	} else {
 		delete(body, "detail")
 	}
-	if p.Code.Transient() {
+	retryable := p.Code.Transient()
+	if p.Retryable != nil {
+		retryable = *p.Retryable
+	}
+	if retryable {
 		body["retryable"] = true
 	} else {
 		delete(body, "retryable")

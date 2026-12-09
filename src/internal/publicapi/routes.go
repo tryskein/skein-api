@@ -121,6 +121,9 @@ type Route struct {
 	// so the repeat is the first answer (US-7). nil for an operation that
 	// answers no Location.
 	Location func(id string) string
+	// Body is how the route reads its request and how long it may take
+	// (BodyJSON for every route but the import ones).
+	Body BodyKind
 	// Handler serves the operation.
 	Handler http.Handler
 }
@@ -237,6 +240,9 @@ type Deps struct {
 	// tool skein_attachments gets them; S3 nil — storage not configured.
 	// Its Pool defaults to Pool.
 	Attachments issueops.AttachmentDeps
+	// Imports are the services of the import of an issue tree, the ones the
+	// MCP tool skein_import is wired with.
+	Imports ImportDeps
 }
 
 // ProductRoutes is the route table of the public API. Every operation of
@@ -262,6 +268,7 @@ func ProductRoutes(d Deps) []Route {
 		outcomes:    d.Outcomes,
 		attachments: att,
 	}
+	im := &importsAPI{pool: d.Pool, projects: d.Projects, deps: d.Imports}
 	read := authz.KeyRequirement{Right: authz.KeyRightRead}
 	manage := authz.KeyRequirement{Right: authz.KeyRightManage}
 	admin := authz.KeyRequirement{Right: authz.KeyRightAdmin}
@@ -369,6 +376,16 @@ func ProductRoutes(d Deps) []Route {
 		writeRoute(OperationDeleteAttachment, http.MethodDelete, "attachments/{attachment}", ObjectNone, wa.deleteAttachment,
 			routeFlags{noActions: true}),
 
+		// The import of an issue tree (sk-720): the project is the one of the
+		// manifest, the upload or the body, checked by the import itself as
+		// in MCP.
+		writeRoute(OperationCreateImportUpload, http.MethodPost, "imports/uploads", ObjectNone, im.createImportUpload,
+			routeFlags{noActions: true}),
+		writeRoute(OperationImportIssues, http.MethodPost, "imports", ObjectNone, im.importIssues,
+			routeFlags{noActions: true, body: BodyImport}),
+		writeRoute(OperationRetryImport, http.MethodPost, "imports/retry", ObjectNone, im.retryImport,
+			routeFlags{noActions: true, body: BodyImportWait}),
+
 		// The caller's own state (T027): the operation checks what it acts on,
 		// as in MCP; nothing here takes an action of a project.
 		key(OperationListNotifications, http.MethodGet, "notifications", read, ObjectNone, nil, wa.listNotifications),
@@ -443,6 +460,8 @@ type routeFlags struct {
 	actions []authz.Action
 	// noActions — the route checks no action on one object (a batch).
 	noActions bool
+	// body is the body kind of the route (Route.Body).
+	body BodyKind
 }
 
 // writeRoute is a row of an operation that needs the key right write.
@@ -455,6 +474,6 @@ func writeRoute(id, method, path string, obj ActionObject, h http.HandlerFunc, f
 		OperationID: id, Method: method, Path: PathPrefix + path, Auth: AuthKey,
 		Key: authz.KeyRequirement{Right: authz.KeyRightWrite}, Guarded: f.guarded,
 		Actions: actions, Object: obj, IfMatch: f.ifMatch, Idempotent: f.idempotent,
-		Hydrate: f.hydrate, Prefer: f.prefer, Location: f.location, Handler: h,
+		Hydrate: f.hydrate, Prefer: f.prefer, Location: f.location, Body: f.body, Handler: h,
 	}
 }

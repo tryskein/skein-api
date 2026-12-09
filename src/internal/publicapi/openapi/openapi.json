@@ -251,6 +251,243 @@
                 ],
                 "type": "object"
             },
+            "imports.PartialFinding": {
+                "properties": {
+                    "code": {
+                        "description": "Code is the code of the refusal.",
+                        "type": "string"
+                    },
+                    "key": {
+                        "description": "Key is the key of a failed item.",
+                        "type": "string"
+                    },
+                    "path": {
+                        "description": "Path is the path of a refused edge.",
+                        "type": "string"
+                    },
+                    "targetProject": {
+                        "description": "TargetProject is the project of the existing issue the refusal is\nabout, when the reader sees it.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code"
+                ],
+                "type": "object"
+            },
+            "imports.ReportDiagnostic": {
+                "properties": {
+                    "code": {
+                        "description": "Code is the code of the finding in the catalogue of import codes.",
+                        "type": "string"
+                    },
+                    "column": {
+                        "description": "Column is the column of a syntax error, from 1; absent for every\nother finding.",
+                        "type": "integer"
+                    },
+                    "cycle": {
+                        "description": "Cycle is a cycle by keys: its first keys, at most 10.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "cycleMore": {
+                        "description": "CycleMore counts the keys of the cycle past Cycle.",
+                        "type": "integer"
+                    },
+                    "existing": {
+                        "description": "Existing are the ids of issues of the project a warning points at:\nthe issue with the same externalRef, the similar issues.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "key": {
+                        "description": "Key is the key of the item the finding is about, when there is one.",
+                        "type": "string"
+                    },
+                    "line": {
+                        "description": "Line is the line of a syntax error, from 1; absent for every other\nfinding.",
+                        "type": "integer"
+                    },
+                    "path": {
+                        "description": "Path is the path of the member of the manifest the finding is about\n(items[3].parent, edges[0].toId); empty for the file as a whole.",
+                        "type": "string"
+                    },
+                    "reason": {
+                        "description": "Reason says what is wrong; it never quotes the manifest.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "path",
+                    "reason"
+                ],
+                "type": "object"
+            },
+            "imports.ResultItem": {
+                "properties": {
+                    "externalRef": {
+                        "description": "ExternalRef is the externalRef of the item, when it has one.",
+                        "type": "string"
+                    },
+                    "id": {
+                        "description": "ID is the id of the issue of the item.",
+                        "type": "string"
+                    },
+                    "key": {
+                        "description": "Key is the key of the item in the manifest.",
+                        "type": "string"
+                    },
+                    "status": {
+                        "description": "Status is the status of the issue when the pass wrote it.",
+                        "type": "string"
+                    },
+                    "version": {
+                        "description": "Version is the version of the issue when the pass wrote it.",
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "key"
+                ],
+                "type": "object"
+            },
+            "imports.ResultNode": {
+                "properties": {
+                    "blocked": {
+                        "description": "Blocked counts its children blocked for the reader.",
+                        "type": "integer"
+                    },
+                    "children": {
+                        "description": "Children counts its children.",
+                        "type": "integer"
+                    },
+                    "id": {
+                        "description": "ID is the id of the issue of the item.",
+                        "type": "string"
+                    },
+                    "key": {
+                        "description": "Key is the key of the item in the manifest.",
+                        "type": "string"
+                    },
+                    "unavailableBlockingLinks": {
+                        "description": "UnavailableBlockingLinks counts the blocking links of its children to\nissues the reader does not see.",
+                        "type": "integer"
+                    },
+                    "unblocked": {
+                        "description": "Unblocked counts its children not blocked for the reader.",
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "blocked",
+                    "children",
+                    "id",
+                    "key",
+                    "unavailableBlockingLinks",
+                    "unblocked"
+                ],
+                "type": "object"
+            },
+            "imports.ResultOptions": {
+                "properties": {
+                    "atomic": {
+                        "description": "Atomic is the write mode of the import.",
+                        "type": "string"
+                    },
+                    "dupCheck": {
+                        "description": "DupCheck is the duplicate check of the import: off or warn.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "atomic",
+                    "dupCheck"
+                ],
+                "type": "object"
+            },
+            "imports.ResultSummary": {
+                "properties": {
+                    "edges": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "description": "Edges counts the edges of the manifest by their type.",
+                        "type": "object"
+                    },
+                    "items": {
+                        "description": "Items counts the items.",
+                        "type": "integer"
+                    },
+                    "nodes": {
+                        "description": "Nodes counts the items with children.",
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "edges",
+                    "items",
+                    "nodes"
+                ],
+                "type": "object"
+            },
+            "imports.SnapshotPartial": {
+                "properties": {
+                    "committed": {
+                        "description": "Committed are the keys of the items written.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "failed": {
+                        "description": "Failed are the items whose unit was refused, with the code.",
+                        "items": {
+                            "$ref": "#/components/schemas/imports.PartialFinding"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "notStarted": {
+                        "description": "NotStarted are the keys of the items no unit reached.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "refusedEdges": {
+                        "description": "RefusedEdges are the edges refused for good, with the code.",
+                        "items": {
+                            "$ref": "#/components/schemas/imports.PartialFinding"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "waitingEdges": {
+                        "description": "WaitingEdges are the paths of the edges that wait for an item not\nwritten yet.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "committed",
+                    "failed",
+                    "notStarted",
+                    "refusedEdges",
+                    "waitingEdges"
+                ],
+                "type": "object"
+            },
             "issueops.BatchErrorDTO": {
                 "properties": {
                     "code": {
@@ -2249,6 +2486,337 @@
                 ],
                 "type": "object"
             },
+            "publicapi.ImportRefusal": {
+                "properties": {
+                    "attachmentId": {
+                        "description": "AttachmentID is the attachment of attachment_not_found.",
+                        "type": "string"
+                    },
+                    "candidates": {
+                        "description": "Candidates are the projects an ambiguous_project handle matched.",
+                        "items": {
+                            "$ref": "#/components/schemas/spaces.AmbiguousProjectCandidate"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "code": {
+                        "description": "Code is the machine code of the refusal — the same one MCP answers.",
+                        "type": "string"
+                    },
+                    "commentId": {
+                        "description": "CommentID is the comment of comment_not_found.",
+                        "type": "string"
+                    },
+                    "componentId": {
+                        "description": "ComponentID is the component of component_not_found.",
+                        "type": "string"
+                    },
+                    "currentVersion": {
+                        "description": "CurrentVersion is the current version of the object of a\nversion_conflict.",
+                        "type": "integer"
+                    },
+                    "degraded": {
+                        "description": "Degraded is true on duplicate_suspected when only the lexical check\nran.",
+                        "type": "boolean"
+                    },
+                    "detail": {
+                        "description": "Detail explains the refusal to a human.",
+                        "type": "string"
+                    },
+                    "duplicates": {
+                        "description": "Duplicates are the similar issues of duplicate_suspected.",
+                        "items": {
+                            "$ref": "#/components/schemas/dependencies.DuplicateCandidate"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "errorCodes": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "description": "ErrorCodes counts the findings by code.",
+                        "type": "object"
+                    },
+                    "errorCount": {
+                        "description": "ErrorCount counts every finding.",
+                        "type": "integer"
+                    },
+                    "errors": {
+                        "description": "Errors are the first findings, at most 200, whole.",
+                        "items": {
+                            "$ref": "#/components/schemas/imports.ReportDiagnostic"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "field": {
+                        "description": "Field names the refused value: the path of a body member\n(labels[1], dependencies[0].reason), a query parameter, or path.",
+                        "type": "string"
+                    },
+                    "filterId": {
+                        "description": "FilterID is the watch filter of watch_filter_not_found.",
+                        "type": "string"
+                    },
+                    "importId": {
+                        "description": "ImportID is the importId of the manifest, when it was read.",
+                        "type": "string"
+                    },
+                    "issueId": {
+                        "description": "The members below name the object a \"not found\" refusal is about,\none member per code whichever operation refused (objectMembers).\nIssueID is the issue of issue_not_found.",
+                        "type": "string"
+                    },
+                    "lockedBy": {
+                        "description": "LockedBy is the holder of the lock of locked_by_other and\nalready_claimed.",
+                        "type": "string"
+                    },
+                    "notificationId": {
+                        "description": "NotificationID is the notification of notification_not_found.",
+                        "type": "string"
+                    },
+                    "operationId": {
+                        "description": "OperationID is the operation insufficient_scope refused.",
+                        "type": "string"
+                    },
+                    "parentId": {
+                        "description": "ParentID is the parent of parent_not_found.",
+                        "type": "string"
+                    },
+                    "project": {
+                        "description": "Project is the project of project_not_found and ambiguous_project,\nas the request named it (UUID, prefix, alias or name).",
+                        "type": "string"
+                    },
+                    "reminderId": {
+                        "description": "ReminderID is the reminder of reminder_not_found.",
+                        "type": "string"
+                    },
+                    "requiredRight": {
+                        "description": "RequiredRight is the key right insufficient_scope requires: read,\nwrite, manage or admin.",
+                        "type": "string"
+                    },
+                    "requiredScope": {
+                        "description": "RequiredScope is \"spaces or all\" when insufficient_scope also\nrequires a wide key scope.",
+                        "type": "string"
+                    },
+                    "resultExpiresAt": {
+                        "description": "ResultExpiresAt is when ResultToken expires.",
+                        "type": "string"
+                    },
+                    "resultToken": {
+                        "description": "ResultToken reads the report until ResultExpiresAt.",
+                        "type": "string"
+                    },
+                    "resultUrl": {
+                        "description": "ResultURL is where the report is read, with ResultToken.",
+                        "type": "string"
+                    },
+                    "retryable": {
+                        "description": "Retryable is true for a transient code: the same request may succeed\nlater without any change.",
+                        "type": "boolean"
+                    },
+                    "space": {
+                        "description": "Space is the short id of the space of space_not_found.",
+                        "type": "string"
+                    },
+                    "status": {
+                        "description": "Status is the HTTP status.",
+                        "type": "integer"
+                    },
+                    "title": {
+                        "description": "Title is the phrase of the status.",
+                        "type": "string"
+                    },
+                    "type": {
+                        "description": "Type is always \"about:blank\": the code says what happened.",
+                        "type": "string"
+                    },
+                    "user": {
+                        "description": "User is the user of user_not_found and member_not_found, as the\nrequest named it (UUID or username).",
+                        "type": "string"
+                    },
+                    "validation": {
+                        "description": "Validation names the case of a validation_error refused by the\ndomain: the validator's own code (invalid_title,\nclose_target_required, nul_character, …).",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "code",
+                    "errorCount",
+                    "errors",
+                    "resultExpiresAt",
+                    "resultToken",
+                    "resultUrl",
+                    "status",
+                    "title",
+                    "type"
+                ],
+                "type": "object"
+            },
+            "publicapi.ImportResult": {
+                "properties": {
+                    "errorCodes": {
+                        "additionalProperties": {
+                            "type": "integer"
+                        },
+                        "description": "ErrorCodes counts the findings by code: the 10 most frequent codes,\nthe findings of the rest summed under \"other\".",
+                        "type": "object"
+                    },
+                    "errorCount": {
+                        "description": "ErrorCount counts every finding of a refusal or a failure.",
+                        "type": "integer"
+                    },
+                    "errors": {
+                        "description": "Errors are the first findings of a refusal or a failure, at most 200.",
+                        "items": {
+                            "$ref": "#/components/schemas/imports.ReportDiagnostic"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "importId": {
+                        "description": "ImportID is the importId of the manifest; empty when it was not read.",
+                        "type": "string"
+                    },
+                    "items": {
+                        "description": "Items are the items in manifest order, with their ids; absent for a\ndry run and a refusal.",
+                        "items": {
+                            "$ref": "#/components/schemas/imports.ResultItem"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nodes": {
+                        "description": "Nodes are the items with children; absent for a dry run and a\nrefusal.",
+                        "items": {
+                            "$ref": "#/components/schemas/imports.ResultNode"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "options": {
+                        "$ref": "#/components/schemas/imports.ResultOptions",
+                        "description": "Options are the write options of the import."
+                    },
+                    "partial": {
+                        "$ref": "#/components/schemas/imports.SnapshotPartial",
+                        "description": "Partial details a per-node pass."
+                    },
+                    "project": {
+                        "description": "Project is the project of the import.",
+                        "type": "string"
+                    },
+                    "resultExpiresAt": {
+                        "description": "ResultExpiresAt is when ResultToken expires.",
+                        "type": "string"
+                    },
+                    "resultToken": {
+                        "description": "ResultToken reads the result file until ResultExpiresAt.",
+                        "type": "string"
+                    },
+                    "resultUrl": {
+                        "description": "ResultURL is where the result file is read, with ResultToken in the\nheader X-Skein-Import-Token.",
+                        "type": "string"
+                    },
+                    "schema": {
+                        "description": "Schema is the format of the document: skein-import-result/v1.",
+                        "type": "string"
+                    },
+                    "sha256": {
+                        "description": "Sha256 is the sha256 of the file, as hex.",
+                        "type": "string"
+                    },
+                    "state": {
+                        "description": "State is succeeded, partial, failed, rejected or valid (a dry run that\nfound nothing).",
+                        "enum": [
+                            "succeeded",
+                            "partial",
+                            "failed",
+                            "rejected",
+                            "valid"
+                        ],
+                        "type": "string"
+                    },
+                    "summary": {
+                        "$ref": "#/components/schemas/imports.ResultSummary",
+                        "description": "Summary counts the nodes, the items and the edges by type."
+                    },
+                    "warnings": {
+                        "description": "Warnings are the findings that did not stop the import.",
+                        "items": {
+                            "$ref": "#/components/schemas/imports.ReportDiagnostic"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "importId",
+                    "options",
+                    "project",
+                    "resultExpiresAt",
+                    "resultToken",
+                    "resultUrl",
+                    "schema",
+                    "sha256",
+                    "state",
+                    "summary",
+                    "warnings"
+                ],
+                "type": "object"
+            },
+            "publicapi.ImportRunning": {
+                "properties": {
+                    "importId": {
+                        "description": "ImportID is the importId of the running import.",
+                        "type": "string"
+                    },
+                    "retryAfter": {
+                        "description": "RetryAfter is when to repeat, in seconds (also the Retry-After\nheader): retryImport, or the same call.",
+                        "type": "integer"
+                    },
+                    "state": {
+                        "description": "State is running.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "importId",
+                    "retryAfter",
+                    "state"
+                ],
+                "type": "object"
+            },
+            "publicapi.ImportUpload": {
+                "properties": {
+                    "expiresAt": {
+                        "description": "ExpiresAt is when the form expires.",
+                        "type": "string"
+                    },
+                    "fields": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "description": "Fields are the fields of the signed form, sent before the file.",
+                        "type": "object"
+                    },
+                    "uploadId": {
+                        "description": "UploadID names the upload in importIssues.",
+                        "type": "string"
+                    },
+                    "url": {
+                        "description": "URL is the storage address the form is posted to.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "expiresAt",
+                    "fields",
+                    "uploadId",
+                    "url"
+                ],
+                "type": "object"
+            },
             "publicapi.IssueWatch": {
                 "properties": {
                     "issueId": {
@@ -4114,6 +4682,67 @@
                 },
                 "type": "object"
             },
+            "publicapi.importBody": {
+                "properties": {
+                    "atomic": {
+                        "description": "Atomic is the write mode; default all.",
+                        "enum": [
+                            "all"
+                        ],
+                        "type": "string"
+                    },
+                    "dryRun": {
+                        "description": "DryRun checks the file and writes nothing.",
+                        "type": "boolean"
+                    },
+                    "dupCheck": {
+                        "description": "DupCheck compares each item with the issues of the project; default\noff.",
+                        "enum": [
+                            "off",
+                            "warn"
+                        ],
+                        "type": "string"
+                    },
+                    "expectedSha256": {
+                        "description": "ExpectedSha256 is the sha256 of the file as 64 hex characters.",
+                        "type": "string"
+                    },
+                    "kind": {
+                        "description": "Kind of the write: directed or autonomous (checked); absent — api.",
+                        "type": "string"
+                    },
+                    "uploadId": {
+                        "description": "UploadID is the upload of createImportUpload. Required.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "publicapi.importUploadBody": {
+                "properties": {
+                    "filename": {
+                        "description": "Filename of the manifest: 1–100 characters of [A-Za-z0-9._-].\nRequired.",
+                        "type": "string"
+                    },
+                    "issueId": {
+                        "description": "IssueID is the issue the file is attached to before it is imported.\nExactly one of project and issueId.",
+                        "type": "string"
+                    },
+                    "kind": {
+                        "description": "Kind of the write: directed or autonomous (checked).",
+                        "type": "string"
+                    },
+                    "project": {
+                        "description": "Project is the project of an import of the file, as a UUID, prefix,\nalias or name. Exactly one of project and issueId.",
+                        "type": "string"
+                    },
+                    "sizeBytes": {
+                        "description": "SizeBytes is the exact size of the file: the form binds it. Required,\n1..the file limit.",
+                        "type": "integer"
+                    }
+                },
+                "type": "object"
+            },
             "publicapi.kindBody": {
                 "properties": {
                     "kind": {
@@ -4157,6 +4786,19 @@
                     },
                     "newParentId": {
                         "description": "NewParentID is the new parent; \"\" detaches the issue. Required.",
+                        "type": "string"
+                    }
+                },
+                "type": "object"
+            },
+            "publicapi.retryImportBody": {
+                "properties": {
+                    "importId": {
+                        "description": "ImportID is the importId of the manifest. Required.",
+                        "type": "string"
+                    },
+                    "project": {
+                        "description": "Project of the import, as a UUID, prefix, alias or name. Required.",
                         "type": "string"
                     }
                 },
@@ -5946,6 +6588,458 @@
                 "summary": "Edit a comment",
                 "tags": [
                     "Comments"
+                ]
+            }
+        },
+        "/api/v1/imports": {
+            "post": {
+                "description": "Imports one manifest — the same import as the MCP tool skein_import, action import. Send the file in the request as multipart/form-data — first the part params (a JSON object of the parameters), then the part file — or send application/json naming the uploadId of createImportUpload and the parameters. The call waits for the outcome within the operation window ω = min(20 s, the operation timeout of the server), counted from the end of the request body.\n\nAnswers: 200 with the result file whole plus a fresh link to it (state succeeded, or valid for dryRun: counts and no ids); 202 when the import still runs as the window ends, with retryAfter and Retry-After — then call retryImport (or the same call again); 422 with the findings of a refusal (import_rejected: errors, at most 200, errorCount, errorCodes as a map of code to count; import_failed with retryable; sha256_mismatch, import_id_conflict, import_options_conflict) and a link to the report. The same bytes under a new multipart boundary are the same file.\n\nLimits: the file at most 10 MiB (import_too_large); a multipart body at most the file limit plus 64 KiB, read within 60 s from the start of the request (payload_too_large, request_body_timeout); a JSON body at most 1 MiB; a bounded number of calls with a file per hour (import_rate_limited, retryable, refused before the file part is read, with Connection: close). The owner of the key must be able to create issues in the project of the manifest. Side effects: the issues, edges and events of the manifest (issue.created and the rest, by the key's owner); with dupCheck warn, warnings in the result.",
+                "operationId": "importIssues",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/publicapi.importBody",
+                                "description": "The import of an upload (application/json)",
+                                "summary": "body"
+                            }
+                        },
+                        "multipart/form-data": {
+                            "schema": {
+                                "properties": {
+                                    "file": {
+                                        "description": "multipart/form-data, second and last part: the manifest file, at most 10 MiB",
+                                        "format": "binary",
+                                        "type": "string"
+                                    },
+                                    "params": {
+                                        "description": "multipart/form-data, first part: the parameters as a JSON object (dryRun, atomic, dupCheck, expectedSha256, kind), at most 64 KiB",
+                                        "type": "string"
+                                    }
+                                },
+                                "required": [
+                                    "params",
+                                    "file"
+                                ],
+                                "type": "object"
+                            }
+                        }
+                    },
+                    "description": "The import of an upload (application/json)",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ImportResult"
+                                }
+                            }
+                        },
+                        "description": "The outcome: the result file and its link"
+                    },
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ImportRunning"
+                                }
+                            }
+                        },
+                        "description": "Still running when the window ended",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before repeating",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Malformed body or multipart, the parts out of order, unknown field or parameter, a kind outside directed|autonomous (code validation_error); the body did not arrive within the read limit (code request_body_timeout, retryable)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No key, or the key is invalid, expired or revoked (code unauthenticated)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The key lacks write (code insufficient_scope); the owner may not write in the project (code forbidden)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Body over its limit (code payload_too_large)"
+                    },
+                    "415": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Body is neither application/json nor multipart/form-data (code unsupported_media_type)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ImportRefusal"
+                                }
+                            }
+                        },
+                        "description": "A refusal: with a report (import_rejected, import_failed, sha256_mismatch, import_id_conflict, import_options_conflict) the findings and the link; without one a value missing or invalid (validation_error), the upload (upload_not_found, upload_missing, upload_snapshot_gone, upload_size_mismatch), the file (import_too_large), the calls with a file in the hour (import_rate_limited, retryAfter), another file of the importId running (import_in_progress, retryAfter), the check before any write cut by the window (import_precheck_timeout), dryRun without a file (dry_run_requires_file), the space quota (storage_quota_exceeded)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Rate limited (code rate_limited, Retry-After)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Internal error (code internal_error)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The process stops and admits no import (code import_admission_closed, retryable); storage unavailable (attachments_unavailable); the database is unavailable (code database_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "SkeinApiKey": [
+                            "write"
+                        ]
+                    }
+                ],
+                "summary": "Import an issue tree",
+                "tags": [
+                    "Imports"
+                ]
+            }
+        },
+        "/api/v1/imports/retry": {
+            "post": {
+                "description": "Answers the import of the manifest importId in the project — the same repeat as the MCP tool skein_import, action import with project and importId and no upload: the outcome of the import that holds the importId, waited for within the operation window ω while it runs; for a free importId, the newer of the report of its last failed import and the caller's own last refused attempt, each within its term. A repeat sends no file and checks nothing again: the outcome is stored. The answers are those of importIssues (200, 202 with Retry-After, 422 with the findings). The outcome of an import goes only to an owner who may create issues in the project; any other caller, and an importId without anything to give, gets import_not_found. Nothing is written but a fresh link.",
+                "operationId": "retryImport",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/publicapi.retryImportBody",
+                                "description": "The import to repeat",
+                                "summary": "body"
+                            }
+                        }
+                    },
+                    "description": "The import to repeat",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ImportResult"
+                                }
+                            }
+                        },
+                        "description": "The outcome: the result file and its link"
+                    },
+                    "202": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ImportRunning"
+                                }
+                            }
+                        },
+                        "description": "Still running when the window ended",
+                        "headers": {
+                            "Retry-After": {
+                                "description": "Seconds to wait before repeating",
+                                "schema": {
+                                    "type": "integer"
+                                }
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Malformed body, unknown field or parameter (code validation_error)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No key, or the key is invalid, expired or revoked (code unauthenticated)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The key lacks write (code insufficient_scope)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Body over 1 MiB (code payload_too_large)"
+                    },
+                    "415": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Body is not application/json (code unsupported_media_type)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ImportRefusal"
+                                }
+                            }
+                        },
+                        "description": "The report of a refusal (import_rejected, import_failed with retryable, sha256_mismatch, import_id_conflict, import_options_conflict) with the findings and the link; nothing to give for this importId (import_not_found); project or importId missing (validation_error); an ambiguous project (ambiguous_project)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Rate limited (code rate_limited, Retry-After)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Internal error (code internal_error)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The database is unavailable (code database_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "SkeinApiKey": [
+                            "write"
+                        ]
+                    }
+                ],
+                "summary": "Repeat an import",
+                "tags": [
+                    "Imports"
+                ]
+            }
+        },
+        "/api/v1/imports/uploads": {
+            "post": {
+                "description": "Permits the upload of one manifest file and answers the signed storage form for it — the same permission as the MCP tool skein_import, action permit, with the form itself instead of a descriptor. Post the file to url as a multipart POST with every field of fields, then the file, before expiresAt; then name uploadId in importIssues. The form binds the exact size. Name exactly one target: project (the import of the file) or issueId (the file is first an attachment of that issue, confirmed by its import).\n\nThe owner of the key must be able to write in the project. Limits: the file at most the file limit (import_too_large); a bounded number of uploads of the owner waiting in one project (upload_limit_exceeded, retryable). Side effects: a waiting upload; with issueId, a pending attachment of the issue. No event.",
+                "operationId": "createImportUpload",
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/publicapi.importUploadBody",
+                                "description": "The file to upload",
+                                "summary": "body"
+                            }
+                        }
+                    },
+                    "description": "The file to upload",
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ImportUpload"
+                                }
+                            }
+                        },
+                        "description": "The upload and its form"
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Malformed body, unknown field or parameter, a kind outside directed|autonomous (code validation_error)"
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No key, or the key is invalid, expired or revoked (code unauthenticated)"
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The key lacks write (code insufficient_scope); the owner may not write in the project (code forbidden)"
+                    },
+                    "413": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Body over 1 MiB (code payload_too_large)"
+                    },
+                    "415": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Body is not application/json (code unsupported_media_type)"
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "A value is missing or invalid, or both or neither of project and issueId (code validation_error); the project or the issue is not within reach (project_not_found, issue_not_found); an ambiguous project (ambiguous_project); over the file limit (import_too_large); too many waiting uploads (upload_limit_exceeded, retryable)"
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Rate limited (code rate_limited, Retry-After)"
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Internal error (code internal_error)"
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Storage is not configured or unavailable (code attachments_unavailable, retryable); the database is unavailable (code database_unavailable)"
+                    }
+                },
+                "security": [
+                    {
+                        "SkeinApiKey": [
+                            "write"
+                        ]
+                    }
+                ],
+                "summary": "Start an import upload",
+                "tags": [
+                    "Imports"
                 ]
             }
         },

@@ -309,7 +309,9 @@ func undeclaredMembers(s *openapi3.SchemaRef, v any, at string, out *[]string) {
 // success does not reach are asked as well: a batch with a refused item,
 // resolveProject without a match, listWatching of a project watched for all
 // types (eventTypes null), closeIssue whose read-back after the commit
-// fails, releaseIssueLock of an issue nobody holds.
+// fails, releaseIssueLock of an issue nobody holds, an import as a dry run,
+// and the refusal of an import with its report (its body against the
+// schema ImportRefusal).
 // A response changed by one undeclared or one missing required member is
 // refused by the same check. Red when a response of an operation does not
 // match the schema the document describes for it.
@@ -452,6 +454,14 @@ func TestPublicResponsesMatchOpenAPI(t *testing.T) {
 				t.Errorf("metadata %v, want {}", body["metadata"])
 			}
 		}},
+		{"importIssues as a dry run", "importIssues", func(*testing.T, string) opCall {
+			upload, _ := w.importUpload(w.p)
+			return opCall{http.MethodPost, base + "imports", map[string]any{"uploadId": upload, "dryRun": true}, nil}
+		}, func(t *testing.T, body map[string]any) {
+			if body["state"] != "valid" {
+				t.Fatalf("state %v, want valid: %v", body["state"], body)
+			}
+		}},
 		{"releaseIssueLock of an issue nobody holds", "releaseIssueLock", func(*testing.T, string) opCall {
 			return opCall{http.MethodPost, base + "issues/" + w.freshIssue(w.p) + "/release-lock", nil, nil}
 		}, func(t *testing.T, body map[string]any) {
@@ -469,6 +479,39 @@ func TestPublicResponsesMatchOpenAPI(t *testing.T) {
 			b.want(t, a.object(t))
 		})
 	}
+
+	// The refusal of an import with its report: the body matches the schema
+	// ImportRefusal and carries nothing it does not declare. The body alone:
+	// every refusal of the surface is declared as application/json and sent
+	// as application/problem+json, a convention this row does not judge.
+	t.Run("importIssues refused with a report", func(t *testing.T) {
+		upload := w.uploadManifest(w.p, w.manifest(w.p, w.fresh("imp"), "nosuchtype"))
+		key := keyOf(ops[publicapi.OperationImportIssues])
+		a := w.do(key, opCall{http.MethodPost, base + "imports", map[string]any{"uploadId": upload}, nil}, "", nil)
+		if a.status != http.StatusUnprocessableEntity || a.code() != "import_rejected" {
+			t.Fatalf("%d %s, want 422 import_rejected", a.status, a.body)
+		}
+		schema := doc.Components.Schemas["publicapi.ImportRefusal"]
+		if schema == nil {
+			t.Fatal("no schema publicapi.ImportRefusal in the document")
+		}
+		var body any
+		if err := json.Unmarshal(a.body, &body); err != nil {
+			t.Fatalf("the body is not JSON: %v", err)
+		}
+		if err := schema.Value.VisitJSON(body, openapi3.MultiErrors()); err != nil {
+			t.Errorf("the refusal does not match ImportRefusal: %v\nbody: %s", err, a.body)
+		}
+		var extra []string
+		undeclaredMembers(schema, body, "", &extra)
+		for _, p := range extra {
+			t.Errorf("%s\nbody: %s", p, a.body)
+		}
+		m := a.object(t)
+		if errs, _ := m["errors"].([]any); len(errs) == 0 || m["resultUrl"] == nil || m["errorCount"] == nil {
+			t.Errorf("a refusal without its report: %s", a.body)
+		}
+	})
 
 	// The check itself: a real response with one undeclared member, and
 	// with one required member removed, is refused.
