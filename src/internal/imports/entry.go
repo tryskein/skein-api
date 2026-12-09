@@ -193,10 +193,20 @@ func (e *Intake) enterIn(ctx, window context.Context, adm Admission, call Call) 
 		if given {
 			return
 		}
-		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-		defer cancel()
-		if rerr := adm.Release(rctx, e.Pool); rerr != nil {
-			slog.WarnContext(ctx, "import call left its report slot to the sweep", "error", rerr.Error())
+		// The slot is freed within a budget of its own; the answer waits
+		// for it only while the window lasts (INV-19).
+		released := make(chan struct{})
+		go func() {
+			defer close(released)
+			rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if rerr := adm.Release(rctx, e.Pool); rerr != nil {
+				slog.WarnContext(ctx, "import call left its report slot to the sweep", "error", rerr.Error())
+			}
+		}()
+		select {
+		case <-released:
+		case <-window.Done():
 		}
 	}()
 	if (call.UploadID == uuid.Nil) == (call.Bytes == nil) {
@@ -247,6 +257,22 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		}
 		if pinnedSeam != nil && err == nil {
 			pinnedSeam(found.ID)
+		}
+		if err == nil && !call.DryRun {
+			// The upload was read while it was still pinned, and another
+			// call by it may have been accepted since: a call by a used
+			// upload is a repeat of the record the upload became, whatever
+			// the record of the pair named in the file is now, and its
+			// parameters are not compared (INV-32). A dry run only checks
+			// the file (it reads no outcome).
+			by, uerr := usedBy(window, e.Pool, found.ID)
+			if uerr != nil {
+				return Outcome{}, false, e.inWindow(ctx, window, uerr)
+			}
+			if by != nil {
+				out, uerr := e.byUsedUpload(window, *by)
+				return out, false, e.inWindow(ctx, window, uerr)
+			}
 		}
 		switch {
 		case errors.Is(err, ErrSha256Mismatch):
@@ -299,20 +325,6 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	if err != nil {
 		return Outcome{}, false, err
 	}
-	if up != nil && rec != nil {
-		// The upload was read while it was still pinned, and another call
-		// by it was accepted since: the record of the pair is the record of
-		// this upload, and the call is a repeat by the used upload, whose
-		// parameters are not compared (INV-32).
-		by, err := usedBy(ctx, e.Pool, up.ID)
-		if err != nil {
-			return Outcome{}, false, err
-		}
-		if by != nil && *by == rec.ID {
-			out, err := e.byUsedUpload(ctx, project, rec.ID)
-			return out, false, err
-		}
-	}
 	keyed := func() attemptRow {
 		row := attemptOf(&project, owner, uploadID, sum, call)
 		row.manifest = m
@@ -324,9 +336,9 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		// caller who may create issues in the project, as a repeat without
 		// a file gives it (INV-30); a new record and a dry run are checked
 		// by the precheck.
-		ok, err := e.mayCreate(ctx, project)
+		ok, err := e.mayCreate(window, project)
 		if err != nil {
-			return Outcome{}, false, err
+			return Outcome{}, false, e.inWindow(ctx, window, err)
 		}
 		if !ok {
 			return Outcome{}, false, ErrImportNotFound
@@ -407,26 +419,26 @@ func (e *Intake) pinned(ctx, window context.Context, up Upload, call Call) ([]by
 		return nil, pin.SHA256, Outcome{}, false, err
 	}
 	if pin.Used {
-		recordID, rerr := uploadRecord(ctx, e.Pool, up.ID)
+		recordID, rerr := uploadRecord(window, e.Pool, up.ID)
 		if rerr != nil {
-			return nil, [32]byte{}, Outcome{}, true, rerr
+			return nil, [32]byte{}, Outcome{}, true, e.inWindow(ctx, window, rerr)
 		}
-		out, uerr := e.byUsedUpload(ctx, up.ProjectID, recordID)
-		return nil, [32]byte{}, out, true, uerr
+		out, uerr := e.byUsedUpload(window, recordID)
+		return nil, [32]byte{}, out, true, e.inWindow(ctx, window, uerr)
 	}
 	return pin.Bytes, pin.SHA256, Outcome{}, false, nil
 }
 
 // byUsedUpload answers a call by an upload that became the record
-// recordID in project: its outcome, whatever the parameters of the call
-// (INV-32), to a caller who may still create issues in the project
-// (INV-30); ErrImportNotFound to any other.
-func (e *Intake) byUsedUpload(ctx context.Context, project, recordID uuid.UUID) (Outcome, error) {
+// recordID: its outcome, whatever the parameters of the call (INV-32), to
+// a caller who may still create issues in the project of the record
+// (INV-30); ErrImportNotFound to any other. ctx is the window of the call.
+func (e *Intake) byUsedUpload(ctx context.Context, recordID uuid.UUID) (Outcome, error) {
 	rec, err := LoadRecordByID(ctx, e.Pool, recordID)
 	if err != nil || rec == nil {
 		return Outcome{}, errors.Join(err, ErrUploadNotFound)
 	}
-	ok, err := e.mayCreate(ctx, project)
+	ok, err := e.mayCreate(ctx, rec.Project)
 	if err != nil {
 		return Outcome{}, err
 	}
@@ -583,6 +595,16 @@ UPDATE import_uploads SET state = 'used', import_record_id = $2
 	return out, true, nil
 }
 
+// inWindow is err of a step of the call run in its window: a step cut by
+// the end of the window answers import_precheck_timeout (INV-19). Not
+// wrapped: a call whose window ended is not classified again.
+func (e *Intake) inWindow(ctx, window context.Context, err error) error {
+	if err != nil && window.Err() != nil && ctx.Err() == nil {
+		return fmt.Errorf("%w: %v", ErrPrecheckTimeout, err)
+	}
+	return err
+}
+
 // commitBudget bounds the commit of a transaction of the entry, which the
 // end of the window does not cut.
 const commitBudget = 5 * time.Second
@@ -594,14 +616,7 @@ const commitBudget = 5 * time.Second
 // commit itself runs past the window, so an acceptance is never left half
 // known to the call.
 func (e *Intake) windowTx(ctx, window context.Context, fn func(context.Context, pgx.Tx) error) error {
-	timedOut := func(err error) error {
-		if window.Err() != nil && ctx.Err() == nil {
-			// Not wrapped: a call whose window ended is not classified
-			// again.
-			return fmt.Errorf("%w: %v", ErrPrecheckTimeout, err)
-		}
-		return err
-	}
+	timedOut := func(err error) error { return e.inWindow(ctx, window, err) }
 	tx, err := e.Pool.BeginTx(window, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
 	if err != nil {
 		return timedOut(fmt.Errorf("opening the transaction of the call: %w", err))

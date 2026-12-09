@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -524,36 +525,129 @@ func TestWait_UploadAcceptedMeanwhile(t *testing.T) {
 	e := newWEnv(t)
 	data := tree("w11", e.p, "", []string{it("a", "")}, nil)
 	up := e.projectUpload(data)
-	entered, release := make(chan struct{}), make(chan struct{})
-	var once sync.Once
-	setSeam(t, &pinnedSeam, func(id uuid.UUID) {
-		if id != up {
-			return
-		}
-		once.Do(func() {
-			close(entered)
-			<-release
-		})
-	})
+	entered, release := holdFirstRead(t, up)
 	other := e.byUpload(up)
 	other.Options = CallOptions{Atomic: "all", DupCheck: "warn", Kind: "agent_autonomous"}
 	late := e.answerAsync(e.ctx, other)
-	select {
-	case <-entered:
-	case <-time.After(30 * time.Second):
-		t.Fatal("the first call did not read its file")
-	}
+	waitClosed(t, entered, "the first call did not read its file")
 	first, err := e.answer(e.ctx, e.byUpload(up))
 	if err != nil || first.Kind != OutcomeResult {
 		t.Fatalf("the call accepted meanwhile: %+v, %v", first, err)
 	}
-	close(release)
+	release()
 	select {
 	case a := <-late:
 		wantResult(t, "the call that read the pinned upload", a, first.RecordID)
 	case <-time.After(60 * time.Second):
 		t.Fatal("the first call did not answer")
 	}
+}
+
+// holdFirstRead holds the first call that reads the file of upload, until
+// release; other calls by it go on. release runs at the end of the test as
+// well, so a test that stops early leaves no call held.
+func holdFirstRead(t *testing.T, upload uuid.UUID) (entered chan struct{}, release func()) {
+	entered = make(chan struct{})
+	gate := make(chan struct{})
+	var picked atomic.Bool
+	var once sync.Once
+	release = func() { once.Do(func() { close(gate) }) }
+	t.Cleanup(release)
+	setSeam(t, &pinnedSeam, func(id uuid.UUID) {
+		if id != upload || !picked.CompareAndSwap(false, true) {
+			return
+		}
+		close(entered)
+		<-gate
+	})
+	return entered, release
+}
+
+func waitClosed(t *testing.T, ch chan struct{}, failure string) {
+	t.Helper()
+	select {
+	case <-ch:
+	case <-time.After(30 * time.Second):
+		t.Fatal(failure)
+	}
+}
+
+// TestWait_UsedUploadAnswersItsOwnRecord — INV-32: a call by an upload
+// that became a record meanwhile repeats that record, even when the
+// record failed since and the importId of the file is now held by another
+// import: the answer is the report of the upload's record, not the other
+// import.
+func TestWait_UsedUploadAnswersItsOwnRecord(t *testing.T) {
+	e := newWEnv(t)
+	data := tree("w4-own", e.p, "", []string{it("a", "")}, nil)
+	up := e.projectUpload(data)
+	entered, release := holdFirstRead(t, up)
+	late := e.answerAsync(e.ctx, e.byUpload(up))
+	waitClosed(t, entered, "the first call did not read its file")
+	own, err := e.answer(e.ctx, e.byUpload(up))
+	if err != nil || own.Kind != OutcomeResult {
+		t.Fatalf("the call accepted meanwhile: %+v, %v", own, err)
+	}
+	e.exec(`UPDATE imports SET state = 'failed' WHERE id = $1`, own.RecordID)
+	another, err := e.answer(e.ctx, e.byBytes(tree("w4-own", e.p, "", []string{it("a", ""), it("b", "")}, nil)))
+	if err != nil || another.Kind != OutcomeResult || another.RecordID == own.RecordID {
+		t.Fatalf("the other import of the importId: %+v, %v", another, err)
+	}
+	release()
+	select {
+	case a := <-late:
+		if a.err != nil || a.out.Kind != OutcomeReport || a.out.RecordID != own.RecordID {
+			t.Errorf("the call by the used upload answered %+v, %v; want the report of %s", a.out, a.err, own.RecordID)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the first call did not answer")
+	}
+}
+
+// TestWait_DryRunByUsedUpload — INV-32: a dry run by an upload, in any
+// state, only checks the file: by a used upload, and by an upload accepted
+// while the dry run reads it, it answers the check, never the outcome of
+// the record.
+func TestWait_DryRunByUsedUpload(t *testing.T) {
+	e := newWEnv(t)
+	dry := func(up uuid.UUID) Call {
+		c := e.byUpload(up)
+		c.DryRun = true
+		return c
+	}
+
+	t.Run("used", func(t *testing.T) {
+		up := e.projectUpload(tree("w3-dry", e.p, "", []string{it("a", "")}, nil))
+		if first, err := e.answer(e.ctx, e.byUpload(up)); err != nil || first.Kind != OutcomeResult {
+			t.Fatalf("the import: %+v, %v", first, err)
+		}
+		out, err := e.answer(e.ctx, dry(up))
+		wantKind(t, "a dry run by the used upload", out, err, OutcomeValid)
+		if out.RecordID != uuid.Nil || out.SnapshotID != uuid.Nil {
+			t.Errorf("the dry run was given the record %s, snapshot %s", out.RecordID, out.SnapshotID)
+		}
+	})
+
+	t.Run("accepted while the dry run reads it", func(t *testing.T) {
+		up := e.projectUpload(tree("w3-dry-race", e.p, "", []string{it("a", "")}, nil))
+		entered, release := holdFirstRead(t, up)
+		late := e.answerAsync(e.ctx, dry(up))
+		waitClosed(t, entered, "the dry run did not read its file")
+		first, err := e.answer(e.ctx, e.byUpload(up))
+		if err != nil || first.Kind != OutcomeResult {
+			t.Fatalf("the import accepted meanwhile: %+v, %v", first, err)
+		}
+		release()
+		select {
+		case a := <-late:
+			wantKind(t, "the dry run", a.out, a.err, OutcomeValid)
+			if a.out.RecordID != uuid.Nil {
+				t.Errorf("the dry run was given the record %s", a.out.RecordID)
+			}
+		case <-time.After(60 * time.Second):
+			t.Fatal("the dry run did not answer")
+		}
+	})
 }
 
 // TestWait_AcceptanceWithinTheWindow — INV-19: the acceptance of a call
