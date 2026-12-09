@@ -61,13 +61,19 @@ type Pinner struct {
 }
 
 // Pinned is the snapshot a call parses: its bytes, their sha256 (equal to
-// the stored one) and its key.
+// the stored one), its key and size.
 type Pinned struct {
 	Bytes  []byte
 	SHA256 [32]byte
 	Key    string
+	Size   int64
 	// Won — this call's attempt pinned the upload.
 	Won bool
+	// Used — an accepted import already used the upload: the call repeats
+	// that import's record (INV-32). expectedSha256 is not compared and
+	// Bytes is nil; ReadPinned reads them when the repeat needs them (a
+	// continuation, dryRun).
+	Used bool
 }
 
 // pinReadSeam, when set by a test, runs after an attempt has read the
@@ -76,8 +82,9 @@ var pinReadSeam func(uploadID uuid.UUID)
 
 // Pin pins the upload of caller, or reads the snapshot another call pinned.
 // expected, when not nil, is compared with the stored sha256 before any
-// write of this call. ctx bounds the attempts: when it ends before an
-// attempt wrote its copy, the answer is ErrPinTimeout.
+// write of this call. A used upload is answered with Used and its snapshot
+// unread, expected not compared. ctx bounds the attempts: when it ends
+// before an attempt wrote its copy, the answer is ErrPinTimeout.
 //
 // Refusals: ErrUploadNotFound, ErrUploadMissing, ErrSha256Mismatch,
 // attachments.ErrObjectSizeMismatch (upload_size_mismatch),
@@ -85,13 +92,15 @@ var pinReadSeam func(uploadID uuid.UUID)
 // ErrStorageQuotaExceeded.
 func (p *Pinner) Pin(ctx context.Context, uploadID, caller uuid.UUID, expected *[32]byte, actor attachments.Actor) (Pinned, error) {
 	for {
-		up, snap, err := p.load(ctx, uploadID, caller)
+		up, err := FindUpload(ctx, p.Pool, uploadID, caller)
 		if err != nil {
 			return Pinned{}, err
 		}
 		switch up.State {
-		case "pinned", "used":
-			return p.readWinner(ctx, up, snap, expected)
+		case "used":
+			return usedPin(up, snapshotRef{key: up.SnapshotKey, sha: up.SnapshotSHA256}), nil
+		case "pinned":
+			return p.readWinner(ctx, up, snapshotRef{key: up.SnapshotKey, sha: up.SnapshotSHA256}, expected)
 		case "waiting":
 		default:
 			return Pinned{}, ErrUploadMissing
@@ -111,44 +120,35 @@ type snapshotRef struct {
 	sha [32]byte
 }
 
-func (p *Pinner) load(ctx context.Context, uploadID, caller uuid.UUID) (Upload, snapshotRef, error) {
-	up, err := FindUpload(ctx, p.Pool, uploadID, caller)
-	if err != nil {
-		return Upload{}, snapshotRef{}, err
-	}
-	var (
-		key *string
-		sha []byte
-	)
-	if err := p.Pool.QueryRow(ctx, `SELECT snapshot_key, snapshot_sha256 FROM import_uploads WHERE id = $1`,
-		uploadID).Scan(&key, &sha); err != nil {
-		return Upload{}, snapshotRef{}, fmt.Errorf("loading the snapshot of the upload: %w", err)
-	}
-	var ref snapshotRef
-	if key != nil && len(sha) == 32 {
-		ref.key = *key
-		copy(ref.sha[:], sha)
-	}
-	return up, ref, nil
-}
-
-// readWinner reads the pinned copy, keeps it only when its sha256 is the
-// stored one, then compares expected with the stored sha256.
+// readWinner compares expected with the stored sha256, then reads the
+// pinned copy.
 func (p *Pinner) readWinner(ctx context.Context, up Upload, snap snapshotRef, expected *[32]byte) (Pinned, error) {
 	if expected != nil && *expected != snap.sha {
 		return Pinned{}, ErrSha256Mismatch
 	}
-	data, err := p.IO.GetObjectExact(ctx, snap.key, up.SizeBytes)
+	pin := Pinned{SHA256: snap.sha, Key: snap.key, Size: up.SizeBytes}
+	data, err := p.ReadPinned(ctx, pin)
+	if err != nil {
+		return Pinned{}, err
+	}
+	pin.Bytes = data
+	return pin, nil
+}
+
+// ReadPinned reads the snapshot of pin and keeps it only when its sha256 is
+// the stored one: a missing or changed snapshot is ErrUploadSnapshotGone.
+func (p *Pinner) ReadPinned(ctx context.Context, pin Pinned) ([]byte, error) {
+	data, err := p.IO.GetObjectExact(ctx, pin.Key, pin.Size)
 	switch {
 	case errors.Is(err, attachments.ErrObjectNotFound), errors.Is(err, attachments.ErrObjectSizeMismatch):
-		return Pinned{}, ErrUploadSnapshotGone
+		return nil, ErrUploadSnapshotGone
 	case err != nil:
-		return Pinned{}, fmt.Errorf("%w: %v", ErrPinStorage, err)
+		return nil, fmt.Errorf("%w: %v", ErrPinStorage, err)
 	}
-	if sha256.Sum256(data) != snap.sha {
-		return Pinned{}, ErrUploadSnapshotGone
+	if sha256.Sum256(data) != pin.SHA256 {
+		return nil, ErrUploadSnapshotGone
 	}
-	return Pinned{Bytes: data, SHA256: snap.sha, Key: snap.key}, nil
+	return data, nil
 }
 
 // attempt runs one attempt. retry is true when the attempt ran out of its
@@ -190,8 +190,11 @@ RETURNING deadline`, attemptID, up.ID, key, PinAttemptTerm.Seconds()).Scan(&dead
 		return Pinned{}, false, err
 	} else if state != "waiting" {
 		p.settle(attemptID, "lost")
-		if state == "expired" {
+		switch state {
+		case "expired":
 			return Pinned{}, false, ErrUploadMissing
+		case "used":
+			return usedPin(up, snap), false, nil
 		}
 		got, err := p.readWinner(ctx, up, snap, expected)
 		return got, false, err
@@ -281,7 +284,7 @@ UPDATE import_uploads
 		return Pinned{}, false, err
 	}
 	if won {
-		return Pinned{Bytes: data, SHA256: sum, Key: key, Won: true}, false, nil
+		return Pinned{Bytes: data, SHA256: sum, Key: key, Size: up.SizeBytes, Won: true}, false, nil
 	}
 
 	// 5. Another attempt won, or the sweeper expired the upload.
@@ -290,11 +293,21 @@ UPDATE import_uploads
 	if err != nil {
 		return Pinned{}, false, err
 	}
-	if state != "pinned" && state != "used" {
+	switch state {
+	case "pinned":
+	case "used":
+		return usedPin(up, snap), false, nil
+	default:
 		return Pinned{}, false, ErrUploadMissing
 	}
 	got, err := p.readWinner(ctx, up, snap, expected)
 	return got, false, err
+}
+
+// usedPin answers a call on a used upload: the snapshot unread, expected
+// not compared (INV-32).
+func usedPin(up Upload, snap snapshotRef) Pinned {
+	return Pinned{SHA256: snap.sha, Key: snap.key, Size: up.SizeBytes, Used: true}
 }
 
 // state reads the state of the upload and its snapshot.

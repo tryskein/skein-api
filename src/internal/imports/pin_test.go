@@ -359,3 +359,97 @@ func TestPin_AttachmentConfirmedOnce(t *testing.T) {
 		}
 	})
 }
+
+// TestPin_RetryWindow — INV-32: within R a pinned upload is answered with
+// its snapshot; past R, by the clock of the database, it is
+// upload_not_found, while its snapshot and rows are still stored (the
+// sweeper has nothing to do with the bound).
+func TestPin_RetryWindow(t *testing.T) {
+	e := newPinEnv(t)
+	ctx := context.Background()
+	x := []byte(`{"schema":"skein-import/v1","r":1}`)
+	uploadID, _ := e.attachmentUpload(e.p, e.pPrefix, x)
+	first, err := e.call(uploadID, sum(x))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setWindow := func(sql string) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, `UPDATE import_uploads SET retry_until = `+sql+` WHERE id = $1`, uploadID); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	setWindow(`now() + interval '1 minute'`)
+	if got, err := e.call(uploadID, sum(x)); err != nil || got.Key != first.Key || !bytes.Equal(got.Bytes, x) {
+		t.Errorf("inside R: %+v, %v; want the snapshot", got, err)
+	}
+	if _, err := FindUpload(ctx, e.pool, uploadID, e.alice); err != nil {
+		t.Errorf("FindUpload inside R: %v", err)
+	}
+
+	setWindow(`now() - interval '1 second'`)
+	if _, err := e.call(uploadID, sum(x)); !errors.Is(err, ErrUploadNotFound) {
+		t.Errorf("past R: %v, want upload_not_found", err)
+	}
+	if _, err := FindUpload(ctx, e.pool, uploadID, e.alice); !errors.Is(err, ErrUploadNotFound) {
+		t.Errorf("FindUpload past R: %v, want upload_not_found", err)
+	}
+	if r := e.row(uploadID); r.state != "pinned" || r.snapKey != first.Key || e.mem.get(first.Key) == nil {
+		t.Errorf("past R the stored state changed: %+v", r)
+	}
+
+	if _, err := e.pool.Exec(ctx, `UPDATE import_uploads SET state = 'used' WHERE id = $1`, uploadID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.call(uploadID, nil); !errors.Is(err, ErrUploadNotFound) {
+		t.Errorf("used past R: %v, want upload_not_found", err)
+	}
+}
+
+// TestPin_UsedRepeatsTheRecord — INV-32: a call on a used upload repeats the
+// record of the import that used it: expectedSha256 is not compared, no
+// byte is read or written, and a snapshot gone since is no refusal; the
+// bytes are read only when asked for.
+func TestPin_UsedRepeatsTheRecord(t *testing.T) {
+	e := newPinEnv(t)
+	ctx := context.Background()
+	x := []byte(`{"schema":"skein-import/v1","u":1}`)
+	uploadID := e.projectUpload(x)
+	first, err := e.call(uploadID, sum(x))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE import_uploads SET state = 'used' WHERE id = $1`, uploadID); err != nil {
+		t.Fatal(err)
+	}
+	puts := e.mem.putCount()
+
+	got, err := e.call(uploadID, sum([]byte("other bytes")))
+	if err != nil {
+		t.Fatalf("used upload with another expectedSha256: %v, want the record repeated", err)
+	}
+	if !got.Used || got.Won || got.Bytes != nil || got.Key != first.Key || got.SHA256 != first.SHA256 {
+		t.Errorf("used upload: %+v; want Used, the snapshot named, no bytes", got)
+	}
+	data, err := e.pin.ReadPinned(ctx, got)
+	if err != nil || !bytes.Equal(data, x) {
+		t.Errorf("ReadPinned: %q, %v; want the pinned bytes", data, err)
+	}
+
+	e.mem.mu.Lock()
+	delete(e.mem.objs, first.Key)
+	e.mem.mu.Unlock()
+	if got, err := e.call(uploadID, nil); err != nil || !got.Used {
+		t.Errorf("used upload with its snapshot gone: %+v, %v; want Used, no refusal", got, err)
+	}
+	if _, err := e.pin.ReadPinned(ctx, got); !errors.Is(err, ErrUploadSnapshotGone) {
+		t.Errorf("ReadPinned of a gone snapshot: %v, want upload_snapshot_gone", err)
+	}
+	if e.mem.putCount() != puts {
+		t.Errorf("calls on a used upload wrote %d objects", e.mem.putCount()-puts)
+	}
+	if r := e.row(uploadID); r.state != "used" || r.won != 1 {
+		t.Errorf("used upload after the calls: %+v", r)
+	}
+}

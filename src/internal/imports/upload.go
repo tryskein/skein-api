@@ -137,6 +137,10 @@ type Upload struct {
 	State        string
 	UploadKey    string
 	FormExpires  time.Time
+	// SnapshotKey and SnapshotSHA256 name the pinned snapshot of a pinned
+	// or used upload; empty and zero before pinning.
+	SnapshotKey    string
+	SnapshotSHA256 [32]byte
 }
 
 // storedForm is the signed form as the descriptor serves it.
@@ -293,26 +297,42 @@ func DescriptorDigest(token string) [32]byte {
 	return sha256.Sum256([]byte(token))
 }
 
-// FindUpload loads the upload id of caller. Any upload that is not the
-// caller's — missing, another user's, another user's pending attachment —
-// is ErrUploadNotFound, one answer for all (INV-21, INV-32).
+// FindUpload loads the upload id of caller: its owner, state, retry window
+// and snapshot in one read. Any upload that is not the caller's — missing,
+// another user's, another user's pending attachment — is
+// ErrUploadNotFound, one answer for all (INV-21, INV-32); so is a pinned
+// or used upload past its retry window R, by the clock of the database,
+// whether or not its rows and snapshot are still stored.
 func FindUpload(ctx context.Context, q interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }, id, caller uuid.UUID) (Upload, error) {
-	var up Upload
+	var (
+		up       Upload
+		snapKey  *string
+		snapSHA  []byte
+		retryOut bool
+	)
 	err := q.QueryRow(ctx, `
 SELECT id, kind, project_id, attachment_id, created_by, filename, size_bytes, state,
-       upload_key, form_expires_at
+       upload_key, form_expires_at, snapshot_key, snapshot_sha256,
+       state IN ('pinned', 'used') AND (retry_until IS NULL OR retry_until <= now())
   FROM import_uploads
  WHERE id = $1 AND created_by = $2`, id, caller).Scan(
 		&up.ID, &up.Kind, &up.ProjectID, &up.AttachmentID, &up.CreatedBy, &up.Filename,
-		&up.SizeBytes, &up.State, &up.UploadKey, &up.FormExpires)
+		&up.SizeBytes, &up.State, &up.UploadKey, &up.FormExpires, &snapKey, &snapSHA, &retryOut)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Upload{}, ErrUploadNotFound
 	}
 	if err != nil {
 		return Upload{}, fmt.Errorf("loading the upload: %w", err)
 	}
+	if retryOut {
+		return Upload{}, ErrUploadNotFound
+	}
 	up.FormExpires = up.FormExpires.UTC()
+	if snapKey != nil && len(snapSHA) == len(up.SnapshotSHA256) {
+		up.SnapshotKey = *snapKey
+		copy(up.SnapshotSHA256[:], snapSHA)
+	}
 	return up, nil
 }
