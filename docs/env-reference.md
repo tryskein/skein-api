@@ -1342,11 +1342,14 @@ migration, before the HTTP listener opens:
 - **If unset:** `30s`. Zero or negative aborts startup while the public API is
   enabled.
 - **Below `10s`:** an issue create that takes its id from a counter an import
-  is reserving a range of may wait up to the import's hold of that counter
-  (at most `2.5s`) before it starts. With a value of at least twice the
-  import's hold limit L (`5s`, so at least `10s`) that wait never ends the
-  request; with a smaller value such a create can fail with the existing
-  timeout answer.
+  is reserving a range of may wait for the import's hold of that counter
+  before it starts. The hold lasts at most the import's budget Lr (half of
+  the hold limit L, `2.5s`) and then the release of the counter, bounded by
+  `2s`; a release that fails closes the import's connection, which takes at
+  most `2s` more and drops the hold with the session. The create therefore
+  waits at most `6.5s`. With a value of at least twice L (`5s`, so at least
+  `10s`) that wait never ends the request; with a smaller value such a
+  create can fail with the existing timeout answer.
 
 #### `SKEIN_API_KEY_DEFAULT_TTL`
 
