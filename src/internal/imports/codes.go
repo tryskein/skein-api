@@ -78,6 +78,7 @@ var codes = []errcode.Code{
 	errcode.ResultNotFound,
 	errcode.AttachmentImportPending,
 	errcode.ProjectNotFound,
+	errcode.AmbiguousProject,
 	errcode.InsufficientScope,
 	errcode.Forbidden,
 	errcode.AttachmentLimitExceeded,
@@ -155,7 +156,14 @@ func Catalogue() []Entry {
 // Panic, not an error return, like mcptools.MustCoverKeyRights: it runs once
 // at process start, from the registration of the MCP surface.
 func MustCoverCatalogue() {
-	if err := checkCatalogue(Catalogue(), Codes(), Warnings()); err != nil {
+	MustCoverCodes(Codes())
+}
+
+// MustCoverCodes is MustCoverCatalogue for the code set set in place of
+// Codes: the registration of the MCP surface checks the set it is given, so
+// a test can show that a code outside the catalogue stops the start.
+func MustCoverCodes(set []errcode.Code) {
+	if err := checkCatalogue(Catalogue(), set, Warnings()); err != nil {
 		panic("imports: " + err.Error())
 	}
 }

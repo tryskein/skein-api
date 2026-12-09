@@ -136,6 +136,9 @@ var searchHints = map[string]string{
 	// union of what the six folded tools used to advertise on their own.
 	"skein_attachments": "attachment file upload download delete list metadata attachment upload download delete presigned",
 
+	// The issue-tree import — one tool with two actions (permit, import).
+	"skein_import": "import tree manifest bulk create issues edges json upload permit plan",
+
 	// Themes — one consolidated tool (sk-255.3), so the hint is the
 	// union of what the six folded tools used to advertise on their own.
 	// "instructions" carries the action the tool's own description

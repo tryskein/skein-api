@@ -164,6 +164,11 @@ var mcpKeyRights = map[toolKey]toolRight{
 	{"skein_attachments", "confirm"}:    {right: KeyRightWrite},
 	{"skein_attachments", "delete"}:     {right: KeyRightWrite},
 
+	// The issue-tree import: a permission to upload, then the import or its
+	// repeat; both write (a dry run and a repeat included).
+	{"skein_import", "permit"}: {right: KeyRightWrite},
+	{"skein_import", "import"}: {right: KeyRightWrite},
+
 	{"skein_notifications", "inbox"}:           {right: KeyRightRead},
 	{"skein_notifications", "mark_read"}:       {right: KeyRightWrite},
 	{"skein_notifications", "mark_read_issue"}: {right: KeyRightWrite},

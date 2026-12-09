@@ -18,6 +18,23 @@ const (
 	RecordFailed    = "failed"
 )
 
+// The values of the write options of a call (FR-009); the first of each is
+// the default.
+const (
+	AtomicAll    = "all"
+	DupCheckOff  = "off"
+	DupCheckWarn = "warn"
+)
+
+// AtomicModes returns the values of atomic the import accepts, the default
+// first. It needs no instance of the service: the surfaces build their
+// schemas from it at registration.
+func AtomicModes() []string { return []string{AtomicAll} }
+
+// DupCheckModes returns the values of dupCheck the import accepts, the
+// default first.
+func DupCheckModes() []string { return []string{DupCheckOff, DupCheckWarn} }
+
 // CallOptions are the write options of a call: atomic, dupCheck and the
 // kind of the items. A new transmission of the file compares them with the
 // record's (import_options_conflict); a repeat by an used upload does not.

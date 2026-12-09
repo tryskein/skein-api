@@ -1138,6 +1138,18 @@ func BriefErrors(d []Diagnostic) []BriefDiagnostic {
 	return out
 }
 
+// Brief is the finding of a report (a rendered result) in an MCP response,
+// as Diagnostic.Brief makes it: the keys of the cycle the report does not
+// show still count in CycleMore and in the size.
+func (r ReportDiagnostic) Brief() BriefDiagnostic {
+	cycle := r.Cycle
+	if r.CycleMore > 0 {
+		cycle = append(append(make([]string, 0, len(r.Cycle)+r.CycleMore), r.Cycle...), make([]string, r.CycleMore)...)
+	}
+	return Diagnostic{Code: r.Code, Path: r.Path, Key: r.Key, Reason: r.Reason, Line: r.Line, Column: r.Column,
+		Cycle: cycle}.Brief()
+}
+
 // briefRunes are the lengths, in characters, a brief finding tries for the
 // key and each key of a cycle, longest first.
 var briefRunes = []int{keyMaxLength, 48, 24, 12, 6, 3, 1, 0}

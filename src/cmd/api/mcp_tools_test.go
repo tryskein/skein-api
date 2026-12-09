@@ -3,12 +3,17 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/mark3labs/mcp-go/client"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
+
+	"skein-api/internal/errcode"
+	"skein-api/internal/imports"
 )
 
 // metaSearchHint mirrors the _meta key stamped by
@@ -305,4 +310,75 @@ func listRegisteredTools(t *testing.T) []mcpgo.Tool {
 		t.Fatalf("ListTools: %v", err)
 	}
 	return listRes.Tools
+}
+
+// TestRegistration_ChecksTheImportCatalogue — matrix row 2a (FR-010): the
+// production registration checks the codes of the import against the
+// published catalogue. With a code outside the catalogue added through
+// importCodes it panics; without it it does not.
+func TestRegistration_ChecksTheImportCatalogue(t *testing.T) {
+	register := func() (recovered any) {
+		defer func() { recovered = recover() }()
+		mcpRegisterToolsFn(mcpDeps{})(server.NewMCPServer("test", "0.1.0", server.WithToolCapabilities(false)))
+		return nil
+	}
+	if p := register(); p != nil {
+		t.Fatalf("the registration panics on the shipped catalogue: %v", p)
+	}
+
+	// reminder_not_found is a code of errcode the import never answers with.
+	for _, e := range imports.Catalogue() {
+		if e.Code == errcode.ReminderNotFound.String() {
+			t.Fatal("the probe code is in the catalogue; pick a code outside it")
+		}
+	}
+	prev := importCodes
+	importCodes = func() []errcode.Code { return append(imports.Codes(), errcode.ReminderNotFound) }
+	t.Cleanup(func() { importCodes = prev })
+	p := register()
+	if p == nil {
+		t.Fatal("the registration does not panic on a code outside the catalogue: it does not check the catalogue")
+	}
+	if msg := fmt.Sprint(p); !strings.Contains(msg, errcode.ReminderNotFound.String()) {
+		t.Errorf("the panic does not name the code outside the catalogue: %s", msg)
+	}
+}
+
+// TestRegistration_ImportToolWithZeroDeps — matrix row 98b: the shared seam
+// of the registration tests, mcpRegisterToolsFn(mcpDeps{}), does not panic
+// and lists skein_import with the actions permit and import, atomic with
+// the values the service accepts and dupCheck with its own.
+func TestRegistration_ImportToolWithZeroDeps(t *testing.T) {
+	var tool *mcpgo.Tool
+	tools := listRegisteredTools(t)
+	for i := range tools {
+		if tools[i].Name == "skein_import" {
+			tool = &tools[i]
+		}
+	}
+	if tool == nil {
+		t.Fatal("skein_import is not registered")
+	}
+	enum := func(param string) []string {
+		t.Helper()
+		prop, ok := tool.InputSchema.Properties[param].(map[string]any)
+		if !ok {
+			t.Fatalf("skein_import has no parameter %s", param)
+		}
+		raw, _ := json.Marshal(prop["enum"])
+		var out []string
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatalf("enum of %s: %v", param, err)
+		}
+		return out
+	}
+	if got := enum("action"); !slices.Equal(got, []string{"permit", "import"}) {
+		t.Errorf("action enum = %v, want [permit import]", got)
+	}
+	if got := enum("atomic"); !slices.Equal(got, imports.AtomicModes()) {
+		t.Errorf("atomic enum = %v, want the modes the service accepts %v", got, imports.AtomicModes())
+	}
+	if got := enum("dupCheck"); !slices.Equal(got, imports.DupCheckModes()) {
+		t.Errorf("dupCheck enum = %v, want %v", got, imports.DupCheckModes())
+	}
 }

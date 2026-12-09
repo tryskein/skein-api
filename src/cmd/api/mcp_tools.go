@@ -8,6 +8,7 @@ import (
 
 	"skein-api/internal/attachments"
 	"skein-api/internal/dependencies"
+	"skein-api/internal/imports"
 	"skein-api/internal/issues"
 	mcptools "skein-api/internal/mcp/tools"
 	"skein-api/internal/monitorcreds"
@@ -93,7 +94,16 @@ type mcpDeps struct {
 	// the space of skein_project_create) and SKEIN_PROJECT_DEFAULT_VISIBILITY.
 	spacesSvc                *spaces.Service
 	projectDefaultVisibility string
+
+	// sk-720 — the issue-tree import (skein_import). Zero in the
+	// registration tests: the tool reads its services only when called.
+	imports mcptools.ImportDeps
 }
+
+// importCodes is the set of codes the registration checks against the
+// catalogue of the import (imports.MustCoverCodes); a test widens it to show
+// that a code outside the catalogue stops the start.
+var importCodes = imports.Codes
 
 // mcpRegisterToolsFn returns a closure that wires every R2.2a read tool.
 // Kept as a function-returning-function so main.go can build mcpDeps
@@ -287,6 +297,12 @@ func mcpRegisterToolsFn(d mcpDeps) func(*server.MCPServer) {
 		// other projects under the same api key — context with no action for
 		// the reader. The middleware, its storage and its unit tests stay;
 		// re-enabling it is an owner decision, not a config switch.
+
+		// sk-720 — the issue-tree import: a permission to upload, then the
+		// import or its repeat. Its codes and the published catalogue must
+		// agree, or the process does not start (FR-010).
+		mcptools.RegisterImport(s, d.imports)
+		imports.MustCoverCodes(importCodes())
 
 		// Every tool and action registered above has a row in the
 		// key-rights matrix the /mcp middleware applies (mcp.KeyRights).

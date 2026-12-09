@@ -25,7 +25,7 @@ via skein_project_resolve and bootstrap the block. Then pass
 `project=<pin>` to skein_prime / skein_ready / etc. Full algorithm
 in skein_get_instructions.
 
-Tools (42). 3 always-loaded above; others via Tool Search by name.
+Tools (43). 3 always-loaded above; others via Tool Search by name.
 
 Top rules
 - Hierarchical ids only: demo-42, demo-42.1. Bare numbers rejected.

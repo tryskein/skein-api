@@ -110,6 +110,9 @@ func TestMCPToolRequirement_Matrix(t *testing.T) {
 		{"skein_attachments", "upload_url", false, "write", needWrite},
 		{"skein_attachments", "confirm", false, "write", needWrite},
 		{"skein_attachments", "delete", false, "write", needWrite},
+		// Row 98: the two actions of the issue-tree import write.
+		{"skein_import", "permit", false, "write", needWrite},
+		{"skein_import", "import", false, "write", needWrite},
 		{"skein_notifications", "mark_read", false, "write", needWrite},
 		{"skein_notifications", "mark_read_issue", false, "write", needWrite},
 		{"skein_notifications", "mark_read_card", false, "write", needWrite},

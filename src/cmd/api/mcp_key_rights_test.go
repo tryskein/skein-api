@@ -208,6 +208,41 @@ func TestMCPKeyRights_RefusedBeforeTheTool(t *testing.T) {
 		}
 	})
 
+	// Row 99: both actions of the import write. A read key is refused before
+	// the tool on every form of the call (permit, import, dry run, repeat);
+	// a write key passes the gate and reaches the tool, whose own answer is
+	// no insufficient_scope.
+	t.Run("skein_import: read key refused on both actions, write key passes", func(t *testing.T) {
+		calls := []map[string]any{
+			{"action": "permit", "project": P.ID.String(), "filename": "plan.json", "sizeBytes": float64(64)},
+			{"action": "import", "uploadId": uuid.NewString(), "kind": "directed"},
+			{"action": "import", "uploadId": uuid.NewString(), "kind": "directed", "dryRun": true},
+			{"action": "import", "project": P.ID.String(), "importId": "repeat-by-a-read-key"},
+		}
+		reader := mintGrantKey(t, s, testsupport.ActorParticipantNoMembers, grantAll(apikeys.LevelRead))
+		writer := mintGrantKey(t, s, testsupport.ActorParticipantNoMembers, grantAll(apikeys.LevelWrite))
+		for _, args := range calls {
+			res := reader.tool(t, "skein_import", args)
+			if code, required := toolErr(t, res); code != "insufficient_scope" || required != "write" {
+				t.Errorf("skein_import %v with a read key = %s/%s, want insufficient_scope/write: %s", args, code, required, res.text)
+			}
+			res = writer.tool(t, "skein_import", args)
+			if res.isError {
+				if code, _ := toolErr(t, res); code == "insufficient_scope" {
+					t.Errorf("skein_import %v with a write key refused by the gate: %s", args, res.text)
+				}
+			}
+		}
+		var uploads int
+		if err := s.pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM import_uploads WHERE created_by = $1`, reader.user.ID).Scan(&uploads); err != nil {
+			t.Fatalf("count uploads: %v", err)
+		}
+		if uploads != 0 {
+			t.Errorf("the read key left %d upload permissions, want 0", uploads)
+		}
+	})
+
 	t.Run("skein_create force=true with a write key passes", func(t *testing.T) {
 		k := mintGrantKey(t, s, testsupport.ActorParticipantNoMembers, grantAll(apikeys.LevelWrite))
 		res := k.tool(t, "skein_create", map[string]any{

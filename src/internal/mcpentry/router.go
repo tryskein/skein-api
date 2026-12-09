@@ -15,6 +15,7 @@ import (
 	"skein-api/internal/auth"
 	"skein-api/internal/authz"
 	"skein-api/internal/handler"
+	"skein-api/internal/imports"
 	"skein-api/internal/oauthmeta"
 )
 
@@ -27,12 +28,12 @@ const (
 	PathNotificationsPoll = "/agent/v1/notifications/poll"
 	monitorAllowedOn      = http.MethodGet
 
-	PathImportManifestSchema = "/agent/v1/schemas/skein-import/v1/manifest.schema.json"
-	PathImportExample        = "/agent/v1/schemas/skein-import/v1/example.json"
-	PathImportErrors         = "/agent/v1/schemas/skein-import/errors.json"
+	PathImportManifestSchema = imports.ManifestSchemaPath
+	PathImportExample        = imports.ExamplePath
+	PathImportErrors         = imports.CataloguePath
 
 	PathImportUpload = "/agent/v1/import-upload"
-	PathImportResult = "/agent/v1/import-result"
+	PathImportResult = imports.ResultPath
 	PathImportHelper = "/agent/v1/import-helper"
 )
 

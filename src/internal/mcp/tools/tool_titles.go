@@ -82,6 +82,7 @@ var toolTitles = map[string]string{
 	"skein_notifications":   "Manage Notifications",
 	"skein_remind":          "Manage Reminders",
 	"skein_attachments":     "Manage Attachments",
+	"skein_import":          "Import Issue Tree",
 	"skein_theme":           "Manage Themes",
 
 	// Monitoring.

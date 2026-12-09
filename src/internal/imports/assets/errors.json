@@ -24,6 +24,7 @@
     {"code": "result_not_found", "class": "input", "retryable": false, "action": "Repeat the import call to get a fresh result link."},
     {"code": "attachment_import_pending", "class": "input", "retryable": false, "action": "Import the attached manifest with skein_import; the import confirms the attachment."},
     {"code": "project_not_found", "class": "input", "retryable": false, "action": "Name a project the caller can see."},
+    {"code": "ambiguous_project", "class": "input", "retryable": false, "action": "Name the project by its prefix or id; the answer lists the projects the name matched."},
     {"code": "insufficient_scope", "class": "input", "retryable": false, "action": "Use a key that holds the write right."},
     {"code": "forbidden", "class": "input", "retryable": false, "action": "Ask the project owner for the role the import needs."},
     {"code": "attachment_limit_exceeded", "class": "input", "retryable": false, "action": "Remove an attachment of the issue or upload to a project instead."},

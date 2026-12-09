@@ -18,7 +18,9 @@ import (
 	"skein-api/internal/attachments"
 	"skein-api/internal/auth"
 	"skein-api/internal/dependencies"
+	"skein-api/internal/imports"
 	"skein-api/internal/issues"
+	mcptools "skein-api/internal/mcp/tools"
 	"skein-api/internal/monitorcreds"
 	"skein-api/internal/notifications"
 	"skein-api/internal/projects"
@@ -285,6 +287,29 @@ func routingDeps(pool *pgxpool.Pool) mcpDeps {
 		monitorCredsStore:        monitorcreds.New(pool, time.Hour),
 		spacesSvc:                spaces.NewService(pool, spaces.Options{Creation: spaces.CreationAll}),
 		projectDefaultVisibility: "members",
+		imports:                  routingImports(pool),
+	}
+}
+
+// routingImports is the import service of the routing guard: the upload
+// form comes from routingS3, objects from no storage, so an import of an
+// unknown upload answers upload_not_found.
+func routingImports(pool *pgxpool.Pool) mcptools.ImportDeps {
+	projectsStore := projects.NewStore(pool)
+	executor := imports.NewExecutor(pool, issues.NewStore(pool), apikeys.New(pool), imports.SystemClock{})
+	return mcptools.ImportDeps{
+		Projects: projectsStore,
+		Uploads: &imports.Uploads{Pool: pool, S3: routingS3{}, Bucket: "routing-test",
+			FormTTL: time.Minute, AgentPublicURL: "http://routing.invalid"},
+		Intake: &imports.Intake{
+			Pool:     pool,
+			Pinner:   &imports.Pinner{Pool: pool, IO: noObjectStorage{}, Store: attachments.NewStore(pool)},
+			Checker:  imports.DBChecker{Pool: pool, Projects: projectsStore, Deps: dependencies.NewStore(pool)},
+			Clock:    imports.SystemClock{},
+			Executor: executor,
+			Results:  &imports.Results{Pool: pool, LinkTTL: time.Minute},
+		},
+		AgentPublicURL: "http://routing.invalid",
 	}
 }
 
@@ -728,6 +753,22 @@ func routingProbes(fx *routingFixture) map[string][]actionProbe {
 		// echo the rows the later probes create. metadata deliberately runs
 		// BEFORE confirm: "pending" vs "ready" is the only thing that tells
 		// those two handlers apart — both return the same envelope.
+		"skein_import": {
+			{
+				action: "permit",
+				args: func(fx *routingFixture) map[string]any {
+					return map[string]any{"issueId": fx.issueID, "filename": "plan.json", "sizeBytes": float64(64)}
+				},
+				want: fixed(`"descriptorUrl":`),
+			},
+			{
+				action: "import",
+				args: func(*routingFixture) map[string]any {
+					return map[string]any{"uploadId": uuid.NewString(), "kind": "directed"}
+				},
+				want: fixed(`"error":"upload_not_found"`),
+			},
+		},
 		"skein_attachments": {
 			{
 				action: "list",

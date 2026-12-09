@@ -993,7 +993,7 @@ func main() {
 	// the imports whose executor is gone (INV-20). The janitor runs on
 	// every replica with the workers; the executor is stopped first after
 	// the signal, before the servers (afterSignal).
-	importExecutor := imports.NewExecutor(pool, issuesStore, apikeysStore, imports.SystemClock{})
+	importExecutor := routers.imports.Executor
 	importJanitorDone := make(chan struct{})
 	go imports.RunJanitor(workerCtx, pool, importJanitorDone)
 	// The sweeper of the import: pin attempts, uploads of both paths,
@@ -1735,6 +1735,17 @@ func buildRouterWithRegistry(
 		spacesSvc:                spaces.NewService(pool, spacesOptions(cfg)),
 		projectDefaultVisibility: cfg.ProjectDefaultVisibility,
 	}
+	// The issue-tree import: one service per process over the pool and the
+	// storage passed in. skein_import on /mcp runs on its executor, and
+	// main stops that executor after the signal (afterSignal), so the
+	// imports /mcp accepted end before the process does (INV-20).
+	importSvc := newImportService(pool, cfg, issuesStore, projectsStore, depsStore, s3Client)
+	mcpDepsBundle.imports = mcptools.ImportDeps{
+		Projects:       projectsStore,
+		Uploads:        importSvc.Uploads,
+		Intake:         importSvc.Intake,
+		AgentPublicURL: cfg.AgentPublicURL,
+	}
 	// drainMCPStreams (sk-303.16) is wired into RegisterOnShutdown of the MCP
 	// listener's server by the caller (main()) — it cancels every open
 	// standalone GET (SSE) stream's request context so Shutdown drains them
@@ -1746,20 +1757,7 @@ func buildRouterWithRegistry(
 	// above (mcpDepsBundle) and shared with the skein_get_monitor_script MCP
 	// tool — the mint side of this same door.
 	agentPollHandler := handler.NewAgentPollHandler(pool, cfg.MonitorPollSafetyLag)
-	// The upload permissions and the result tokens of the issue-tree import:
-	// one instance of each per process. The listener reads the upload form
-	// and the result file through them.
-	importUploads := &imports.Uploads{
-		Pool:           pool,
-		S3:             s3Access,
-		Bucket:         cfg.S3Bucket,
-		FormTTL:        time.Duration(cfg.AttachmentURLTTLSeconds) * time.Second,
-		AgentPublicURL: cfg.AgentPublicURL,
-	}
-	importResults := &imports.Results{
-		Pool:    pool,
-		LinkTTL: time.Duration(cfg.AttachmentURLTTLSeconds) * time.Second,
-	}
+	importUploads, importResults := importSvc.Uploads, importSvc.Intake.Results
 	surface := programmaticSurface{
 		mcp:           mcpHandler,
 		monitorToken:  auth.RequireMonitorToken(monitorStore, "notifications:poll"),
@@ -2458,7 +2456,61 @@ func buildRouterWithRegistry(
 		mcp:             mcpRouter,
 		inflight:        inflight,
 		drainMCPStreams: drainMCPStreams,
+		imports:         importSvc,
 	}
+}
+
+// importService is the issue-tree import of the process: the permission
+// service, the intake with its pinner, checker and results, and the
+// executor the intake runs accepted imports on. One per process.
+type importService struct {
+	Uploads  *imports.Uploads
+	Intake   *imports.Intake
+	Executor *imports.Executor
+}
+
+// newImportService builds the import over the pool and the storage of the
+// process. Without a storage (S3 disabled) permissions and pins answer
+// attachments_unavailable.
+func newImportService(pool *pgxpool.Pool, cfg *config.Config, issuesStore *issues.Store,
+	projectsStore *projects.Store, depsStore *dependencies.Store, s3Client *storage.S3Client) *importService {
+	linkTTL := time.Duration(cfg.AttachmentURLTTLSeconds) * time.Second
+	var (
+		forms   attachments.S3Access
+		objects attachments.ObjectIO = noObjectStorage{}
+	)
+	if s3Client != nil {
+		adapter := &attachments.S3ClientAdapter{C: s3Client}
+		forms, objects = adapter, adapter
+	}
+	executor := imports.NewExecutor(pool, issuesStore, apikeys.New(pool), imports.SystemClock{})
+	return &importService{
+		Uploads: &imports.Uploads{
+			Pool: pool, S3: forms, Bucket: cfg.S3Bucket, FormTTL: linkTTL, AgentPublicURL: cfg.AgentPublicURL,
+		},
+		Intake: &imports.Intake{
+			Pool:     pool,
+			Pinner:   &imports.Pinner{Pool: pool, IO: objects, Store: attachmentsStoreWithQuotas(pool, cfg)},
+			Checker:  imports.DBChecker{Pool: pool, Projects: projectsStore, Deps: depsStore},
+			Quota:    imports.Quota{SpaceBytes: cfg.QuotaSpaceStorageBytes, PersonalBytes: cfg.QuotaPersonalStorageBytes},
+			Clock:    imports.SystemClock{},
+			Executor: executor,
+			Results:  &imports.Results{Pool: pool, LinkTTL: linkTTL},
+		},
+		Executor: executor,
+	}
+}
+
+// noObjectStorage is the object storage of a process without one: every
+// read and write is attachments.ErrStorageDisabled.
+type noObjectStorage struct{}
+
+func (noObjectStorage) GetObjectExact(context.Context, string, int64) ([]byte, error) {
+	return nil, attachments.ErrStorageDisabled
+}
+
+func (noObjectStorage) PutObject(context.Context, string, []byte, string) error {
+	return attachments.ErrStorageDisabled
 }
 
 // mcpListenerServer is the server of the MCP listener on port: the
@@ -2490,6 +2542,9 @@ type servingRouters struct {
 	// drainMCPStreams closes the open GET streams of the MCP handler; it is
 	// registered on the MCP listener's server.
 	drainMCPStreams func()
+	// imports is the import service /mcp runs on; main stops its executor
+	// after the signal.
+	imports *importService
 }
 
 // programmaticSurface are the components of the programmatic surface, each

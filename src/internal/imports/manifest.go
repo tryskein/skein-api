@@ -5,6 +5,16 @@ import _ "embed"
 // SchemaV1 is the value of the `schema` member of a version 1 manifest.
 const SchemaV1 = "skein-import/v1"
 
+// Paths of the agent listener that the surfaces of the import publish: the
+// schema, the example and the catalogue of codes (INV-16), and the result
+// file a result token reads.
+const (
+	ManifestSchemaPath = "/agent/v1/schemas/skein-import/v1/manifest.schema.json"
+	ExamplePath        = "/agent/v1/schemas/skein-import/v1/example.json"
+	CataloguePath      = "/agent/v1/schemas/skein-import/errors.json"
+	ResultPath         = "/agent/v1/import-result"
+)
+
 // manifestSchemaV1 is the JSON Schema of the version 1 manifest. The file in
 // the repository and the bytes served at
 // /agent/v1/schemas/skein-import/v1/manifest.schema.json are this one embed.
