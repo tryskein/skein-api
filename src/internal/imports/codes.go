@@ -7,7 +7,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"sort"
-	"sync"
 
 	"skein-api/internal/errcode"
 )
@@ -118,45 +117,15 @@ var codes = []errcode.Code{
 
 var warnings = []string{WarningDupCheckDegraded, WarningExternalRefDuplicate}
 
-var (
-	seamMu sync.Mutex
-	// outside holds codes a test adds to the import's set without a
-	// catalogue entry (WithCodeOutsideCatalogue).
-	outside []errcode.Code
-)
-
 // Codes returns every errcode code the import answers with. The slice is a
 // copy.
 func Codes() []errcode.Code {
-	seamMu.Lock()
-	defer seamMu.Unlock()
-	out := make([]errcode.Code, 0, len(codes)+len(outside))
-	out = append(out, codes...)
-	return append(out, outside...)
+	return append([]errcode.Code(nil), codes...)
 }
 
 // Warnings returns the warning codes of the import. The slice is a copy.
 func Warnings() []string {
 	return append([]string(nil), warnings...)
-}
-
-// WithCodeOutsideCatalogue adds c to the set Codes returns until the returned
-// function is called. It exists for tests: with it MustCoverCatalogue, and the
-// registration that calls it, must panic.
-func WithCodeOutsideCatalogue(c errcode.Code) (restore func()) {
-	seamMu.Lock()
-	defer seamMu.Unlock()
-	outside = append(outside, c)
-	return func() {
-		seamMu.Lock()
-		defer seamMu.Unlock()
-		for i := len(outside) - 1; i >= 0; i-- {
-			if outside[i] == c {
-				outside = append(outside[:i], outside[i+1:]...)
-				return
-			}
-		}
-	}
 }
 
 // Catalogue parses the embedded catalogue. It panics when the embedded file
