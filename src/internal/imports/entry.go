@@ -327,9 +327,35 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		owner = &project
 	}
 
-	rec, err := LoadRecord(ctx, e.Pool, project, m.ImportID)
-	if err != nil {
-		return Outcome{}, false, err
+	// The binding of the upload and the record of the pair are read in one
+	// snapshot, within the window: an upload another call by it has used
+	// since the check above answers as a repeat of its own record, before
+	// the record of the pair is classified (INV-32).
+	var (
+		rec     *Record
+		boundTo *uuid.UUID
+	)
+	if pairSeam != nil && up != nil {
+		pairSeam(up.ID)
+	}
+	if err := pgx.BeginTxFunc(window, e.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
+		func(tx pgx.Tx) error {
+			if up != nil && !call.DryRun {
+				by, err := usedBy(window, tx, up.ID)
+				if err != nil || by != nil {
+					boundTo = by
+					return err
+				}
+			}
+			var err error
+			rec, err = LoadRecord(window, tx, project, m.ImportID)
+			return err
+		}); err != nil {
+		return Outcome{}, false, e.inWindow(ctx, window, err)
+	}
+	if boundTo != nil {
+		out, err := e.byUsedUpload(window, *boundTo)
+		return out, false, e.inWindow(ctx, window, err)
 	}
 	keyed := func() attemptRow {
 		row := attemptOf(&project, owner, uploadID, sum, call)
@@ -776,14 +802,20 @@ func uploadRecord(ctx context.Context, pool *pgxpool.Pool, upload uuid.UUID) (uu
 	return id, nil
 }
 
+// pairSeam, when set by a test, runs before a call by an upload reads the
+// binding of the upload and the record of its pair.
+var pairSeam func(upload uuid.UUID)
+
 // pinnedSeam, when set by a test, runs after a call read the file of its
 // upload, before it reads the record of its pair.
 var pinnedSeam func(upload uuid.UUID)
 
 // usedBy is the record a used upload became; nil while it is not used.
-func usedBy(ctx context.Context, pool *pgxpool.Pool, upload uuid.UUID) (*uuid.UUID, error) {
+func usedBy(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, upload uuid.UUID) (*uuid.UUID, error) {
 	var id *uuid.UUID
-	err := pool.QueryRow(ctx, `SELECT import_record_id FROM import_uploads WHERE id = $1 AND state = 'used'`, upload).Scan(&id)
+	err := q.QueryRow(ctx, `SELECT import_record_id FROM import_uploads WHERE id = $1 AND state = 'used'`, upload).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}

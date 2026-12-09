@@ -547,13 +547,19 @@ func TestWait_UploadAcceptedMeanwhile(t *testing.T) {
 // release; other calls by it go on. release runs at the end of the test as
 // well, so a test that stops early leaves no call held.
 func holdFirstRead(t *testing.T, upload uuid.UUID) (entered chan struct{}, release func()) {
+	return holdFirstAt(t, &pinnedSeam, upload)
+}
+
+// holdFirstAt holds the first call by upload that reaches seam until
+// release; the calls after it pass.
+func holdFirstAt(t *testing.T, seam *func(uuid.UUID), upload uuid.UUID) (entered chan struct{}, release func()) {
 	entered = make(chan struct{})
 	gate := make(chan struct{})
 	var picked atomic.Bool
 	var once sync.Once
 	release = func() { once.Do(func() { close(gate) }) }
 	t.Cleanup(release)
-	setSeam(t, &pinnedSeam, func(id uuid.UUID) {
+	setSeam(t, seam, func(id uuid.UUID) {
 		if id != upload || !picked.CompareAndSwap(false, true) {
 			return
 		}
@@ -598,6 +604,38 @@ func TestWait_UsedUploadAnswersItsOwnRecord(t *testing.T) {
 	case a := <-late:
 		if a.err != nil || a.out.Kind != OutcomeReport || a.out.RecordID != own.RecordID {
 			t.Errorf("the call by the used upload answered %+v, %v; want the report of %s", a.out, a.err, own.RecordID)
+		}
+	case <-time.After(60 * time.Second):
+		t.Fatal("the first call did not answer")
+	}
+}
+
+// TestWait_UploadUsedBeforeThePairIsRead — INV-32: a call by an upload
+// found the upload unused and is about to read the record of its pair when
+// another call by the same upload is accepted, and that record fails and
+// the importId is taken by another file. The first call answers as a repeat
+// of the upload's own record — neither a conflict of parameters nor the
+// other import.
+func TestWait_UploadUsedBeforeThePairIsRead(t *testing.T) {
+	e := newWEnv(t)
+	up := e.projectUpload(tree("w3-pair", e.p, "", []string{it("a", "")}, nil))
+	entered, release := holdFirstAt(t, &pairSeam, up)
+	late := e.answerAsync(e.ctx, e.byUpload(up))
+	waitClosed(t, entered, "the first call did not come to the pair")
+	own, err := e.answer(e.ctx, e.byUpload(up))
+	if err != nil || own.Kind != OutcomeResult {
+		t.Fatalf("the call accepted meanwhile: %+v, %v", own, err)
+	}
+	e.exec(`UPDATE imports SET state = 'failed' WHERE id = $1`, own.RecordID)
+	another, err := e.answer(e.ctx, e.byBytes(tree("w3-pair", e.p, "", []string{it("a", ""), it("b", "")}, nil)))
+	if err != nil || another.Kind != OutcomeResult || another.RecordID == own.RecordID {
+		t.Fatalf("the other import of the importId: %+v, %v", another, err)
+	}
+	release()
+	select {
+	case a := <-late:
+		if a.err != nil || a.out.Kind != OutcomeReport || a.out.RecordID != own.RecordID {
+			t.Errorf("the call by the upload used meanwhile answered %+v, %v; want the report of %s", a.out, a.err, own.RecordID)
 		}
 	case <-time.After(60 * time.Second):
 		t.Fatal("the first call did not answer")
