@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -87,7 +88,10 @@ func edge(m map[string]any, i int) map[string]any { return m["edges"].([]any)[i]
 
 // TestManifestSchema_Rejects — FR-001…FR-004: a manifest without each
 // required member, with a member outside the closed sets, or with both to
-// and toId on an edge is refused; null counts as an absent member.
+// and toId on an edge is refused; null counts as an absent member. The
+// schema refuses no less and no more than the server on keys (Unicode
+// whitespace at an edge), titles (length after trimming), component ids and
+// gates (waits-for only).
 func TestManifestSchema_Rejects(t *testing.T) {
 	schema := compileManifestSchema(t)
 
@@ -131,6 +135,12 @@ func TestManifestSchema_Rejects(t *testing.T) {
 		{"importId with a non-ASCII letter", func(m map[string]any) { m["importId"] = "importé" }},
 		{"key with leading space", func(m map[string]any) { item(m, 0)["key"] = " a" }},
 		{"key with a control character", func(m map[string]any) { item(m, 0)["key"] = "a\tb" }},
+		{"key with a no-break space at the start", func(m map[string]any) { item(m, 0)["key"] = "\u00a0a" }},
+		{"key with a no-break space at the end", func(m map[string]any) { item(m, 0)["key"] = "a\u00a0" }},
+		{"title of spaces only", func(m map[string]any) { item(m, 0)["title"] = "   " }},
+		{"title of Unicode whitespace only", func(m map[string]any) { item(m, 0)["title"] = "\u00a0\u3000\t" }},
+		{"component id that is not a UUID", func(m map[string]any) { item(m, 0)["componentIds"] = []any{"not-a-uuid"} }},
+		{"gate on a blocks edge", func(m map[string]any) { edge(m, 1)["gate"] = "all-children" }},
 		{"edge of type parent-child", func(m map[string]any) { edge(m, 0)["type"] = "parent-child" }},
 	}
 	for _, c := range refused {
@@ -158,6 +168,22 @@ func TestManifestSchema_Rejects(t *testing.T) {
 		{"importId of 64 characters", func(m map[string]any) {
 			m["importId"] = "a234567890123456789012345678901234567890123456789012345678901234"
 		}},
+		{"key with a no-break space inside", func(m map[string]any) {
+			item(m, 0)["key"] = "a\u00a0b"
+			item(m, 1)["parent"] = "a\u00a0b"
+			edge(m, 0)["to"] = "a\u00a0b"
+		}},
+		{"title of 1000 characters after a leading space", func(m map[string]any) {
+			item(m, 0)["title"] = " " + strings.Repeat("x", 1000)
+		}},
+		{"component id that is a UUID", func(m map[string]any) {
+			item(m, 0)["componentIds"] = []any{"0f8fad5b-d9cb-469f-a165-70867728950e"}
+		}},
+		{"gate on a waits-for edge", func(m map[string]any) {
+			edge(m, 1)["type"] = "waits-for"
+			edge(m, 1)["gate"] = "any-children"
+		}},
+		{"null gate on a blocks edge", func(m map[string]any) { edge(m, 1)["gate"] = nil }},
 	}
 	for _, c := range accepted {
 		t.Run(c.name, func(t *testing.T) {
