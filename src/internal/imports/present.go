@@ -36,14 +36,16 @@ type Presentation struct {
 	Refused bool
 	Code    errcode.Code
 	// Retryable is set for import_failed only: whether the same call may
-	// succeed when it is sent again unchanged (FailureRetryable).
+	// succeed when it is sent again unchanged (FailureRetryable over the
+	// codes of every finding of the snapshot).
 	Retryable *bool
 }
 
 // Present answers out to reader: «in progress» as it is, any other outcome
-// through a fresh link to its rendering, which is read back so the answer
-// and the file the link reads say the same. An error of Link is returned as
-// it is (a refusal of RefusalOf or a failure).
+// through a fresh link to its rendering — the rendering the token was
+// issued from, as stored, so the answer and the file the link reads say
+// the same without reading it again (INV-31). An error of Link is returned
+// as it is (a refusal of RefusalOf or a failure).
 func (e *Intake) Present(ctx context.Context, out Outcome, reader Reader) (Presentation, error) {
 	if out.Kind == OutcomeRunning {
 		return Presentation{Running: true, ImportID: out.ImportID, RetryAfter: out.RetryAfter}, nil
@@ -52,10 +54,7 @@ func (e *Intake) Present(ctx context.Context, out Outcome, reader Reader) (Prese
 	if err != nil {
 		return Presentation{}, err
 	}
-	body, err := e.Results.Read(ctx, link.Token)
-	if err != nil {
-		return Presentation{}, fmt.Errorf("reading the import result just issued: %w", err)
-	}
+	body := link.Document
 	p := Presentation{Document: body, Link: link}
 	if err := json.Unmarshal(body, &p.Doc); err != nil {
 		return Presentation{}, fmt.Errorf("decoding the import result: %w", err)
@@ -69,11 +68,9 @@ func (e *Intake) Present(ctx context.Context, out Outcome, reader Reader) (Prese
 	switch {
 	case p.Doc.State == ResultFailed:
 		p.Code = errcode.ImportFailed
-		codes := make([]string, len(p.Doc.Errors))
-		for i, d := range p.Doc.Errors {
-			codes[i] = d.Code
-		}
-		r := FailureRetryable(codes)
+		// Every finding of the failure decides, not the ones the rendering
+		// carries.
+		r := FailureRetryable(link.FindingCodes)
 		p.Retryable = &r
 	case out.Code != "":
 		c, ok := errcode.Lookup(out.Code)

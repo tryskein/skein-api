@@ -80,6 +80,13 @@ type ResultToken struct {
 	Token       string
 	ExpiresAt   time.Time
 	RenderingID uuid.UUID
+	// Document is the rendering the token reads, as stored: the same bytes
+	// Read serves for the token.
+	Document []byte
+	// FindingCodes are the codes of every error of the source, in its
+	// order — the snapshot or the attempt whole, not the findings the
+	// rendering carries (at most MaxReportDiagnostics).
+	FindingCodes []string
 }
 
 // Reader is who the rendering is for: the user the token is issued to and
@@ -139,7 +146,7 @@ func (r *Results) Issue(ctx context.Context, src ResultSource, reader Reader) (R
 		if r.beforeRenderingInsert != nil {
 			r.beforeRenderingInsert()
 		}
-		renderingID, err := storeRendering(ctx, tx, src, project, digest, body)
+		renderingID, stored, err := storeRendering(ctx, tx, src, project, digest, body)
 		if err != nil {
 			return err
 		}
@@ -152,7 +159,11 @@ INSERT INTO import_result_tokens (token_digest, rendering_id, user_id, expires_a
 VALUES ($1, $2, $3, $4)`, tokenDigest[:], renderingID, reader.UserID, expires); err != nil {
 			return fmt.Errorf("issuing the result token: %w", err)
 		}
-		out = ResultToken{Token: token, ExpiresAt: expires, RenderingID: renderingID}
+		codes := make([]string, len(snap.Errors))
+		for i, d := range snap.Errors {
+			codes[i] = d.Code
+		}
+		out = ResultToken{Token: token, ExpiresAt: expires, RenderingID: renderingID, Document: stored, FindingCodes: codes}
 		return nil
 	})
 	if err != nil {
@@ -207,46 +218,50 @@ SELECT s.document, s.created_at, i.project_id, i.state
 
 // storeRendering inserts the rendering (src, digest) unless it is stored
 // already, charging a new rendering of a snapshot to project, and returns
-// its id. The pair is unique in the table, so two first issues of one
-// rendering store one row and charge it once. The existing row is locked
-// against the sweep until the token that points at it commits.
-func storeRendering(ctx context.Context, tx pgx.Tx, src ResultSource, project uuid.UUID, digest [32]byte, body []byte) (uuid.UUID, error) {
+// its id and its document as stored. The pair is unique in the table, so
+// two first issues of one rendering store one row and charge it once. The
+// existing row is locked against the sweep until the token that points at
+// it commits.
+func storeRendering(ctx context.Context, tx pgx.Tx, src ResultSource, project uuid.UUID, digest [32]byte, body []byte) (uuid.UUID, []byte, error) {
 	srcCol, srcID := "snapshot_id", src.SnapshotID
 	if src.AttemptID != uuid.Nil {
 		srcCol, srcID = "attempt_id", src.AttemptID
 	}
 	for range renderingInsertTries {
-		var id uuid.UUID
-		var size int64
+		var (
+			id     uuid.UUID
+			size   int64
+			stored []byte
+		)
 		err := tx.QueryRow(ctx, `
 INSERT INTO import_renderings (`+srcCol+`, digest, document, size_bytes)
 SELECT $1, $2, d, octet_length(d::text) FROM (SELECT $3::jsonb AS d) x
 ON CONFLICT (`+srcCol+`, digest) WHERE `+srcCol+` IS NOT NULL DO NOTHING
-RETURNING id, size_bytes`, srcID, digest[:], body).Scan(&id, &size)
+RETURNING id, size_bytes, document`, srcID, digest[:], body).Scan(&id, &size, &stored)
 		switch {
 		case err == nil:
 			if project != uuid.Nil {
 				if err := attachments.AdjustStorage(ctx, tx, project, size); err != nil {
-					return uuid.Nil, err
+					return uuid.Nil, nil, err
 				}
 			}
-			return id, nil
+			return id, stored, nil
 		case !errors.Is(err, pgx.ErrNoRows):
-			return uuid.Nil, fmt.Errorf("storing the rendering: %w", err)
+			return uuid.Nil, nil, fmt.Errorf("storing the rendering: %w", err)
 		}
 		err = tx.QueryRow(ctx, `
-SELECT id FROM import_renderings WHERE `+srcCol+` = $1 AND digest = $2 FOR KEY SHARE`,
-			srcID, digest[:]).Scan(&id)
+SELECT id, document FROM import_renderings WHERE `+srcCol+` = $1 AND digest = $2 FOR KEY SHARE`,
+			srcID, digest[:]).Scan(&id, &stored)
 		if err == nil {
-			return id, nil
+			return id, stored, nil
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
-			return uuid.Nil, fmt.Errorf("reading the stored rendering: %w", err)
+			return uuid.Nil, nil, fmt.Errorf("reading the stored rendering: %w", err)
 		}
 		// The sweep removed the row between the insert and the lock: insert
 		// it again.
 	}
-	return uuid.Nil, fmt.Errorf("storing the rendering: removed by the sweep %d times", renderingInsertTries)
+	return uuid.Nil, nil, fmt.Errorf("storing the rendering: removed by the sweep %d times", renderingInsertTries)
 }
 
 // newResultToken draws a result token and its sha256 digest.
