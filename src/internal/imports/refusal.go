@@ -9,6 +9,7 @@ import (
 	"skein-api/internal/errcode"
 	"skein-api/internal/issueops"
 	"skein-api/internal/projects"
+	"skein-api/internal/spaces"
 )
 
 // Refusal is a refusal of an import call as both surfaces answer it (MCP
@@ -20,7 +21,7 @@ type Refusal struct {
 	// import_rate_limited (at least 1).
 	RetryAfter int
 	// Candidates are the projects an ambiguous handle matched.
-	Candidates any
+	Candidates []spaces.AmbiguousProjectCandidate
 }
 
 // RefusalOf maps an error of the permission (Uploads.Permit), of a call
@@ -58,7 +59,8 @@ func RefusalOf(err error) (Refusal, bool) {
 		// A refusal of the precheck carries its own code; its
 		// internal_error stays a failure of the server.
 		if code, ok := errcode.Lookup(failure.Code); ok && code != errcode.InternalError {
-			return Refusal{Code: code, Candidates: failure.Fields["candidates"]}, true
+			candidates, _ := failure.Fields["candidates"].([]spaces.AmbiguousProjectCandidate)
+			return Refusal{Code: code, Candidates: candidates}, true
 		}
 		return Refusal{}, false
 	}

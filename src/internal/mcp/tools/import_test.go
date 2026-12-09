@@ -6,9 +6,13 @@ import (
 	"strings"
 	"testing"
 
+	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
+	"skein-api/internal/errcode"
 	"skein-api/internal/imports"
+	"skein-api/internal/issueops"
+	"skein-api/internal/spaces"
 )
 
 // TestImportTool_DescriptionNamesThePublicAddresses — matrix row 96 (INV-16,
@@ -51,7 +55,111 @@ func TestImportTool_DescriptionNamesThePublicAddresses(t *testing.T) {
 	if err := json.Unmarshal(raw, &atomic); err != nil {
 		t.Fatalf("atomic enum: %v", err)
 	}
-	if !slices.Equal(atomic, imports.AtomicModes()) {
-		t.Errorf("atomic enum = %v, want the modes the service accepts %v", atomic, imports.AtomicModes())
+	// Written out, not taken from the service: a mode added there without
+	// a decision about the tool turns this red.
+	if want := []string{"all"}; !slices.Equal(atomic, want) {
+		t.Errorf("atomic enum = %v, want %v", atomic, want)
 	}
+}
+
+// refusalBody decodes the text of a refusal without a report.
+func refusalBody(t *testing.T, res *mcpgo.CallToolResult) (string, map[string]any) {
+	t.Helper()
+	if !res.IsError || len(res.Content) != 1 {
+		t.Fatalf("the refusal is not one error text: %+v", res)
+	}
+	text := res.Content[0].(mcpgo.TextContent).Text
+	var body map[string]any
+	if err := json.Unmarshal([]byte(text), &body); err != nil {
+		t.Fatalf("the refusal %s: %v", text, err)
+	}
+	return text, body
+}
+
+// TestImportRefusal_RetryableByTheCatalogue — retryable of a refusal
+// without a report is decided by the code, as REST decides it: true for a
+// transient code with or without retryAfter, absent for a permanent one.
+// Red when only a refusal with retryAfter is retryable.
+func TestImportRefusal_RetryableByTheCatalogue(t *testing.T) {
+	for _, c := range []struct {
+		r    imports.Refusal
+		want bool
+	}{
+		{imports.Refusal{Code: errcode.ImportRateLimited, RetryAfter: 30}, true},
+		{imports.Refusal{Code: errcode.ImportPrecheckTimeout}, true},
+		{imports.Refusal{Code: errcode.ImportAdmissionClosed}, true},
+		{imports.Refusal{Code: errcode.StorageQuotaExceeded}, true},
+		{imports.Refusal{Code: errcode.UploadNotFound}, false},
+		{imports.Refusal{Code: errcode.ProjectNotFound}, false},
+	} {
+		text, body := refusalBody(t, importRefusal(c.r, "refused"))
+		got, present := body["retryable"]
+		if c.want && got != true {
+			t.Errorf("%s: %s, want retryable true", c.r.Code, text)
+		}
+		if !c.want && present {
+			t.Errorf("%s: %s, want no retryable", c.r.Code, text)
+		}
+		if c.r.RetryAfter > 0 && body["retryAfter"] != float64(c.r.RetryAfter) {
+			t.Errorf("%s: %s, want retryAfter %d", c.r.Code, text, c.r.RetryAfter)
+		}
+	}
+}
+
+// TestImportRefusal_BoundedEcho — FR-016: a refusal without a report is at
+// most 2 000 bytes of compact JSON however long the caller's input and the
+// candidates are: the message echoing a project handle is cut and marked
+// messageTruncated; candidates keep their order, each field cut, as many
+// as fit, marked candidatesTruncated. A short refusal carries no marker.
+// Red when the handle or the candidates are echoed whole.
+func TestImportRefusal_BoundedEcho(t *testing.T) {
+	const budget = 2000
+	handle := strings.Repeat("<проект>", 2000)
+	t.Run("a long handle", func(t *testing.T) {
+		err := &issueops.ProjectNotFoundError{Query: handle}
+		text, body := refusalBody(t, importRefusal(imports.Refusal{Code: errcode.ProjectNotFound}, err.Error()))
+		if len(text) > budget {
+			t.Errorf("the refusal is %d bytes, want at most %d", len(text), budget)
+		}
+		if body["messageTruncated"] != true || body["error"] != errcode.ProjectNotFound.String() {
+			t.Errorf("the refusal %s, want project_not_found with messageTruncated", text)
+		}
+	})
+	t.Run("many long candidates", func(t *testing.T) {
+		var candidates []spaces.AmbiguousProjectCandidate
+		for i := range 50 {
+			long := strings.Repeat("имя", 100) + string(rune('a'+i%26))
+			candidates = append(candidates, spaces.AmbiguousProjectCandidate{IDPrefix: "p" + string(rune('a'+i%26)),
+				Name: long, SpaceID: "s1", SpaceName: long})
+		}
+		err := &issueops.AmbiguousProjectError{Query: handle, Candidates: candidates}
+		text, body := refusalBody(t, importRefusal(imports.Refusal{Code: errcode.AmbiguousProject,
+			Candidates: candidates}, err.Error()))
+		if len(text) > budget {
+			t.Errorf("the refusal is %d bytes, want at most %d", len(text), budget)
+		}
+		got, _ := body["candidates"].([]any)
+		if len(got) == 0 || len(got) >= len(candidates) || body["candidatesTruncated"] != true {
+			t.Fatalf("the refusal %s, want some of the candidates with candidatesTruncated", text)
+		}
+		first, _ := got[0].(map[string]any)
+		if first["idPrefix"] != "pa" || len([]rune(first["name"].(string))) > 40 {
+			t.Errorf("the first candidate %v, want pa with its name cut to 40 runes", first)
+		}
+	})
+	t.Run("a short refusal", func(t *testing.T) {
+		candidates := []spaces.AmbiguousProjectCandidate{{IDPrefix: "pa", Name: "alpha", SpaceID: "s1", SpaceName: "one"},
+			{IDPrefix: "pb", Name: "alpha", SpaceID: "s2", SpaceName: "two"}}
+		text, body := refusalBody(t, importRefusal(imports.Refusal{Code: errcode.AmbiguousProject,
+			Candidates: candidates}, `ambiguous project handle "alpha": 2 candidates`))
+		got, _ := body["candidates"].([]any)
+		if len(got) != 2 {
+			t.Errorf("the refusal %s, want both candidates", text)
+		}
+		for _, marker := range []string{"messageTruncated", "candidatesTruncated", "retryable"} {
+			if _, ok := body[marker]; ok {
+				t.Errorf("the refusal %s carries %s", text, marker)
+			}
+		}
+	})
 }

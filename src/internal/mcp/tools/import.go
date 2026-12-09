@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"skein-api/internal/issues"
 	skmcp "skein-api/internal/mcp"
 	"skein-api/internal/projects"
+	"skein-api/internal/spaces"
 )
 
 // importActions is the action table of skein_import, in the order an agent
@@ -212,11 +214,13 @@ func importCall(ctx context.Context, deps ImportDeps, req mcpgo.CallToolRequest,
 		Atomic:   req.GetString("atomic", imports.AtomicModes()[0]),
 		DupCheck: req.GetString("dupCheck", imports.DupCheckModes()[0]),
 	}
+	// The refusal names the field, not the value: the value is the
+	// caller's input of any length (FR-016).
 	if !contains(imports.AtomicModes(), opts.Atomic) {
-		return invalid("atomic must be one of: "+strings.Join(imports.AtomicModes(), ", "), map[string]any{"atomic": opts.Atomic})
+		return invalid("atomic must be one of: "+strings.Join(imports.AtomicModes(), ", "), map[string]any{"field": "atomic"})
 	}
 	if !contains(imports.DupCheckModes(), opts.DupCheck) {
-		return invalid("dupCheck must be one of: "+strings.Join(imports.DupCheckModes(), ", "), map[string]any{"dupCheck": opts.DupCheck})
+		return invalid("dupCheck must be one of: "+strings.Join(imports.DupCheckModes(), ", "), map[string]any{"field": "dupCheck"})
 	}
 	kind, msg := importKind(ctx, req.GetString("kind", ""))
 	if msg != "" {
@@ -359,14 +363,84 @@ func importError(ctx context.Context, action string, err error) (*mcpgo.CallTool
 	return importRefusal(r, err.Error()), nil
 }
 
-// importRefusal is the business error of a refusal without a report.
+// Bounds of a refusal without a report (FR-016: a refusal is at most
+// importRefusalMaxBytes of compact JSON). Its message may echo the caller's
+// input (the project handle) and its candidates are the projects a handle
+// matched, both of any length.
+const (
+	importRefusalMaxBytes = 2000
+	// importRefusalMessageMaxRunes is the most runes of the message.
+	importRefusalMessageMaxRunes = 160
+	// importCandidateFieldMaxRunes is the most runes of each field of a
+	// candidate.
+	importCandidateFieldMaxRunes = 40
+)
+
+// importRefusal is the business error of a refusal without a report:
+// retryable for a transient code of the catalogue, as REST decides it;
+// the message cut to importRefusalMessageMaxRunes (messageTruncated); the
+// candidates of an ambiguous handle, each field cut, as many as fit the
+// budget (candidatesTruncated when any was cut or left out).
 func importRefusal(r imports.Refusal, message string) *mcpgo.CallToolResult {
-	var fields map[string]any
+	fields := map[string]any{}
 	if r.RetryAfter > 0 {
-		fields = map[string]any{"retryAfter": r.RetryAfter, "retryable": true}
+		fields["retryAfter"] = r.RetryAfter
+	}
+	if r.RetryAfter > 0 || r.Code.Transient() {
+		fields["retryable"] = true
+	}
+	msg, cut := TruncateRunes(message, importRefusalMessageMaxRunes)
+	if cut {
+		fields["messageTruncated"] = true
 	}
 	if r.Candidates != nil {
-		fields = map[string]any{"candidates": r.Candidates}
+		kept := make([]spaces.AmbiguousProjectCandidate, 0, len(r.Candidates))
+		truncated := false
+		for _, c := range r.Candidates {
+			short, shortened := shortCandidate(c)
+			// Measured with the marker, which a cut list carries.
+			fields["candidates"], fields["candidatesTruncated"] = append(kept, short), true
+			if importRefusalSize(r.Code, msg, fields) > importRefusalMaxBytes {
+				truncated = true
+				break
+			}
+			kept = append(kept, short)
+			truncated = truncated || shortened
+		}
+		fields["candidates"] = kept
+		delete(fields, "candidatesTruncated")
+		if truncated {
+			fields["candidatesTruncated"] = true
+		}
 	}
-	return skmcp.ToolError(r.Code.String(), message, fields)
+	return skmcp.ToolError(r.Code.String(), msg, fields)
+}
+
+// shortCandidate is c with each field cut to importCandidateFieldMaxRunes,
+// and whether any was cut.
+func shortCandidate(c spaces.AmbiguousProjectCandidate) (spaces.AmbiguousProjectCandidate, bool) {
+	cut := false
+	for _, f := range []*string{&c.IDPrefix, &c.Name, &c.SpaceID, &c.SpaceName} {
+		var shortened bool
+		*f, shortened = TruncateRunes(*f, importCandidateFieldMaxRunes)
+		cut = cut || shortened
+	}
+	return c, cut
+}
+
+// importRefusalSize is the bytes of the compact JSON of a refusal, as
+// skmcp.ToolError writes it.
+func importRefusalSize(code errcode.Code, message string, fields map[string]any) int {
+	body := make(map[string]any, len(fields)+2)
+	for k, v := range fields {
+		body[k] = v
+	}
+	body["error"], body["message"] = code.String(), message
+	b, err := json.Marshal(body)
+	if err != nil {
+		// The members are strings, numbers and candidates: they always
+		// encode. Nothing fits an error.
+		return math.MaxInt
+	}
+	return len(b)
 }
