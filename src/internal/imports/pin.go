@@ -152,24 +152,13 @@ func (p *Pinner) ReadPinned(ctx context.Context, pin Pinned) ([]byte, error) {
 }
 
 // attempt runs one attempt. retry is true when the attempt ran out of its
-// term before its copy was written and another may start.
+// term before its copy was written and another may start. The attempt
+// reads and checks the uploaded bytes before it writes anything: a refusal
+// of the read or of expectedSha256 leaves no row of its own (INV-23).
 func (p *Pinner) attempt(ctx context.Context, up Upload, caller uuid.UUID, expected *[32]byte, actor attachments.Actor) (Pinned, bool, error) {
-	attemptID := uuid.New()
-	key := SnapshotKeyPrefix + up.ID.String() + "/" + attemptID.String()
-	var deadline time.Time
-	// 1. The attempt row, writing, with its deadline.
-	if err := p.Pool.QueryRow(ctx, `
-INSERT INTO import_pin_attempts (id, upload_id, object_key, deadline)
-VALUES ($1, $2, $3, now() + make_interval(secs => $4))
-RETURNING deadline`, attemptID, up.ID, key, PinAttemptTerm.Seconds()).Scan(&deadline); err != nil {
-		return Pinned{}, false, fmt.Errorf("inserting the pin attempt: %w", err)
-	}
-
-	// 2. The bounded read of exactly the declared size, its sha256, and
-	// expectedSha256 — before any write.
+	// 1. The bounded read of exactly the declared size and its sha256.
 	data, err := p.IO.GetObjectExact(ctx, up.UploadKey, up.SizeBytes)
 	if err != nil {
-		p.settle(attemptID, "lost")
 		switch {
 		case errors.Is(err, attachments.ErrObjectNotFound):
 			return Pinned{}, false, ErrUploadMissing
@@ -186,10 +175,8 @@ RETURNING deadline`, attemptID, up.ID, key, PinAttemptTerm.Seconds()).Scan(&dead
 	// Another call may have pinned meanwhile: then its copy is the one
 	// this call parses, and this attempt writes nothing.
 	if state, snap, err := p.state(ctx, up.ID); err != nil {
-		p.settle(attemptID, "lost")
 		return Pinned{}, false, err
 	} else if state != "waiting" {
-		p.settle(attemptID, "lost")
 		switch state {
 		case "expired":
 			return Pinned{}, false, ErrUploadMissing
@@ -200,8 +187,18 @@ RETURNING deadline`, attemptID, up.ID, key, PinAttemptTerm.Seconds()).Scan(&dead
 		return got, false, err
 	}
 	if expected != nil && *expected != sum {
-		p.settle(attemptID, "lost")
 		return Pinned{}, false, ErrSha256Mismatch
+	}
+
+	// 2. The attempt row, writing, with its deadline.
+	attemptID := uuid.New()
+	key := SnapshotKeyPrefix + up.ID.String() + "/" + attemptID.String()
+	var deadline time.Time
+	if err := p.Pool.QueryRow(ctx, `
+INSERT INTO import_pin_attempts (id, upload_id, object_key, deadline)
+VALUES ($1, $2, $3, now() + make_interval(secs => $4))
+RETURNING deadline`, attemptID, up.ID, key, PinAttemptTerm.Seconds()).Scan(&deadline); err != nil {
+		return Pinned{}, false, fmt.Errorf("inserting the pin attempt: %w", err)
 	}
 
 	// 3. The copy under the attempt's own key, bounded by its deadline,

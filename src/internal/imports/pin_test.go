@@ -139,6 +139,17 @@ SELECT u.state, a.status, a.s3_key, u.snapshot_key, u.snapshot_sha256,
 	return r
 }
 
+// attempts counts the pin attempts of an upload, in any state.
+func (e *pinEnv) attempts(uploadID uuid.UUID) int {
+	e.t.Helper()
+	var n int
+	if err := e.pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM import_pin_attempts WHERE upload_id = $1`, uploadID).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
 func (e *pinEnv) usage(project uuid.UUID) int64 {
 	e.t.Helper()
 	var n int64
@@ -269,6 +280,30 @@ func TestPin_Sha256MismatchWritesNothing(t *testing.T) {
 	}
 	if got := e.usage(e.far); got != usage {
 		t.Errorf("space storage %d → %d after sha256_mismatch", usage, got)
+	}
+	// INV-23: the refusal writes no pin attempt, in any state.
+	if n := e.attempts(uploadID); n != 0 {
+		t.Errorf("%d pin attempts after sha256_mismatch, want none", n)
+	}
+	if e.mem.putCount() != 0 {
+		t.Errorf("%d objects written after sha256_mismatch, want none", e.mem.putCount())
+	}
+
+	// A read that refuses — the size or the file — writes no attempt either.
+	short := e.projectUpload(x)
+	e.mem.set(UploadKeyPrefix+short.String(), x[:len(x)-1])
+	if _, err := e.call(short, nil); !errors.Is(err, attachments.ErrObjectSizeMismatch) {
+		t.Errorf("an upload of the wrong size: %v, want upload_size_mismatch", err)
+	}
+	gone := e.projectUpload(x)
+	e.mem.mu.Lock()
+	delete(e.mem.objs, UploadKeyPrefix+gone.String())
+	e.mem.mu.Unlock()
+	if _, err := e.call(gone, nil); !errors.Is(err, ErrUploadMissing) {
+		t.Errorf("an upload without its file: %v, want upload_missing", err)
+	}
+	if n := e.attempts(short) + e.attempts(gone); n != 0 {
+		t.Errorf("%d pin attempts after refused reads, want none", n)
 	}
 
 	if got, err := e.call(uploadID, sum(x)); err != nil || !bytes.Equal(got.Bytes, x) {
