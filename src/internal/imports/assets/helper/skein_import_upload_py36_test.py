@@ -83,8 +83,9 @@ class Seen(object):
 class Fake(object):
     """A fake HTTP server on loopback. answers is a list of what to do with
     each request in turn, the last repeated: "drop" closes the connection
-    without an answer; otherwise a callable (fake, request) -> (status,
-    headers, body)."""
+    without an answer; ("broken", status) sends the status and headers
+    that promise a longer body than it sends, then closes the connection;
+    otherwise a callable (fake, request) -> (status, headers, body)."""
 
     def __init__(self, answers):
         self.answers = list(answers)
@@ -107,6 +108,15 @@ class Fake(object):
                 if fake.on_request:
                     fake.on_request(req)
                 if answer == "drop":
+                    self.close_connection = True
+                    return
+                if isinstance(answer, tuple) and answer[0] == "broken":
+                    self.send_response(answer[1])
+                    self.send_header("Content-Type", "application/json")
+                    self.send_header("Content-Length", "1000")
+                    self.end_headers()
+                    self.wfile.write(b'{"error":"database_')
+                    self.wfile.flush()
                     self.close_connection = True
                     return
                 status, headers, out = answer(fake, req)
@@ -262,6 +272,21 @@ class HelperContract(object):
         self.assertEqual(code, 1)
         self.assert_one_line(out, "error: storage_unreachable")
         self.assertEqual(len(storage.seen), 3)
+
+    def test_a_temporary_answer_whose_body_breaks_is_repeated(self):
+        storage = self.fake([stored])
+        listener = self.fake([("broken", 503), form(storage)])
+        code, out = self.upload(listener)
+        self.assertEqual(code, 0, out)
+        self.assert_one_line(out, "uploaded %d bytes" % len(MANIFEST))
+        self.assertEqual(len(listener.seen), 2)
+
+    def test_temporary_answers_whose_body_breaks_end_in_a_short_code(self):
+        listener = self.fake([("broken", 503)])
+        code, out = self.upload(listener)
+        self.assertEqual(code, 1)
+        self.assert_one_line(out, "error: descriptor_refused 503")
+        self.assertEqual(len(listener.seen), 3)
 
     def test_a_refusal_of_the_descriptor_is_its_code(self):
         listener = self.fake([refused(422, b'{"error":"upload_not_found","message":"no such upload"}')])

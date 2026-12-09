@@ -98,7 +98,13 @@ def send(make_request, lost_code):
             with urlopen(make_request(), timeout=TIMEOUT_SECONDS) as resp:
                 return resp.status, resp.read()
         except HTTPError as e:
-            status, body = e.code, e.read()
+            status = e.code
+            try:
+                body = e.read()
+            except (OSError, HTTPException, ValueError):
+                # The body broke or stalled after the status line: the
+                # status stands, the body is lost.
+                body = b""
             if not transient_status(status):
                 return status, body
         except (URLError, OSError, HTTPException, ValueError):
