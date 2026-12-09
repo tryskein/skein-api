@@ -75,6 +75,16 @@ const reasonUnreachable = "the issue does not exist or is not visible"
 // call — the project unreachable, the caller without the right — is the
 // failure; every other defect is a diagnostic of the result.
 func (c DBChecker) Check(ctx context.Context, m *Manifest, opt CheckOptions) (Precheck, *issueops.Failure) {
+	p, f := c.check(ctx, m, opt)
+	if f != nil && f.Code == issueops.ErrCodeInternalError && ctx.Err() != nil {
+		// A step outside this file (resolving the project, the gate of
+		// rights) failed as the window ended.
+		return Precheck{}, internalFailure(ctx, "precheck", ctx.Err())
+	}
+	return p, f
+}
+
+func (c DBChecker) check(ctx context.Context, m *Manifest, opt CheckOptions) (Precheck, *issueops.Failure) {
 	projectID, perr := issueops.ResolveProjectHandle(ctx, c.Pool, c.Projects, m.Project, opt.UserID)
 	if perr != nil {
 		return Precheck{}, issueops.ProjectFailure(perr)
@@ -132,7 +142,16 @@ func (c DBChecker) Check(ctx context.Context, m *Manifest, opt CheckOptions) (Pr
 	return p, nil
 }
 
+// internalFailure is the answer for a step that could not finish. The end
+// of the call's window — its deadline or its cancellation — before the
+// precheck is done is import_precheck_timeout (INV-19); any other error is
+// internal_error.
 func internalFailure(ctx context.Context, what string, err error) *issueops.Failure {
+	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		slog.WarnContext(ctx, "import precheck ran out of its window", "step", what, "error", err.Error())
+		return issueops.Fail(errcode.ImportPrecheckTimeout.String(),
+			"the precheck of the import did not finish within the response window", nil)
+	}
 	slog.ErrorContext(ctx, "import precheck failed", "step", what, "error", err.Error())
 	return issueops.Fail(issueops.ErrCodeInternalError, "the precheck of the import failed", nil)
 }

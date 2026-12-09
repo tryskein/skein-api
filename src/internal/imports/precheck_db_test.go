@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -348,4 +349,30 @@ func TestPrecheckDB_Gates(t *testing.T) {
 		}, nil), CheckOptions{})
 		sameFound(t, p.Diagnostics, []found{{"id_taken", "items[0].id", "a"}, {"id_taken", "items[2].id", "c"}})
 	})
+}
+
+// TestPrecheckDB_WindowEnds — INV-19: a precheck whose window is over before
+// it is done is import_precheck_timeout, not internal_error.
+func TestPrecheckDB_WindowEnds(t *testing.T) {
+	e := newDBEnv(t)
+	m := parsed(t, e.manifestFor("", []string{it("a", "")}, nil))
+	for name, ctx := range map[string]func() (context.Context, context.CancelFunc){
+		"cancelled": func() (context.Context, context.CancelFunc) {
+			ctx, cancel := context.WithCancel(context.Background())
+			cancel()
+			return ctx, cancel
+		},
+		"deadline passed": func() (context.Context, context.CancelFunc) {
+			return context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			c, cancel := ctx()
+			defer cancel()
+			_, f := e.checker.Check(c, m, CheckOptions{UserID: e.alice})
+			if f == nil || f.Code != "import_precheck_timeout" {
+				t.Errorf("precheck after its window: %+v, want import_precheck_timeout", f)
+			}
+		})
+	}
 }

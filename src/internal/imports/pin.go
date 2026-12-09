@@ -83,14 +83,44 @@ var pinReadSeam func(uploadID uuid.UUID)
 // Pin pins the upload of caller, or reads the snapshot another call pinned.
 // expected, when not nil, is compared with the stored sha256 before any
 // write of this call. A used upload is answered with Used and its snapshot
-// unread, expected not compared. ctx bounds the attempts: when it ends
-// before an attempt wrote its copy, the answer is ErrPinTimeout.
+// unread, expected not compared. ctx is the window of the call: when it
+// ends — its deadline or its cancellation — before the call has its
+// answer, at whatever step, the answer is ErrPinTimeout
+// (import_precheck_timeout, INV-19).
 //
 // Refusals: ErrUploadNotFound, ErrUploadMissing, ErrSha256Mismatch,
 // attachments.ErrObjectSizeMismatch (upload_size_mismatch),
-// ErrUploadSnapshotGone, ErrPinTimeout, ErrPinStorage, and on path (a)
-// ErrStorageQuotaExceeded.
+// ErrUploadSnapshotGone, ErrPinTimeout, ErrPinStorage (which wraps the
+// error of the storage), and on path (a) ErrStorageQuotaExceeded.
 func (p *Pinner) Pin(ctx context.Context, uploadID, caller uuid.UUID, expected *[32]byte, actor attachments.Actor) (Pinned, error) {
+	got, err := p.pin(ctx, uploadID, caller, expected, actor)
+	if err != nil {
+		return Pinned{}, callError(ctx, err)
+	}
+	return got, nil
+}
+
+// refusals are the answers of Pin that name a state of the upload; they
+// stand even when the window ends as they are found.
+var refusals = []error{ErrUploadNotFound, ErrUploadMissing, ErrSha256Mismatch,
+	attachments.ErrObjectSizeMismatch, ErrUploadSnapshotGone, ErrStorageQuotaExceeded, ErrPinTimeout}
+
+// callError is the answer of a call for the error of one of its steps: a
+// refusal is itself; any other error after the end of the window, or
+// caused by it, is ErrPinTimeout and keeps the error it wraps.
+func callError(ctx context.Context, err error) error {
+	for _, r := range refusals {
+		if errors.Is(err, r) {
+			return err
+		}
+	}
+	if ctx.Err() != nil || errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
+		return fmt.Errorf("%w: %w", ErrPinTimeout, err)
+	}
+	return err
+}
+
+func (p *Pinner) pin(ctx context.Context, uploadID, caller uuid.UUID, expected *[32]byte, actor attachments.Actor) (Pinned, error) {
 	for {
 		up, err := FindUpload(ctx, p.Pool, uploadID, caller)
 		if err != nil {
@@ -143,7 +173,7 @@ func (p *Pinner) ReadPinned(ctx context.Context, pin Pinned) ([]byte, error) {
 	case errors.Is(err, attachments.ErrObjectNotFound), errors.Is(err, attachments.ErrObjectSizeMismatch):
 		return nil, ErrUploadSnapshotGone
 	case err != nil:
-		return nil, fmt.Errorf("%w: %v", ErrPinStorage, err)
+		return nil, fmt.Errorf("%w: %w", ErrPinStorage, err)
 	}
 	if sha256.Sum256(data) != pin.SHA256 {
 		return nil, ErrUploadSnapshotGone
@@ -165,7 +195,7 @@ func (p *Pinner) attempt(ctx context.Context, up Upload, caller uuid.UUID, expec
 		case errors.Is(err, attachments.ErrObjectSizeMismatch):
 			return Pinned{}, false, err
 		}
-		return Pinned{}, false, fmt.Errorf("%w: %v", ErrPinStorage, err)
+		return Pinned{}, false, fmt.Errorf("%w: %w", ErrPinStorage, err)
 	}
 	if pinReadSeam != nil {
 		pinReadSeam(up.ID)
@@ -207,14 +237,14 @@ RETURNING deadline`, attemptID, up.ID, key, PinAttemptTerm.Seconds()).Scan(&dead
 	err = p.IO.PutObject(wctx, key, data, UploadContentType)
 	cancel()
 	if err != nil {
-		p.settle(attemptID, "abandoned")
+		p.settle(ctx, attemptID, "abandoned")
 		if errors.Is(err, context.DeadlineExceeded) || time.Now().After(deadline) {
 			return Pinned{}, true, nil
 		}
 		if ctx.Err() != nil {
 			return Pinned{}, false, ErrPinTimeout
 		}
-		return Pinned{}, false, fmt.Errorf("%w: %v", ErrPinStorage, err)
+		return Pinned{}, false, fmt.Errorf("%w: %w", ErrPinStorage, err)
 	}
 	tag, err := p.Pool.Exec(ctx, `
 UPDATE import_pin_attempts SET state = 'written', state_changed_at = now()
@@ -223,7 +253,7 @@ UPDATE import_pin_attempts SET state = 'written', state_changed_at = now()
 		return Pinned{}, false, fmt.Errorf("marking the pin attempt written: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		p.settle(attemptID, "abandoned")
+		p.settle(ctx, attemptID, "abandoned")
 		return Pinned{}, true, nil
 	}
 
@@ -269,7 +299,7 @@ UPDATE import_uploads
 		return nil
 	})
 	if err != nil {
-		p.settle(attemptID, "lost")
+		p.settle(ctx, attemptID, "lost")
 		var quota *attachments.ErrStorageQuota
 		switch {
 		case errors.Is(err, attachments.ErrImportAttachmentGone):
@@ -285,7 +315,7 @@ UPDATE import_uploads
 	}
 
 	// 5. Another attempt won, or the sweeper expired the upload.
-	p.settle(attemptID, "lost")
+	p.settle(ctx, attemptID, "lost")
 	state, snap, err := p.state(ctx, up.ID)
 	if err != nil {
 		return Pinned{}, false, err
@@ -330,11 +360,14 @@ SELECT state, snapshot_key, snapshot_sha256 FROM import_uploads WHERE id = $1`, 
 }
 
 // settle moves an attempt that did not win to lost or abandoned, so the
-// sweeper removes its copy. It runs under its own short context: the call's
-// context may already be over.
-func (p *Pinner) settle(attemptID uuid.UUID, to string) {
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
+// sweeper removes its copy. It runs within the window of the call and never
+// delays the answer past it: after the window, or when the update fails,
+// the attempt keeps writing/written and the sweeper settles it by its
+// stored deadline.
+func (p *Pinner) settle(ctx context.Context, attemptID uuid.UUID, to string) {
+	if ctx.Err() != nil {
+		return
+	}
 	if _, err := p.Pool.Exec(ctx, `
 UPDATE import_pin_attempts SET state = $2, state_changed_at = now()
  WHERE id = $1 AND state IN ('writing', 'written')`, attemptID, to); err != nil {

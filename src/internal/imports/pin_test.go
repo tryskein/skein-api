@@ -9,6 +9,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"errors"
+	"fmt"
 	"strconv"
 	"sync"
 	"testing"
@@ -20,14 +21,24 @@ import (
 	"skein-api/internal/testsupport"
 )
 
-// memIO is an in-memory attachments.ObjectIO.
+// memIO is an in-memory attachments.ObjectIO. A read waits for wait, when
+// set, until the context of the read ends, and fails with its error as the
+// storage client does.
 type memIO struct {
 	mu   sync.Mutex
 	objs map[string][]byte
 	puts int
+	wait bool
 }
 
-func (m *memIO) GetObjectExact(_ context.Context, key string, size int64) ([]byte, error) {
+func (m *memIO) GetObjectExact(ctx context.Context, key string, size int64) ([]byte, error) {
+	m.mu.Lock()
+	wait := m.wait
+	m.mu.Unlock()
+	if wait {
+		<-ctx.Done()
+		return nil, fmt.Errorf("read %s: %w", key, ctx.Err())
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b, ok := m.objs[key]
@@ -487,4 +498,74 @@ func TestPin_UsedRepeatsTheRecord(t *testing.T) {
 	if r := e.row(uploadID); r.state != "used" || r.won != 1 {
 		t.Errorf("used upload after the calls: %+v", r)
 	}
+}
+
+// TestPin_WindowEnds — INV-19: a call whose window ends before it has its
+// answer is import_precheck_timeout whatever step it stopped — the read of
+// the object, the wait of the winner's transaction — and answers by the end
+// of the window, not after the bookkeeping of its attempt; the upload stays
+// waiting with no winner.
+func TestPin_WindowEnds(t *testing.T) {
+	e := newPinEnv(t)
+	ctx := context.Background()
+	x := []byte(`{"schema":"skein-import/v1","w":1}`)
+	const window = 500 * time.Millisecond
+
+	callIn := func(uploadID uuid.UUID) (time.Duration, error) {
+		wctx, cancel := context.WithTimeout(ctx, window)
+		defer cancel()
+		start := time.Now()
+		_, err := e.pin.Pin(wctx, uploadID, e.alice, nil, e.actor)
+		return time.Since(start), err
+	}
+
+	t.Run("on the read of the object", func(t *testing.T) {
+		uploadID, _ := e.attachmentUpload(e.p, e.pPrefix, x)
+		e.mem.mu.Lock()
+		e.mem.wait = true
+		e.mem.mu.Unlock()
+		t.Cleanup(func() {
+			e.mem.mu.Lock()
+			e.mem.wait = false
+			e.mem.mu.Unlock()
+		})
+		took, err := callIn(uploadID)
+		if !errors.Is(err, ErrPinTimeout) || errors.Is(err, ErrPinStorage) {
+			t.Errorf("window ended on the read: %v, want import_precheck_timeout, not a storage failure", err)
+		}
+		if took > window+2*time.Second {
+			t.Errorf("answered after %v, want by the end of the %v window", took, window)
+		}
+		if r := e.row(uploadID); r.state != "waiting" || r.won != 0 || e.attempts(uploadID) != 0 {
+			t.Errorf("after the timeout: %+v, %d attempts; want waiting, none", r, e.attempts(uploadID))
+		}
+	})
+
+	t.Run("in the winner's transaction", func(t *testing.T) {
+		uploadID, _ := e.attachmentUpload(e.p, e.pPrefix, x)
+		// Another transaction holds the row of the upload past the window.
+		tx, err := e.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM import_uploads WHERE id = $1 FOR UPDATE`, uploadID); err != nil {
+			t.Fatal(err)
+		}
+		took, err := callIn(uploadID)
+		if !errors.Is(err, ErrPinTimeout) {
+			t.Errorf("window ended in the transaction: %v, want import_precheck_timeout", err)
+		}
+		if took > window+2*time.Second {
+			t.Errorf("answered after %v, want by the end of the %v window", took, window)
+		}
+		_ = tx.Rollback(ctx)
+		if r := e.row(uploadID); r.state != "waiting" || r.won != 0 || r.attStatus != attachments.StatusPending {
+			t.Errorf("after the timeout: %+v; want waiting, pending, no winner", r)
+		}
+		// The next call in time pins the upload.
+		if got, err := e.call(uploadID, sum(x)); err != nil || !got.Won {
+			t.Errorf("the call after the timeout: %+v, %v; want it to win", got, err)
+		}
+	})
 }
