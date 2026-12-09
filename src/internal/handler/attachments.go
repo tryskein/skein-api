@@ -235,6 +235,13 @@ func (h *AttachmentsHandler) UploadURL(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, resp)
 }
 
+// writeImportPending — INV-23: the pending attachment of an import upload
+// is confirmed by the import alone.
+func writeImportPending(w http.ResponseWriter) {
+	writeProblem(w, http.StatusUnprocessableEntity, errcode.AttachmentImportPending.String(),
+		"this attachment is an import upload; the import confirms it", nil)
+}
+
 // Confirm handles POST /api/v1/attachments/{id}/confirm.
 //
 // Algorithm:
@@ -258,17 +265,10 @@ func (h *AttachmentsHandler) UploadURL(w http.ResponseWriter, r *http.Request) {
 // @Failure 401 {object} map[string]any "Missing / invalid auth"
 // @Failure 403 {object} map[string]any "forbidden — the project is visible but the caller may not act on it (mapAccessErr; project ownership)"
 // @Failure 404 {object} map[string]any "Attachment not found, not owned by caller, or project not visible"
-// @Failure 422 {object} map[string]any "object_not_uploaded — the file never landed in storage; storage_quota — the space's attachment storage reached SKEIN_QUOTA_*_STORAGE_BYTES (soft: confirmed while used < quota, even if this file takes it over; reading, downloading and deleting stay allowed; spaceId, storageUsedBytes, storageQuotaBytes only for a participant of the space, an external user gets the code alone — INV-28 (3))"
+// @Failure 422 {object} map[string]any "object_not_uploaded — the file never landed in storage; attachment_import_pending — the attachment was issued by an issue-tree import upload permission, and only that import confirms it; storage_quota — the space's attachment storage reached SKEIN_QUOTA_*_STORAGE_BYTES (soft: confirmed while used < quota, even if this file takes it over; reading, downloading and deleting stay allowed; spaceId, storageUsedBytes, storageQuotaBytes only for a participant of the space, an external user gets the code alone — INV-28 (3))"
 // @Failure 503 {object} map[string]any "Attachments subsystem disabled (S3 not configured)"
 // @Failure 500 {object} map[string]any "internal_error — the request could not be served"
 // @Router /ui/v1/attachments/{id}/confirm [post]
-// writeImportPending — INV-23: the pending attachment of an import upload
-// is confirmed by the import alone.
-func writeImportPending(w http.ResponseWriter) {
-	writeProblem(w, http.StatusUnprocessableEntity, errcode.AttachmentImportPending.String(),
-		"this attachment is an import upload; the import confirms it", nil)
-}
-
 func (h *AttachmentsHandler) Confirm(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !h.attachmentsAvailable(w) {

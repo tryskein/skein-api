@@ -165,7 +165,7 @@ func (a *issueWrites) createAttachmentUpload(w http.ResponseWriter, r *http.Requ
 // @Failure 404 {object} ProblemDocument "No such attachment within reach (code attachment_not_found)"
 // @Failure 413 {object} ProblemDocument "Body over 1 MiB (code payload_too_large)"
 // @Failure 415 {object} ProblemDocument "Body is not application/json (code unsupported_media_type)"
-// @Failure 422 {object} ProblemDocument "The file is not in storage (code attachment_object_missing); the space's storage is used up (storage_quota)"
+// @Failure 422 {object} ProblemDocument "The file is not in storage (code attachment_object_missing); the attachment was issued by an issue-tree import upload permission, and only that import confirms it (code attachment_import_pending); the space's storage is used up (storage_quota)"
 // @Failure 429 {object} ProblemDocument "Rate limited (code rate_limited, Retry-After)"
 // @Failure 500 {object} ProblemDocument "Internal error (code internal_error)"
 // @Failure 503 {object} ProblemDocument "Storage is not configured or unavailable (code attachments_unavailable, retryable); the database is unavailable (code database_unavailable)"

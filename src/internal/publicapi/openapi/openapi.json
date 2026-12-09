@@ -5326,7 +5326,7 @@
                                 }
                             }
                         },
-                        "description": "The file is not in storage (code attachment_object_missing); the space's storage is used up (storage_quota)"
+                        "description": "The file is not in storage (code attachment_object_missing); the attachment was issued by an issue-tree import upload permission, and only that import confirms it (code attachment_import_pending); the space's storage is used up (storage_quota)"
                     },
                     "429": {
                         "content": {
