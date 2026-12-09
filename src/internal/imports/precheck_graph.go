@@ -71,6 +71,8 @@ func CheckGraph(m *Manifest, opt GraphOptions) GraphResult {
 	if unitDiag != nil {
 		units = nil
 	}
+	m.place(g.diags)
+	m.place(g.warns)
 	SortDiagnostics(g.diags)
 	SortDiagnostics(g.warns)
 	return GraphResult{Diagnostics: g.diags, Warnings: g.warns, Units: units}

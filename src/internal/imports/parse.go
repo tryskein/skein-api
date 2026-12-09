@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"math"
 	"sort"
 	"strconv"
 	"strings"
@@ -34,6 +35,13 @@ type Manifest struct {
 	RootParentID string
 	Items        []Item
 	Edges        []Edge
+
+	// atTop, atItems and atEdges are the offsets in the file of the
+	// members of the top level and of each element of items and edges, by
+	// member name; they order the findings of later checks (place).
+	atTop   map[string]int
+	atItems []map[string]int
+	atEdges []map[string]int
 }
 
 // Item is one element of items. A text member that is absent or null is nil.
@@ -103,10 +111,18 @@ type Diagnostic struct {
 	Existing []string
 
 	// section and index order the findings: the top level (0), then items
-	// (1) and edges (2) by index.
+	// (1) and edges (2) by index. offset orders the findings of one element
+	// by the place of their member in the file (INV-22); a finding about the
+	// element as a whole comes first, one about a missing member last
+	// (missingOffset), in the order the checks found them.
 	section int
 	index   int
+	offset  int
 }
+
+// missingOffset places a finding about a member the file does not have
+// after the findings about the members it has.
+const missingOffset = math.MaxInt
 
 // The parts of a manifest the order of findings follows (INV-22).
 const (
@@ -204,16 +220,76 @@ func checkCounts(root *node) []Diagnostic {
 }
 
 // SortDiagnostics orders findings as INV-22 says: the top level, then items
-// by index, then edges by index. Findings of the same element keep the
-// order they were found in, so one file and one state of data give one
-// list.
+// by index, then edges by index, and within one of them by the place of the
+// member in the file. Findings at the same place keep the order they were
+// found in, so one file and one state of data give one list.
 func SortDiagnostics(d []Diagnostic) {
 	sort.SliceStable(d, func(i, j int) bool {
 		if d[i].section != d[j].section {
 			return d[i].section < d[j].section
 		}
-		return d[i].index < d[j].index
+		if d[i].index != d[j].index {
+			return d[i].index < d[j].index
+		}
+		return d[i].offset < d[j].offset
 	})
+}
+
+// place sets the offset of findings made from a parsed manifest by their
+// path: the member of the top level, or of the element of items or edges,
+// the path names. A path of the element itself places the finding first; a
+// member the file does not have places it last.
+func (m *Manifest) place(d []Diagnostic) {
+	for i := range d {
+		x := &d[i]
+		var at map[string]int
+		rest := x.Path
+		switch x.section {
+		case sectionItems:
+			if x.index < len(m.atItems) {
+				at = m.atItems[x.index]
+			}
+			rest = strings.TrimPrefix(rest, itemPath(x.index))
+		case sectionEdges:
+			if x.index < len(m.atEdges) {
+				at = m.atEdges[x.index]
+			}
+			rest = strings.TrimPrefix(rest, edgePath(x.index))
+		default:
+			at = m.atTop
+		}
+		rest = strings.TrimPrefix(rest, ".")
+		if rest == "" {
+			x.offset = 0
+			continue
+		}
+		x.offset = offsetIn(at, memberName(rest))
+	}
+}
+
+// memberName is the name of the member a path inside an object starts
+// with: up to the first "." or "[".
+func memberName(path string) string {
+	if i := strings.IndexAny(path, ".["); i >= 0 {
+		return path[:i]
+	}
+	return path
+}
+
+func offsetIn(at map[string]int, name string) int {
+	if off, ok := at[name]; ok {
+		return off
+	}
+	return missingOffset
+}
+
+// offsets maps the names of the members of an object to their offsets.
+func offsets(obj *node) map[string]int {
+	at := make(map[string]int, len(obj.members))
+	for _, mb := range obj.members {
+		at[mb.name] = mb.at
+	}
+	return at
 }
 
 // ---- reading the tokens ----
@@ -243,6 +319,8 @@ type node struct {
 type member struct {
 	name  string
 	value *node
+	// at is the offset of the member in the value Parse reads.
+	at int
 }
 
 func (n *node) member(name string) *node {
@@ -353,6 +431,7 @@ func (p *parser) readValue(path []string) (*node, error) {
 			n := &node{kind: kindObject}
 			seen := map[string]bool{}
 			for p.dec.More() {
+				at := int(p.dec.InputOffset())
 				nameTok, err := p.dec.Token()
 				if err != nil {
 					return nil, err
@@ -363,12 +442,14 @@ func (p *parser) readValue(path []string) (*node, error) {
 					return nil, err
 				}
 				if seen[name] {
-					p.add(sectionOf(path), errcode.DuplicateJSONField.String(), joinPath(append(path, "."+name)), "",
+					// The key of the element is filled in once the element
+					// is read (fillDuplicateKeys).
+					p.add(sectionOf(path), at, errcode.DuplicateJSONField.String(), joinPath(append(path, "."+name)), "",
 						"the member appears more than once in the object")
 					continue
 				}
 				seen[name] = true
-				n.members = append(n.members, member{name: name, value: child})
+				n.members = append(n.members, member{name: name, value: child, at: at})
 			}
 			if _, err := p.dec.Token(); err != nil {
 				return nil, err
@@ -429,9 +510,9 @@ func joinPath(path []string) string {
 	return strings.TrimPrefix(strings.Join(path, ""), ".")
 }
 
-func (p *parser) add(at position, code, path, key, reason string) {
+func (p *parser) add(at position, offset int, code, path, key, reason string) {
 	p.diags = append(p.diags, Diagnostic{Code: code, Path: path, Key: key, Reason: reason,
-		section: at.section, index: at.index})
+		section: at.section, index: at.index, offset: offset})
 }
 
 // ---- checking the members ----
@@ -474,14 +555,27 @@ func (f field) present(name string) *node {
 	return v
 }
 
+// fail reports a defect of the member name, or of an element of it
+// ("labels[2]"), at the place of the member in the file.
 func (f field) fail(name, reason string) {
-	f.p.add(f.at, errcode.ValidationError.String(), f.sub(name), f.key, reason)
+	f.p.add(f.at, f.offsetOf(memberName(name)), errcode.ValidationError.String(), f.sub(name), f.key, reason)
+}
+
+// offsetOf is the place of the member name in the file, missingOffset when
+// the object does not have it.
+func (f field) offsetOf(name string) int {
+	for _, m := range f.obj.members {
+		if m.name == name {
+			return m.at
+		}
+	}
+	return missingOffset
 }
 
 func (f field) unknown(allowed map[string]bool) {
 	for _, m := range f.obj.members {
 		if !allowed[m.name] {
-			f.p.add(f.at, errcode.UnknownField.String(), f.sub(m.name), f.key, "the format has no such member")
+			f.p.add(f.at, m.at, errcode.UnknownField.String(), f.sub(m.name), f.key, "the format has no such member")
 		}
 	}
 }
@@ -612,6 +706,7 @@ func importIDDefect(s string) string {
 }
 
 func (p *parser) readTop(root *node, m *Manifest) {
+	m.atTop = offsets(root)
 	f := field{p: p, obj: root, at: position{section: sectionTop}}
 	if s, ok := f.str("importId", true); ok {
 		if reason := importIDDefect(s); reason != "" {
@@ -649,11 +744,40 @@ func (p *parser) readTop(root *node, m *Manifest) {
 	if items != nil && items.kind == kindArray {
 		for i, el := range items.elems {
 			m.Items = append(m.Items, p.readItem(i, el))
+			m.atItems = append(m.atItems, objectOffsets(el))
 		}
 	}
 	if edges != nil {
 		for i, el := range edges.elems {
 			m.Edges = append(m.Edges, p.readEdge(i, el))
+			m.atEdges = append(m.atEdges, objectOffsets(el))
+		}
+	}
+	p.fillDuplicateKeys(m)
+}
+
+// objectOffsets is offsets of an element, nil when it is not an object.
+func objectOffsets(el *node) map[string]int {
+	if el.kind != kindObject {
+		return nil
+	}
+	return offsets(el)
+}
+
+// fillDuplicateKeys gives a duplicate_json_field finding inside an element
+// of items or edges the key of the element, when the key is readable: the
+// finding is made while the element is still being read.
+func (p *parser) fillDuplicateKeys(m *Manifest) {
+	for i := range p.diags {
+		d := &p.diags[i]
+		if d.Code != errcode.DuplicateJSONField.String() || d.Key != "" {
+			continue
+		}
+		switch {
+		case d.section == sectionItems && d.index < len(m.Items):
+			d.Key = m.Items[d.index].Key
+		case d.section == sectionEdges && d.index < len(m.Edges):
+			d.Key = m.Edges[d.index].From
 		}
 	}
 }
@@ -663,7 +787,7 @@ func (p *parser) readItem(i int, el *node) Item {
 	at := position{section: sectionItems, index: i}
 	it := Item{Index: i}
 	if el.kind != kindObject {
-		p.add(at, errcode.ValidationError.String(), path, "", "an item must be an object")
+		p.add(at, 0, errcode.ValidationError.String(), path, "", "an item must be an object")
 		return it
 	}
 	f := field{p: p, obj: el, path: path, at: at}
@@ -815,7 +939,7 @@ func (p *parser) readEdge(i int, el *node) Edge {
 	at := position{section: sectionEdges, index: i}
 	e := Edge{Index: i}
 	if el.kind != kindObject {
-		p.add(at, errcode.ValidationError.String(), path, "", "an edge must be an object")
+		p.add(at, 0, errcode.ValidationError.String(), path, "", "an edge must be an object")
 		return e
 	}
 	f := field{p: p, obj: el, path: path, at: at}
@@ -826,9 +950,11 @@ func (p *parser) readEdge(i int, el *node) Edge {
 	e.ToID = f.nonEmpty("toId", false)
 	switch {
 	case hasTo && hasToID:
-		p.add(at, errcode.ValidationError.String(), path, e.From, "an edge names exactly one of to and toId, not both")
+		// The defect shows at the later of the two members.
+		p.add(at, max(f.offsetOf("to"), f.offsetOf("toId")), errcode.ValidationError.String(), path, e.From,
+			"an edge names exactly one of to and toId, not both")
 	case !hasTo && !hasToID:
-		p.add(at, errcode.ValidationError.String(), path, e.From, "an edge names exactly one of to and toId")
+		p.add(at, missingOffset, errcode.ValidationError.String(), path, e.From, "an edge names exactly one of to and toId")
 	}
 	e.Type = f.enum("type", edgeTypes, true, "type must be one of blocks, related, discovered-from, supersedes, duplicates, waits-for")
 	e.Gate = f.enum("gate", gates, false, "gate must be all-children or any-children")
@@ -845,8 +971,9 @@ func (p *parser) checkKeys(m *Manifest) {
 			continue
 		}
 		if first[it.Key] {
-			p.add(position{section: sectionItems, index: it.Index}, errcode.DuplicateKey.String(),
-				"items["+strconv.Itoa(it.Index)+"].key", it.Key, "another item has the same key")
+			p.add(position{section: sectionItems, index: it.Index}, offsetIn(m.atItems[it.Index], "key"),
+				errcode.DuplicateKey.String(), "items["+strconv.Itoa(it.Index)+"].key", it.Key,
+				"another item has the same key")
 			continue
 		}
 		first[it.Key] = true
@@ -880,8 +1007,8 @@ func (p *parser) checkDepth(m *Manifest) {
 			depth++
 		}
 		if depth > MaxDepth {
-			p.add(position{section: sectionItems, index: it.Index}, errcode.ImportTooLarge.String(),
-				"items["+strconv.Itoa(it.Index)+"].parent", it.Key,
+			p.add(position{section: sectionItems, index: it.Index}, offsetIn(m.atItems[it.Index], "parent"),
+				errcode.ImportTooLarge.String(), "items["+strconv.Itoa(it.Index)+"].parent", it.Key,
 				fmt.Sprintf("the tree of items is deeper than %d levels", MaxDepth))
 			return
 		}

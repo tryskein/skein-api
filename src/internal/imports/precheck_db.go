@@ -125,6 +125,8 @@ func (c DBChecker) Check(ctx context.Context, m *Manifest, opt CheckOptions) (Pr
 
 	p.Diagnostics = append(p.Diagnostics, r.diags...)
 	p.Warnings = append(p.Warnings, r.warns...)
+	m.place(p.Diagnostics)
+	m.place(p.Warnings)
 	SortDiagnostics(p.Diagnostics)
 	SortDiagnostics(p.Warnings)
 	return p, nil

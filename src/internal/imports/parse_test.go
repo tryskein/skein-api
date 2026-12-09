@@ -332,6 +332,43 @@ func TestParse_OrderAndRepeat(t *testing.T) {
 	}
 }
 
+// TestParse_OrderWithinElement — matrix row 9 (INV-22): the findings of one
+// element follow the order of its members in the file, whatever check found
+// them; a missing member comes after the members the element has; a
+// repeated member is found where it repeats and carries the key of its
+// element; the check of the graph keeps the same order.
+func TestParse_OrderWithinElement(t *testing.T) {
+	in := manifest(topOK, []string{
+		item(`"title":5,"zzz":1,"type":"bad","labels":[""],"title":"again"`),
+		item(`"closeTarget":"nope","key":"b","type":"task","title":"T","parent":"none","key":"b2"`),
+	}, []string{
+		`{"toId":"demo-1","from":"b","to":"b","type":"blocks"}`,
+	})
+	_, d := Parse([]byte(in))
+	sameFound(t, d, []found{
+		{"validation_error", "items[0].title", ""},
+		{"unknown_field", "items[0].zzz", ""},
+		{"validation_error", "items[0].type", ""},
+		{"validation_error", "items[0].labels[0]", ""},
+		{"duplicate_json_field", "items[0].title", ""},
+		{"validation_error", "items[0].key", ""},
+		{"duplicate_json_field", "items[1].key", "b"},
+		{"validation_error", "edges[0]", "b"},
+	})
+
+	m, d := Parse([]byte(manifest(topOK, []string{
+		item(`"closeTarget":"nope","closeOutcome":"duplicate","status":"closed","key":"b","type":"task","title":"T","parent":"none"`),
+	}, nil)))
+	if len(d) != 0 {
+		t.Fatalf("parse findings %+v, want none", foundOf(d))
+	}
+	g := CheckGraph(m, GraphOptions{})
+	sameFound(t, g.Diagnostics, []found{
+		{"unknown_key", "items[0].closeTarget", "b"},
+		{"unknown_key", "items[0].parent", "b"},
+	})
+}
+
 // TestDiagnostic_BriefFitsWithMarker — matrix row 9 (INV-22): in the MCP
 // form a finding with a key of 100 four-byte characters is at most 200
 // bytes, its key cut at a character boundary and marked, the report form
@@ -382,8 +419,8 @@ func TestDiagnostic_BriefCutsLongPath(t *testing.T) {
 		[]string{item(`"key":"k","type":"task","title":"T",` + quote(name) + `:1`)}, nil)
 	_, d := Parse([]byte(in))
 	sameFound(t, d, []found{
-		{"duplicate_json_field", name, ""},
 		{"unknown_field", name, ""},
+		{"duplicate_json_field", name, ""},
 		{"unknown_field", "items[0]." + name, "k"},
 	})
 	for _, x := range d {
