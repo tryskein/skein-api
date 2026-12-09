@@ -971,24 +971,31 @@ func BriefErrors(d []Diagnostic) []BriefDiagnostic {
 // key and each key of a cycle, longest first.
 var briefRunes = []int{keyMaxLength, 48, 24, 12, 6, 3, 1, 0}
 
+// briefPathRunes are the lengths, in characters, a brief finding tries for
+// its path, longest first; -1 keeps the path whole. A path holds names of
+// members of the file (unknown_field, duplicate_json_field), which have no
+// length limit of their own.
+var briefPathRunes = []int{-1, 96, 64, 40, 24, 12, 0}
+
 // Brief is the finding in an MCP response, at most MaxBriefBytes of compact
-// JSON. Keys are cut at a character boundary to the longest length of
-// briefRunes that fits, with as many keys of the cycle as fit at that
-// length; the reason is cut only when nothing else is left to cut.
+// JSON. The path, the key and each key of a cycle are cut at a character
+// boundary: the path is kept whole while a cut key and a shorter cycle can
+// make the finding fit, then cut to the longest length of briefPathRunes
+// that fits with them. The reason is cut only when nothing else is left to
+// cut. Any cut sets Truncated.
 func (d Diagnostic) Brief() BriefDiagnostic {
 	links := min(len(d.Cycle), maxCycleLinks)
-	for _, runes := range briefRunes {
-		for l := links; l >= 0; l-- {
-			b := d.brief(runes, l)
-			if briefSize(b) <= MaxBriefBytes {
-				return b
-			}
-			if l == 0 {
-				break
+	for _, pathRunes := range briefPathRunes {
+		for _, runes := range briefRunes {
+			for l := links; l >= 0; l-- {
+				b := d.brief(pathRunes, runes, l)
+				if briefSize(b) <= MaxBriefBytes {
+					return b
+				}
 			}
 		}
 	}
-	b := d.brief(0, 0)
+	b := d.brief(0, 0, 0)
 	b.Truncated = true
 	for r := utf8.RuneCountInString(b.Reason); r > 0 && briefSize(b) > MaxBriefBytes; r-- {
 		b.Reason, _ = cutRunes(d.Reason, r-1)
@@ -996,11 +1003,16 @@ func (d Diagnostic) Brief() BriefDiagnostic {
 	return b
 }
 
-func (d Diagnostic) brief(runes, links int) BriefDiagnostic {
+func (d Diagnostic) brief(pathRunes, runes, links int) BriefDiagnostic {
 	b := BriefDiagnostic{Code: d.Code, Path: d.Path, Reason: d.Reason, Line: d.Line, Column: d.Column}
+	if pathRunes >= 0 {
+		var cut bool
+		b.Path, cut = cutKey(d.Path, pathRunes)
+		b.Truncated = cut
+	}
 	var cut bool
 	b.Key, cut = cutKey(d.Key, runes)
-	b.Truncated = cut
+	b.Truncated = b.Truncated || cut
 	if len(d.Cycle) > 0 {
 		b.Cycle = make([]string, 0, links)
 		for _, k := range d.Cycle[:links] {

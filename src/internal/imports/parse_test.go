@@ -371,6 +371,46 @@ func TestDiagnostic_BriefFitsWithMarker(t *testing.T) {
 	}
 }
 
+// TestDiagnostic_BriefCutsLongPath — matrix row 9 (INV-22): a path built
+// from a long member name of the file (unknown_field, duplicate_json_field)
+// with a short key is cut at a character boundary and marked, so the MCP
+// form, as compact JSON, stays within 200 bytes; the key stays whole and the
+// report keeps the whole path.
+func TestDiagnostic_BriefCutsLongPath(t *testing.T) {
+	name := strings.Repeat("ж", 300)
+	in := manifest(topOK+`,`+quote(name)+`:1,`+quote(name)+`:2`,
+		[]string{item(`"key":"k","type":"task","title":"T",` + quote(name) + `:1`)}, nil)
+	_, d := Parse([]byte(in))
+	sameFound(t, d, []found{
+		{"duplicate_json_field", name, ""},
+		{"unknown_field", name, ""},
+		{"unknown_field", "items[0]." + name, "k"},
+	})
+	for _, x := range d {
+		b := x.Brief()
+		raw, err := json.Marshal(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(raw) > MaxBriefBytes {
+			t.Errorf("%s at %.20s…: brief form is %d bytes, want at most %d", x.Code, x.Path, len(raw), MaxBriefBytes)
+		}
+		if !b.Truncated {
+			t.Errorf("%s: a cut path has no truncation marker", x.Code)
+		}
+		if !utf8.ValidString(b.Path) || !strings.HasSuffix(b.Path, "…") ||
+			!strings.HasPrefix(x.Path, strings.TrimSuffix(b.Path, "…")) {
+			t.Errorf("%s: brief path %q is not a marked prefix of the path", x.Code, b.Path)
+		}
+		if b.Key != x.Key || b.Code != x.Code || b.Reason != x.Reason {
+			t.Errorf("%s: brief form changed more than the path: %+v", x.Code, b)
+		}
+		if x.Report().Path != x.Path {
+			t.Errorf("%s: report form must keep the whole path", x.Code)
+		}
+	}
+}
+
 // TestDiagnostic_CycleForms — matrix row 9 (INV-22): a cycle of 15 keys shows
 // at most 10 with "N more" in the report, keys whole; the MCP form stays
 // within 200 bytes with a marker and counts what it does not show.
