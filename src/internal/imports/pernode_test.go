@@ -1465,6 +1465,36 @@ SELECT i.planned_issue_id FROM import_items i JOIN imports r ON r.id = i.import_
 			t.Errorf("the continuation: %+v, want c refused with %s", s.Partial, errcode.DependencyCycle)
 		}
 	})
+
+	t.Run("a parent the import applied, made standing since", func(t *testing.T) {
+		data := tree("pn119s", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+		s1 := partial(t, data)
+		e.exec(`UPDATE issues SET status = 'standing' WHERE id = $1`, idOf(t, s1, "a"))
+		wantOne(t, dryRun(t, data), errcode.NestedStandingForbidden.String(), "items[1]")
+	})
+
+	t.Run("a cycle through two units left", func(t *testing.T) {
+		// The unit of c is refused in the first pass, so d is not started.
+		// People add x blocks a: the edges of c and d, both left, close
+		// a → c → d → x → a, and only the dry run that takes c as written
+		// before d meets it.
+		data := tree("pn119w", e.p, "", []string{it("a", ""), it("x", ""), it("p", ""), it("c", `"parent":"p"`),
+			it("d", `"parent":"c"`)},
+			[]string{edge(`"from":"a","to":"c","type":"blocks"`), edge(`"from":"c","to":"d","type":"blocks"`),
+				edge(`"from":"d","to":"x","type":"blocks"`)})
+		failUnits(t, "p")
+		s1 := e.snap(e.file(data).SnapshotID)
+		unitWritesSeam = nil
+		wantState(t, "the first pass", s1, ResultPartial)
+		testsupport.SeedDep(t, e.pool, idOf(t, s1, "x"), idOf(t, s1, "a"), dependencies.DepBlocks, e.alice)
+		wantOne(t, dryRun(t, data), errcode.DependencyCycle.String(), "edges[2]")
+		// The write meets the same refusal: c is written, d refused.
+		s := e.snap(e.file(data).SnapshotID)
+		if s.Partial == nil || !slices.Contains(s.Partial.Committed, "c") || len(s.Partial.Failed) != 1 ||
+			s.Partial.Failed[0].Key != "d" || s.Partial.Failed[0].Code != errcode.DependencyCycle.String() {
+			t.Errorf("the continuation: %+v, want c written and d refused with %s", s.Partial, errcode.DependencyCycle)
+		}
+	})
 }
 
 // TestPerNode_OneEffectPerPass — matrix row 120 (SC-021(5), INV-31).

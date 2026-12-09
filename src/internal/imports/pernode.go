@@ -24,6 +24,8 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -1077,40 +1079,37 @@ SELECT EXISTS (SELECT 1 FROM import_pin_attempts WHERE upload_id = $1 AND state 
 // remainingUnitFindings are the findings of a dry run of the partial record
 // whose progress is pg: the refusals the write of its units left would meet
 // in the live state, which the check of the file does not read (FR-009,
-// INV-32). The units are taken in the order of a pass, each as if the
-// units before it were written: a parent the import applied and people
-// closed since (parent_closed), an id planned for a child that an issue
-// holds now (id_taken), and an edge that would close a cycle through the
-// live graph (dependency_cycle). A unit with a finding is not taken as
-// written, and the units under it are not checked.
+// INV-32, R-6). The dry run runs a pass over a state of its own, a copy of
+// pg, by the rules of the write: the units in the order of a pass, a unit
+// only when it is not done and ready (the units of its parent and of the
+// close target by key of its items written), the edges the unit would
+// write chosen as the write chooses them. A unit that passes is taken as
+// written — its items applied and its edges in the graph — so the units
+// and edges after it meet it; a refused unit changes nothing, and the units
+// under it are never ready. Its checks: a parent the import applied that
+// people closed (parent_closed) or made standing (nested_standing_forbidden)
+// since, an id planned for a child that an issue holds now (id_taken), and
+// an edge that would close a cycle of blocking links through the live
+// graph (dependency_cycle).
 func (e *Intake) remainingUnitFindings(window context.Context, m *Manifest, pre Precheck, pg *Progress,
 	project uuid.UUID) ([]Diagnostic, error) {
-	v, err := newPassView(m, pg)
+	sim := &Progress{IDs: slices.Clone(pg.IDs), Planned: slices.Clone(pg.Planned), Edges: slices.Clone(pg.Edges),
+		Closes: maps.Clone(pg.Closes)}
+	v, err := newPassView(m, sim)
 	if err != nil {
 		return nil, err
 	}
-	unitOf := make([]int, len(m.Items))
-	for i := range unitOf {
-		unitOf[i] = -1
-	}
-	for k, u := range pre.Units {
-		if v.done(u) {
-			continue
-		}
-		for _, i := range u.Items {
-			unitOf[i] = k
-		}
-	}
-	// The end of an edge in the graph a dry run builds: the issue of an
-	// applied item or an existing issue, the planned id of an item, or a
-	// name of its own for an item no id is planned for yet.
+	// The end of an edge in the graph of the dry run: the issue of an item
+	// the import applied or an existing issue, the planned id of an item,
+	// or a name of its own for an item no id is planned for yet. An item
+	// the dry run takes as written keeps that name as its id.
 	node := func(key string) string {
 		i := v.keyIndex[key]
 		switch {
-		case pg.Applied(i):
-			return pg.IDs[i]
-		case pg.Planned[i] != "":
-			return pg.Planned[i]
+		case sim.Applied(i):
+			return sim.IDs[i]
+		case sim.Planned[i] != "":
+			return sim.Planned[i]
 		}
 		return itemNode + key
 	}
@@ -1123,47 +1122,19 @@ func (e *Intake) remainingUnitFindings(window context.Context, m *Manifest, pre 
 				return fmt.Errorf("loading the target project: %w", err)
 			}
 			added := map[string][]string{}
-			refused := map[int]bool{}
-			for k, u := range pre.Units {
-				if v.done(u) {
+			for _, u := range pre.Units {
+				if v.done(u) || !v.ready(u) {
 					continue
 				}
-				var diags []Diagnostic
-				if u.Parent != "" {
-					p := v.keyIndex[u.Parent]
-					if unitOf[p] >= 0 && refused[unitOf[p]] {
-						refused[k] = true
-						continue
-					}
-					if pg.Applied(p) {
-						var status string
-						if err := tx.QueryRow(window, `SELECT status FROM issues WHERE id = $1`, pg.IDs[p]).Scan(&status); err != nil &&
-							!errors.Is(err, pgx.ErrNoRows) {
-							return fmt.Errorf("reading the parent of a unit: %w", err)
-						}
-						if status == issues.StatusClosed && m.Items[p].Status != issues.StatusClosed {
-							diags = append(diags, unitDiag(errcode.ParentClosed.String(), itemPath(u.Items[0]),
-								m.Items[u.Items[0]].Key, "the parent the import created for the unit was closed since"))
-						}
-						ids := map[int]string{}
-						for _, i := range u.Items {
-							ids[i] = pg.Planned[i]
-						}
-						var ref *refusal
-						if err := takenIDs(window, tx, m, t, u, ids); errors.As(err, &ref) {
-							diags = append(diags, ref.diags...)
-						} else if err != nil {
-							return err
-						}
-					}
+				diags, err := simulatedUnitFindings(window, tx, m, t, pg, u)
+				if err != nil {
+					return err
 				}
 				var edges [][2]string
-				for _, ei := range v.unitEdges(u) {
+				chosen := v.unitEdges(u)
+				for _, ei := range chosen {
 					ed := m.Edges[ei]
 					if ed.Type != dependencies.DepBlocks && ed.Type != dependencies.DepWaitsFor {
-						continue
-					}
-					if ed.To != "" && unitOf[v.keyIndex[ed.To]] > k {
 						continue
 					}
 					from, to := node(ed.From), ed.ToID
@@ -1190,8 +1161,15 @@ func (e *Intake) remainingUnitFindings(window context.Context, m *Manifest, pre 
 						f := edges[j][0]
 						added[f] = added[f][:len(added[f])-1]
 					}
-					refused[k] = true
 					out = append(out, diags...)
+					continue
+				}
+				// The unit is taken as written.
+				for _, i := range u.Items {
+					sim.IDs[i] = node(m.Items[i].Key)
+				}
+				for _, ei := range chosen {
+					sim.Edges[ei] = EdgeWritten
 				}
 			}
 			return nil
@@ -1202,6 +1180,54 @@ func (e *Intake) remainingUnitFindings(window context.Context, m *Manifest, pre 
 	m.place(out)
 	SortDiagnostics(out)
 	return out, nil
+}
+
+// simulatedUnitFindings are the findings of the live state on unit u in a
+// dry run: the status of the parent the import applied (pg holds the
+// progress of the record, not of the dry run) and the ids planned for the
+// children of that parent. A unit whose parent only the dry run takes as
+// written meets neither: its parent is as the file gives it, and no id is
+// planned for it yet.
+func simulatedUnitFindings(ctx context.Context, tx pgx.Tx, m *Manifest, t allTarget, pg *Progress, u Unit) ([]Diagnostic, error) {
+	if u.Parent == "" {
+		return nil, nil
+	}
+	p := -1
+	for i, it := range m.Items {
+		if it.Key == u.Parent {
+			p = i
+			break
+		}
+	}
+	if p < 0 || !pg.Applied(p) {
+		return nil, nil
+	}
+	var diags []Diagnostic
+	var status string
+	if err := tx.QueryRow(ctx, `SELECT status FROM issues WHERE id = $1`, pg.IDs[p]).Scan(&status); err != nil &&
+		!errors.Is(err, pgx.ErrNoRows) {
+		return nil, fmt.Errorf("reading the parent of a unit: %w", err)
+	}
+	first := u.Items[0]
+	switch {
+	case status == issues.StatusClosed && m.Items[p].Status != issues.StatusClosed:
+		diags = append(diags, unitDiag(errcode.ParentClosed.String(), itemPath(first), m.Items[first].Key,
+			"the parent the import created for the unit was closed since"))
+	case status == issues.StatusStanding:
+		diags = append(diags, unitDiag(errcode.NestedStandingForbidden.String(), itemPath(first), m.Items[first].Key,
+			"the parent the import created for the unit was made standing since; a standing issue takes no children"))
+	}
+	ids := map[int]string{}
+	for _, i := range u.Items {
+		ids[i] = pg.Planned[i]
+	}
+	var ref *refusal
+	if err := takenIDs(ctx, tx, m, t, u, ids); errors.As(err, &ref) {
+		diags = append(diags, ref.diags...)
+	} else if err != nil {
+		return nil, err
+	}
+	return diags, nil
 }
 
 // itemNode starts the name of an item no id is planned for in the graph of
