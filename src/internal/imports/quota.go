@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/attachments"
+	"skein-api/internal/spaces"
 )
 
 // Quota is the storage quota of the spaces, as the attachments have it
@@ -63,8 +64,8 @@ SELECT s.id, s.short_id, s.kind = 'personal',
 	if quota != nil {
 		var used, reserved int64
 		if err := tx.QueryRow(ctx, `
-SELECT COALESCE((SELECT u.bytes FROM space_storage_usage u WHERE u.space_id = $1), 0),
-       COALESCE((SELECT sum(r.bytes) FROM import_storage_reservations r WHERE r.space_id = $1), 0)`,
+SELECT `+spaces.UsedBytesExpr("$1::uuid")+`,
+       COALESCE((SELECT sum(r.bytes) FROM import_storage_reservations r WHERE r.space_id = $1 AND NOT r.charged), 0)`,
 			space).Scan(&used, &reserved); err != nil {
 			return fmt.Errorf("reading the storage of space %s: %w", space, err)
 		}

@@ -58,7 +58,7 @@ SELECT s.id, s.short_id, s.kind, s.name, s.owner_id, sm.role,
        (SELECT count(*) FROM space_members x WHERE x.space_id = s.id),
        (SELECT count(*) FROM space_invitations i WHERE i.space_id = s.id AND `+validPendingExpr+`),
        (SELECT count(*) FROM projects p WHERE p.space_id = s.id),
-       COALESCE((SELECT u.bytes FROM space_storage_usage u WHERE u.space_id = s.id), 0)
+       `+UsedBytesExpr("s.id")+`
   FROM spaces s
   LEFT JOIN space_members sm ON sm.space_id = s.id AND sm.user_id = $1
  WHERE `+authz.SpaceSeenExpr("s", "$1")+`
@@ -211,7 +211,7 @@ func deletionPreview(ctx context.Context, q querier, spaceID uuid.UUID) (SpaceDe
 	err := q.QueryRow(ctx, `
 SELECT (SELECT count(*) FROM projects p WHERE p.space_id = s.id),
        (SELECT count(*) FROM issues i JOIN projects p ON p.id = i.project_id WHERE p.space_id = s.id),
-       COALESCE((SELECT u.bytes FROM space_storage_usage u WHERE u.space_id = s.id), 0),
+       `+UsedBytesExpr("s.id")+`,
        (SELECT count(*) FROM space_invitations i WHERE i.space_id = s.id AND i.status = 'pending'),
        o.username
   FROM spaces s JOIN users o ON o.id = s.owner_id

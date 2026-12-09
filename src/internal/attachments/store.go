@@ -328,8 +328,9 @@ INSERT INTO attachments (
 }
 
 // checkQuota — INV-15, K-8: the soft storage quota of the project's space:
-// an upload is confirmed while the used bytes are strictly below it, read in
-// O(1) from the counter; pending uploads are not counted (E-11).
+// an upload is confirmed while the used bytes are strictly below it, read
+// from the counter and the import charges not yet moved to it
+// (spaces.UsedBytesExpr); pending uploads are not counted (E-11).
 func (s *Store) checkQuota(ctx context.Context, tx pgx.Tx, projectID, caller uuid.UUID) error {
 	var (
 		spaceShort  string
@@ -339,7 +340,7 @@ func (s *Store) checkQuota(ctx context.Context, tx pgx.Tx, projectID, caller uui
 	)
 	if err := tx.QueryRow(ctx, `
 SELECT s.short_id, s.kind = 'personal',
-       COALESCE((SELECT u.bytes FROM space_storage_usage u WHERE u.space_id = s.id), 0),
+       `+spaces.UsedBytesExpr("s.id")+`,
        EXISTS (SELECT 1 FROM space_members sm WHERE sm.space_id = s.id AND sm.user_id = $2)
   FROM projects p JOIN spaces s ON s.id = p.space_id
  WHERE p.id = $1`, projectID, caller).Scan(&spaceShort, &personal, &used, &participant); err != nil {
