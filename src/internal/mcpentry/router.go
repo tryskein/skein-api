@@ -1,7 +1,7 @@
 // Package mcpentry is the MCP listener of skein-api: the port programmatic
 // clients reach directly (SKEIN_MCP_PORT). It serves the MCP endpoint, the
-// task-monitor routes and the OAuth protected-resource documents, and nothing
-// else.
+// task-monitor routes, the documents of the import format and the OAuth
+// protected-resource documents, and nothing else.
 package mcpentry
 
 import (
@@ -26,6 +26,10 @@ const (
 	PathMonitorScript     = "/agent/v1/monitor-script"
 	PathNotificationsPoll = "/agent/v1/notifications/poll"
 	monitorAllowedOn      = http.MethodGet
+
+	PathImportManifestSchema = "/agent/v1/schemas/skein-import/v1/manifest.schema.json"
+	PathImportExample        = "/agent/v1/schemas/skein-import/v1/example.json"
+	PathImportErrors         = "/agent/v1/schemas/skein-import/errors.json"
 )
 
 // Deps are the components the listener's router routes to. The router builds
@@ -71,6 +75,11 @@ type Deps struct {
 //   - /agent/v1/monitor-loader (public), /agent/v1/monitor-script and
 //     /agent/v1/notifications/poll (monitor token): GET only, any other
 //     method is 405. Authorization is removed on these routes at once.
+//   - the three documents of the import format (manifest schema, example,
+//     catalogue of codes), public: GET only, any other method is 405;
+//     Authorization is removed as on the monitor routes. Their handlers are
+//     stateless functions of internal/handler serving embedded files, so
+//     Deps carries none of them.
 //
 // Root middleware, in order: the admission gate (Deps.Inflight), RequestID,
 // HTTP metrics with entry="mcp", Recoverer, authz.RequestCache, removal of
@@ -124,6 +133,9 @@ func NewRouter(d Deps) http.Handler {
 	monitor.Method(monitorAllowedOn, PathMonitorLoader, d.MonitorLoader)
 	monitor.With(d.MonitorToken).Method(monitorAllowedOn, PathMonitorScript, d.MonitorScript)
 	monitor.With(d.MonitorToken).Method(monitorAllowedOn, PathNotificationsPoll, d.MonitorPoll)
+	monitor.Method(monitorAllowedOn, PathImportManifestSchema, http.HandlerFunc(handler.AgentImportManifestSchema))
+	monitor.Method(monitorAllowedOn, PathImportExample, http.HandlerFunc(handler.AgentImportExample))
+	monitor.Method(monitorAllowedOn, PathImportErrors, http.HandlerFunc(handler.AgentImportErrors))
 
 	return r
 }
@@ -155,7 +167,7 @@ var chiMethods = map[string]struct{}{
 //
 //   - /mcp and /mcp/ — the same key check and MCP handler, with the
 //     request's own method;
-//   - a monitor route — 405;
+//   - a monitor route or a document of the import format — 405;
 //   - an OAuth document or any other path — 404.
 //
 // The metrics record such a request with path "unmatched": chi found no
@@ -170,7 +182,8 @@ func methodOutsideChi(mcp http.Handler) func(http.Handler) http.Handler {
 			switch routingPath(r) {
 			case PathMCP, PathMCPSlash:
 				mcp.ServeHTTP(w, r)
-			case PathMonitorLoader, PathMonitorScript, PathNotificationsPoll:
+			case PathMonitorLoader, PathMonitorScript, PathNotificationsPoll,
+				PathImportManifestSchema, PathImportExample, PathImportErrors:
 				w.Header().Set("Allow", monitorAllowedOn)
 				w.WriteHeader(http.StatusMethodNotAllowed)
 			default:

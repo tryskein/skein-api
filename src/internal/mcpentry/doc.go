@@ -2,12 +2,12 @@ package mcpentry
 
 // The API document of the MCP listener: swag v1 instance "mcp", generated from
 // this file's general block and the operations tagged mcp-transport,
-// agent-monitor and oauth-metadata (see the API documentation section of the
+// agent-monitor, agent-import and oauth-metadata (see the API documentation section of the
 // repository's README for the command).
 //
 // @title Skein MCP listener
 // @version 1.0
-// @description The port programmatic clients of skein-api reach directly (SKEIN_MCP_PORT, 5104 by default): the MCP Streamable HTTP endpoint, the routes of the agent task monitor and the OAuth 2.0 protected-resource documents. Any other path is 404. Health probes and metrics are served by the internal port, not here.
+// @description The port programmatic clients of skein-api reach directly (SKEIN_MCP_PORT, 5104 by default): the MCP Streamable HTTP endpoint, the routes of the agent task monitor, the documents of the issue-tree import format and the OAuth 2.0 protected-resource documents. Any other path is 404. Health probes and metrics are served by the internal port, not here.
 //
 // @securityDefinitions.apikey NativeKeyAuth
 // @in header

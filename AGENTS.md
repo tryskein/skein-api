@@ -97,9 +97,9 @@ Those three variables are required; the full list is in `docs/env-reference.md`.
   - Internal API, MCP listener and operator API — swag v1 (Swagger 2.0), output
     git-ignored. The internal API and the MCP listener are parsed from the same
     tree and told apart by tags: the listener's operations carry
-    `mcp-transport`, `agent-monitor` or `oauth-metadata`.
-    `cd src && go tool github.com/swaggo/swag/cmd/swag init -g cmd/api/main.go -o docs/ --exclude internal/operator,internal/publicapi --tags '!mcp-transport,!agent-monitor,!oauth-metadata'`,
-    `cd src && go tool github.com/swaggo/swag/cmd/swag init -g internal/mcpentry/doc.go -o docs/mcp --instanceName mcp --exclude internal/operator,internal/publicapi --tags mcp-transport,agent-monitor,oauth-metadata`
+    `mcp-transport`, `agent-monitor`, `agent-import` or `oauth-metadata`.
+    `cd src && go tool github.com/swaggo/swag/cmd/swag init -g cmd/api/main.go -o docs/ --exclude internal/operator,internal/publicapi --tags '!mcp-transport,!agent-monitor,!agent-import,!oauth-metadata'`,
+    `cd src && go tool github.com/swaggo/swag/cmd/swag init -g internal/mcpentry/doc.go -o docs/mcp --instanceName mcp --exclude internal/operator,internal/publicapi --tags mcp-transport,agent-monitor,agent-import,oauth-metadata`
     and `cd src && go tool github.com/swaggo/swag/cmd/swag init -g server.go -d internal/operator --instanceName operator -o docs/operator`.
     The `tool github.com/swaggo/swag/cmd/swag` line in `go.mod` keeps the module
     requirement that the generated `src/docs/docs.go` needs; do not drop it.
