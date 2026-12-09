@@ -728,3 +728,148 @@ func TestTransitions_AttachmentDeleted(t *testing.T) {
 		wantErr(t, "a pinned upload whose attachment is gone", err, ErrUploadSnapshotGone)
 	})
 }
+
+// partialRecord is a per-node import of importID left partial (the unit
+// under a refused), by an upload when byUpload is set: the record, its
+// file, the upload ("" — the file was sent with the call) and its pin.
+func (e *pnEnv) partialRecord(importID string, byUpload bool) (Outcome, []byte, uuid.UUID, Pinned) {
+	e.t.Helper()
+	data := tree(importID, e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+	failUnits(e.t, "a")
+	defer func() { unitWritesSeam = nil }()
+	if !byUpload {
+		return e.file(data), data, uuid.Nil, Pinned{}
+	}
+	up, pin := e.pinnedUpload(data)
+	return e.answer(e.byUpload(up)), data, up, pin
+}
+
+// unchanged asserts that the partial record of first is as its first pass
+// left it: partial, at pass 1, its snapshot the last.
+func (e *pnEnv) unchanged(cell string, first Outcome, importID string) {
+	e.t.Helper()
+	if s, n := e.state(first.RecordID), e.passNo(first.RecordID); s != RecordPartial || n != 1 {
+		e.t.Errorf("%s: the record is %s at pass %d, want partial at pass 1", cell, s, n)
+	}
+	if e.holding(e.p, importID) != 1 {
+		e.t.Errorf("%s: the importId is not held", cell)
+	}
+	if again := e.again(importID); again.SnapshotID != first.SnapshotID {
+		e.t.Errorf("%s: the repeat gave %s, want the stored partial %s", cell, again.SnapshotID, first.SnapshotID)
+	}
+}
+
+// TestTransitions_PartialRecord — matrix row 116a (OST-3-3): the cells
+// «partial» of the table of T018.
+func TestTransitions_PartialRecord(t *testing.T) {
+	e := newPNEnv(t)
+
+	t.Run("another file with the importId", func(t *testing.T) {
+		first, _, _, _ := e.partialRecord("tp-sha", false)
+		out, err := e.answerIn(e.ctx, e.intake, e.byBytes(tree("tp-sha", e.p, "", []string{it("z", "")}, nil)))
+		wantRejected(t, "another sha256", out, err, errcode.ImportIDConflict.String())
+		e.unchanged("another sha256", first, "tp-sha")
+	})
+
+	t.Run("the same bytes with other parameters", func(t *testing.T) {
+		first, data, _, _ := e.partialRecord("tp-opt", false)
+		for name, o := range map[string]CallOptions{
+			"atomic":   {Atomic: AtomicAll, DupCheck: DupCheckOff, Kind: "agent_directed"},
+			"dupCheck": {Atomic: AtomicPerNode, DupCheck: DupCheckWarn, Kind: "agent_directed"},
+			"kind":     {Atomic: AtomicPerNode, DupCheck: DupCheckOff, Kind: "human"},
+		} {
+			c := e.byBytes(data)
+			c.Options = o
+			out, err := e.answerIn(e.ctx, e.intake, c)
+			wantRejected(t, "other "+name, out, err, errcode.ImportOptionsConflict.String())
+			e.unchanged("other "+name, first, "tp-opt")
+		}
+	})
+
+	t.Run("the same bytes and parameters continue", func(t *testing.T) {
+		first, data, _, _ := e.partialRecord("tp-same", false)
+		out := e.file(data)
+		if out.SnapshotID == first.SnapshotID || e.passNo(first.RecordID) != 2 {
+			t.Errorf("the same call did not continue: pass %d", e.passNo(first.RecordID))
+		}
+		wantState(t, "the continuation", e.snap(out.SnapshotID), ResultSucceeded)
+	})
+
+	t.Run("a used upload without its copy", func(t *testing.T) {
+		first, _, up, pin := e.partialRecord("tp-used", true)
+		e.dropObject(pin.Key)
+		out := e.answer(e.byUpload(up))
+		if out.SnapshotID != first.SnapshotID {
+			t.Errorf("the call by the upload gave %s, want the stored partial %s", out.SnapshotID, first.SnapshotID)
+		}
+		e.unchanged("used without a copy", first, "tp-used")
+	})
+
+	t.Run("the copy removed: only a new upload of the same bytes continues", func(t *testing.T) {
+		first, data, up, pin := e.partialRecord("tp-gone", true)
+		e.dropObject(pin.Key)
+		e.exec(`DELETE FROM import_pin_attempts WHERE upload_id = $1`, up)
+		if out := e.answer(e.byUpload(up)); out.SnapshotID != first.SnapshotID {
+			t.Errorf("the repeat by the uploadId gave %s, want the stored partial", out.SnapshotID)
+		}
+		e.unchanged("the copy removed", first, "tp-gone")
+
+		other, _ := e.pinnedUpload(tree("tp-gone", e.p, "", []string{it("z", "")}, nil))
+		out, err := e.answerIn(e.ctx, e.intake, e.byUpload(other))
+		wantRejected(t, "an upload of another file", out, err, errcode.ImportIDConflict.String())
+		e.unchanged("an upload of another file", first, "tp-gone")
+
+		again, _ := e.pinnedUpload(data)
+		out = e.answer(e.byUpload(again))
+		if e.passNo(first.RecordID) != 2 {
+			t.Errorf("a new upload of the same bytes did not continue")
+		}
+		wantState(t, "the continuation by a new upload", e.snap(out.SnapshotID), ResultSucceeded)
+	})
+}
+
+// TestTransitions_ContinuationCutBeforeAcceptance — matrix row 116b
+// (OST-3-3): a continuation cut before its acceptance leaves the partial
+// record as it was.
+func TestTransitions_ContinuationCutBeforeAcceptance(t *testing.T) {
+	e := newPNEnv(t)
+	for _, tc := range []struct {
+		name string
+		cut  func(cancel context.CancelFunc) func(context.Context)
+		// want is the error of the cut call; nil — any error.
+		want error
+	}{
+		{"import_precheck_timeout", func(context.CancelFunc) func(context.Context) {
+			return func(w context.Context) { <-w.Done() }
+		}, ErrPrecheckTimeout},
+		{"the transport cancelled", func(cancel context.CancelFunc) func(context.Context) {
+			return func(w context.Context) { cancel(); <-w.Done() }
+		}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			importID := "tp-cut-" + strings.ReplaceAll(tc.name, " ", "-")
+			first, data, _, _ := e.partialRecord(importID, false)
+			ctx, cancel := context.WithCancel(e.ctx)
+			defer cancel()
+			setSeam(t, &precheckSeam, tc.cut(cancel))
+			c := e.byBytes(data)
+			c.Options, c.Window = pnOptions(), 300*time.Millisecond
+			e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, e.alice)
+			_, err := e.intake.Answer(ctx, c)
+			if tc.want != nil {
+				wantErr(t, "the cut continuation", err, tc.want)
+			} else if err == nil {
+				t.Error("the cancelled continuation answered no error")
+			}
+			precheckSeam = nil
+
+			e.unchanged("after the cut", first, importID)
+			out, err := e.answerIn(e.ctx, e.intake, e.byBytes(tree(importID, e.p, "", []string{it("z", "")}, nil)))
+			wantRejected(t, "another file", out, err, errcode.ImportIDConflict.String())
+			if n := countOf(t, e.pool, `SELECT count(*) FROM import_storage_reservations WHERE import_record_id = $1 AND NOT charged`,
+				first.RecordID); n != 0 {
+				t.Errorf("%d active reservations after the cut", n)
+			}
+		})
+	}
+}
