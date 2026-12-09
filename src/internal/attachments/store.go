@@ -800,8 +800,9 @@ func (s *Store) CountByIssue(ctx context.Context, issueID string) (int, error) {
 }
 
 // ListStalePending returns up to `limit` attachment ids in 'pending'
-// state older than `olderThan`. Used by the cleanup goroutine. Pending
-// attachments of import uploads are not listed: the import owns them.
+// state older than `olderThan`. Used by the cleanup goroutine. The pending
+// attachment of an import upload is listed too: the age limit of pending
+// attachments is the window of such an upload (INV-32).
 //
 // Returns rows oldest-first (ORDER BY uploaded_at ASC) so a FIFO backlog
 // is chewed from the front without re-scanning the same prefix every tick.
@@ -812,7 +813,6 @@ SELECT id, issue_id, filename, content_type, size_bytes, status,
        uploaded_by, uploaded_at, s3_bucket, s3_key
   FROM attachments
  WHERE status = 'pending' AND uploaded_at < $1
-   AND NOT `+fmt.Sprintf(importOwnedSQL, "attachments.id")+`
  ORDER BY uploaded_at ASC
  LIMIT $2`, cutoff, limit)
 	if err != nil {
@@ -877,16 +877,16 @@ RETURNING a.status, a.size_bytes, i.project_id`, id).Scan(&status, &size, &proje
 }
 
 // DeleteStalePending deletes the row of a stale pending attachment only
-// while it is still pending and not an import upload, and returns its
-// object key; deleted is false when the row is gone or has changed (a
-// confirm that won the race keeps its row and object). The confirm flips
-// pending → ready with a conditional update of the same row, so the two
-// exclude each other.
+// while it is still pending, and returns its object key; deleted is false
+// when the row is gone or has changed (a confirm that won the race keeps
+// its row and object). Confirm and ConfirmImported flip pending → ready
+// under the lock of the same row, so the delete and a confirm exclude each
+// other (INV-23): an import that finds the row deleted answers
+// upload_missing.
 func (s *Store) DeleteStalePending(ctx context.Context, id uuid.UUID) (key string, deleted bool, err error) {
 	err = s.pool.QueryRow(ctx, `
 DELETE FROM attachments
  WHERE id = $1 AND status = 'pending'
-   AND NOT `+fmt.Sprintf(importOwnedSQL, "attachments.id")+`
 RETURNING s3_key`, id).Scan(&key)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", false, nil

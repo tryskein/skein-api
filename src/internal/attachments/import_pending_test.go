@@ -1,10 +1,11 @@
 package attachments
 
-// import_pending_test.go — matrix row 39 (INV-23): the pending attachment
-// an import upload permission issues is confirmed by the import alone. The
-// ordinary confirm refuses it, the stale-pending sweep does not list it, and
-// the sweep deletes a row only while it is still pending, so a row
-// confirmed after the list was read keeps its row and its object.
+// import_pending_test.go — matrix row 39 (INV-23, INV-32): the pending
+// attachment an import upload permission issues is confirmed by the import
+// alone. The ordinary confirm refuses it; the stale-pending sweep takes it
+// like any pending row once it is past the age limit, and deletes a row only
+// while it is still pending, so a row confirmed — by the import or
+// ordinarily — after the list was read keeps its row and its object.
 
 import (
 	"context"
@@ -132,11 +133,13 @@ func TestImportPending_ConfirmRefusesImportRows(t *testing.T) {
 	}
 }
 
-// TestImportPending_StaleListSkipsImportRows — row 39, ListStalePending.
-func TestImportPending_StaleListSkipsImportRows(t *testing.T) {
+// TestImportPending_StaleListIncludesImportRows — row 39, ListStalePending:
+// the age limit of pending attachments applies to import rows too.
+func TestImportPending_StaleListIncludesImportRows(t *testing.T) {
 	e := newPendingEnv(t)
 	imp, _ := e.imported()
 	ord, _ := e.ordinary("old.png")
+	fresh, _ := e.imported()
 	e.backdate(imp, ord)
 
 	rows, _, _, err := e.store.ListStalePending(context.Background(), time.Hour, 1000)
@@ -147,28 +150,45 @@ func TestImportPending_StaleListSkipsImportRows(t *testing.T) {
 	for _, r := range rows {
 		seen[r.ID] = true
 	}
-	if seen[imp] {
-		t.Error("ListStalePending returned the pending attachment of an import upload")
+	if !seen[imp] {
+		t.Error("ListStalePending missed a stale pending attachment of an import upload")
 	}
 	if !seen[ord] {
 		t.Error("ListStalePending missed a stale ordinary pending row")
 	}
+	if seen[fresh] {
+		t.Error("ListStalePending returned an import row within the age limit")
+	}
 }
 
 // TestImportPending_SweepDeletesOnlyStillPending — row 39, cleanupTick: a
-// row confirmed between the list and the delete keeps its row and object;
-// an ordinary stale row goes with its object; an import row is not touched.
+// row confirmed between the list and the delete, ordinarily or by the
+// import, keeps its row and object; a stale row, ordinary or of an import
+// upload, goes with its object, and the upload no longer names it.
 func TestImportPending_SweepDeletesOnlyStillPending(t *testing.T) {
 	e := newPendingEnv(t)
 	ctx := context.Background()
 	raced, racedKey := e.ordinary("raced.png")
 	stale, staleKey := e.ordinary("stale.png")
 	imp, impKey := e.imported()
-	e.backdate(raced, stale, imp)
+	pinned, pinnedKey := e.imported()
+	e.backdate(raced, stale, imp, pinned)
+	snapshotKey := ImportKeyPrefix + "snap/" + uuid.NewString() + "/" + uuid.NewString()
 
 	cleanupListedSeam = func() {
 		if _, err := e.store.Confirm(ctx, raced, e.owner, "user", e.actor); err != nil {
 			t.Errorf("confirm after the list: %v", err)
+		}
+		tx, err := e.pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if err := e.store.ConfirmImported(ctx, tx, pinned, snapshotKey, e.owner, e.actor); err != nil {
+			t.Errorf("import confirm after the list: %v", err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Errorf("commit of the import confirm: %v", err)
 		}
 	}
 	t.Cleanup(func() { cleanupListedSeam = nil })
@@ -186,16 +206,29 @@ func TestImportPending_SweepDeletesOnlyStillPending(t *testing.T) {
 	if removed[racedKey] {
 		t.Error("the object of a row confirmed after the list was removed")
 	}
+	if got := e.status(pinned); got != StatusReady {
+		t.Errorf("import row confirmed by the import after the list: %s, want ready", got)
+	}
+	if removed[pinnedKey] || removed[snapshotKey] {
+		t.Errorf("an object of the import row confirmed after the list was removed: %v", mio.removed)
+	}
 	if got := e.status(stale); got != "gone" {
 		t.Errorf("stale ordinary row: %s, want deleted", got)
 	}
 	if !removed[staleKey] {
 		t.Errorf("the object of the stale row was not removed: %v", mio.removed)
 	}
-	if got := e.status(imp); got != StatusPending {
-		t.Errorf("import row: %s, want pending", got)
+	if got := e.status(imp); got != "gone" {
+		t.Errorf("stale import row: %s, want deleted", got)
 	}
-	if removed[impKey] {
-		t.Error("the object of an import upload was removed by the attachment sweep")
+	if !removed[impKey] {
+		t.Errorf("the upload object of the stale import row was not removed: %v", mio.removed)
+	}
+	var names int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM import_uploads WHERE attachment_id = $1`, imp).Scan(&names); err != nil {
+		t.Fatal(err)
+	}
+	if names != 0 {
+		t.Errorf("%d uploads still name the deleted attachment, want none", names)
 	}
 }
