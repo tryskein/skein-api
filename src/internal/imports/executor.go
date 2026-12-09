@@ -236,16 +236,24 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 		err  error
 		pass bool
 	)
-	if passSlotSeam != nil {
-		passSlotSeam(out.RecordID)
-	}
 	select {
 	case x.passes <- struct{}{}:
 		pass = true
+	default:
+		// Every slot is taken: the execution waits for one.
+		if passSlotSeam != nil {
+			passSlotSeam(out.RecordID)
+		}
+		select {
+		case x.passes <- struct{}{}:
+			pass = true
+		case <-ctx.Done():
+			err = fmt.Errorf("waiting for a pass slot: %w", context.Cause(ctx))
+		}
+	}
+	if pass {
 		defer func() { <-x.passes }()
 		res, err = x.runAll(ctx, l, out)
-	case <-ctx.Done():
-		err = fmt.Errorf("waiting for a pass slot: %w", context.Cause(ctx))
 	}
 	endOwn := func(diags []Diagnostic) ExecutionResult { return x.endOwn(ctx, out, diags, pass) }
 	if err == nil {
@@ -296,8 +304,8 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 // given until its E.
 var executionLimitSeam func(recordID uuid.UUID, limit time.Duration)
 
-// passSlotSeam, when set by a test, runs as an execution starts to wait for
-// a pass slot.
+// passSlotSeam, when set by a test, runs when an execution found every pass
+// slot taken, right before it waits for one.
 var passSlotSeam func(recordID uuid.UUID)
 
 // allAttemptSeam, when set by a test, runs as each attempt of the write

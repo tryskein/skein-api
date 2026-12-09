@@ -192,6 +192,12 @@ var natsDrainTimeout = 10 * time.Second
 // the ceiling AND the evidence at once — was green everywhere, ./cmd/api
 // included.
 func awaitRunner(name string, done <-chan struct{}) {
+	select {
+	case <-done:
+		return
+	default:
+	}
+	// The runner is still running: the teardown waits for it.
 	if awaitRunnerSeam != nil {
 		awaitRunnerSeam(name)
 	}
@@ -203,8 +209,8 @@ func awaitRunner(name string, done <-chan struct{}) {
 	}
 }
 
-// awaitRunnerSeam, when set by a test, runs as the teardown starts to wait
-// for the runner name.
+// awaitRunnerSeam, when set by a test, runs when the teardown found the
+// runner name still running, right before it waits for it.
 var awaitRunnerSeam func(name string)
 
 // teardownDeps bundles everything runTeardown needs to fan the shutdown

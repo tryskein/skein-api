@@ -1156,10 +1156,10 @@ func TestExecutor_BoundedPasses(t *testing.T) {
 		out := e.accept(tree("x-pass-"+string(rune('a'+i)), e.p, "", []string{it("a", "")}, nil))
 		runs = append(runs, x.Start(e.ctx, out))
 	}
-	// Every execution has come to the pass slots, and one holds the only
-	// slot in its write transaction: the others wait for it until release.
-	eventually(t, "every execution at the pass slots and one in its writes", func() bool {
-		return slotWaits.Load() == 4 && inWrites.Load() == 1
+	// One execution holds the only slot in its write transaction, and the
+	// other three found it taken and wait for it until release.
+	eventually(t, "one execution in its writes and three waiting for the slot", func() bool {
+		return slotWaits.Load() == 3 && inWrites.Load() == 1
 	})
 	if n := most.Load(); n != int32(PassConnections(RecommendedPoolConnections)) {
 		t.Errorf("%d passes were in their write transactions at once, want %d", n, PassConnections(RecommendedPoolConnections))
@@ -1231,10 +1231,10 @@ func TestExecutor_QueueTimesOutWithinItsSlots(t *testing.T) {
 		outs = append(outs, out)
 		runs = append(runs, x.Start(e.ctx, out))
 	}
-	// Every execution has registered its timer and come to the pass slot,
-	// and one holds the slot in its writes.
-	eventually(t, "every execution at the pass slot and one in its writes", func() bool {
-		return slotWaits.Load() == n && isClosed(held)
+	// Every execution has registered its timer: one holds the slot in its
+	// writes, and the others found it taken and wait for it.
+	eventually(t, "one execution in its writes and the others waiting for the slot", func() bool {
+		return slotWaits.Load() == n-1 && isClosed(held)
 	})
 	clock.fire()
 	waitClosed(t, first, "no execution ended its pass")
@@ -1418,7 +1418,6 @@ func TestExecutor_EndWithoutASlotKeepsItsCause(t *testing.T) {
 			prefix := "x-cause-" + strings.ReplaceAll(tc.name, " ", "-")
 			busy := e.accept(tree(prefix+"-busy", e.p, "", []string{it("a", "")}, nil))
 			busyRun := x.Start(e.ctx, busy)
-			<-waiting
 			waitClosed(t, held, "the pass did not take the only slot")
 			var outs []Outcome
 			var runs []*Execution
