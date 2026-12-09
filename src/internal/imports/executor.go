@@ -88,26 +88,41 @@ type Executor struct {
 	stopping bool
 	live     map[uuid.UUID]context.CancelCauseFunc
 	wg       sync.WaitGroup
-	// reserve bounds the importers that wait for or hold a pinned
-	// connection to reserve ids of an existing counter, so waiting
-	// importers never take the whole pool.
-	reserve chan struct{}
+	// passes bounds the executions that work in the database at the same
+	// time: each holds one slot from its first statement to its end (the
+	// reservation of ids, the write transaction, the terminalization) and
+	// uses one connection at a time, so importers never take more than
+	// their share of the pool.
+	passes chan struct{}
+	// pulses bounds the renewals of the leases under way at the same
+	// time: every running execution renews its lease, the ones waiting
+	// for a pass slot included.
+	pulses chan struct{}
 }
 
-// NewExecutor builds the executor of the process. At most a quarter of the
-// pool's connections (at least one) is taken by importers reserving ids.
+// NewExecutor builds the executor of the process. Its executions take at
+// most PassConnections plus PulseConnections of the pool's connections.
 func NewExecutor(pool *pgxpool.Pool, store *issues.Store, keys KeyStatusReader, clock Clock) *Executor {
+	maxConns := pool.Config().MaxConns
 	return &Executor{
 		Pool: pool, Issues: store, Keys: keys, Clock: clock,
-		live:    map[uuid.UUID]context.CancelCauseFunc{},
-		reserve: make(chan struct{}, ReserveConnections(pool.Config().MaxConns)),
+		live:   map[uuid.UUID]context.CancelCauseFunc{},
+		passes: make(chan struct{}, PassConnections(maxConns)),
+		pulses: make(chan struct{}, PulseConnections(maxConns)),
 	}
 }
 
-// ReserveConnections is how many importers of a pool of maxConns
-// connections reserve ids at the same time: a quarter, at least one.
-func ReserveConnections(maxConns int32) int {
+// PassConnections is how many executions of a pool of maxConns connections
+// work in the database at the same time: a quarter, at least one.
+func PassConnections(maxConns int32) int {
 	return max(1, int(maxConns)/4)
+}
+
+// PulseConnections is how many renewals of leases of a pool of maxConns
+// connections run at the same time: an eighth, at least one. A renewal is
+// one short statement.
+func PulseConnections(maxConns int32) int {
+	return max(1, int(maxConns)/8)
 }
 
 // Admitting tells whether the executor still admits new import calls.
@@ -211,10 +226,21 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 		}
 	}()
 	pctx, stopPulse := context.WithCancel(ctx)
-	go l.pulse(pctx, x.Pool, cancel)
+	go l.pulse(pctx, x.Pool, x.pulses, cancel)
 	defer stopPulse()
 
-	res, err := x.runAll(ctx, l, out)
+	// The wait for a pass slot is part of the execution and ends with E.
+	var (
+		res ExecutionResult
+		err error
+	)
+	select {
+	case x.passes <- struct{}{}:
+		defer func() { <-x.passes }()
+		res, err = x.runAll(ctx, l, out)
+	case <-ctx.Done():
+		err = fmt.Errorf("waiting for a pass slot: %w", context.Cause(ctx))
+	}
 	if err == nil {
 		stopPulse()
 		// The lease of the committed pass is removed, and the charge of its
@@ -429,16 +455,10 @@ func (x *Executor) planTops(ctx context.Context, m *Manifest, t allTarget) (topP
 	return plan, nil
 }
 
-// reserveRange runs one reservation of ids once a reservation slot is free:
-// the wait for the slot, for the locks and for the counter all fall within
-// ctx, which ends with E, and the lease is renewed meanwhile.
+// reserveRange runs one reservation of ids within the pass slot of the
+// execution: the wait for the locks and for the counter fall within ctx,
+// which ends with E, and the lease is renewed meanwhile.
 func (x *Executor) reserveRange(ctx context.Context, reserve func(context.Context) (issues.IDRange, error)) (issues.IDRange, error) {
-	select {
-	case x.reserve <- struct{}{}:
-	case <-ctx.Done():
-		return issues.IDRange{}, fmt.Errorf("waiting to reserve ids: %w", context.Cause(ctx))
-	}
-	defer func() { <-x.reserve }()
 	if reserveSeam != nil {
 		reserveSeam(ctx)
 	}
@@ -451,8 +471,7 @@ func isForeignKeyViolation(err error) bool {
 	return errors.As(err, &pgErr) && pgErr.Code == "23503"
 }
 
-// reserveSeam, when set by a test, runs while a reservation slot is held,
-// before the reservation.
+// reserveSeam, when set by a test, runs before the reservation.
 var reserveSeam func(ctx context.Context)
 
 // visibleExternalProjects are the projects of the existing issues m names

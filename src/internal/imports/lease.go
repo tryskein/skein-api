@@ -85,11 +85,17 @@ func (l *lease) until() time.Time { return time.UnixMicro(l.confirmed.Load()).UT
 // skips that renewal (a delayed pulse).
 var pulseSeam func(recordID uuid.UUID) bool
 
-// renew extends the lease by one term while it still holds. It runs on its
-// own at READ COMMITTED and touches only import_leases, so it neither waits
-// for the write transaction of the executor nor aborts it. false: the lease
-// is gone or expired.
-func (l *lease) renew(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+// renew extends the lease by one term while it still holds, once one of
+// slots is free. It runs on its own at READ COMMITTED and touches only
+// import_leases, so it neither waits for the write transaction of the
+// executor nor aborts it. false: the lease is gone or expired.
+func (l *lease) renew(ctx context.Context, pool *pgxpool.Pool, slots chan struct{}) (bool, error) {
+	select {
+	case slots <- struct{}{}:
+	case <-ctx.Done():
+		return false, fmt.Errorf("waiting to renew the lease of the import: %w", ctx.Err())
+	}
+	defer func() { <-slots }()
 	var until time.Time
 	err := pool.QueryRow(ctx, `
 UPDATE import_leases SET expires_at = clock_timestamp() + ($3::bigint * interval '1 microsecond')
@@ -110,7 +116,7 @@ RETURNING expires_at`, l.recordID, l.token, leaseTerm.Microseconds()).Scan(&unti
 // tried again at the next beat, the term covering two missed ones.
 // The pulse follows the clock of the process, not the Clock of the import:
 // the lease is measured by the database clock, which a test cannot move.
-func (l *lease) pulse(ctx context.Context, pool *pgxpool.Pool, cancel context.CancelCauseFunc) {
+func (l *lease) pulse(ctx context.Context, pool *pgxpool.Pool, slots chan struct{}, cancel context.CancelCauseFunc) {
 	for {
 		t := time.NewTimer(pulseInterval())
 		select {
@@ -123,7 +129,7 @@ func (l *lease) pulse(ctx context.Context, pool *pgxpool.Pool, cancel context.Ca
 			continue
 		}
 		rctx, done := context.WithTimeout(ctx, pulseInterval())
-		held, err := l.renew(rctx, pool)
+		held, err := l.renew(rctx, pool, slots)
 		done()
 		if err == nil && !held {
 			l.mu.Lock()

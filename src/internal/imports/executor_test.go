@@ -10,6 +10,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -1070,13 +1071,14 @@ func eventually(t *testing.T, what string, cond func() bool) {
 }
 
 // TestExecutor_BoundedReservations — residual #8: importers waiting to
-// reserve ids hold at most ReserveConnections connections of the pool; the
-// rest of the pool stays free for ordinary work.
+// reserve ids hold at most PassConnections connections of the pool (and
+// the renewals of their leases at most PulseConnections); the rest of the
+// pool stays free for ordinary work.
 func TestExecutor_BoundedReservations(t *testing.T) {
 	e := newXEnv(t)
 	small := boundedPool(t, 4)
-	if got := ReserveConnections(4); got != 1 {
-		t.Fatalf("ReserveConnections(4) = %d, want 1", got)
+	if got := PassConnections(4); got != 1 {
+		t.Fatalf("PassConnections(4) = %d, want 1", got)
 	}
 	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
 	t.Cleanup(func() {
@@ -1095,8 +1097,8 @@ func TestExecutor_BoundedReservations(t *testing.T) {
 	if n := advisoryWaiters(t, e.pool); n != 1 {
 		t.Errorf("%d importers wait for the lock, want 1", n)
 	}
-	if n := small.Stat().AcquiredConns(); n > int32(ReserveConnections(4)) {
-		t.Errorf("waiting importers hold %d connections of 4, want at most %d", n, ReserveConnections(4))
+	if n, most := small.Stat().AcquiredConns(), int32(PassConnections(4)+PulseConnections(4)); n > most {
+		t.Errorf("waiting importers hold %d connections of 4, want at most %d", n, most)
 	}
 	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -1104,6 +1106,60 @@ func TestExecutor_BoundedReservations(t *testing.T) {
 		t.Errorf("an ordinary query found no free connection: %v", err)
 	}
 	release()
+	for _, ex := range runs {
+		if res := e.wait(ex); res.State != ResultSucceeded {
+			t.Errorf("an import ended %+v", res)
+		}
+	}
+}
+
+// TestExecutor_BoundedPasses — the importers as a whole hold at most
+// PassConnections connections for their passes: with the write
+// transactions of four imports held, one pass is in its write transaction
+// at a time, the others wait for a slot without a connection, and an
+// ordinary query still finds one. Every import then completes.
+func TestExecutor_BoundedPasses(t *testing.T) {
+	e := newXEnv(t)
+	small := boundedPool(t, 4)
+	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = x.Stop(ctx)
+	})
+	var inWrites, most atomic.Int32
+	release := make(chan struct{})
+	setSeam(t, &allWritesSeam, func(context.Context, uuid.UUID) error {
+		n := inWrites.Add(1)
+		defer inWrites.Add(-1)
+		for {
+			m := most.Load()
+			if n <= m || most.CompareAndSwap(m, n) {
+				break
+			}
+		}
+		<-release
+		return nil
+	})
+	var runs []*Execution
+	for i := range 4 {
+		out := e.accept(tree("x-pass-"+string(rune('a'+i)), e.p, "", []string{it("a", "")}, nil))
+		runs = append(runs, x.Start(e.ctx, out))
+	}
+	eventually(t, "a pass in its write transaction", func() bool { return inWrites.Load() == 1 })
+	time.Sleep(500 * time.Millisecond)
+	if n := most.Load(); n != int32(PassConnections(4)) {
+		t.Errorf("%d passes were in their write transactions at once, want %d", n, PassConnections(4))
+	}
+	if n, bound := small.Stat().AcquiredConns(), int32(PassConnections(4)+PulseConnections(4)); n > bound {
+		t.Errorf("the importers hold %d connections of 4, want at most %d", n, bound)
+	}
+	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := small.Exec(qctx, `SELECT 1`); err != nil {
+		t.Errorf("an ordinary query found no free connection: %v", err)
+	}
+	close(release)
 	for _, ex := range runs {
 		if res := e.wait(ex); res.State != ResultSucceeded {
 			t.Errorf("an import ended %+v", res)
