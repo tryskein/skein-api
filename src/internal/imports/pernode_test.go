@@ -1443,9 +1443,14 @@ func TestIntake_ProjectReadFailureIsNoAttempt(t *testing.T) {
 	e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, e.alice)
 	out, err := in.Run(e.ctx, Call{UserID: e.alice, Bytes: doc("pf1", "no-such-alias", "a"), Window: ResponseWindow,
 		Options: defaults()})
+	// The answer: a failure of the server, which the channels give as
+	// internal_error, not a refusal of the file.
 	if err == nil {
-		t.Fatalf("the call answered %+v, want the error of the server", out)
+		t.Errorf("the call answered %+v, want the error of the server", out)
+	} else if r, refused := RefusalOf(err); refused {
+		t.Errorf("the call was refused with %s, want a failure of the server (internal_error): %v", r.Code, err)
 	}
+	// The record of the call: no attempt is stored.
 	if after := countOf(t, e.pool, `SELECT count(*) FROM import_attempts WHERE created_by = $1`, e.alice); after != before {
 		t.Errorf("%d attempts stored for a failure of the server", after-before)
 	}
