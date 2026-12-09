@@ -76,6 +76,9 @@ type Intake struct {
 	Checker DBChecker
 	Quota   Quota
 	Clock   Clock
+	// Executor runs the records the intake accepts; once it stops, the
+	// intake admits no call (ErrAdmissionClosed). nil: always admitting.
+	Executor *Executor
 }
 
 // Call is one import call with a file: exactly one of UploadID (the upload
@@ -127,10 +130,12 @@ type Outcome struct {
 	SnapshotID uuid.UUID
 	// Accepted: what the executor needs.
 	ExecutorToken uuid.UUID
-	Manifest      *Manifest
-	Precheck      Precheck
-	Authority     Authority
-	Sha256        [32]byte
+	// LeaseUntil is the expiry of the executor's lease the acceptance wrote.
+	LeaseUntil time.Time
+	Manifest   *Manifest
+	Precheck   Precheck
+	Authority  Authority
+	Sha256     [32]byte
 	// Rejected and valid: the findings of the report.
 	ErrorCount int
 	ErrorCodes map[string]int
@@ -139,9 +144,14 @@ type Outcome struct {
 // Run admits a call with a file of call.UserID and enters it: an admission
 // refused (*ErrRateLimited) reads no byte of the file. A dry run without a
 // file is refused first, before the admission: it carries no file to count.
+// Once the executor stops, every call is refused with ErrAdmissionClosed
+// before the admission, so it takes no slot and no count.
 func (e *Intake) Run(ctx context.Context, call Call) (Outcome, error) {
 	if call.DryRun && call.UploadID == uuid.Nil && call.Bytes == nil {
 		return Outcome{}, ErrDryRunRequiresFile
+	}
+	if !e.Executor.Admitting() {
+		return Outcome{}, ErrAdmissionClosed
 	}
 	adm, err := Admit(ctx, e.Pool, call.UserID)
 	if err != nil {
@@ -452,6 +462,12 @@ RETURNING id`, pre.ProjectID, m.ImportID, sum[:], call.Options.Atomic, call.Opti
 		}
 		if err != nil {
 			return fmt.Errorf("accepting the import: %w", err)
+		}
+		if err := writePlan(ctx, tx, out.RecordID, m); err != nil {
+			return err
+		}
+		if out.LeaseUntil, err = startLease(ctx, tx, out.RecordID, token); err != nil {
+			return err
 		}
 		if err := e.Quota.Reserve(ctx, tx, pre.ProjectID, out.RecordID, 1, max(int64(size), 1), call.UserID); err != nil {
 			return err

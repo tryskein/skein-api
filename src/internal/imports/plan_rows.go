@@ -1,0 +1,190 @@
+package imports
+
+// plan_rows.go — the structure of the manifest a record applies, kept in
+// the rows of the record (import_items, import_edges, imports.root_parent_id):
+// what the result snapshot of a pass is built from (INV-33). The transaction
+// that accepts the record writes it; every terminalization — the executor's,
+// the janitor's, a repeat's — reads it back with the states of the items
+// and edges, so a pass has one snapshot whoever ends it (INV-31). Titles,
+// descriptions and other bodies are not kept.
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// The origins of an edge row (import_edges.origin).
+const (
+	originEdge        = "edge"
+	originCloseTarget = "close_target"
+)
+
+// writePlan writes, inside the accepting transaction tx, the structure of m
+// for the record recordID: an item row per item (pending, no planned id),
+// an edge row per edge and a close_target row per close link a closed item
+// draws apart from the manifest's edges (all waiting).
+func writePlan(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, m *Manifest) error {
+	if m.RootParentID != "" {
+		if _, err := tx.Exec(ctx, `UPDATE imports SET root_parent_id = $2 WHERE id = $1`, recordID, m.RootParentID); err != nil {
+			return fmt.Errorf("recording root.parentId: %w", err)
+		}
+	}
+	n := len(m.Items)
+	idx := make([]int32, n)
+	keys := make([]string, n)
+	parents := make([]*string, n)
+	outcomes := make([]*string, n)
+	targetKeys := make([]*string, n)
+	targetIDs := make([]*string, n)
+	for i, it := range m.Items {
+		idx[i], keys[i] = int32(i), it.Key
+		parents[i] = nonEmpty(it.Parent)
+		outcomes[i] = nonEmpty(it.CloseOutcome)
+		targetKeys[i] = nonEmpty(it.CloseTarget)
+		targetIDs[i] = nonEmpty(it.CloseTargetID)
+	}
+	if n > 0 {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO import_items (import_record_id, item_index, item_key, parent_key, close_outcome, close_target_key, close_target_id)
+SELECT $1, i, k, p, o, tk, ti
+  FROM unnest($2::int[], $3::text[], $4::text[], $5::text[], $6::text[], $7::text[]) AS u(i, k, p, o, tk, ti)`,
+			recordID, idx, keys, parents, outcomes, targetKeys, targetIDs); err != nil {
+			return fmt.Errorf("recording the items of the import: %w", err)
+		}
+	}
+
+	var (
+		origins           []string
+		positions         []int32
+		froms, types      []string
+		toKeys, toIDs, gs []*string
+	)
+	for i, e := range m.Edges {
+		origins, positions = append(origins, originEdge), append(positions, int32(i))
+		froms, types = append(froms, e.From), append(types, e.Type)
+		toKeys, toIDs, gs = append(toKeys, nonEmpty(e.To)), append(toIDs, nonEmpty(e.ToID)), append(gs, nonEmpty(e.Gate))
+	}
+	for i, it := range m.Items {
+		link, ok := closeLinkType[it.CloseOutcome]
+		if !ok || (it.CloseTarget == "" && it.CloseTargetID == "") || sameAsManifestEdge(m, it, link) {
+			continue
+		}
+		origins, positions = append(origins, originCloseTarget), append(positions, int32(i))
+		froms, types = append(froms, it.Key), append(types, link)
+		toKeys, toIDs, gs = append(toKeys, nonEmpty(it.CloseTarget)), append(toIDs, nonEmpty(it.CloseTargetID)), append(gs, nil)
+	}
+	if len(origins) > 0 {
+		if _, err := tx.Exec(ctx, `
+INSERT INTO import_edges (import_record_id, origin, position, from_key, to_key, to_id, type, gate)
+SELECT $1, o, p, f, tk, ti, t, g
+  FROM unnest($2::text[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[]) AS u(o, p, f, tk, ti, t, g)`,
+			recordID, origins, positions, froms, toKeys, toIDs, types, gs); err != nil {
+			return fmt.Errorf("recording the edges of the import: %w", err)
+		}
+	}
+	return nil
+}
+
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// recordPlan is the structure of a record read back: the manifest as far as
+// a snapshot needs it, the id of each item its passes created ("" for one
+// not created) and the state of each manifest edge.
+type recordPlan struct {
+	Manifest   *Manifest
+	IssueIDs   []string
+	EdgeStates []string
+}
+
+// loadPlan reads the structure of the record recordID with the states its
+// committed passes left, as tx sees them.
+func loadPlan(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, importID string) (recordPlan, error) {
+	m := &Manifest{ImportID: importID}
+	var root *string
+	if err := tx.QueryRow(ctx, `SELECT root_parent_id FROM imports WHERE id = $1`, recordID).Scan(&root); err != nil {
+		return recordPlan{}, fmt.Errorf("reading the root of the import: %w", err)
+	}
+	if root != nil {
+		m.RootParentID = *root
+	}
+
+	var ids []string
+	rows, err := tx.Query(ctx, `
+SELECT item_index, item_key, parent_key, close_outcome, close_target_key, close_target_id, state, planned_issue_id
+  FROM import_items WHERE import_record_id = $1 ORDER BY item_index`, recordID)
+	if err != nil {
+		return recordPlan{}, fmt.Errorf("reading the items of the import: %w", err)
+	}
+	for rows.Next() {
+		var (
+			it                                  Item
+			parent, outcome, tKey, tID, planned *string
+			state                               string
+		)
+		if err := rows.Scan(&it.Index, &it.Key, &parent, &outcome, &tKey, &tID, &state, &planned); err != nil {
+			rows.Close()
+			return recordPlan{}, fmt.Errorf("reading an item of the import: %w", err)
+		}
+		it.Parent, it.CloseOutcome, it.CloseTarget, it.CloseTargetID = deref(parent), deref(outcome), deref(tKey), deref(tID)
+		if it.Index != len(m.Items) {
+			rows.Close()
+			return recordPlan{}, fmt.Errorf("the items of import record %s are not contiguous at %d", recordID, it.Index)
+		}
+		m.Items = append(m.Items, it)
+		id := ""
+		if state == "applied" && planned != nil {
+			id = *planned
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return recordPlan{}, fmt.Errorf("reading the items of the import: %w", err)
+	}
+
+	var states []string
+	rows, err = tx.Query(ctx, `
+SELECT position, from_key, to_key, to_id, type, gate, state
+  FROM import_edges WHERE import_record_id = $1 AND origin = 'edge' ORDER BY position`, recordID)
+	if err != nil {
+		return recordPlan{}, fmt.Errorf("reading the edges of the import: %w", err)
+	}
+	for rows.Next() {
+		var (
+			e              Edge
+			to, toID, gate *string
+			state          string
+		)
+		if err := rows.Scan(&e.Index, &e.From, &to, &toID, &e.Type, &gate, &state); err != nil {
+			rows.Close()
+			return recordPlan{}, fmt.Errorf("reading an edge of the import: %w", err)
+		}
+		e.To, e.ToID, e.Gate = deref(to), deref(toID), deref(gate)
+		if e.Index != len(m.Edges) {
+			rows.Close()
+			return recordPlan{}, fmt.Errorf("the edges of import record %s are not contiguous at %d", recordID, e.Index)
+		}
+		m.Edges = append(m.Edges, e)
+		states = append(states, state)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return recordPlan{}, fmt.Errorf("reading the edges of the import: %w", err)
+	}
+	return recordPlan{Manifest: m, IssueIDs: ids, EdgeStates: states}, nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}

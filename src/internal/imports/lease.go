@@ -1,0 +1,155 @@
+package imports
+
+// lease.go — the lease of the executor of a running import (ADR-2, INV-20,
+// INV-31).
+//
+// The lease is the row of import_leases written with the record at
+// acceptance: the token of the executor and the time it holds the import
+// until. The executor renews it by short transactions of its own (the
+// pulse) and keeps the last expiry a pulse confirmed. The long write
+// transaction of the executor never touches that row — under SERIALIZABLE a
+// row the pulse renewed after the snapshot of the transaction would abort
+// it. Its last statement, the fencing statement, moves the record out of
+// running only while the confirmed expiry is still ahead of the database
+// clock: the stored expiry is never earlier than the confirmed one (a pulse
+// only extends it), so an expired lease refuses the commit without any
+// sweep. The fencing statement updates the row of imports, which the
+// terminalization locks first: a unit fenced before the lease expired is
+// ordered before the terminalization, and none can commit after it.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"sync/atomic"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+// leaseTerm is LeaseTerm; a test shortens it to run several terms.
+var leaseTerm = LeaseTerm
+
+// pulseInterval is how often the executor renews its lease: three pulses
+// fit in one term, so one late pulse does not lose the import.
+func pulseInterval() time.Duration { return leaseTerm / 3 }
+
+// errLeaseLost — a pulse found the lease of the executor gone or expired.
+var errLeaseLost = errors.New("the executor lost the lease of the import")
+
+// errFenced — the fencing statement found the confirmed expiry passed or
+// the record no longer running under the token: nothing of the transaction
+// commits.
+var errFenced = errors.New("the import was fenced: its lease expired or it is no longer run by this executor")
+
+// startLease writes the lease of a record accepted in tx and returns the
+// expiry it holds the import until.
+func startLease(ctx context.Context, tx pgx.Tx, recordID, token uuid.UUID) (time.Time, error) {
+	var until time.Time
+	if err := tx.QueryRow(ctx, `
+INSERT INTO import_leases (import_record_id, token, expires_at)
+VALUES ($1, $2, clock_timestamp() + ($3::bigint * interval '1 microsecond'))
+RETURNING expires_at`, recordID, token, leaseTerm.Microseconds()).Scan(&until); err != nil {
+		return time.Time{}, fmt.Errorf("writing the lease of the import: %w", err)
+	}
+	return until, nil
+}
+
+// lease is the executor's view of its lease: the last expiry a pulse (or
+// the acceptance) confirmed.
+type lease struct {
+	recordID, token uuid.UUID
+	confirmed       atomic.Int64 // UnixMicro of the confirmed expiry
+}
+
+func newLease(recordID, token uuid.UUID, until time.Time) *lease {
+	l := &lease{recordID: recordID, token: token}
+	l.confirmed.Store(until.UnixMicro())
+	return l
+}
+
+// until is the confirmed expiry.
+func (l *lease) until() time.Time { return time.UnixMicro(l.confirmed.Load()).UTC() }
+
+// pulseSeam, when set by a test, runs before each renewal; returning false
+// skips that renewal (a delayed pulse).
+var pulseSeam func(recordID uuid.UUID) bool
+
+// renew extends the lease by one term while it still holds. It runs on its
+// own at READ COMMITTED and touches only import_leases, so it neither waits
+// for the write transaction of the executor nor aborts it. false: the lease
+// is gone or expired.
+func (l *lease) renew(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	var until time.Time
+	err := pool.QueryRow(ctx, `
+UPDATE import_leases SET expires_at = clock_timestamp() + ($3::bigint * interval '1 microsecond')
+ WHERE import_record_id = $1 AND token = $2 AND expires_at > clock_timestamp()
+RETURNING expires_at`, l.recordID, l.token, leaseTerm.Microseconds()).Scan(&until)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("renewing the lease of the import: %w", err)
+	}
+	l.confirmed.Store(until.UnixMicro())
+	return true, nil
+}
+
+// pulse renews the lease every pulseInterval until ctx ends. A lease found
+// lost cancels the execution with errLeaseLost; a renewal that failed is
+// tried again at the next beat, the term covering two missed ones.
+// The pulse follows the clock of the process, not the Clock of the import:
+// the lease is measured by the database clock, which a test cannot move.
+func (l *lease) pulse(ctx context.Context, pool *pgxpool.Pool, cancel context.CancelCauseFunc) {
+	for {
+		t := time.NewTimer(pulseInterval())
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return
+		case <-t.C:
+		}
+		if pulseSeam != nil && !pulseSeam(l.recordID) {
+			continue
+		}
+		rctx, done := context.WithTimeout(ctx, pulseInterval())
+		held, err := l.renew(rctx, pool)
+		done()
+		if err == nil && !held {
+			cancel(errLeaseLost)
+			return
+		}
+	}
+}
+
+// fence runs the fencing statement as the last statement of tx: the record
+// moves from running to state only under the executor's token and while the
+// confirmed expiry is ahead of the clock of the statement.
+func (l *lease) fence(ctx context.Context, tx pgx.Tx, state string) error {
+	tag, err := tx.Exec(ctx, `
+UPDATE imports SET state = $3, finished_at = now()
+ WHERE id = $1 AND executor_token = $2 AND state = 'running' AND $4::timestamptz > clock_timestamp()`,
+		l.recordID, l.token, state, l.until())
+	if err != nil {
+		return fmt.Errorf("fencing the import: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return errFenced
+	}
+	return nil
+}
+
+// dropLease removes the lease of a record that is no longer running: the
+// long transaction leaves the row alone, so the executor removes it after
+// its commit. A lease left behind by a process that died there is removed
+// by the janitor.
+func dropLease(ctx context.Context, pool *pgxpool.Pool, recordID uuid.UUID) error {
+	if _, err := pool.Exec(ctx, `
+DELETE FROM import_leases l USING imports i
+ WHERE l.import_record_id = $1 AND i.id = l.import_record_id AND i.state <> 'running'`, recordID); err != nil {
+		return fmt.Errorf("removing the lease of an ended import: %w", err)
+	}
+	return nil
+}

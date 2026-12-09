@@ -1,0 +1,1052 @@
+package imports
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/json"
+	"errors"
+	"os"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skein-api/internal/apikeys"
+	"skein-api/internal/errcode"
+	"skein-api/internal/issues"
+	"skein-api/internal/testsupport"
+)
+
+// xOptions are the options of an executed call: an agent's atomic import.
+func xOptions() CallOptions {
+	return CallOptions{Atomic: "all", DupCheck: "off", Kind: "agent_directed"}
+}
+
+// xEnv: tEnv with an executor on a hand clock (E fires when the test fires
+// it), wired to the intake.
+type xEnv struct {
+	*tEnv
+	x     *Executor
+	clock *handClock
+	// extra are the projects alice's key writes to besides p and far.
+	extra []uuid.UUID
+}
+
+func newXEnv(t *testing.T) *xEnv {
+	e := newTEnv(t)
+	c := &handClock{}
+	x := NewExecutor(e.pool, issues.NewStore(e.pool), apikeys.New(e.pool), c)
+	e.intake.Executor = x
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = x.Stop(ctx)
+	})
+	return &xEnv{tEnv: e, x: x, clock: c}
+}
+
+// setSeam sets a seam of the package for the test.
+func setSeam[T any](t *testing.T, p *T, v T) {
+	old := *p
+	*p = v
+	t.Cleanup(func() { *p = old })
+}
+
+// project seeds a project of alice in the shared space with the id mode
+// mode ("" keeps counter) and widens alice's key to it.
+func (e *xEnv) project(mode string) (uuid.UUID, string) {
+	e.t.Helper()
+	id, prefix := testsupport.SeedProject(e.t, e.pool, e.alice, "impx")
+	e.t.Cleanup(func() {
+		_, _ = e.pool.Exec(context.Background(), `DELETE FROM imports WHERE project_id = $1`, id)
+	})
+	if mode != "" {
+		e.exec(`UPDATE projects SET default_id_mode = $2 WHERE id = $1`, id, mode)
+	}
+	e.widenKey(id)
+	return id, prefix
+}
+
+// widenKey gives alice a key that writes to p, far, every project widened
+// to before and extra.
+func (e *xEnv) widenKey(extra ...uuid.UUID) {
+	e.t.Helper()
+	e.extra = append(e.extra, extra...)
+	g := projectsGrant(append([]uuid.UUID{e.p, e.far}, e.extra...)...)
+	key := seedKey(e.t, e.pool, e.alice, g)
+	e.ctx, e.grant = callCtx(e.alice, key, g, "mcp-session-executor"), g
+}
+
+// tree is a manifest of importID for project.
+func tree(importID string, project uuid.UUID, top string, items, edges []string) []byte {
+	head := `"importId":` + quote(importID) + `,"project":` + quote(project.String())
+	if top != "" {
+		head += "," + top
+	}
+	return []byte(manifest(head, items, edges))
+}
+
+func (e *xEnv) accept(data []byte) Outcome {
+	e.t.Helper()
+	c := e.byBytes(data)
+	c.Options = xOptions()
+	out, err := e.run(c)
+	if err != nil {
+		e.t.Fatalf("the import call: %v", err)
+	}
+	if out.Kind != OutcomeAccepted {
+		e.t.Fatalf("the import call answered kind %d code %q, want accepted", out.Kind, out.Code)
+	}
+	return out
+}
+
+func (e *xEnv) wait(ex *Execution) ExecutionResult {
+	e.t.Helper()
+	select {
+	case <-ex.Done():
+	case <-time.After(120 * time.Second):
+		e.t.Fatalf("the execution of %s did not end", ex.RecordID)
+	}
+	return ex.Result()
+}
+
+func (e *xEnv) execute(data []byte) (Outcome, ExecutionResult) {
+	e.t.Helper()
+	out := e.accept(data)
+	return out, e.wait(e.x.Start(e.ctx, out))
+}
+
+func (e *xEnv) state(record uuid.UUID) string {
+	e.t.Helper()
+	var s string
+	if err := e.pool.QueryRow(context.Background(), `SELECT state FROM imports WHERE id = $1`, record).Scan(&s); err != nil {
+		e.t.Fatal(err)
+	}
+	return s
+}
+
+// holding counts the records that hold importID in project.
+func (e *xEnv) holding(project uuid.UUID, importID string) int {
+	return countOf(e.t, e.pool, `SELECT count(*) FROM imports WHERE project_id = $1 AND import_id = $2
+   AND state IN ('running', 'succeeded', 'partial')`, project, importID)
+}
+
+// imported is the ids of the issues importID created, in creation order.
+func (e *xEnv) imported(importID string) []string {
+	e.t.Helper()
+	rows, err := e.pool.Query(context.Background(),
+		`SELECT entity_id FROM events WHERE type = 'issue.created' AND reason = $1 ORDER BY id`, issues.ImportEventReason(importID))
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	return ids
+}
+
+// lastSnapshot is the newest snapshot of record.
+func (e *xEnv) lastSnapshot(record uuid.UUID) Snapshot {
+	e.t.Helper()
+	var raw []byte
+	if err := e.pool.QueryRow(context.Background(), `SELECT document FROM import_result_snapshots
+ WHERE import_record_id = $1 ORDER BY pass_no DESC, created_at DESC LIMIT 1`, record).Scan(&raw); err != nil {
+		e.t.Fatalf("the snapshot of %s: %v", record, err)
+	}
+	var s Snapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		e.t.Fatal(err)
+	}
+	return s
+}
+
+func errorCodesOf(s Snapshot) []string {
+	var out []string
+	for _, d := range s.Errors {
+		out = append(out, d.Code)
+	}
+	return out
+}
+
+// idOf is the id the snapshot gives the item key.
+func idOf(t *testing.T, s Snapshot, key string) string {
+	t.Helper()
+	for _, it := range s.Items {
+		if it.Key == key {
+			if it.ID == "" {
+				t.Fatalf("item %s has no id in the snapshot", key)
+			}
+			return it.ID
+		}
+	}
+	t.Fatalf("no item %s in the snapshot", key)
+	return ""
+}
+
+// writeTables are the tables a pass writes through the ordinary paths.
+var writeTables = []string{"issues", "dependencies", "events", "notifications", "child_counters"}
+
+func tablesOf(t *testing.T, pool *pgxpool.Pool) map[string]tableState {
+	t.Helper()
+	out := map[string]tableState{}
+	for _, table := range writeTables {
+		var s tableState
+		if err := pool.QueryRow(context.Background(),
+			`SELECT count(*), coalesce(max(xmin::text::bigint), 0)::text FROM `+table).Scan(&s.rows, &s.xmin); err != nil {
+			t.Fatalf("read %s: %v", table, err)
+		}
+		out[table] = s
+	}
+	return out
+}
+
+func (e *xEnv) closeIssue(id string) {
+	e.exec(`UPDATE issues SET status = 'closed', closed_at = now(), closed_reason = '' WHERE id = $1`, id)
+}
+
+func wantFailed(t *testing.T, cell string, res ExecutionResult, code string) {
+	t.Helper()
+	if res.State != ResultFailed || res.Code != code {
+		t.Errorf("%s: the execution ended %+v, want failed with %s", cell, res, code)
+	}
+}
+
+// TestExecutor_FailureMidway — matrix row 65 (SC-003, INV-1).
+func TestExecutor_FailureMidway(t *testing.T) {
+	e := newXEnv(t)
+	data := tree("x65", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("c", `"parent":"a"`)},
+		[]string{edge(`"from":"c","to":"b","type":"blocks"`)})
+	before := tablesOf(t, e.pool)
+	setSeam(t, &allInsertSeam, func(_ context.Context, _ uuid.UUID, inserted int) error {
+		if inserted == 2 {
+			return errors.New("a failure forced after two inserts")
+		}
+		return nil
+	})
+	out, res := e.execute(data)
+	wantFailed(t, "the failure after two inserts", res, errcode.ImportFailed.String())
+	if s := e.state(out.RecordID); s != RecordFailed {
+		t.Errorf("the record is %s, want failed", s)
+	}
+	if !sameTables(before, tablesOf(t, e.pool)) {
+		t.Errorf("the failed import left issues, edges, events, notifications or counter rows")
+	}
+	if n := e.holding(e.p, "x65"); n != 0 {
+		t.Errorf("%d records still hold the importId", n)
+	}
+
+	allInsertSeam = nil
+	again, res := e.execute(data)
+	if res.State != ResultSucceeded {
+		t.Fatalf("the repeat with the same file ended %+v", res)
+	}
+	if ids := e.imported("x65"); len(ids) != 3 {
+		t.Errorf("the repeat created %v, want 3 issues", ids)
+	}
+	if s := e.state(again.RecordID); s != RecordSucceeded {
+		t.Errorf("the repeat's record is %s", s)
+	}
+}
+
+// TestExecutor_DeadlineE — matrix row 65a (INV-19, INV-20).
+func TestExecutor_DeadlineE(t *testing.T) {
+	e := newXEnv(t)
+	ctx := context.Background()
+	data := tree("x65a", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+	usageBefore := e.usage(e.p)
+	before := tablesOf(t, e.pool)
+	held := make(chan struct{})
+	setSeam(t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
+		close(held)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	out := e.accept(data)
+	ex := e.x.Start(e.ctx, out)
+	select {
+	case <-held:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the writes were never held")
+	}
+	var live bool
+	if err := e.pool.QueryRow(ctx, `SELECT expires_at > now() FROM import_leases WHERE import_record_id = $1`, out.RecordID).
+		Scan(&live); err != nil || !live {
+		t.Fatalf("the lease is not live while the writes are held (%v)", err)
+	}
+	e.clock.fire()
+	res := e.wait(ex)
+	wantFailed(t, "E passed", res, errcode.ImportTimeout.String())
+	if s := e.state(out.RecordID); s != RecordFailed {
+		t.Errorf("the record is %s, want failed", s)
+	}
+	if !slices.Contains(errorCodesOf(e.lastSnapshot(out.RecordID)), errcode.ImportTimeout.String()) {
+		t.Errorf("the snapshot names %v, want import_timeout", errorCodesOf(e.lastSnapshot(out.RecordID)))
+	}
+	if !sameTables(before, tablesOf(t, e.pool)) {
+		t.Errorf("the timed out import left writes")
+	}
+	if n := e.holding(e.p, "x65a"); n != 0 {
+		t.Errorf("%d records hold the importId", n)
+	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_storage_reservations WHERE import_record_id = $1`, out.RecordID); n != 0 {
+		t.Errorf("%d reservations left", n)
+	}
+	var snapBytes int64
+	if err := e.pool.QueryRow(ctx, `SELECT sum(size_bytes) FROM import_result_snapshots WHERE import_record_id = $1`, out.RecordID).
+		Scan(&snapBytes); err != nil {
+		t.Fatal(err)
+	}
+	if got := e.usage(e.p) - usageBefore; got != snapBytes {
+		t.Errorf("the space was charged %d bytes, want the snapshot's %d (the reservation is not charged)", got, snapBytes)
+	}
+	var slot string
+	if err := e.pool.QueryRow(ctx, `SELECT state FROM import_report_slots WHERE import_record_id = $1`, out.RecordID).Scan(&slot); err != nil {
+		t.Fatal(err)
+	}
+	if slot != "report" {
+		t.Errorf("the slot is %s, want report", slot)
+	}
+}
+
+// TestExecutor_LiveStateChanged — matrix row 69 (SC-022 for all, R-6).
+func TestExecutor_LiveStateChanged(t *testing.T) {
+	e := newXEnv(t)
+	custom, cPrefix := e.project("custom")
+
+	// change runs fn once, after the plan of the next pass.
+	change := func(t *testing.T, fn func()) {
+		var once bool
+		setSeam(t, &allPlanSeam, func(uuid.UUID, []string) {
+			if !once {
+				once = true
+				fn()
+			}
+		})
+	}
+	refused := func(t *testing.T, importID string, data []byte, code string) {
+		t.Helper()
+		out, res := e.execute(data)
+		wantFailed(t, importID, res, code)
+		if ids := e.imported(importID); len(ids) != 0 {
+			t.Errorf("%s wrote %v", importID, ids)
+		}
+		if n := e.holding(out.Precheck.ProjectID, importID); n != 0 {
+			t.Errorf("%s: %d records hold the importId", importID, n)
+		}
+	}
+
+	t.Run("the existing parent closed", func(t *testing.T) {
+		root := e.issue(e.p, e.pPrefix, "69r", "open")
+		change(t, func() { e.closeIssue(root) })
+		refused(t, "x69-root", tree("x69-root", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", "")}, nil),
+			errcode.ParentClosed.String())
+	})
+	t.Run("the target deleted", func(t *testing.T) {
+		target := e.issue(e.p, e.pPrefix, "69d", "open")
+		change(t, func() { e.exec(`DELETE FROM issues WHERE id = $1`, target) })
+		refused(t, "x69-del", tree("x69-del", e.p, "", []string{it("a", "")},
+			[]string{edge(`"from":"a","toId":` + quote(target) + `,"type":"blocks"`)}), errcode.IssueNotFound.String())
+	})
+	t.Run("the explicit id taken", func(t *testing.T) {
+		id := cPrefix + "-69"
+		change(t, func() { testsupport.SeedIssue(t, e.pool, custom, e.alice, id, "taken meanwhile", "open", 2) })
+		refused(t, "x69-id", tree("x69-id", custom, "", []string{it("a", `"id":`+quote(id))}, nil), errcode.IDTaken.String())
+	})
+	t.Run("the target no longer visible", func(t *testing.T) {
+		testsupport.AddProjectMember(t, e.pool, e.hidden, e.alice, "member")
+		e.widenKey(e.hidden)
+		target := e.issue(e.hidden, e.hPrefix, "69v", "open")
+		change(t, func() {
+			e.exec(`DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`, e.hidden, e.alice)
+		})
+		refused(t, "x69-vis", tree("x69-vis", e.p, "", []string{it("a", "")},
+			[]string{edge(`"from":"a","toId":` + quote(target) + `,"type":"related"`)}), errcode.IssueNotFound.String())
+	})
+	t.Run("the target became standing", func(t *testing.T) {
+		target := e.issue(e.p, e.pPrefix, "69s", "open")
+		change(t, func() { e.exec(`UPDATE issues SET status = 'standing' WHERE id = $1`, target) })
+		refused(t, "x69-std", tree("x69-std", e.p, "", []string{it("a", "")},
+			[]string{edge(`"from":"a","toId":` + quote(target) + `,"type":"blocks"`)}), errcode.BlockerTargetStanding.String())
+		_, res := e.execute(tree("x69-std-rel", e.p, "", []string{it("a", "")},
+			[]string{edge(`"from":"a","toId":` + quote(target) + `,"type":"related"`)}))
+		if res.State != ResultSucceeded {
+			t.Errorf("related to a standing target ended %+v", res)
+		}
+	})
+	t.Run("closed targets of blocks, related and close", func(t *testing.T) {
+		b := e.issue(e.p, e.pPrefix, "69cb", "open")
+		r := e.issue(e.p, e.pPrefix, "69cr", "open")
+		c := e.issue(e.p, e.pPrefix, "69cc", "open")
+		change(t, func() {
+			e.closeIssue(b)
+			e.closeIssue(r)
+			e.closeIssue(c)
+		})
+		out, res := e.execute(tree("x69-closed", e.p, "",
+			[]string{it("a", ""), it("d", `"status":"closed","closeOutcome":"duplicate","closeTargetId":`+quote(c))},
+			[]string{edge(`"from":"a","toId":` + quote(b) + `,"type":"blocks"`), edge(`"from":"a","toId":` + quote(r) + `,"type":"related"`)}))
+		if res.State != ResultSucceeded {
+			t.Fatalf("the import with closed targets ended %+v", res)
+		}
+		s := e.lastSnapshot(out.RecordID)
+		a, d := idOf(t, s, "a"), idOf(t, s, "d")
+		for _, w := range []struct{ from, to, typ string }{{a, b, "blocks"}, {a, r, "related"}, {d, c, "duplicates"}} {
+			if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = $3`, w.from, w.to, w.typ); n != 1 {
+				t.Errorf("edge %s -%s-> %s: %d rows", w.from, w.typ, w.to, n)
+			}
+		}
+		if s.Edges[0].Target == nil || s.Edges[0].Target.Status != issues.StatusClosed {
+			t.Errorf("the blocks edge reports target %+v, want the closed status", s.Edges[0].Target)
+		}
+	})
+}
+
+// fixture reads a manifest of testdata with replacements applied.
+func fixture(t *testing.T, name string, replace ...string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile("testdata/" + name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return []byte(strings.NewReplacer(replace...).Replace(string(raw)))
+}
+
+// childCounts is the number of direct children of each parent key.
+func childCounts(m *Manifest) map[string]int {
+	out := map[string]int{}
+	for _, it := range m.Items {
+		if it.Parent != "" {
+			out[it.Parent]++
+		}
+	}
+	return out
+}
+
+// TestExecutor_ReferenceTree — matrix row 70 (SC-010, OST-3-1, path all).
+func TestExecutor_ReferenceTree(t *testing.T) {
+	e := newXEnv(t)
+	ctx := context.Background()
+
+	t.Run("the reference tree", func(t *testing.T) {
+		data := fixture(t, "sc010-tree.json", `"import-fixture-sc010"`, quote(e.p.String()))
+		m, d := Parse(data)
+		if len(d) > 0 {
+			t.Fatalf("the fixture does not parse: %+v", foundOf(d))
+		}
+		counts := childCounts(m)
+		type seen struct {
+			id   string
+			last *int
+		}
+		var atCommit []seen
+		setSeam(t, &allCommitSeam, func(record uuid.UUID) {
+			rows, err := e.pool.Query(ctx, `
+SELECT i.planned_issue_id, c.last_child
+  FROM import_items i JOIN issues s ON s.id = i.planned_issue_id
+  LEFT JOIN child_counters c ON c.parent_id = i.planned_issue_id
+ WHERE i.import_record_id = $1 AND i.parent_key IS DISTINCT FROM 'x' AND i.item_key = ANY($2)`, record, keysOf(counts))
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			for rows.Next() {
+				var s seen
+				if err := rows.Scan(&s.id, &s.last); err != nil {
+					t.Error(err)
+				}
+				atCommit = append(atCommit, s)
+			}
+			rows.Close()
+		})
+		out, res := e.execute(data)
+		if res.State != ResultSucceeded {
+			t.Fatalf("the reference tree ended %+v", res)
+		}
+		if len(atCommit) != len(counts) {
+			t.Fatalf("at the commit %d new parents are seen, want %d", len(atCommit), len(counts))
+		}
+		snap := e.lastSnapshot(out.RecordID)
+		byID := map[string]string{}
+		for _, it := range snap.Items {
+			byID[it.ID] = it.Key
+		}
+		for _, s := range atCommit {
+			if s.last == nil || *s.last != counts[byID[s.id]] {
+				t.Errorf("new parent %s: last_child %v, want %d", s.id, s.last, counts[byID[s.id]])
+			}
+		}
+		var sum []byte
+		if err := e.pool.QueryRow(ctx, `SELECT sha256 FROM imports WHERE id = $1`, out.RecordID).Scan(&sum); err != nil {
+			t.Fatal(err)
+		}
+		if want := sha256.Sum256(data); string(sum) != string(want[:]) {
+			t.Errorf("the record's sha256 differs from the file's")
+		}
+		for _, it := range m.Items {
+			id := idOf(t, snap, it.Key)
+			var prio int
+			var parent *string
+			var labels []string
+			if err := e.pool.QueryRow(ctx, `SELECT i.priority, i.parent_id,
+       coalesce((SELECT array_agg(l.label ORDER BY l.label) FROM issue_labels l WHERE l.issue_id = i.id), '{}')
+  FROM issues i WHERE i.id = $1`, id).Scan(&prio, &parent, &labels); err != nil {
+				t.Fatal(err)
+			}
+			if it.Priority != nil && prio != *it.Priority {
+				t.Errorf("%s: priority %d, want %d", it.Key, prio, *it.Priority)
+			}
+			want := slices.Clone(it.Labels)
+			sort.Strings(want)
+			if !slices.Equal(labels, want) {
+				t.Errorf("%s: labels %v, want %v", it.Key, labels, want)
+			}
+			switch {
+			case it.Parent == "" && parent != nil:
+				t.Errorf("%s: parent %s, want none", it.Key, *parent)
+			case it.Parent != "" && (parent == nil || *parent != idOf(t, snap, it.Parent)):
+				t.Errorf("%s: parent %v, want %s", it.Key, parent, idOf(t, snap, it.Parent))
+			}
+		}
+		for _, ed := range m.Edges {
+			if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = $3`,
+				idOf(t, snap, ed.From), idOf(t, snap, ed.To), ed.Type); n != 1 {
+				t.Errorf("edge %s -%s-> %s: %d rows", ed.From, ed.Type, ed.To, n)
+			}
+		}
+	})
+
+	t.Run("a rollback after the child counter", func(t *testing.T) {
+		var epic string
+		setSeam(t, &allPlanSeam, func(_ uuid.UUID, tops []string) { epic = tops[0] })
+		setSeam(t, &allInsertSeam, func(_ context.Context, _ uuid.UUID, inserted int) error {
+			if inserted == 1 {
+				return errors.New("a failure forced after the first parent and its counter")
+			}
+			return nil
+		})
+		_, res := e.execute(tree("x70-rb", e.p, "", []string{it("p", ""), it("c1", `"parent":"p"`), it("c2", `"parent":"p"`)}, nil))
+		wantFailed(t, "the rollback", res, errcode.ImportFailed.String())
+		if n := countOf(t, e.pool, `SELECT count(*) FROM issues WHERE id = $1`, epic); n != 0 {
+			t.Errorf("the parent %s exists after the rollback", epic)
+		}
+		if n := countOf(t, e.pool, `SELECT count(*) FROM child_counters WHERE parent_id = $1`, epic); n != 0 {
+			t.Errorf("the child counter of %s exists after the rollback", epic)
+		}
+	})
+
+	t.Run("the custom fixture", func(t *testing.T) {
+		cp, prefix := e.project("custom")
+		data := fixture(t, "custom-roots.json", `"import-fixture-custom"`, quote(cp.String()), "cfx", prefix)
+		out, res := e.execute(data)
+		if res.State != ResultSucceeded {
+			t.Fatalf("the custom fixture ended %+v", res)
+		}
+		snap := e.lastSnapshot(out.RecordID)
+		for key, want := range map[string]string{"p": prefix + "-1", "p-a": prefix + "-1.2", "p-b": prefix + "-1.3",
+			"p-c": prefix + "-1.4", "p1": prefix + "-1.1"} {
+			if got := idOf(t, snap, key); got != want {
+				t.Errorf("%s got %s, want %s", key, got, want)
+			}
+		}
+		for parent, want := range map[string]int{prefix + "-1": 4, prefix + "-1.1": 1} {
+			var last int
+			if err := e.pool.QueryRow(ctx, `SELECT last_child FROM child_counters WHERE parent_id = $1`, parent).Scan(&last); err != nil {
+				t.Fatalf("the child counter of %s: %v", parent, err)
+			}
+			if last != want {
+				t.Errorf("last_child of %s is %d, want %d", parent, last, want)
+			}
+		}
+	})
+}
+
+func keysOf(m map[string]int) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	return out
+}
+
+// TestExecutor_OrdinaryCreatesNotHeld — matrix row 71 (L).
+func TestExecutor_OrdinaryCreatesNotHeld(t *testing.T) {
+	e := newXEnv(t)
+	q, qPrefix := e.project("")
+	store := issues.NewStore(e.pool)
+	parentP := e.issue(e.p, e.pPrefix, "71p", "open")
+	parentQ := testsupport.SeedIssue(t, e.pool, q, e.alice, qPrefix+"-71q", "q parent", "open", 2)
+	var username string
+	if err := e.pool.QueryRow(context.Background(), `SELECT username FROM users WHERE id = $1`, e.alice).Scan(&username); err != nil {
+		t.Fatal(err)
+	}
+	actor := issues.Actor{UserID: e.alice, Username: username, Role: "human"}
+
+	held, release := make(chan struct{}), make(chan struct{})
+	setSeam(t, &allWritesSeam, func(context.Context, uuid.UUID) error {
+		close(held)
+		<-release
+		return nil
+	})
+	out := e.accept(tree("x71", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil))
+	ex := e.x.Start(e.ctx, out)
+	select {
+	case <-held:
+	case <-time.After(60 * time.Second):
+		t.Fatal("the import never held its transaction")
+	}
+	for _, c := range []struct {
+		name   string
+		parent *string
+	}{{"at the top of the project", nil}, {"under an existing parent", &parentP}, {"under a parent of another project", &parentQ}} {
+		done := make(chan error, 1)
+		go func() {
+			in := issues.CreateIssueInput{Title: "ordinary " + c.name, Type: "task", Priority: 2, ParentID: c.parent,
+				DependenciesCaller: &issues.DependenciesCaller{UserID: e.alice, Role: "user"}}
+			_, err := store.CreateIssue(context.Background(), e.p, e.pPrefix, "counter", in, e.alice, actor)
+			done <- err
+		}()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("the ordinary create %s: %v", c.name, err)
+			}
+		case <-time.After(15 * time.Second):
+			t.Errorf("the ordinary create %s waited for the import", c.name)
+		}
+	}
+	close(release)
+	if res := e.wait(ex); res.State != ResultSucceeded {
+		t.Errorf("the held import ended %+v", res)
+	}
+}
+
+// TestExecutor_FullFormat — matrix row 72 (SC-005, FR-007).
+func TestExecutor_FullFormat(t *testing.T) {
+	e := newXEnv(t)
+	ctx := context.Background()
+	q, qPrefix := e.project("")
+	other := testsupport.SeedIssue(t, e.pool, q, e.alice, qPrefix+"-72o", "other project", "open", 2)
+	dupTarget := e.issue(e.p, e.pPrefix, "72t", "open")
+	var bobName string
+	if err := e.pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1`, e.bob).Scan(&bobName); err != nil {
+		t.Fatal(err)
+	}
+
+	items := []string{
+		item(`"key":"e","type":"epic","title":"Epic","description":"D","acceptanceCriteria":"AC","design":"DS","notes":"N",` +
+			`"labels":["x","y"],"priority":1,"assignee":` + quote(bobName) + `,"kind":"autonomous","sourceContext":"SC",` +
+			`"reviewRequired":true,"externalRef":"ext-72"`),
+		it("f", `"parent":"e","type":"feature","status":"in_progress"`),
+		it("t1", `"parent":"f"`),
+		it("t2", `"parent":"f","status":"deferred"`),
+		it("t3", `"parent":"f"`),
+		it("s", `"status":"standing"`),
+		it("c", `"status":"closed","closeOutcome":"done","closedReason":"finished"`),
+		it("co", `"parent":"c"`),
+		it("d1", `"parent":"e","status":"closed","closeOutcome":"duplicate","closeTarget":"t1"`),
+		it("d2", `"status":"closed","closeOutcome":"duplicate","closeTargetId":`+quote(dupTarget)),
+		it("sp", `"status":"closed","closeOutcome":"superseded","closeTarget":"t3"`),
+	}
+	edges := []string{
+		edge(`"from":"t2","to":"t1","type":"blocks"`),
+		edge(`"from":"t1","to":"s","type":"related"`),
+		edge(`"from":"co","to":"t2","type":"waits-for","gate":"review"`),
+		edge(`"from":"t3","toId":` + quote(other) + `,"type":"blocks"`),
+	}
+	out, res := e.execute(tree("x72", e.p, "", items, edges))
+	if res.State != ResultSucceeded {
+		t.Fatalf("the full manifest ended %+v (%v)", res, errorCodesOf(e.lastSnapshot(out.RecordID)))
+	}
+	s := e.lastSnapshot(out.RecordID)
+	id := func(k string) string { return idOf(t, s, k) }
+
+	var (
+		title, desc, ac, design, notes, source, status string
+		srcCtx, extRef, assignee                       *string
+		prio                                           int
+		review                                         bool
+	)
+	if err := e.pool.QueryRow(ctx, `SELECT title, description, acceptance_criteria, design, notes, source, status,
+       source_context, external_ref, assignee, priority, review_required FROM issues WHERE id = $1`, id("e")).
+		Scan(&title, &desc, &ac, &design, &notes, &source, &status, &srcCtx, &extRef, &assignee, &prio, &review); err != nil {
+		t.Fatal(err)
+	}
+	if title != "Epic" || desc != "D" || ac != "AC" || design != "DS" || notes != "N" || prio != 1 ||
+		source != issues.SourceAgentAutonomous || status != issues.StatusOpen || srcCtx == nil || *srcCtx != "SC" ||
+		extRef == nil || *extRef != "ext-72" || assignee == nil || *assignee != bobName || !review {
+		t.Errorf("the fields of e: %q %q %q %q %q %d %s %s %v %v %v %v", title, desc, ac, design, notes, prio, source, status,
+			srcCtx, extRef, assignee, review)
+	}
+	for k, want := range map[string]string{"f": "in_progress", "t1": "open", "t2": "deferred", "s": "standing", "c": "closed",
+		"co": "open", "d1": "closed", "d2": "closed", "sp": "closed"} {
+		var got string
+		if err := e.pool.QueryRow(ctx, `SELECT status FROM issues WHERE id = $1`, id(k)).Scan(&got); err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s is %s, want %s", k, got, want)
+		}
+	}
+	for i, k := range []string{"t1", "t2", "t3"} {
+		if want := id("f") + "." + string(rune('1'+i)); id(k) != want {
+			t.Errorf("sibling %s got %s, want %s (manifest order)", k, id(k), want)
+		}
+	}
+	for _, w := range []struct{ from, to, typ string }{
+		{id("t2"), id("t1"), "blocks"}, {id("t1"), id("s"), "related"}, {id("co"), id("t2"), "waits-for"},
+		{id("t3"), other, "blocks"}, {id("d1"), id("t1"), "duplicates"}, {id("d2"), dupTarget, "duplicates"},
+		{id("t3"), id("sp"), "supersedes"},
+	} {
+		if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = $3`, w.from, w.to, w.typ); n != 1 {
+			t.Errorf("edge %s -%s-> %s: %d rows", w.from, w.typ, w.to, n)
+		}
+	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND metadata->>'gate' = 'review'`,
+		id("co"), id("t2")); n != 1 {
+		t.Errorf("the waits-for edge lost its gate")
+	}
+
+	t.Run("under an existing node, inherited as skein_create inherits", func(t *testing.T) {
+		comp := e.component(e.p)
+		node := e.issue(e.p, e.pPrefix, "72n", "open")
+		e.exec(`INSERT INTO issue_components (issue_id, component_id) VALUES ($1, $2)`, node, comp)
+		c := e.byBytes(tree("x72-node", e.p, `"root":{"parentId":`+quote(node)+`}`, []string{it("a", "")}, nil))
+		c.Options, c.AssignByDefault = xOptions(), true
+		out, err := e.run(c)
+		if err != nil || out.Kind != OutcomeAccepted {
+			t.Fatalf("the call under the node: %v %+v", err, out)
+		}
+		if res := e.wait(e.x.Start(e.ctx, out)); res.State != ResultSucceeded {
+			t.Fatalf("the import under the node ended %+v", res)
+		}
+		imported := idOf(t, e.lastSnapshot(out.RecordID), "a")
+
+		store := issues.NewStore(e.pool)
+		var username string
+		if err := e.pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1`, e.alice).Scan(&username); err != nil {
+			t.Fatal(err)
+		}
+		in := issues.CreateIssueInput{Title: "T", Type: "task", Priority: 3, ParentID: &node, Source: issues.SourceAgentDirected,
+			DependenciesCaller: &issues.DependenciesCaller{UserID: e.alice, Role: "user"}, AssignCreatorByDefault: true}
+		ordinary, err := store.CreateIssue(e.ctx, e.p, e.pPrefix, "counter", in,
+			e.alice, issues.Actor{UserID: e.alice, Username: username, Role: "agent", SessionID: "mcp-session-executor"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		inherit := func(id string) string {
+			var out string
+			if err := e.pool.QueryRow(ctx, `SELECT coalesce(i.assignee, '') || '|' || i.review_required::text || '|' ||
+       coalesce((SELECT string_agg(component_id::text, ',' ORDER BY component_id) FROM issue_components WHERE issue_id = i.id), '') || '|' ||
+       coalesce((SELECT string_agg(user_id::text, ',' ORDER BY user_id) FROM issue_watchers WHERE issue_id = i.id), '')
+  FROM issues i WHERE i.id = $1`, id).Scan(&out); err != nil {
+				t.Fatal(err)
+			}
+			return out
+		}
+		if got, want := inherit(imported), inherit(ordinary.ID); got != want {
+			t.Errorf("the imported issue inherits %q, an ordinary create %q", got, want)
+		}
+		if !strings.Contains(inherit(imported), comp.String()) {
+			t.Errorf("the parent's component is not inherited: %q", inherit(imported))
+		}
+	})
+}
+
+// TestExecutor_HashIDs — matrix row 72a (INV-24, hash mode).
+func TestExecutor_HashIDs(t *testing.T) {
+	e := newXEnv(t)
+	ctx := context.Background()
+	hp, prefix := e.project("hash")
+	var counterBefore int
+	if err := e.pool.QueryRow(ctx, `SELECT counter FROM project_counters WHERE project_id = $1`, hp).Scan(&counterBefore); err != nil {
+		t.Fatal(err)
+	}
+	var foreign string
+	plans := 0
+	setSeam(t, &allPlanSeam, func(_ uuid.UUID, tops []string) {
+		plans++
+		if plans == 1 {
+			foreign = testsupport.SeedIssue(t, e.pool, hp, e.alice, tops[0], "foreign", "open", 2)
+		}
+	})
+	out, res := e.execute(tree("x72a", hp, "", []string{it("r1", ""), it("a", `"parent":"r1"`), it("b", `"parent":"r1"`), it("r2", "")}, nil))
+	if res.State != ResultSucceeded {
+		t.Fatalf("the hash import ended %+v", res)
+	}
+	if plans != 2 {
+		t.Errorf("%d plans, want 2 (the collision repeats the pass)", plans)
+	}
+	s := e.lastSnapshot(out.RecordID)
+	form := regexp.MustCompile(`^` + regexp.QuoteMeta(prefix) + `-[` + "abcdefghjkmnpqrstuvwxyz23456789" + `]{6}$`)
+	for _, k := range []string{"r1", "r2"} {
+		if id := idOf(t, s, k); !form.MatchString(id) || id == foreign {
+			t.Errorf("root %s got %s", k, id)
+		}
+	}
+	if id := idOf(t, s, "a"); id != idOf(t, s, "r1")+".1" {
+		t.Errorf("a got %s", id)
+	}
+	if id := idOf(t, s, "b"); id != idOf(t, s, "r1")+".2" {
+		t.Errorf("b got %s", id)
+	}
+	if ids := e.imported("x72a"); len(ids) != 4 {
+		t.Errorf("the import created %v, want 4 issues and no part of the first plan", ids)
+	}
+	var counterAfter int
+	var title string
+	if err := e.pool.QueryRow(ctx, `SELECT counter FROM project_counters WHERE project_id = $1`, hp).Scan(&counterAfter); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.pool.QueryRow(ctx, `SELECT title FROM issues WHERE id = $1`, foreign).Scan(&title); err != nil || title != "foreign" {
+		t.Errorf("the foreign issue changed: %q %v", title, err)
+	}
+	if counterAfter != counterBefore {
+		t.Errorf("the project counter moved %d -> %d in hash mode", counterBefore, counterAfter)
+	}
+}
+
+// TestExecutor_ForeignRootAndExhaustion — matrix row 73.
+func TestExecutor_ForeignRootAndExhaustion(t *testing.T) {
+	e := newXEnv(t)
+	q, qPrefix := e.project("")
+	root := testsupport.SeedIssue(t, e.pool, q, e.alice, qPrefix+"-73", "root in q", "open", 2)
+
+	out, res := e.execute(tree("x73", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", ""), it("b", "")}, nil))
+	if res.State != ResultSucceeded {
+		t.Fatalf("the import under a parent of another project ended %+v", res)
+	}
+	s := e.lastSnapshot(out.RecordID)
+	for i, k := range []string{"a", "b"} {
+		id := idOf(t, s, k)
+		if want := root + "." + string(rune('1'+i)); id != want {
+			t.Errorf("%s got %s, want %s", k, id, want)
+		}
+		if n := countOf(t, e.pool, `SELECT count(*) FROM issues WHERE id = $1 AND project_id = $2 AND parent_id = $3`, id, e.p, root); n != 1 {
+			t.Errorf("%s is not in the target project under %s", id, root)
+		}
+	}
+
+	t.Run("serialization exhausted", func(t *testing.T) {
+		setSeam(t, &allWritesSeam, func(context.Context, uuid.UUID) error {
+			return &pgconn.PgError{Code: "40001", Message: "forced serialization failure"}
+		})
+		out, res := e.execute(tree("x73-ser", e.p, "", []string{it("a", "")}, nil))
+		wantFailed(t, "exhausted", res, errcode.ImportFailed.String())
+		if s := e.state(out.RecordID); s != RecordFailed {
+			t.Errorf("the record is %s", s)
+		}
+		if entry := servedCatalogue(t)[errcode.ImportFailed.String()]; !entry.Retryable {
+			t.Errorf("import_failed is not retryable in the catalogue")
+		}
+	})
+}
+
+// TestExecutor_Identity — matrix row 74 (INV-30, SC-007).
+func TestExecutor_Identity(t *testing.T) {
+	e := newXEnv(t)
+	ctx := context.Background()
+	var maxBefore int64
+	if err := e.pool.QueryRow(ctx, `SELECT coalesce(max(id), 0) FROM events`).Scan(&maxBefore); err != nil {
+		t.Fatal(err)
+	}
+	data := tree("x74", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, []string{edge(`"from":"b","to":"a","type":"related"`)})
+	out := e.accept(data)
+	call, endCall := context.WithCancel(e.ctx)
+	ex := e.x.Start(call, out)
+	endCall()
+	if res := e.wait(ex); res.State != ResultSucceeded {
+		t.Fatalf("the import ended %+v", res)
+	}
+	actors := func() (int, []string) {
+		rows, err := e.pool.Query(ctx, `SELECT DISTINCT coalesce(actor_user_id::text, '') || '|' || coalesce(actor_session_id, '')
+  FROM events WHERE id > $1 AND project_id = $2`, maxBefore, e.p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return countOf(t, e.pool, `SELECT count(*) FROM events WHERE id > $1 AND project_id = $2`, maxBefore, e.p), got
+	}
+	n, got := actors()
+	if want := []string{e.alice.String() + "|mcp-session-transitions"}; !slices.Equal(got, want) {
+		t.Errorf("the events of the import carry %v, want %v", got, want)
+	}
+	if n < 4 {
+		t.Errorf("%d events, want the creates, the edge and import.completed", n)
+	}
+
+	bobKey := seedKey(t, e.pool, e.bob, projectsGrant(e.p))
+	bob := callCtx(e.bob, bobKey, projectsGrant(e.p), "mcp-session-bob")
+	e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, e.bob)
+	repeat, err := e.intake.Run(bob, Call{UserID: e.bob, Bytes: data, Window: ResponseWindow, Options: xOptions()})
+	if err != nil || repeat.Kind != OutcomeResult {
+		t.Fatalf("bob's repeat: %v %+v", err, repeat)
+	}
+	if n2, got2 := actors(); n2 != n || !slices.Equal(got2, got) {
+		t.Errorf("bob's repeat changed the events: %d %v -> %d %v", n, got, n2, got2)
+	}
+}
+
+// TestExecutor_SnapshotOnePath — the snapshot an executor commits equals the
+// snapshot the terminalization builds from the rows of the same pass
+// (INV-31: one builder).
+func TestExecutor_SnapshotOnePath(t *testing.T) {
+	e := newXEnv(t)
+	ctx := context.Background()
+	out, res := e.execute(tree("x-one", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`),
+		it("d", `"status":"closed","closeOutcome":"duplicate","closeTarget":"b"`)},
+		[]string{edge(`"from":"b","to":"a","type":"related"`)}))
+	if res.State != ResultSucceeded {
+		t.Fatalf("the import ended %+v", res)
+	}
+	stored := e.lastSnapshot(out.RecordID)
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rec, err := scanPassRecord(tx.QueryRow(ctx, `SELECT `+passRecordColumns+` FROM imports WHERE id = $1`, out.RecordID))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rebuilt, err := passSnapshot(ctx, tx, rec, passEnd{State: rec.State})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a, _ := json.Marshal(stored)
+	b, _ := json.Marshal(rebuilt)
+	if string(a) != string(b) {
+		t.Errorf("the executor's snapshot\n%s\ndiffers from the one built from the rows\n%s", a, b)
+	}
+}
+
+// boundedPool is a pool of maxConns connections to the test database.
+func boundedPool(t *testing.T, maxConns int32) *pgxpool.Pool {
+	t.Helper()
+	url := os.Getenv(testsupport.TestDatabaseURL)
+	if url == "" {
+		t.Skipf("set %s to run DB-backed tests", testsupport.TestDatabaseURL)
+	}
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.MaxConns = maxConns
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(pool.Close)
+	return pool
+}
+
+// holdTarget takes the importers' lock of project on its own connection, as
+// another importer of the project would hold it, until the returned release.
+func holdTarget(t *testing.T, pool *pgxpool.Pool, project uuid.UUID) func() {
+	t.Helper()
+	conn, err := pool.Acquire(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := "skein.import_project:" + project.String()
+	if _, err := conn.Exec(context.Background(), `SELECT pg_advisory_lock(hashtextextended($1, 0))`, key); err != nil {
+		t.Fatal(err)
+	}
+	var once bool
+	release := func() {
+		if once {
+			return
+		}
+		once = true
+		_, _ = conn.Exec(context.Background(), `SELECT pg_advisory_unlock(hashtextextended($1, 0))`, key)
+		conn.Release()
+	}
+	t.Cleanup(release)
+	return release
+}
+
+// advisoryWaiters counts the backends waiting for an advisory lock.
+func advisoryWaiters(t *testing.T, pool *pgxpool.Pool) int {
+	return countOf(t, pool, `SELECT count(*) FROM pg_locks WHERE locktype = 'advisory' AND NOT granted`)
+}
+
+func eventually(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(30 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			t.Fatalf("%s did not happen", what)
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// TestExecutor_BoundedReservations — residual #8: importers waiting to
+// reserve ids hold at most ReserveConnections connections of the pool; the
+// rest of the pool stays free for ordinary work.
+func TestExecutor_BoundedReservations(t *testing.T) {
+	e := newXEnv(t)
+	small := boundedPool(t, 4)
+	if got := ReserveConnections(4); got != 1 {
+		t.Fatalf("ReserveConnections(4) = %d, want 1", got)
+	}
+	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = x.Stop(ctx)
+	})
+	release := holdTarget(t, e.pool, e.p)
+	var runs []*Execution
+	for i := range 4 {
+		out := e.accept(tree("x-bound-"+string(rune('a'+i)), e.p, "", []string{it("a", "")}, nil))
+		runs = append(runs, x.Start(e.ctx, out))
+	}
+	eventually(t, "an importer waiting for the project lock", func() bool { return advisoryWaiters(t, e.pool) == 1 })
+	time.Sleep(500 * time.Millisecond)
+	if n := advisoryWaiters(t, e.pool); n != 1 {
+		t.Errorf("%d importers wait for the lock, want 1", n)
+	}
+	if n := small.Stat().AcquiredConns(); n > int32(ReserveConnections(4)) {
+		t.Errorf("waiting importers hold %d connections of 4, want at most %d", n, ReserveConnections(4))
+	}
+	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := small.Exec(qctx, `SELECT 1`); err != nil {
+		t.Errorf("an ordinary query found no free connection: %v", err)
+	}
+	release()
+	for _, ex := range runs {
+		if res := e.wait(ex); res.State != ResultSucceeded {
+			t.Errorf("an import ended %+v", res)
+		}
+	}
+}
+
+// TestExecutor_ReserveWaitWithinE — residual #27: the wait for the
+// counter's locks is part of the execution and ends with E.
+func TestExecutor_ReserveWaitWithinE(t *testing.T) {
+	e := newXEnv(t)
+	release := holdTarget(t, e.pool, e.p)
+	out := e.accept(tree("x-wait-e", e.p, "", []string{it("a", "")}, nil))
+	ex := e.x.Start(e.ctx, out)
+	eventually(t, "the importer waiting for the project lock", func() bool { return advisoryWaiters(t, e.pool) == 1 })
+	e.clock.fire()
+	res := e.wait(ex)
+	wantFailed(t, "E during the wait", res, errcode.ImportTimeout.String())
+	eventually(t, "the wait for the lock ended", func() bool { return advisoryWaiters(t, e.pool) == 0 })
+	release()
+	if n := e.holding(e.p, "x-wait-e"); n != 0 {
+		t.Errorf("%d records hold the importId", n)
+	}
+}

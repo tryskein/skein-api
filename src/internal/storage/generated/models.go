@@ -216,6 +216,8 @@ type Import struct {
 	PassNo     int32              `json:"pass_no"`
 	AcceptedAt pgtype.Timestamptz `json:"accepted_at"`
 	FinishedAt pgtype.Timestamptz `json:"finished_at"`
+	// root.parentId of the manifest: the existing issue the top items are created under; NULL at the top of the project.
+	RootParentID *string `json:"root_parent_id"`
 }
 
 // Calls with a file that did not become an import record (rejected, dry run): report and expiry; project and import_id are NULL when not parsed.
@@ -240,6 +242,16 @@ type ImportEdge struct {
 	Position       int32       `json:"position"`
 	State          string      `json:"state"`
 	ErrorCode      *string     `json:"error_code"`
+	// Key of the item the edge starts at.
+	FromKey string `json:"from_key"`
+	// Key of the item of the manifest the edge points at.
+	ToKey *string `json:"to_key"`
+	// Existing issue the edge points at.
+	ToID *string `json:"to_id"`
+	// Dependency type of the edge; for a close_target row the link of the close outcome (duplicates or supersedes).
+	Type string `json:"type"`
+	// Gate of a waits-for edge.
+	Gate *string `json:"gate"`
 }
 
 // Import calls carrying a file, per user: the sliding hourly limit shared by MCP and REST.
@@ -257,6 +269,14 @@ type ImportItem struct {
 	PlannedIssueID *string     `json:"planned_issue_id"`
 	State          string      `json:"state"`
 	ErrorCode      *string     `json:"error_code"`
+	// Key of the parent item in the manifest; NULL for a top item.
+	ParentKey *string `json:"parent_key"`
+	// closeOutcome of an item imported closed; NULL otherwise.
+	CloseOutcome *string `json:"close_outcome"`
+	// closeTarget of the item: the key of another item of the manifest.
+	CloseTargetKey *string `json:"close_target_key"`
+	// closeTargetId of the item: an existing issue.
+	CloseTargetID *string `json:"close_target_id"`
 }
 
 // Lease of the executor of a running import; renewed by short transactions, removed by terminalization.

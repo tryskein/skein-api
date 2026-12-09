@@ -115,3 +115,30 @@ func stopServersBy(deadline time.Time, internal mcpentry.Stopper, others []stopp
 	}
 	return shutdownClean
 }
+
+// importStopBudget bounds the stop of the import executors at the start of
+// shutdown: each live import is cancelled and ended by its own executor
+// within imports.TerminalizeBudget, and the stop waits for them no longer
+// than this. It precedes stopServers, so it adds to the worst case of the
+// shutdown chain (see shutdownTimeout).
+const importStopBudget = 5 * time.Second
+
+// importStopper is the import executor as afterSignal stops it.
+type importStopper interface {
+	Stop(ctx context.Context) error
+}
+
+// afterSignal is the sequence main runs once the shutdown signal arrives.
+// The import executors stop first (INV-20): the admission of import calls
+// closes and every live import is ended by its executor, within
+// importStopBudget, while the servers and the pool still serve it. Then
+// stopServers shuts the servers down and runs teardown.
+func afterSignal(imp importStopper, internal mcpentry.Stopper, others []stoppedServer, mcp *mcpListenerStop, teardown func()) shutdownResult {
+	ctx, cancel := context.WithTimeout(context.Background(), importStopBudget)
+	if err := imp.Stop(ctx); err != nil {
+		slog.Error("import executors did not stop within their budget; the janitor ends their imports",
+			"budget", importStopBudget.String(), "error", err.Error())
+	}
+	cancel()
+	return stopServers(internal, others, mcp, teardown)
+}

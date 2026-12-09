@@ -418,3 +418,24 @@ func (r *dbRun) similar(ctx context.Context, deps *dependencies.Store) error {
 	}
 	return nil
 }
+
+// recheckInTx runs the checks of the database against the live state again,
+// inside the write transaction tx of the executor (SC-022, R-6): the root
+// parent, the items and the edges, for the user of the original call. A
+// change since the precheck gives the finding of the same code the precheck
+// gives, and the transaction, which saw the same state, writes nothing. The
+// graph of the manifest and its duplicates do not change and are not
+// checked again.
+func recheckInTx(ctx context.Context, tx pgx.Tx, m *Manifest, projectID uuid.UUID, prefix string, custom bool,
+	caller issues.DependenciesCaller,
+) ([]Diagnostic, error) {
+	r := &dbRun{tx: tx, m: m, projectID: projectID, prefix: prefix, custom: custom, caller: caller}
+	for _, step := range []func(context.Context) error{r.checkRoot, r.checkItems, r.checkEdges} {
+		if err := step(ctx); err != nil {
+			return nil, err
+		}
+	}
+	m.place(r.diags)
+	SortDiagnostics(r.diags)
+	return r.diags, nil
+}

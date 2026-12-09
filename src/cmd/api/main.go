@@ -36,6 +36,7 @@ import (
 	"skein-api/internal/dependencies"
 	"skein-api/internal/handler"
 	"skein-api/internal/idempotency"
+	"skein-api/internal/imports"
 	"skein-api/internal/invitations"
 	"skein-api/internal/issueops"
 	"skein-api/internal/issues"
@@ -117,9 +118,12 @@ import (
 //     case is genuinely natsDrainTimeout (10s) again, so the arithmetic
 //     below is unchanged by this round.
 //     Worst case is still 25 + max(10, 10, 10, 10) = 35s.
+//   - sk-720: the import executors stop before the servers (afterSignal),
+//     within importStopBudget (5s), which the chain now starts with.
+//     Worst case is 5 + 35 = 40s.
 //   - terminationGracePeriodSeconds is set to 45s in the API deployment
 //     manifest (it lives in the deployment repository, not this one —
-//     sk-353) — 10s of real margin over the 35s
+//     sk-353) — 5s of real margin over the 40s
 //     worst case, not a value equal to or below it. Change either number
 //     and re-check the other: this margin is the whole point of setting
 //     terminationGracePeriodSeconds explicitly instead of leaving it to
@@ -228,6 +232,10 @@ type teardownDeps struct {
 	// cleanup) has returned. nil skips the leg — main always sets it.
 	emailWorkersDone <-chan struct{}
 
+	// importJanitorDone closes when the import janitor (imports.RunJanitor)
+	// has returned. nil skips the leg — main always sets it.
+	importJanitorDone <-chan struct{}
+
 	// countsGateDone closes when every batch computation of the
 	// header-counts gate (handler/countsgate.go) has returned after
 	// workerCtx is cancelled. nil skips the leg — main always sets it.
@@ -297,6 +305,10 @@ func runTeardown(d teardownDeps) {
 	if d.countsGateDone != nil {
 		wg.Add(1)
 		go func() { defer wg.Done(); awaitRunner("header counts gate", d.countsGateDone) }()
+	}
+	if d.importJanitorDone != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); awaitRunner("import janitor", d.importJanitorDone) }()
 	}
 	if d.nc != nil {
 		wg.Add(1)
@@ -949,6 +961,14 @@ func main() {
 	// enabled now: rows of an earlier enabled run must still go.
 	go idempotency.RunCleanup(workerCtx, idempotency.NewStore(pool), idempotency.CleanupInterval)
 
+	// sk-720 — the executor of accepted imports and the janitor that ends
+	// the imports whose executor is gone (INV-20). The janitor runs on
+	// every replica with the workers; the executor is stopped first after
+	// the signal, before the servers (afterSignal).
+	importExecutor := imports.NewExecutor(pool, issuesStore, apikeysStore, imports.SystemClock{})
+	importJanitorDone := make(chan struct{})
+	go imports.RunJanitor(workerCtx, pool, importJanitorDone)
+
 	// R3.2a — outbox dispatcher. Single goroutine, sibling to the
 	// embedding worker. Lifetime is tied to workerCtx so SIGTERM cancels
 	// both in lockstep before HTTP server shutdown begins.
@@ -1052,6 +1072,7 @@ func main() {
 
 		notificationWorkersDone: notificationWorkersDone,
 		emailWorkersDone:        emailWorkersDone,
+		importJanitorDone:       importJanitorDone,
 		countsGateDone:          countsGateDone,
 	}
 	var teardownOnce sync.Once
@@ -1155,7 +1176,7 @@ func main() {
 	// teardown (NATS drain, runner awaits) itself; pool.Close is
 	// deliberately left to the defer on the clean path only — an abrupt
 	// Postgres disconnect is well handled server-side.
-	switch stopServers(srv, stopOthers, &mcpListenerStop{srv: mcpSrv.HTTP, gate: mcpSrv.Inflight}, runTeardownOnce) {
+	switch afterSignal(importExecutor, srv, stopOthers, &mcpListenerStop{srv: mcpSrv.HTTP, gate: mcpSrv.Inflight}, runTeardownOnce) {
 	case shutdownInternalError, shutdownHandlersRunning:
 		os.Exit(1)
 	}
