@@ -14,9 +14,10 @@ import (
 // every pass (INV-30), whoever calls a later pass and whatever the personal
 // settings are by then.
 type CallDefaults struct {
-	// Assignee is the creator's username when the default assigns the
-	// creator — the call asked for it, the personal setting is on and no
-	// one else's ancestor stands above the root parent; "" otherwise.
+	// Assignee is the creator's username when the default is on — the
+	// call asked for it and the personal setting is on; "" otherwise.
+	// Whether it assigns an item depends on the ancestors of the item:
+	// ForeignAncestor for those above the root parent.
 	Assignee string
 	// ForeignAncestor — the nearest assigned ancestor of the root parent is
 	// someone else, an entry that resolves to no user, or an ancestor the
@@ -65,10 +66,7 @@ func ResolveCallDefaults(
 	if err != nil {
 		return CallDefaults{}, fmt.Errorf("walking the parents of %q for the assignee default: %w", rootParentID, err)
 	}
-	if !verdict.allowsDefault() {
-		out.ForeignAncestor = true
-		return out, nil
-	}
 	out.Assignee = username
+	out.ForeignAncestor = !verdict.allowsDefault()
 	return out, nil
 }

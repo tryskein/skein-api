@@ -733,6 +733,61 @@ func TestExecutor_FullFormat(t *testing.T) {
 		t.Errorf("the waits-for edge lost its gate")
 	}
 
+	t.Run("the default assignee under the ancestors of the manifest", func(t *testing.T) {
+		var aliceName string
+		if err := e.pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1`, e.alice).Scan(&aliceName); err != nil {
+			t.Fatal(err)
+		}
+		e.exec(`
+INSERT INTO user_notification_prefs (user_id, assign_agent_issues_to_me, updated_at) VALUES ($1, true, now())
+ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_to_me = true`, e.alice)
+		t.Cleanup(func() {
+			e.exec(`UPDATE user_notification_prefs SET assign_agent_issues_to_me = false WHERE user_id = $1`, e.alice)
+		})
+		foreignRoot := e.issue(e.p, e.pPrefix, "72f", "open")
+		testsupport.SetAssignee(t, e.pool, foreignRoot, bobName)
+		items := []string{
+			it("e", `"assignee":`+quote(bobName)),
+			it("f", `"parent":"e"`),
+			it("ff", `"parent":"f"`),
+			it("g", `"assignee":`+quote(aliceName)),
+			it("h", `"parent":"g"`),
+			it("u", ""),
+			it("v", `"parent":"u"`),
+		}
+		for _, c := range []struct {
+			name, importID, top string
+			want                map[string]string
+		}{
+			{"at the top of the project", "x72-anc", "",
+				map[string]string{"f": "", "ff": "", "h": aliceName, "u": aliceName, "v": aliceName}},
+			{"under someone else's issue", "x72-anc-f", `"root":{"parentId":` + quote(foreignRoot) + `}`,
+				map[string]string{"f": "", "ff": "", "h": aliceName, "u": "", "v": ""}},
+		} {
+			t.Run(c.name, func(t *testing.T) {
+				call := e.byBytes(tree(c.importID, e.p, c.top, items, nil))
+				call.Options, call.AssignByDefault = xOptions(), true
+				out, err := e.run(call)
+				if err != nil || out.Kind != OutcomeAccepted {
+					t.Fatalf("the call: %v %+v", err, out)
+				}
+				if res := e.wait(e.x.Start(e.ctx, out)); res.State != ResultSucceeded {
+					t.Fatalf("the import ended %+v", res)
+				}
+				s := e.lastSnapshot(out.RecordID)
+				for k, want := range c.want {
+					var got *string
+					if err := e.pool.QueryRow(ctx, `SELECT assignee FROM issues WHERE id = $1`, idOf(t, s, k)).Scan(&got); err != nil {
+						t.Fatal(err)
+					}
+					if (got == nil) != (want == "") || (got != nil && *got != want) {
+						t.Errorf("%s is assigned %v, want %q", k, got, want)
+					}
+				}
+			})
+		}
+	})
+
 	t.Run("under an existing node, inherited as skein_create inherits", func(t *testing.T) {
 		comp := e.component(e.p)
 		node := e.issue(e.p, e.pPrefix, "72n", "open")

@@ -43,11 +43,12 @@ type Defaults struct {
 	// the assignee (an MCP call without unassigned).
 	AssignByDefault bool `json:"assignByDefault"`
 	// Assignee is the default assignee of an item without one: the
-	// creator's username when the default assigns the creator, "" when it
-	// does not.
+	// creator's username when the default is on, "" when it is off. The
+	// rule of someone else's ancestor decides, per item, whether it assigns.
 	Assignee string `json:"assignee"`
 	// ForeignAncestor — the rule of someone else's ancestor, decided at the
-	// root parent of the manifest, keeps the default from assigning.
+	// root parent of the manifest, keeps the default from assigning an item
+	// with no assigned ancestor in the manifest.
 	ForeignAncestor bool `json:"foreignAncestor"`
 	// Review is the default of the author's review flag.
 	Review bool `json:"reviewRequired"`

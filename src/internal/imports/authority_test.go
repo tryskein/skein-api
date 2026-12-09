@@ -219,7 +219,7 @@ VALUES ($1, true, true, now())`, user); err != nil {
 		{"under the creator's own parent", CallInput{ProjectID: project, RootParentID: ownParent, Kind: "agent_directed", AssignByDefault: true},
 			Defaults{Kind: "agent_directed", AssignByDefault: true, Assignee: username, Review: true}},
 		{"under someone else's parent", CallInput{ProjectID: project, RootParentID: foreignParent, Kind: "agent_autonomous", AssignByDefault: true},
-			Defaults{Kind: "agent_autonomous", AssignByDefault: true, ForeignAncestor: true, Review: true}},
+			Defaults{Kind: "agent_autonomous", AssignByDefault: true, Assignee: username, ForeignAncestor: true, Review: true}},
 		{"without the assignee default", CallInput{ProjectID: project, Kind: "api"},
 			Defaults{Kind: "api", Review: true}},
 	}

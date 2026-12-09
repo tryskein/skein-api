@@ -33,6 +33,7 @@ import (
 	"skein-api/internal/errcode"
 	"skein-api/internal/issueops"
 	"skein-api/internal/issues"
+	"skein-api/internal/notifications"
 	"skein-api/internal/projects"
 )
 
@@ -538,12 +539,17 @@ func (x *Executor) writeAll(ctx context.Context, tx pgx.Tx, l *lease, out Outcom
 		keyIndex[it.Key] = i
 	}
 
+	foreign, err := foreignAncestors(ctx, tx, m, keyIndex, a)
+	if err != nil {
+		return ExecutionResult{}, err
+	}
+
 	inserted := 0
 	for len(queue) > 0 {
 		i := queue[0]
 		queue = queue[1:]
 		it := m.Items[i]
-		in := createInput(it, a.Defaults, m.ImportID, ids[i])
+		in := createInput(it, a.Defaults, foreign[i], m.ImportID, ids[i])
 		switch {
 		case it.Parent != "":
 			p := keyIndex[it.Parent]
@@ -712,9 +718,57 @@ func createdIssues(ctx context.Context, tx pgx.Tx, ids, node []string) ([]Create
 	return out, nil
 }
 
+// foreignAncestors tells, per item, whether someone else's ancestor keeps
+// the default from assigning it, as an ordinary create decides it: the
+// nearest ancestor with an assignee decides. Inside the manifest that is
+// the nearest ancestor item with an explicit assignee — someone other
+// than the creator, or an entry that resolves to no user, is someone
+// else; an ancestor item without one is assigned the creator by the same
+// default or is passed over. Above the manifest the rule decided at the
+// root parent on acceptance (Defaults.ForeignAncestor) stands.
+func foreignAncestors(ctx context.Context, tx pgx.Tx, m *Manifest, keyIndex map[string]int, a Authority) ([]bool, error) {
+	foreign := make([]bool, len(m.Items))
+	if a.Defaults.Assignee == "" {
+		return foreign, nil
+	}
+	decided := make([]bool, len(m.Items))
+	var decide func(i int) error
+	decide = func(i int) error {
+		if decided[i] {
+			return nil
+		}
+		it := m.Items[i]
+		switch {
+		case it.Parent == "":
+			foreign[i] = a.Defaults.ForeignAncestor
+		case m.Items[keyIndex[it.Parent]].Assignee != nil && *m.Items[keyIndex[it.Parent]].Assignee != "":
+			id, err := notifications.ResolveAssigneeIdentity(ctx, tx, *m.Items[keyIndex[it.Parent]].Assignee)
+			if err != nil {
+				return fmt.Errorf("resolving the assignee of item %s: %w", it.Parent, err)
+			}
+			foreign[i] = id == uuid.Nil || id != a.UserID
+		default:
+			p := keyIndex[it.Parent]
+			if err := decide(p); err != nil {
+				return err
+			}
+			foreign[i] = foreign[p]
+		}
+		decided[i] = true
+		return nil
+	}
+	for i := range m.Items {
+		if err := decide(i); err != nil {
+			return nil, err
+		}
+	}
+	return foreign, nil
+}
+
 // createInput is the create of one item: its fields, the defaults fixed at
-// acceptance (INV-30) and the import's target status under the planned id.
-func createInput(it Item, d Defaults, importID, id string) issues.CreateIssueInput {
+// acceptance (INV-30), whether someone else's ancestor stands above it and
+// the import's target status under the planned id.
+func createInput(it Item, d Defaults, foreign bool, importID, id string) issues.CreateIssueInput {
 	status := it.Status
 	if status == "" {
 		status = issues.StatusOpen
@@ -762,7 +816,7 @@ func createInput(it Item, d Defaults, importID, id string) issues.CreateIssueInp
 	switch {
 	case it.Assignee != nil:
 		in.Assignee = it.Assignee
-	case !it.Unassigned && d.Assignee != "" && !d.ForeignAncestor && status != issues.StatusStanding:
+	case !it.Unassigned && d.Assignee != "" && !foreign && status != issues.StatusStanding:
 		a := d.Assignee
 		in.Assignee, in.Import.DefaultAssignee = &a, true
 	}
