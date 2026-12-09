@@ -1,0 +1,596 @@
+package imports
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skein-api/internal/attachments"
+	"skein-api/internal/errcode"
+	"skein-api/internal/issueops"
+)
+
+// Refusals of the entry that store no report. The refusals of the upload
+// and of its pin are those of Pin (ErrUploadNotFound, ErrUploadMissing,
+// ErrUploadSnapshotGone, ErrPinTimeout, …).
+var (
+	// ErrDryRunRequiresFile — a dry run addressed by project and importId
+	// without a file (dry_run_requires_file).
+	ErrDryRunRequiresFile = errors.New("a dry run needs the file: pass the upload or the file itself")
+	// ErrNoFile — Enter was called without a file; a repeat without a file
+	// is not an entry call.
+	ErrNoFile = errors.New("an import call with a file names exactly one of an upload and the bytes")
+	// ErrUploadProjectMismatch — path (a): the project of the manifest is
+	// not the project of the issue of the attachment
+	// (upload_project_mismatch).
+	ErrUploadProjectMismatch = errors.New("the project of the manifest is not the project of the issue the file is attached to")
+	// ErrProjectMismatch — path (b): the project of the manifest is not the
+	// project of the upload (project_mismatch).
+	ErrProjectMismatch = errors.New("the project of the manifest is not the project of the upload")
+	// ErrPrecheckTimeout — the precheck did not finish within the window
+	// (import_precheck_timeout); nothing was accepted.
+	ErrPrecheckTimeout = errors.New("the precheck of the import did not finish within the response window")
+)
+
+// ErrInProgress — another file of the importId is running
+// (import_in_progress); RetryAfter is 1…30 s.
+type ErrInProgress struct {
+	RecordID   uuid.UUID
+	RetryAfter time.Duration
+}
+
+func (e *ErrInProgress) Error() string {
+	return fmt.Sprintf("another file of this importId is being imported; retry after %s", e.RetryAfter)
+}
+
+// AttemptReportTerm is how long the row of an attempt and its report are
+// held: available ReportAvailable from creation, removed by the sweep
+// within one hour more (INV-25).
+const AttemptReportTerm = ReportAvailable + time.Hour
+
+// entryTries bounds the reclassifications of a call that lost the
+// acceptance of its pair, or of its upload, to a concurrent call.
+const entryTries = 3
+
+// errReclassify — the call lost its pair or its upload to a concurrent
+// acceptance and is classified again.
+var errReclassify = errors.New("reclassify the import call")
+
+// Intake is the entry of an import call with a file (R-6, INV-17, INV-18,
+// INV-19, INV-25, INV-32, FR-009). Build one at startup.
+type Intake struct {
+	Pool    *pgxpool.Pool
+	Pinner  *Pinner
+	Checker DBChecker
+	Quota   Quota
+	Clock   Clock
+}
+
+// Call is one import call with a file: exactly one of UploadID (the upload
+// of either path) and Bytes (a file sent with the call).
+type Call struct {
+	UserID         uuid.UUID
+	UploadID       uuid.UUID
+	Bytes          []byte
+	DryRun         bool
+	ExpectedSha256 *[32]byte
+	Options        CallOptions
+	// AssignByDefault is the caller's «assign my issues to me» default
+	// (CaptureAuthority).
+	AssignByDefault bool
+	// Window is the window of the call: W for MCP, ω for REST.
+	Window time.Duration
+	// Actor confirms the pending attachment of path (a).
+	Actor attachments.Actor
+}
+
+// OutcomeKind is the answer of an entry call.
+type OutcomeKind int
+
+const (
+	// OutcomeAccepted — a new record runs: the call executes it.
+	OutcomeAccepted OutcomeKind = iota + 1
+	// OutcomeValid — a dry run found nothing; its report is AttemptID.
+	OutcomeValid
+	// OutcomeRejected — the call was refused with a report: AttemptID and
+	// Code (import_rejected, sha256_mismatch, import_id_conflict,
+	// import_options_conflict, or the refusal of the project).
+	OutcomeRejected
+	// OutcomeRunning — the record RecordID runs: «in progress» or its
+	// outcome within the window (T023).
+	OutcomeRunning
+	// OutcomeResult — the stored outcome of RecordID: SnapshotID.
+	OutcomeResult
+	// OutcomeReport — an existing report: the last snapshot of a failed
+	// record (SnapshotID) or an attempt of the upload (AttemptID).
+	OutcomeReport
+)
+
+// Outcome is the answer of Enter.
+type Outcome struct {
+	Kind       OutcomeKind
+	Code       string
+	RecordID   uuid.UUID
+	AttemptID  uuid.UUID
+	SnapshotID uuid.UUID
+	// Accepted: what the executor needs.
+	ExecutorToken uuid.UUID
+	Manifest      *Manifest
+	Precheck      Precheck
+	Authority     Authority
+	Sha256        [32]byte
+	// Rejected and valid: the findings of the report.
+	ErrorCount int
+	ErrorCodes map[string]int
+}
+
+// Run admits a call with a file of call.UserID and enters it: an admission
+// refused (*ErrRateLimited) reads no byte of the file. A dry run without a
+// file is refused first, before the admission: it carries no file to count.
+func (e *Intake) Run(ctx context.Context, call Call) (Outcome, error) {
+	if call.DryRun && call.UploadID == uuid.Nil && call.Bytes == nil {
+		return Outcome{}, ErrDryRunRequiresFile
+	}
+	adm, err := Admit(ctx, e.Pool, call.UserID)
+	if err != nil {
+		return Outcome{}, err
+	}
+	return e.Enter(ctx, adm, call)
+}
+
+// Enter runs an admitted call: the state of its upload, its file, the
+// record of its pair, the precheck within the window, the quota of the
+// snapshot and the acceptance. The admission's slot goes to the new record
+// or to the new report of the call, and is freed by every other answer
+// before Enter returns.
+func (e *Intake) Enter(ctx context.Context, adm Admission, call Call) (out Outcome, err error) {
+	given := false
+	defer func() {
+		if given {
+			return
+		}
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if rerr := adm.Release(rctx, e.Pool); rerr != nil {
+			slog.WarnContext(ctx, "import call left its report slot to the sweep", "error", rerr.Error())
+		}
+	}()
+	if (call.UploadID == uuid.Nil) == (call.Bytes == nil) {
+		if call.DryRun && call.UploadID == uuid.Nil {
+			return Outcome{}, ErrDryRunRequiresFile
+		}
+		return Outcome{}, ErrNoFile
+	}
+	window, cancel := windowContext(ctx, e.Clock, call.Window)
+	defer cancel()
+	for range entryTries {
+		out, given, err = e.enter(ctx, window, adm, call)
+		if !errors.Is(err, errReclassify) {
+			return out, err
+		}
+	}
+	return Outcome{}, fmt.Errorf("the import call lost its pair %d times to concurrent calls", entryTries)
+}
+
+// enter is one classification of the call; given tells that the slot went
+// to a record or a report.
+func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (Outcome, bool, error) {
+	var (
+		data []byte
+		sum  [32]byte
+		up   *Upload
+	)
+	if call.Bytes != nil {
+		data, sum = call.Bytes, sha256.Sum256(call.Bytes)
+		if call.ExpectedSha256 != nil && *call.ExpectedSha256 != sum {
+			return e.reject(ctx, adm, attemptOf(nil, nil, nil, sum, call), errcode.Sha256Mismatch.String(),
+				[]Diagnostic{{Code: errcode.Sha256Mismatch.String(), Path: "expectedSha256",
+					Reason: "the sha256 of the file is not expectedSha256"}})
+		}
+	} else {
+		found, err := FindUpload(ctx, e.Pool, call.UploadID, call.UserID)
+		if err != nil {
+			return Outcome{}, false, err
+		}
+		up = &found
+		if call.DryRun {
+			data, sum, err = e.dryRunBytes(window, found, call.ExpectedSha256)
+		} else {
+			var out Outcome
+			var done bool
+			data, sum, out, done, err = e.pinned(ctx, window, found, call)
+			if done {
+				return out, false, err
+			}
+		}
+		switch {
+		case errors.Is(err, ErrSha256Mismatch):
+			owner := found.ProjectID
+			return e.reject(ctx, adm, attemptOf(nil, &owner, &found.ID, sum, call), errcode.Sha256Mismatch.String(),
+				[]Diagnostic{{Code: errcode.Sha256Mismatch.String(), Path: "expectedSha256",
+					Reason: "the sha256 of the file is not expectedSha256"}})
+		case err != nil:
+			return Outcome{}, false, err
+		}
+	}
+
+	var uploadID, owner *uuid.UUID
+	if up != nil {
+		uploadID, owner = &up.ID, &up.ProjectID
+	}
+	m, diags := Parse(data)
+	if len(diags) > 0 {
+		row := attemptOf(nil, owner, uploadID, sum, call)
+		row.manifest = m
+		if m != nil && m.ImportID != "" && m.Project != "" {
+			if project, err := issueops.ResolveProjectHandle(ctx, e.Pool, e.Checker.Projects, m.Project, call.UserID); err == nil {
+				row.keyed(project, m.ImportID)
+			}
+		}
+		return e.reject(ctx, adm, row, errcode.ImportRejected.String(), diags)
+	}
+	project, err := issueops.ResolveProjectHandle(ctx, e.Pool, e.Checker.Projects, m.Project, call.UserID)
+	if err != nil {
+		// The file names no project the caller reaches: the attempt has
+		// no key (INV-25).
+		f := issueops.ProjectFailure(err)
+		row := attemptOf(nil, owner, uploadID, sum, call)
+		row.manifest = m
+		return e.reject(ctx, adm, row, f.Code, []Diagnostic{{Code: f.Code, Path: "project", Reason: f.Message}})
+	}
+	if up != nil && project != up.ProjectID {
+		if up.Kind == UploadKindAttachment {
+			return Outcome{}, false, ErrUploadProjectMismatch
+		}
+		return Outcome{}, false, ErrProjectMismatch
+	}
+	if owner == nil {
+		owner = &project
+	}
+
+	rec, err := LoadRecord(ctx, e.Pool, project, m.ImportID)
+	if err != nil {
+		return Outcome{}, false, err
+	}
+	keyed := func() attemptRow {
+		row := attemptOf(&project, owner, uploadID, sum, call)
+		row.manifest = m
+		return row
+	}
+	switch ClassifyRecord(rec, sum, call.Options, call.DryRun) {
+	case BranchInProgress:
+		return Outcome{}, false, &ErrInProgress{RecordID: rec.ID, RetryAfter: RunningRetryAfter(rec.AcceptedAt, e.Clock.Now())}
+	case BranchIDConflict:
+		return e.reject(ctx, adm, keyed(), errcode.ImportIDConflict.String(), []Diagnostic{{
+			Code: errcode.ImportIDConflict.String(), Path: "importId",
+			Reason: "the importId is taken by an import of another file"}})
+	case BranchOptionsConflict:
+		return e.reject(ctx, adm, keyed(), errcode.ImportOptionsConflict.String(), []Diagnostic{{
+			Code: errcode.ImportOptionsConflict.String(), Path: "importId",
+			Reason: "the same file was imported with other atomic, dupCheck or kind"}})
+	case BranchRunning:
+		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: sum}, false, nil
+	case BranchResult, BranchContinue:
+		// A partial record does not exist before the continuation opens;
+		// until then its stored outcome is the answer.
+		return e.stored(ctx, *rec, OutcomeResult)
+	}
+
+	pre, f := e.Checker.Check(window, m, CheckOptions{UserID: call.UserID,
+		PerNode: call.Options.Atomic == "per-node", DupCheck: call.Options.DupCheck == "warn"})
+	if f != nil {
+		if f.Code == errcode.ImportPrecheckTimeout.String() {
+			return Outcome{}, false, fmt.Errorf("%w: %w", ErrPrecheckTimeout, f)
+		}
+		return Outcome{}, false, f
+	}
+	if call.DryRun {
+		row := keyed()
+		row.state = "dry_run"
+		row.warnings = pre.Warnings
+		if len(pre.Diagnostics) > 0 {
+			return e.reject(ctx, adm, row, errcode.ImportRejected.String(), pre.Diagnostics)
+		}
+		id, err := e.storeAttempt(ctx, adm, row, nil)
+		if err != nil {
+			return Outcome{}, false, err
+		}
+		return Outcome{Kind: OutcomeValid, AttemptID: id, Sha256: sum, Manifest: m, Precheck: pre}, true, nil
+	}
+	if len(pre.Diagnostics) > 0 {
+		row := keyed()
+		row.warnings = pre.Warnings
+		return e.reject(ctx, adm, row, errcode.ImportRejected.String(), pre.Diagnostics)
+	}
+	return e.accept(ctx, adm, call, up, m, pre, sum, len(data))
+}
+
+// pinned reads the file of an ordinary call by its upload: it pins a
+// waiting upload or reads the pinned copy. done is set when the upload
+// itself answers the call: a used upload repeats its record, a pinned one
+// whose copy is gone gives the report of its attempt, if any.
+func (e *Intake) pinned(ctx, window context.Context, up Upload, call Call) ([]byte, [32]byte, Outcome, bool, error) {
+	pin, err := e.Pinner.Pin(window, up.ID, call.UserID, call.ExpectedSha256, call.Actor)
+	switch {
+	case errors.Is(err, ErrUploadSnapshotGone):
+		id, found, aerr := lastAttemptOfUpload(ctx, e.Pool, up.ID)
+		if aerr != nil {
+			return nil, [32]byte{}, Outcome{}, true, aerr
+		}
+		if found {
+			return nil, [32]byte{}, Outcome{Kind: OutcomeReport, AttemptID: id}, true, nil
+		}
+		return nil, [32]byte{}, Outcome{}, true, err
+	case err != nil:
+		return nil, pin.SHA256, Outcome{}, false, err
+	}
+	if pin.Used {
+		recordID, rerr := uploadRecord(ctx, e.Pool, up.ID)
+		if rerr != nil {
+			return nil, [32]byte{}, Outcome{}, true, rerr
+		}
+		rec, rerr := LoadRecordByID(ctx, e.Pool, recordID)
+		if rerr != nil || rec == nil {
+			return nil, [32]byte{}, Outcome{}, true, errors.Join(rerr, ErrUploadNotFound)
+		}
+		switch ClassifyUsed(*rec) {
+		case BranchRunning:
+			return nil, [32]byte{}, Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256}, true, nil
+		case BranchReport:
+			out, _, serr := e.stored(ctx, *rec, OutcomeReport)
+			return nil, [32]byte{}, out, true, serr
+		}
+		out, _, serr := e.stored(ctx, *rec, OutcomeResult)
+		return nil, [32]byte{}, out, true, serr
+	}
+	return pin.Bytes, pin.SHA256, Outcome{}, false, nil
+}
+
+// dryRunBytes reads the file a dry run checks without pinning it: the
+// uploaded object of a waiting upload, the copy of a pinned or used one.
+func (e *Intake) dryRunBytes(window context.Context, up Upload, expected *[32]byte) ([]byte, [32]byte, error) {
+	var (
+		data []byte
+		err  error
+	)
+	switch up.State {
+	case "waiting":
+		if up.Kind == UploadKindAttachment && up.AttachmentID == nil {
+			return nil, [32]byte{}, ErrUploadMissing
+		}
+		data, err = e.Pinner.IO.GetObjectExact(window, up.UploadKey, up.SizeBytes)
+		switch {
+		case errors.Is(err, attachments.ErrObjectNotFound):
+			return nil, [32]byte{}, ErrUploadMissing
+		case errors.Is(err, attachments.ErrObjectSizeMismatch):
+			return nil, [32]byte{}, err
+		case err != nil:
+			return nil, [32]byte{}, callError(window, fmt.Errorf("%w: %w", ErrPinStorage, err))
+		}
+	case "pinned", "used":
+		data, err = e.Pinner.ReadPinned(window, Pinned{SHA256: up.SnapshotSHA256, Key: up.SnapshotKey, Size: up.SizeBytes})
+		if err != nil {
+			return nil, [32]byte{}, err
+		}
+	default:
+		return nil, [32]byte{}, ErrUploadMissing
+	}
+	sum := sha256.Sum256(data)
+	if expected != nil && *expected != sum {
+		return nil, sum, ErrSha256Mismatch
+	}
+	return data, sum, nil
+}
+
+// stored answers a call with the last snapshot of rec.
+func (e *Intake) stored(ctx context.Context, rec Record, kind OutcomeKind) (Outcome, bool, error) {
+	id, found, err := LastSnapshot(ctx, e.Pool, rec.ID)
+	if err != nil {
+		return Outcome{}, false, err
+	}
+	if !found {
+		// Terminalization records the snapshot with the state; a terminal
+		// record without one has lost it.
+		return Outcome{}, false, fmt.Errorf("import record %s in state %s has no snapshot", rec.ID, rec.State)
+	}
+	return Outcome{Kind: kind, RecordID: rec.ID, SnapshotID: id, Sha256: rec.Sha256}, false, nil
+}
+
+// accept accepts the call as a new record, in one transaction with the
+// identity and defaults of the call (CaptureAuthority), the reservation of
+// the snapshot's quota, the upload turned used and the slot given to the
+// record. A concurrent acceptance of the pair or of the upload sends the
+// call to its classification again.
+func (e *Intake) accept(ctx context.Context, adm Admission, call Call, up *Upload, m *Manifest, pre Precheck,
+	sum [32]byte, size int) (Outcome, bool, error) {
+	out := Outcome{Kind: OutcomeAccepted, Manifest: m, Precheck: pre, Sha256: sum}
+	err := pgx.BeginTxFunc(ctx, e.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		auth, err := CaptureAuthority(ctx, tx, CallInput{ProjectID: pre.ProjectID, RootParentID: m.RootParentID,
+			Kind: call.Options.Kind, AssignByDefault: call.AssignByDefault})
+		if err != nil {
+			return err
+		}
+		defaults, err := auth.DefaultsJSON()
+		if err != nil {
+			return err
+		}
+		var keyID *uuid.UUID
+		if auth.APIKeyID != uuid.Nil {
+			keyID = &auth.APIKeyID
+		}
+		token := uuid.Must(uuid.NewRandom())
+		err = tx.QueryRow(ctx, `
+INSERT INTO imports (project_id, import_id, sha256, atomic, dup_check, call_kind, state, created_by,
+                     api_key_id, actor_session_id, defaults, executor_token)
+VALUES ($1, $2, $3, $4, $5, $6, 'running', $7, $8, $9, $10, $11)
+ON CONFLICT (project_id, import_id) WHERE state IN ('running', 'succeeded', 'partial') DO NOTHING
+RETURNING id`, pre.ProjectID, m.ImportID, sum[:], call.Options.Atomic, call.Options.DupCheck, call.Options.Kind,
+			auth.UserID, keyID, auth.SessionID, defaults, token).Scan(&out.RecordID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return errReclassify
+		}
+		if err != nil {
+			return fmt.Errorf("accepting the import: %w", err)
+		}
+		if err := e.Quota.Reserve(ctx, tx, pre.ProjectID, out.RecordID, 1, max(int64(size), 1), call.UserID); err != nil {
+			return err
+		}
+		if up != nil {
+			tag, err := tx.Exec(ctx, `
+UPDATE import_uploads SET state = 'used', import_record_id = $2 WHERE id = $1 AND state = 'pinned'`, up.ID, out.RecordID)
+			if err != nil {
+				return fmt.Errorf("marking the upload used: %w", err)
+			}
+			if tag.RowsAffected() != 1 {
+				return errReclassify
+			}
+		}
+		if err := adm.ToRecord(ctx, tx, out.RecordID); err != nil {
+			return err
+		}
+		out.ExecutorToken, out.Authority = token, auth
+		return nil
+	})
+	if err != nil {
+		return Outcome{}, false, err
+	}
+	return out, true, nil
+}
+
+// attemptRow is an attempt to store.
+type attemptRow struct {
+	project  *uuid.UUID
+	importID *string
+	owner    *uuid.UUID
+	upload   *uuid.UUID
+	state    string
+	sum      [32]byte
+	options  CallOptions
+	manifest *Manifest
+	warnings []Diagnostic
+}
+
+func attemptOf(project, owner, upload *uuid.UUID, sum [32]byte, call Call) attemptRow {
+	return attemptRow{project: project, owner: owner, upload: upload, state: "rejected", sum: sum, options: call.Options}
+}
+
+// keyed gives the attempt the key of its pair.
+func (r *attemptRow) keyed(project uuid.UUID, importID string) {
+	r.project, r.importID = &project, &importID
+	if r.owner == nil {
+		r.owner = &project
+	}
+}
+
+// reject stores a rejected attempt (or a dry run with findings) with its
+// report and answers OutcomeRejected with code.
+func (e *Intake) reject(ctx context.Context, adm Admission, row attemptRow, code string, findings []Diagnostic) (Outcome, bool, error) {
+	if row.project != nil && row.importID == nil && row.manifest != nil {
+		row.importID = &row.manifest.ImportID
+	}
+	id, err := e.storeAttempt(ctx, adm, row, findings)
+	if err != nil {
+		return Outcome{}, false, err
+	}
+	codes := make([]string, len(findings))
+	for i, d := range findings {
+		codes[i] = d.Code
+	}
+	return Outcome{Kind: OutcomeRejected, Code: code, AttemptID: id, Sha256: row.sum, Manifest: row.manifest,
+		ErrorCount: len(findings), ErrorCodes: ErrorCodes(codes)}, true, nil
+}
+
+// storeAttempt stores the attempt with its report — a Snapshot document:
+// the items and edges of the manifest by key and type, no ids — and gives
+// the slot to the report.
+func (e *Intake) storeAttempt(ctx context.Context, adm Admission, row attemptRow, findings []Diagnostic) (uuid.UUID, error) {
+	report := Snapshot{Schema: ResultSchema, State: ResultRejected, Sha256: hex.EncodeToString(row.sum[:]),
+		Options: ResultOptions{Atomic: row.options.Atomic, DupCheck: row.options.DupCheck},
+		Items:   []SnapshotItem{}, Edges: []SnapshotEdge{}, Warnings: []SnapshotDiagnostic{}, Errors: []SnapshotDiagnostic{}}
+	if row.sum == ([32]byte{}) {
+		// The file was refused before its bytes were read.
+		report.Sha256 = ""
+	}
+	if row.state == "dry_run" && len(findings) == 0 {
+		report.State = ResultValid
+	}
+	if row.project != nil {
+		report.Project = *row.project
+	}
+	if m := row.manifest; m != nil {
+		report.ImportID = m.ImportID
+		for _, it := range m.Items {
+			report.Items = append(report.Items, SnapshotItem{Key: it.Key, Parent: it.Parent, ExternalRef: it.ExternalRef})
+		}
+		for i, ed := range m.Edges {
+			report.Edges = append(report.Edges, SnapshotEdge{Path: edgePath(i), From: ed.From, Type: ed.Type})
+		}
+	}
+	for _, d := range row.warnings {
+		report.Warnings = append(report.Warnings, SnapshotDiagnostic{ReportDiagnostic: d.Report()})
+	}
+	for _, d := range findings {
+		report.Errors = append(report.Errors, SnapshotDiagnostic{ReportDiagnostic: d.Report()})
+	}
+	var id uuid.UUID
+	err := pgx.BeginTxFunc(ctx, e.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+		if err := tx.QueryRow(ctx, `
+INSERT INTO import_attempts (project_id, import_id, owner_project_id, upload_id, created_by, state, report, expires_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))
+RETURNING id`, row.project, row.importID, row.owner, row.upload, adm.UserID, row.state, report,
+			AttemptReportTerm.Seconds()).Scan(&id); err != nil {
+			return fmt.Errorf("storing the import attempt: %w", err)
+		}
+		return adm.ToReport(ctx, tx, id)
+	})
+	if err != nil {
+		return uuid.Nil, err
+	}
+	return id, nil
+}
+
+// lastAttemptOfUpload is the newest attempt of the upload, if any.
+func lastAttemptOfUpload(ctx context.Context, pool *pgxpool.Pool, upload uuid.UUID) (uuid.UUID, bool, error) {
+	var id uuid.UUID
+	err := pool.QueryRow(ctx, `
+SELECT id FROM import_attempts WHERE upload_id = $1 ORDER BY created_at DESC LIMIT 1`, upload).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, false, nil
+	}
+	if err != nil {
+		return uuid.Nil, false, fmt.Errorf("reading the attempts of the upload: %w", err)
+	}
+	return id, true, nil
+}
+
+// uploadRecord is the record a used upload went to.
+func uploadRecord(ctx context.Context, pool *pgxpool.Pool, upload uuid.UUID) (uuid.UUID, error) {
+	var id uuid.UUID
+	if err := pool.QueryRow(ctx, `SELECT import_record_id FROM import_uploads WHERE id = $1`, upload).Scan(&id); err != nil {
+		return uuid.Nil, fmt.Errorf("reading the record of the upload: %w", err)
+	}
+	return id, nil
+}
+
+// windowContext is ctx ended by clock after d: the window of the call.
+func windowContext(ctx context.Context, clock Clock, d time.Duration) (context.Context, context.CancelFunc) {
+	w, cancel := context.WithCancelCause(ctx)
+	timer := clock.NewTimer(d)
+	go func() {
+		select {
+		case <-timer.C():
+			cancel(context.DeadlineExceeded)
+		case <-w.Done():
+			timer.Stop()
+		}
+	}()
+	return w, func() { cancel(context.Canceled) }
+}
