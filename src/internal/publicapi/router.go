@@ -72,7 +72,17 @@ const (
 	// BodyImportWait — a JSON body as BodyJSON, read within the server's
 	// read timeout; the operation waits for an outcome within ω.
 	BodyImportWait
+	// BodyImportUpload — a JSON body as BodyJSON, read within the server's
+	// read timeout under the operation's usual budget, refused as an
+	// import's: a body still unread at the read deadline is 400
+	// request_body_timeout, and a refusal before the body is read closes
+	// the connection.
+	BodyImportUpload
 )
+
+// waits tells that an operation of the kind waits for an import within the
+// window ω.
+func (k BodyKind) waits() bool { return k == BodyImport || k == BodyImportWait }
 
 // RouterOptions configures a router.
 type RouterOptions struct {
@@ -164,7 +174,7 @@ func NewRouter(opts RouterOptions, routes []Route) http.Handler {
 		if rt.Idempotent && opts.Idempotency == nil {
 			panic("publicapi: " + rt.OperationID + " accepts Idempotency-Key but the router has no Idempotency middleware")
 		}
-		if rt.Body != BodyJSON && opts.ReadTimeout <= 0 {
+		if rt.Body.waits() && opts.ReadTimeout <= 0 {
 			panic("publicapi: " + rt.OperationID + " waits for an import but the router has no read timeout")
 		}
 		if rt.Body == BodyImport && opts.ImportReadLimit <= 0 {
@@ -276,7 +286,7 @@ func routeHandler(opts RouterOptions, rt Route) http.Handler {
 	window := imports.OperationWindow(opts.OperationTimeout)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		budget := opts.OperationTimeout
-		if rt.Body != BodyJSON {
+		if rt.Body.waits() {
 			read := importDeadlines(w, r, rt, opts, window)
 			// The operation's own context, ω and the link after it, starts
 			// once the body is read (OperationContext); this one bounds the

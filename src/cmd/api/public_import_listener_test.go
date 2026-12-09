@@ -384,11 +384,14 @@ func TestPublicImportListener_RouteDeadlines(t *testing.T) {
 	for _, c := range []struct{ name, path, body string }{
 		{"a slow JSON body of importIssues", "/api/v1/imports", `{"uploadId":"` + uuid.NewString() + `"}`},
 		{"a slow JSON body of retryImport", "/api/v1/imports/retry", `{"project":"` + s.project.String() + `","importId":"slow"}`},
+		{"a slow JSON body of createImportUpload", "/api/v1/imports/uploads",
+			`{"project":"` + s.project.String() + `","filename":"plan.json","sizeBytes":10}`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			s.t, s.w.t = t, t
 			calls := `SELECT count(*) FROM import_file_calls WHERE user_id = $1`
-			before := s.count(calls, s.w.owner)
+			uploads := `SELECT count(*) FROM import_uploads WHERE created_by = $1`
+			before, uploadsBefore := s.count(calls, s.w.owner), s.count(uploads, s.w.owner)
 			a, closed := s.slowJSON(t, c.path, c.body)
 			if a.status != http.StatusBadRequest || a.code() != "request_body_timeout" {
 				t.Fatalf("%d %s, want 400 request_body_timeout", a.status, a.body)
@@ -402,6 +405,9 @@ func TestPublicImportListener_RouteDeadlines(t *testing.T) {
 			}
 			if n := s.count(calls, s.w.owner); n != before {
 				t.Errorf("the refused call was admitted (%d calls logged)", n-before)
+			}
+			if n := s.count(uploads, s.w.owner); n != uploadsBefore {
+				t.Errorf("the refused call permitted %d uploads", n-uploadsBefore)
 			}
 		})
 	}

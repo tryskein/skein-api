@@ -211,7 +211,7 @@ type ImportProblem struct {
 // @Security SkeinApiKey[write]
 // @Param body body importUploadBody true "The file to upload"
 // @Produce application/problem+json
-// @Failure 400 {object} ProblemDocument "Malformed body, unknown field or parameter, a kind outside directed|autonomous (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Malformed body, unknown field or parameter, a kind outside directed|autonomous (code validation_error); the body did not arrive within the read timeout of the server (code request_body_timeout, retryable)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks write (code insufficient_scope); the owner may not write in the project (code forbidden)"
 // @Failure 413 {object} ProblemDocument "Body over 1 MiB (code payload_too_large)"

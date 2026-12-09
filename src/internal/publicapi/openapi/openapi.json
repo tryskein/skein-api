@@ -7515,7 +7515,7 @@
                                 }
                             }
                         },
-                        "description": "Malformed body, unknown field or parameter, a kind outside directed|autonomous (code validation_error)"
+                        "description": "Malformed body, unknown field or parameter, a kind outside directed|autonomous (code validation_error); the body did not arrive within the read timeout of the server (code request_body_timeout, retryable)"
                     },
                     "401": {
                         "content": {

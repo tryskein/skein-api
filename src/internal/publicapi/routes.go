@@ -380,7 +380,7 @@ func ProductRoutes(d Deps) []Route {
 		// manifest, the upload or the body, checked by the import itself as
 		// in MCP.
 		writeRoute(OperationCreateImportUpload, http.MethodPost, "imports/uploads", ObjectNone, im.createImportUpload,
-			routeFlags{noActions: true}),
+			routeFlags{noActions: true, body: BodyImportUpload}),
 		writeRoute(OperationImportIssues, http.MethodPost, "imports", ObjectNone, im.importIssues,
 			routeFlags{noActions: true, body: BodyImport}),
 		writeRoute(OperationRetryImport, http.MethodPost, "imports/retry", ObjectNone, im.retryImport,
