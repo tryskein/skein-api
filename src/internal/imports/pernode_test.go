@@ -306,7 +306,8 @@ func TestPerNode_LinkChanged(t *testing.T) {
 	e := newPNEnv(t)
 	items := []string{it("a", ""), it("b", `"parent":"a"`), it("c", ""),
 		it("d", `"status":"closed","closeOutcome":"duplicate","closeTarget":"c"`), it("g", `"parent":"c"`)}
-	edges := []string{edge(`"from":"b","to":"c","type":"blocks"`)}
+	edges := []string{edge(`"from":"b","to":"c","type":"blocks"`),
+		edge(`"from":"a","to":"c","type":"waits-for","gate":"any-children"`)}
 	for _, tc := range []struct {
 		name, importID, path string
 		change               func(ids func(string) string)
@@ -320,6 +321,10 @@ func TestPerNode_LinkChanged(t *testing.T) {
 		}},
 		{"the edge of a close target deleted", "pn112c", "items[3].closeTarget", func(ids func(string) string) {
 			e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'duplicates'`, ids("d"), ids("c"))
+		}},
+		{"the gate of a waits-for changed", "pn112g", "edges[1]", func(ids func(string) string) {
+			e.exec(`UPDATE dependencies SET metadata = jsonb_set(metadata, '{gate}', '"all-children"')
+ WHERE from_id = $1 AND to_id = $2 AND type = 'waits-for'`, ids("a"), ids("c"))
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

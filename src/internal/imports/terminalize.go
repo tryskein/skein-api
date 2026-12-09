@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -440,9 +441,11 @@ func changedLinks(ctx context.Context, tx pgx.Tx, plan recordPlan) ([]Diagnostic
 	for i, it := range m.Items {
 		keyIndex[it.Key] = i
 	}
+	// gate is the canonical gate of a waits-for link, as the write stored
+	// it in metadata.gate; "" for none and for the other types.
 	type link struct {
-		from, to, typ string
-		diag          Diagnostic
+		from, to, typ, gate string
+		diag                Diagnostic
 	}
 	var links []link
 	const reason = "a link this import wrote is no longer in the live graph: people removed or changed it since"
@@ -472,7 +475,11 @@ func changedLinks(ctx context.Context, tx pgx.Tx, plan recordPlan) ([]Diagnostic
 		if e.To != "" {
 			to = plan.IssueIDs[keyIndex[e.To]]
 		}
-		links = append(links, link{from: plan.IssueIDs[keyIndex[e.From]], to: to, typ: e.Type,
+		gate := ""
+		if e.Type == dependencies.DepWaitsFor {
+			gate = strings.TrimSpace(e.Gate)
+		}
+		links = append(links, link{from: plan.IssueIDs[keyIndex[e.From]], to: to, typ: e.Type, gate: gate,
 			diag: diag(edgePath(i), e.From, sectionEdges, i)})
 	}
 	for i, it := range m.Items {
@@ -494,14 +501,16 @@ func changedLinks(ctx context.Context, tx pgx.Tx, plan recordPlan) ([]Diagnostic
 	if len(links) == 0 {
 		return nil, nil
 	}
-	froms, tos, types := make([]string, len(links)), make([]string, len(links)), make([]string, len(links))
+	n := len(links)
+	froms, tos, types, gates := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
 	for k, l := range links {
-		froms[k], tos[k], types[k] = l.from, l.to, l.typ
+		froms[k], tos[k], types[k], gates[k] = l.from, l.to, l.typ, l.gate
 	}
 	rows, err := tx.Query(ctx, `
-SELECT u.k - 1 FROM unnest($1::text[], $2::text[], $3::text[]) WITH ORDINALITY AS u(f, t, ty, k)
- WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.from_id = u.f AND d.to_id = u.t AND d.type = u.ty)
- ORDER BY u.k`, froms, tos, types)
+SELECT u.k - 1 FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS u(f, t, ty, g, k)
+ WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.from_id = u.f AND d.to_id = u.t AND d.type = u.ty
+                      AND COALESCE(d.metadata->>'gate', '') = u.g)
+ ORDER BY u.k`, froms, tos, types, gates)
 	if err != nil {
 		return nil, fmt.Errorf("comparing the links of the import with the live graph: %w", err)
 	}
