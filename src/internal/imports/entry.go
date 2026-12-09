@@ -271,6 +271,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 			// the record of the pair named in the file is now, and its
 			// parameters are not compared (INV-32). A dry run only checks
 			// the file (it reads no outcome).
+			windowRead(window, "used by")
 			by, uerr := usedBy(window, e.Pool, found.ID)
 			if uerr != nil {
 				return Outcome{}, false, e.inWindow(ctx, window, uerr)
@@ -338,6 +339,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	if pairSeam != nil && up != nil {
 		pairSeam(up.ID)
 	}
+	windowRead(window, "pair")
 	if err := pgx.BeginTxFunc(window, e.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
 		func(tx pgx.Tx) error {
 			if up != nil && !call.DryRun {
@@ -451,6 +453,7 @@ func (e *Intake) pinned(ctx, window context.Context, up Upload, call Call) ([]by
 		return nil, pin.SHA256, Outcome{}, false, err
 	}
 	if pin.Used {
+		windowRead(window, "upload record")
 		recordID, rerr := uploadRecord(window, e.Pool, up.ID)
 		if rerr != nil {
 			return nil, [32]byte{}, Outcome{}, true, e.inWindow(ctx, window, rerr)
@@ -466,6 +469,7 @@ func (e *Intake) pinned(ctx, window context.Context, up Upload, call Call) ([]by
 // a caller who may still create issues in the project of the record
 // (INV-30); ErrImportNotFound to any other. ctx is the window of the call.
 func (e *Intake) byUsedUpload(ctx context.Context, recordID uuid.UUID) (Outcome, error) {
+	windowRead(ctx, "by used upload")
 	rec, err := LoadRecordByID(ctx, e.Pool, recordID)
 	if err != nil || rec == nil {
 		return Outcome{}, errors.Join(err, ErrUploadNotFound)
@@ -494,6 +498,7 @@ func (e *Intake) byUsedUpload(ctx context.Context, recordID uuid.UUID) (Outcome,
 // grant of the key, so the key must grant writes as well, as it must for
 // the writes of the import (Authority.Recheck).
 func (e *Intake) mayCreate(ctx context.Context, project uuid.UUID) (bool, error) {
+	windowRead(ctx, "may create")
 	if keyID, ok := auth.APIKeyIDFrom(ctx); ok && keyID != uuid.Nil {
 		grant, ok := auth.KeyGrantFrom(ctx)
 		if !ok || !authz.KeyMeets(grant, authz.KeyRequirement{Right: authz.KeyRightWrite}) {
@@ -800,6 +805,16 @@ func uploadRecord(ctx context.Context, pool *pgxpool.Pool, upload uuid.UUID) (uu
 		return uuid.Nil, fmt.Errorf("reading the record of the upload: %w", err)
 	}
 	return id, nil
+}
+
+// windowReadSeam, when set by a test, runs before a read the call makes
+// within its window; read names it.
+var windowReadSeam func(window context.Context, read string)
+
+func windowRead(window context.Context, read string) {
+	if windowReadSeam != nil {
+		windowReadSeam(window, read)
+	}
 }
 
 // pairSeam, when set by a test, runs before a call by an upload reads the

@@ -3,6 +3,7 @@ package imports
 import (
 	"context"
 	"errors"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -738,4 +739,74 @@ func TestWait_AcceptanceWithinTheWindow(t *testing.T) {
 	if n := countOf(t, e.pool, `SELECT count(*) FROM imports WHERE project_id = $1 AND import_id = 'w3-window'`, e.p); n != 0 {
 		t.Errorf("%d records accepted after the window ended, want none", n)
 	}
+}
+
+// TestWait_WindowEndsTheReadsBeforeAcceptance — INV-19: the reads a call
+// makes within its window before it accepts — the binding of its upload,
+// the record of the pair, the record of a used upload and its outcome, the
+// right to create — end with the window: the call answers
+// import_precheck_timeout and writes no record.
+func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
+	e := newWEnv(t)
+	holdAt := func(t *testing.T, read string) {
+		var once sync.Once
+		setSeam(t, &windowReadSeam, func(window context.Context, r string) {
+			if r != read {
+				return
+			}
+			once.Do(func() {
+				e.w.fire()
+				<-window.Done()
+			})
+		})
+	}
+	records := func(importID string) int {
+		return countOf(t, e.pool, `SELECT count(*) FROM imports WHERE project_id = $1 AND import_id = $2`, e.p, importID)
+	}
+	timedOut := func(t *testing.T, out Outcome, err error) {
+		t.Helper()
+		if !errors.Is(err, ErrPrecheckTimeout) {
+			t.Errorf("the call answered %+v, %v; want import_precheck_timeout", out, err)
+		}
+	}
+
+	for _, read := range []string{"used by", "pair"} {
+		t.Run("a new upload, "+read, func(t *testing.T) {
+			id := "w9-new-" + strings.ReplaceAll(read, " ", "-")
+			up := e.projectUpload(tree(id, e.p, "", []string{it("a", "")}, nil))
+			holdAt(t, read)
+			out, err := e.answer(e.ctx, e.byUpload(up))
+			timedOut(t, out, err)
+			if n := records(id); n != 0 {
+				t.Errorf("the call wrote %d records", n)
+			}
+		})
+	}
+	for _, read := range []string{"upload record", "by used upload"} {
+		t.Run("a used upload, "+read, func(t *testing.T) {
+			id := "w9-used-" + strings.ReplaceAll(read, " ", "-")
+			up := e.projectUpload(tree(id, e.p, "", []string{it("a", "")}, nil))
+			if first, err := e.answer(e.ctx, e.byUpload(up)); err != nil || first.Kind != OutcomeResult {
+				t.Fatalf("the import: %+v, %v", first, err)
+			}
+			holdAt(t, read)
+			out, err := e.answer(e.ctx, e.byUpload(up))
+			timedOut(t, out, err)
+			if n := records(id); n != 1 {
+				t.Errorf("%d records of the importId, want the one of the upload", n)
+			}
+		})
+	}
+	t.Run("the same file, may create", func(t *testing.T) {
+		data := tree("w9-may", e.p, "", []string{it("a", "")}, nil)
+		if first, err := e.answer(e.ctx, e.byBytes(data)); err != nil || first.Kind != OutcomeResult {
+			t.Fatalf("the import: %+v, %v", first, err)
+		}
+		holdAt(t, "may create")
+		out, err := e.answer(e.ctx, e.byBytes(data))
+		timedOut(t, out, err)
+		if n := records("w9-may"); n != 1 {
+			t.Errorf("%d records of the importId, want the first", n)
+		}
+	})
 }
