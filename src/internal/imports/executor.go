@@ -231,6 +231,9 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 		res ExecutionResult
 		err error
 	)
+	if passSlotSeam != nil {
+		passSlotSeam(out.RecordID)
+	}
 	select {
 	case x.passes <- struct{}{}:
 		defer func() { <-x.passes }()
@@ -285,6 +288,14 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 // executionLimitSeam, when set by a test, receives the time an execution is
 // given until its E.
 var executionLimitSeam func(recordID uuid.UUID, limit time.Duration)
+
+// passSlotSeam, when set by a test, runs as an execution starts to wait for
+// a pass slot.
+var passSlotSeam func(recordID uuid.UUID)
+
+// allAttemptSeam, when set by a test, runs as each attempt of the write
+// transaction of an atomic pass begins.
+var allAttemptSeam func(recordID uuid.UUID)
 
 // endOwn ends the executor's own pass as failed with diags, in a context
 // detached from the execution's, within TerminalizeBudget: the wait for a
@@ -355,6 +366,9 @@ func (x *Executor) runAll(ctx context.Context, l *lease, out Outcome) (Execution
 		var res ExecutionResult
 		err = issues.RunImportTx(wctx, x.Pool, "importAll", func(tx pgx.Tx) error {
 			l.attempt()
+			if allAttemptSeam != nil {
+				allAttemptSeam(out.RecordID)
+			}
 			var werr error
 			res, werr = x.writeAll(wctx, tx, l, out, t, plan)
 			return werr

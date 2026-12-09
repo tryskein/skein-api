@@ -5,38 +5,56 @@ import (
 	"time"
 )
 
-// TestRunTeardown_WaitsForTheImportSweeper: the teardown does not return
-// while the import sweeper is still in a pass, and returns once it has
-// ended, well before the runner ceiling.
+// TestRunTeardown_WaitsForTheImportSweeper: the teardown waits for the
+// import sweeper, does not return while the sweeper is still in a pass, and
+// returns once it has ended, not at the runner ceiling.
 func TestRunTeardown_WaitsForTheImportSweeper(t *testing.T) {
-	prev := runnerShutdownTimeout
-	runnerShutdownTimeout = 5 * time.Second
-	t.Cleanup(func() { runnerShutdownTimeout = prev })
+	prevCeiling, prevSeam := runnerShutdownTimeout, awaitRunnerSeam
+	// A ceiling the test never reaches: the teardown can only return by
+	// the end of the sweeper.
+	runnerShutdownTimeout = time.Hour
+	waiting := make(chan struct{})
+	awaitRunnerSeam = func(name string) {
+		if name == "import sweeper" {
+			close(waiting)
+		}
+	}
+	t.Cleanup(func() { runnerShutdownTimeout, awaitRunnerSeam = prevCeiling, prevSeam })
 
 	closed := make(chan struct{})
 	close(closed)
 	sweeperDone := make(chan struct{})
-	const pass = 200 * time.Millisecond
+	returned := make(chan struct{})
 	go func() {
-		time.Sleep(pass)
-		close(sweeperDone)
+		defer close(returned)
+		runTeardown(teardownDeps{
+			stopWorker:        func() {},
+			pushRunnerDone:    closed,
+			cleanupDone:       closed,
+			nudgeDone:         closed,
+			importJanitorDone: closed,
+			importCleanerDone: sweeperDone,
+		})
 	}()
 
-	start := time.Now()
-	runTeardown(teardownDeps{
-		stopWorker:        func() {},
-		pushRunnerDone:    closed,
-		cleanupDone:       closed,
-		nudgeDone:         closed,
-		importJanitorDone: closed,
-		importCleanerDone: sweeperDone,
-	})
-	elapsed := time.Since(start)
-
-	if elapsed < pass {
-		t.Errorf("the teardown returned after %v, before the import sweeper ended (%v)", elapsed, pass)
+	select {
+	case <-waiting:
+	case <-returned:
+		close(sweeperDone)
+		t.Fatal("the teardown returned without waiting for the import sweeper")
+	case <-time.After(30 * time.Second):
+		close(sweeperDone)
+		t.Fatal("the teardown did not start to wait for the import sweeper")
 	}
-	if elapsed >= runnerShutdownTimeout {
-		t.Errorf("the teardown took %v: it waited for the ceiling, not for the sweeper", elapsed)
+	select {
+	case <-returned:
+		t.Fatal("the teardown returned while the import sweeper was in a pass")
+	default:
+	}
+	close(sweeperDone)
+	select {
+	case <-returned:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the teardown did not return after the import sweeper ended")
 	}
 }

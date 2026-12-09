@@ -457,6 +457,18 @@ func TestLease_LatePulseAfterTheFence(t *testing.T) {
 		record uuid.UUID
 		stall  bool
 	)
+	lost := make(chan bool, 1)
+	setSeam(t, &pulseLostSeam, func(id uuid.UUID, fenced bool) {
+		mu.Lock()
+		mine := id == record
+		mu.Unlock()
+		if mine {
+			select {
+			case lost <- fenced:
+			default:
+			}
+		}
+	})
 	setSeam(t, &pulseSeam, func(id uuid.UUID) bool {
 		mu.Lock()
 		defer mu.Unlock()
@@ -474,8 +486,16 @@ func TestLease_LatePulseAfterTheFence(t *testing.T) {
 		mu.Lock()
 		stall = false
 		mu.Unlock()
-		// Two beats: a pulse surely ran and found the lease expired.
-		time.Sleep(2 * pulseInterval())
+		// The commit goes on only after a pulse found the lease expired,
+		// on a pass that was fenced by then.
+		select {
+		case fenced := <-lost:
+			if !fenced {
+				t.Errorf("the pulse found the lease expired before the fence")
+			}
+		case <-time.After(30 * time.Second):
+			t.Errorf("no pulse found the lease expired after the fence")
+		}
 	})
 	out := e.accept(tree("x19-1", e.p, "", []string{it("a", "")}, nil))
 	mu.Lock()

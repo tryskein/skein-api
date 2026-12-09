@@ -90,6 +90,10 @@ const leaseEndMargin = JanitorInterval + TerminalizeBudget
 // skips that renewal (a delayed pulse).
 var pulseSeam func(recordID uuid.UUID) bool
 
+// pulseLostSeam, when set by a test, runs when a renewal finds the lease
+// gone or expired; fenced tells that the pass was fenced by then.
+var pulseLostSeam func(recordID uuid.UUID, fenced bool)
+
 // renew extends the lease by one term while it still holds, once one of
 // slots is free. It runs on its own at READ COMMITTED and touches only
 // import_leases, so it neither waits for the write transaction of the
@@ -152,6 +156,9 @@ func (l *lease) pulse(ctx context.Context, pool *pgxpool.Pool, slots chan struct
 				cancel(errLeaseLost)
 			}
 			l.mu.Unlock()
+			if pulseLostSeam != nil {
+				pulseLostSeam(l.recordID, fenced)
+			}
 			return
 		}
 	}

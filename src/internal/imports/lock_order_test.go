@@ -3,6 +3,7 @@ package imports
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -46,6 +47,13 @@ func TestExecutor_OneEndWithAConcurrentTerminalization(t *testing.T) {
 		return nil
 	})
 
+	var attempts atomic.Int32
+	setSeam(t, &allAttemptSeam, func(id uuid.UUID) {
+		if id == out.RecordID {
+			attempts.Add(1)
+		}
+	})
+
 	ex := e.x.Start(e.ctx, out)
 	eventually(t, "the pass waits for the row of the record", func() bool {
 		return countOf(t, e.pool, `
@@ -73,5 +81,10 @@ SELECT count(*) FROM pg_stat_activity
 	}
 	if ids := e.imported("x8-order"); len(ids) != 0 {
 		t.Errorf("the pass wrote %v", ids)
+	}
+	// The attempt that waited for the row, then one that stopped at its
+	// first statement on the ended record.
+	if n := attempts.Load(); n != 2 {
+		t.Errorf("the pass made %d attempts of its writes, want 2", n)
 	}
 }

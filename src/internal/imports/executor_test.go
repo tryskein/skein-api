@@ -1128,9 +1128,13 @@ func TestExecutor_BoundedPasses(t *testing.T) {
 		defer cancel()
 		_ = x.Stop(ctx)
 	})
-	var inWrites, most atomic.Int32
+	var inWrites, most, slotWaits atomic.Int32
 	release := make(chan struct{})
-	setSeam(t, &allWritesSeam, func(context.Context, uuid.UUID) error {
+	var releaseOnce sync.Once
+	open := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(open)
+	setSeam(t, &passSlotSeam, func(uuid.UUID) { slotWaits.Add(1) })
+	setSeam(t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
 		n := inWrites.Add(1)
 		defer inWrites.Add(-1)
 		for {
@@ -1139,16 +1143,23 @@ func TestExecutor_BoundedPasses(t *testing.T) {
 				break
 			}
 		}
-		<-release
-		return nil
+		select {
+		case <-release:
+			return nil
+		case <-ctx.Done():
+			return ctx.Err()
+		}
 	})
 	var runs []*Execution
 	for i := range 4 {
 		out := e.accept(tree("x-pass-"+string(rune('a'+i)), e.p, "", []string{it("a", "")}, nil))
 		runs = append(runs, x.Start(e.ctx, out))
 	}
-	eventually(t, "a pass in its write transaction", func() bool { return inWrites.Load() == 1 })
-	time.Sleep(500 * time.Millisecond)
+	// Every execution has come to the pass slots, and one holds the only
+	// slot in its write transaction: the others wait for it until release.
+	eventually(t, "every execution at the pass slots and one in its writes", func() bool {
+		return slotWaits.Load() == 4 && inWrites.Load() == 1
+	})
 	if n := most.Load(); n != int32(PassConnections(MinPoolConnections)) {
 		t.Errorf("%d passes were in their write transactions at once, want %d", n, PassConnections(MinPoolConnections))
 	}
@@ -1160,7 +1171,7 @@ func TestExecutor_BoundedPasses(t *testing.T) {
 	if _, err := small.Exec(qctx, `SELECT 1`); err != nil {
 		t.Errorf("an ordinary query found no free connection: %v", err)
 	}
-	close(release)
+	open()
 	for _, ex := range runs {
 		if res := e.wait(ex); res.State != ResultSucceeded {
 			t.Errorf("an import ended %+v", res)
