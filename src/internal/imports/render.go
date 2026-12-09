@@ -421,7 +421,21 @@ func Render(ctx context.Context, q pgx.Tx, s Snapshot, scope authz.Scope) (Resul
 			children[it.Parent] = append(children[it.Parent], it)
 		}
 	}
+	// A valid dry run creates nothing: its nodes are the items of the
+	// manifest with children, counted by key (the summary without ids).
+	parentKeys := map[string]bool{}
 	for _, it := range s.Items {
+		if it.Parent != "" {
+			parentKeys[it.Parent] = true
+		}
+	}
+	for _, it := range s.Items {
+		if s.State == ResultValid {
+			if parentKeys[it.Key] {
+				d.Summary.Nodes++
+			}
+			continue
+		}
 		kids := children[it.Key]
 		if len(kids) == 0 {
 			continue

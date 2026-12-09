@@ -411,3 +411,21 @@ func TestResult_TokenTermAndForm(t *testing.T) {
 		}
 	})
 }
+
+// TestResult_ValidDryRunCountsNodes — the MCP answer of a valid dry run is
+// the summary without ids: its nodes are the items of the manifest that
+// have children, though none was created.
+func TestResult_ValidDryRunCountsNodes(t *testing.T) {
+	e := newResultEnv(t)
+	m := &Manifest{ImportID: "res-import", Items: []Item{
+		{Key: "r"}, {Key: "c1", Parent: "r"}, {Key: "c2", Parent: "r"}, {Key: "g", Parent: "c1"}, {Key: "alone"}}}
+	in := SnapshotInput{ImportID: "res-import", Project: e.p, State: ResultValid, Manifest: m,
+		IssueIDs: []string{"", "", "", "", ""}, EdgeStates: []string{}}
+	d := e.render(e.snapshot(in), authz.ForUser(e.alice))
+	if d.Summary.Nodes != 2 || d.Summary.Items != 5 {
+		t.Errorf("summary %+v, want 2 nodes (r and c1) of 5 items", d.Summary)
+	}
+	if d.Nodes != nil || d.Items != nil {
+		t.Errorf("the valid result lists nodes %v and items %v, want none", d.Nodes, d.Items)
+	}
+}
