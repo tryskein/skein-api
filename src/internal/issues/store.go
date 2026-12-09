@@ -1103,12 +1103,18 @@ ON CONFLICT DO NOTHING`, chosenID, label); err != nil {
 			}
 		}
 
+		// INV-26: an issue imported closed, deferred or standing notifies
+		// nobody — no feed rows, no mentions, no pushes; an imported open
+		// or in_progress issue notifies as an ordinary create, except the
+		// per-issue assignment push, which the import's summary replaces.
+		notify := !importTerminalish(&input)
+
 		// Step 8: fan-out. issue.created notifies project_watchers (the
 		// issue itself has no watchers other than creator+assignee, who
 		// are excluded as the actor / via UNIQUE). FanOut is a no-op for
 		// non-notifiable events, so this stays cheap when the type list
 		// changes.
-		if _, err := notifications.FanOut(ctx, tx, notifications.FanOutInput{
+		fanOutInput := notifications.FanOutInput{
 			EventID:    eventID,
 			EventType:  EventIssueCreated,
 			EntityType: "issue",
@@ -1123,8 +1129,12 @@ ON CONFLICT DO NOTHING`, chosenID, label); err != nil {
 			NewAssigneeUserID: assigneeUserID,
 			ActorUserID:       actor.UserID,
 			ActorType:         actor.Role,
-		}); err != nil {
-			return err
+			NoAssignmentPush:  input.Import != nil,
+		}
+		if notify {
+			if _, err := notifications.FanOut(ctx, tx, fanOutInput); err != nil {
+				return err
+			}
 		}
 
 		// Step 9: R4.3 — scan description / notes / acceptance_criteria
@@ -1132,16 +1142,18 @@ ON CONFLICT DO NOTHING`, chosenID, label); err != nil {
 		// membership, emit issue.mention events, and write directed
 		// notifications — no subscription (INV-8). Inline in the SERIALIZABLE tx (plan
 		// §F-13) so a mention failure rolls back the issue create.
-		if err := HandleIssueMentions(ctx, tx, chosenID, projectID, actor,
-			IssueMentionTexts{
-				Description:        input.Description,
-				Notes:              input.Notes,
-				AcceptanceCriteria: input.AcceptanceCriteria,
-				Design:             input.Design,
-			},
-			nil, /* CREATE path — no oldTexts to diff against */
-		); err != nil {
-			return err
+		if notify {
+			if err := HandleIssueMentions(ctx, tx, chosenID, projectID, actor,
+				IssueMentionTexts{
+					Description:        input.Description,
+					Notes:              input.Notes,
+					AcceptanceCriteria: input.AcceptanceCriteria,
+					Design:             input.Design,
+				},
+				nil, /* CREATE path — no oldTexts to diff against */
+			); err != nil {
+				return err
+			}
 		}
 
 		// Step 10: inline dependencies. Each edge is created via

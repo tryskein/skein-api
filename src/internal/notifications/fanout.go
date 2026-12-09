@@ -116,6 +116,10 @@ type FanOutInput struct {
 	// reaper. A human unclaim is journal-only: its sibling
 	// issue.status_changed already carries the signal (INV-6).
 	StaleLockRelease bool
+	// NoAssignmentPush withholds the push of the "Issue assignment" reason
+	// while keeping its feed row: the issue-tree import sends the assignee
+	// one summary push per pass instead of one per issue (INV-26).
+	NoAssignmentPush bool
 }
 
 // facts projects the input onto the classifier's view of the event.
@@ -361,6 +365,9 @@ func fanOut(ctx context.Context, tx pgx.Tx, in FanOutInput) (FanOutResult, error
 	rowCards := make([]*string, 0, len(candidates))
 	for _, c := range candidates {
 		m := Compose(ev, in.relationOf(c.userID, c.isSubscriber), states.lookup(c.userID))
+		if in.NoAssignmentPush && m.Reason == ReasonKeyAssignment {
+			m.Push = false
+		}
 		if !m.Materialises() {
 			continue
 		}
