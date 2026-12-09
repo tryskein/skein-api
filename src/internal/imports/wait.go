@@ -199,16 +199,20 @@ func (e *Intake) Link(ctx context.Context, out Outcome, reader Reader) (ResultTo
 //
 // Every read of the wait falls within the window (INV-19): a read the end
 // of the window cuts answers «in progress» by the last record read — rec,
-// when the caller read it, else known, the outcome that met or accepted
-// the record. A caller gone (ctx done) gets ctx's error.
+// when the caller read it, else known, the outcome that met (AcceptedAt)
+// or accepted the record. A caller gone (ctx done) gets ctx's error.
 func (e *Intake) await(ctx, window context.Context, known Outcome, rec *Record, done <-chan struct{}) (Outcome, error) {
 	running := func() Outcome {
 		out := Outcome{Kind: OutcomeRunning, RecordID: known.RecordID, Sha256: known.Sha256, ImportID: known.ImportID,
 			RetryAfter: known.RetryAfter}
-		if rec != nil {
+		switch {
+		case rec != nil:
 			out.Sha256, out.ImportID = rec.Sha256, rec.ImportID
 			out.RetryAfter = RunningRetryAfter(rec.AcceptedAt, e.Clock.Now())
-		} else if out.RetryAfter <= 0 {
+		case !known.AcceptedAt.IsZero():
+			// A record met running, not read again: its age stands.
+			out.RetryAfter = RunningRetryAfter(known.AcceptedAt, e.Clock.Now())
+		case out.RetryAfter <= 0:
 			// Accepted by this call: the record is as young as it gets.
 			now := e.Clock.Now()
 			out.RetryAfter = RunningRetryAfter(now, now)

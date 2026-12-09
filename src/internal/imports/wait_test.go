@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"skein-api/internal/apikeys"
 	"skein-api/internal/authz"
@@ -816,10 +817,13 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 // falls within its window. A window that ends in a read before a running
 // record is met (resolving the project, the right to create, the record of
 // the pair, the stored outcome, the caller's own attempt) answers
-// import_precheck_timeout; one that ends in a read of the wait for a
-// running record (the record, its lease) answers «in progress» by the
-// record last read, with its importId and a retryAfter. Red when a read
-// runs past the window under the caller's context.
+// import_precheck_timeout. A read of the wait for a running record held
+// on the import tables while the caller's context lives (the record, its
+// lease, the end of a lost lease, the stored outcome of a record ended
+// meanwhile) is cut by the end of the window and answers «in progress» by
+// the record last read, with its importId and a retryAfter. Red when a
+// read of the wait runs under the caller's context: it waits on the held
+// tables past the end of the window.
 func TestWait_WindowEndsTheReadsOfARepeat(t *testing.T) {
 	e := newWEnv(t)
 	holdAt := func(t *testing.T, read string) {
@@ -854,15 +858,145 @@ func TestWait_WindowEndsTheReadsOfARepeat(t *testing.T) {
 		})
 	}
 
-	running := e.accept(tree("w10-running", e.p, "", []string{it("a", "")}, nil))
-	for _, read := range []string{"await record", "await lease"} {
-		t.Run("in the wait: "+read, func(t *testing.T) {
-			holdAt(t, read)
-			out, err := e.again(e.ctx, e.alice, "w10-running")
-			if err != nil || out.Kind != OutcomeRunning || out.RecordID != running.RecordID ||
-				out.ImportID != "w10-running" || out.RetryAfter <= 0 {
-				t.Errorf("the repeat answered %+v, %v; want «in progress» by the running record", out, err)
+	for _, c := range []struct {
+		read, importID string
+		// prepare runs on the accepted record before the repeat.
+		prepare func(t *testing.T, accepted Outcome)
+	}{
+		{read: "await record", importID: "w10-record"},
+		{read: "await lease", importID: "w10-lease"},
+		{read: "await terminalize", importID: "w10-lost", prepare: func(t *testing.T, accepted Outcome) {
+			// The lease is gone: the wait ends the record itself.
+			e.exec(`DELETE FROM import_leases WHERE import_record_id = $1`, accepted.RecordID)
+		}},
+		{read: "await stored", importID: "w10-ended", prepare: func(t *testing.T, accepted Outcome) {
+			// The record ends after the repeat met it running, before the
+			// wait reads it.
+			var once sync.Once
+			setSeam(t, &awaitSeam, func(record uuid.UUID) {
+				once.Do(func() {
+					if ended, err := Terminalize(context.Background(), e.pool, record, TerminalizeBy{
+						Token: accepted.ExecutorToken, Errors: []Diagnostic{DiagExecutorLost()}}); err != nil || !ended {
+						t.Errorf("ending the record: %v %v", ended, err)
+					}
+				})
+			})
+		}},
+	} {
+		t.Run("in the wait: "+c.read, func(t *testing.T) {
+			accepted := e.accept(tree(c.importID, e.p, "", []string{it("a", "")}, nil))
+			if c.prepare != nil {
+				c.prepare(t, accepted)
+			}
+			out, err := e.cutInRead(t, c.read, func() (Outcome, error) { return e.again(e.ctx, e.alice, c.importID) })
+			if err != nil || out.Kind != OutcomeRunning || out.RecordID != accepted.RecordID ||
+				out.ImportID != c.importID || out.RetryAfter < MinRetryAfter || out.RetryAfter > MaxRetryAfter {
+				t.Errorf("the repeat answered %+v, %v; want «in progress» by the record of %s", out, err, c.importID)
 			}
 		})
+	}
+}
+
+// cutReadPatience is how long a call whose window ended may take to
+// answer while its read waits on the held import tables.
+const cutReadPatience = 10 * time.Second
+
+// cutInRead runs call and ends its window in its read named read while
+// that read waits: the seam of the read takes ACCESS EXCLUSIVE locks on the
+// import tables before the read, the read waits for them, and the test
+// ends the window once a backend waits. The caller's context stays live
+// throughout, so only a read made within the window is cut; a read made
+// under the caller's context waits for the locks, and the call does not
+// answer within cutReadPatience (the locks are then released and the test
+// fails).
+func (e *wEnv) cutInRead(t *testing.T, read string, call func() (Outcome, error)) (Outcome, error) {
+	t.Helper()
+	locked := make(chan pgx.Tx, 1)
+	var once sync.Once
+	setSeam(t, &windowReadSeam, func(_ context.Context, r string) {
+		if r != read {
+			return
+		}
+		once.Do(func() {
+			tx, err := e.pool.Begin(context.Background())
+			if err == nil {
+				_, err = tx.Exec(context.Background(),
+					`LOCK TABLE imports, import_leases, import_result_snapshots IN ACCESS EXCLUSIVE MODE`)
+			}
+			if err != nil {
+				t.Errorf("holding the import tables: %v", err)
+			}
+			locked <- tx
+		})
+	})
+	answers := make(chan answered, 1)
+	go func() {
+		out, err := call()
+		answers <- answered{out, err}
+	}()
+	var tx pgx.Tx
+	select {
+	case tx = <-locked:
+	case a := <-answers:
+		t.Fatalf("the call answered %+v, %v before its read %s", a.out, a.err, read)
+	case <-time.After(60 * time.Second):
+		t.Fatalf("the call did not come to its read %s", read)
+	}
+	if tx == nil {
+		t.FailNow()
+	}
+	release := func() { _ = tx.Rollback(context.Background()) }
+	defer release()
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		var waiting bool
+		if err := e.pool.QueryRow(context.Background(), `
+SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted
+   AND relation IN ('imports'::regclass, 'import_leases'::regclass, 'import_result_snapshots'::regclass))`).
+			Scan(&waiting); err != nil {
+			t.Fatalf("reading the waits on the import tables: %v", err)
+		}
+		if waiting {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the read %s did not come to the held import tables", read)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	e.w.fire()
+	select {
+	case a := <-answers:
+		return a.out, a.err
+	case <-time.After(cutReadPatience):
+	}
+	release()
+	select {
+	case a := <-answers:
+		t.Fatalf("the read %s outlived the window: the call answered %+v, %v only once the tables were released",
+			read, a.out, a.err)
+	case <-time.After(60 * time.Second):
+		t.Fatalf("the call did not answer after the tables were released")
+	}
+	return Outcome{}, nil
+}
+
+// TestWait_WindowEndsAtTheFirstReadOfARecordMetRunning — a call with a
+// file that meets the record of its importId running, and whose window
+// ends in the first read of its wait, answers «in progress» with the
+// retryAfter of the age of that record, read when the call met it: an
+// import accepted E + T_lease − 10s ago is answered at most about 10s, not
+// the 30s of a record accepted now. Red when the age is lost.
+func TestWait_WindowEndsAtTheFirstReadOfARecordMetRunning(t *testing.T) {
+	e := newWEnv(t)
+	data := tree("w10-old", e.p, "", []string{it("a", "")}, nil)
+	accepted := e.accept(data)
+	e.exec(`UPDATE imports SET accepted_at = now() - make_interval(secs => $2) WHERE id = $1`, accepted.RecordID,
+		(ExecutionLimit + LeaseTerm - 10*time.Second).Seconds())
+	out, err := e.cutInRead(t, "await record", func() (Outcome, error) { return e.answer(e.ctx, e.byBytes(data)) })
+	if err != nil || out.Kind != OutcomeRunning || out.RecordID != accepted.RecordID || out.ImportID != "w10-old" {
+		t.Fatalf("the call answered %+v, %v; want «in progress» by the record it met", out, err)
+	}
+	if out.RetryAfter < MinRetryAfter || out.RetryAfter > 11*time.Second {
+		t.Errorf("retryAfter %s, want the rest of the record's term, about 10s", out.RetryAfter)
 	}
 }

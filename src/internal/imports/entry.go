@@ -146,6 +146,10 @@ type Outcome struct {
 	// Running: the importId of the record and when to repeat (1…30 s).
 	ImportID   string
 	RetryAfter time.Duration
+	// AcceptedAt is when a running record met by the call was accepted:
+	// the wait answers «in progress» by it when the window ends before it
+	// reads the record again. Zero for a record accepted by the call.
+	AcceptedAt time.Time
 	Manifest   *Manifest
 	Precheck   Precheck
 	Authority  Authority
@@ -400,7 +404,8 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 			Code: errcode.ImportOptionsConflict.String(), Path: "importId",
 			Reason: "the same file was imported with other atomic, dupCheck or kind"}})
 	case BranchRunning:
-		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: sum, ImportID: rec.ImportID}, false, nil
+		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: sum, ImportID: rec.ImportID,
+			AcceptedAt: rec.AcceptedAt}, false, nil
 	case BranchResult, BranchContinue:
 		// A partial record does not exist before the continuation opens;
 		// until then its stored outcome is the answer.
@@ -493,7 +498,8 @@ func (e *Intake) byUsedUpload(ctx context.Context, recordID uuid.UUID) (Outcome,
 	}
 	switch ClassifyUsed(*rec) {
 	case BranchRunning:
-		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID}, nil
+		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID,
+			AcceptedAt: rec.AcceptedAt}, nil
 	case BranchReport:
 		out, _, err := e.stored(ctx, *rec, OutcomeReport)
 		return out, err
