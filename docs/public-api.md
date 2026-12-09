@@ -396,7 +396,11 @@ Three operations import a manifest — one JSON file of items and edges — as
 an issue tree, the same import as the MCP tool `skein_import`. The manifest
 format is described by its JSON Schema, served with an example and the
 catalogue of import codes on the agent listener; the result format is the
-`ImportResult` schema of the OpenAPI document.
+`ImportResult` schema of the OpenAPI document. The catalogue lists every code
+a refusal of an import can carry, `request_body_timeout` of these operations
+included; the codes every operation shares (`unauthenticated`,
+`payload_too_large`, `unsupported_media_type`, `rate_limited`,
+`internal_error`, …) are those of "Errors" above.
 
 - `POST /api/v1/imports` with `multipart/form-data`: the part `params` first
   (a JSON object: `dryRun`, `atomic`, `dupCheck`, `expectedSha256`, `kind`),
@@ -453,7 +457,7 @@ the import itself runs on to its outcome either way, within 120 s.
 | items, edges, depth of the tree | 1000, 3000, 16 |
 | multipart body | the file limit plus 64 KiB for the part `params` and the envelope (`payload_too_large`) |
 | reading a multipart body | 60 s from the start of the request (`request_body_timeout`) |
-| a JSON body of these operations | 1 MiB, read within the server's read timeout of 30 s |
+| a JSON body of these operations | 1 MiB, read within the server's read timeout of 30 s (`request_body_timeout`), on `POST /api/v1/imports` as well |
 | window of one call, W | 20 s, or less as above |
 | execution of one import, E | 120 s; an `all` import past it fails with `import_timeout` |
 | lease of a running import | 30 s, renewed by the executor |

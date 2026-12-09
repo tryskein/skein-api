@@ -18,6 +18,7 @@
     {"code": "upload_limit_exceeded", "class": "input", "retryable": true, "action": "Import or abandon the waiting uploads; repeat when one of them is used or expires."},
     {"code": "import_too_large", "class": "input", "retryable": false, "action": "Split the manifest into imports within the published limits."},
     {"code": "import_rate_limited", "class": "input", "retryable": true, "action": "Repeat after the hourly window of import calls moves on."},
+    {"code": "request_body_timeout", "class": "input", "retryable": true, "action": "Send the request again over a faster connection, or upload the file first and import it by uploadId."},
     {"code": "sha256_mismatch", "class": "input", "retryable": false, "action": "Check the file; repeat with the right expectedSha256 or upload the right bytes."},
     {"code": "project_mismatch", "class": "input", "retryable": false, "action": "Name the same project in the manifest and in the call."},
     {"code": "import_not_found", "class": "input", "retryable": false, "action": "Check project and importId, or import the file."},

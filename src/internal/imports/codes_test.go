@@ -68,6 +68,9 @@ func TestCatalogue_SpecCodes(t *testing.T) {
 		// Refusals before a record or a pass is accepted: class input.
 		"import_precheck_timeout": {class: ClassInput, retryable: &yes},
 		"storage_quota_exceeded":  {class: ClassInput, retryable: &yes},
+		// The body of a REST call that did not arrive within its read
+		// limit: refused before anything is read into the import.
+		"request_body_timeout":    {class: ClassInput, retryable: &yes},
 		"import_admission_closed": {class: ClassInput},
 		// Reused codes the import answers with.
 		"validation_error": err, "project_not_found": err, "insufficient_scope": err,

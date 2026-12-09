@@ -315,12 +315,17 @@ func (s *listenerStand) baseReadCut(t *testing.T) {
 //     accepted, the slot released.
 //   - The control on an ordinary route: a slow body of another route is cut
 //     by the base deadline; the client completes it only after the cut.
+//   - A slow JSON body of importIssues and of retryImport: read within the
+//     base read timeout, not the route's multipart limit — while the client
+//     holds the body, a whole 400 request_body_timeout with Connection:
+//     close arrives before half of that limit; nothing admitted.
 //
 // Red when the write deadline is set after the body is read or not
 // extended (the 202 does not arrive after the base passed), when the read
 // limit of the route is the base one (the read is refused before the end of
-// the body in the first case), or when the refusal on the route's limit is
-// cut without its whole body.
+// the body in the first case), when the refusal on the route's limit is
+// cut without its whole body, or when a JSON body of an import route gets
+// the multipart limit or a refusal other than request_body_timeout.
 func TestPublicImportListener_RouteDeadlines(t *testing.T) {
 	s := newListenerStand(t)
 
@@ -375,6 +380,61 @@ func TestPublicImportListener_RouteDeadlines(t *testing.T) {
 		s.t, s.w.t = t, t
 		s.baseReadCut(t)
 	})
+
+	for _, c := range []struct{ name, path, body string }{
+		{"a slow JSON body of importIssues", "/api/v1/imports", `{"uploadId":"` + uuid.NewString() + `"}`},
+		{"a slow JSON body of retryImport", "/api/v1/imports/retry", `{"project":"` + s.project.String() + `","importId":"slow"}`},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s.t, s.w.t = t, t
+			calls := `SELECT count(*) FROM import_file_calls WHERE user_id = $1`
+			before := s.count(calls, s.w.owner)
+			a, closed := s.slowJSON(t, c.path, c.body)
+			if a.status != http.StatusBadRequest || a.code() != "request_body_timeout" {
+				t.Fatalf("%d %s, want 400 request_body_timeout", a.status, a.body)
+			}
+			var problem map[string]any
+			if err := json.Unmarshal(a.body, &problem); err != nil {
+				t.Fatalf("the refusal is not whole: %v (%s)", err, a.body)
+			}
+			if !closed {
+				t.Error("the refusal of an unread body keeps the connection")
+			}
+			if n := s.count(calls, s.w.owner); n != before {
+				t.Errorf("the refused call was admitted (%d calls logged)", n-before)
+			}
+		})
+	}
+}
+
+// slowJSON sends a JSON body to path with the first three bytes of body
+// only, holding the rest, and reads the answer, which must arrive while the
+// body is held and before half of the route's read limit of a multipart
+// body (listenerReadLimit) has passed: a JSON body is read within the base
+// read timeout. It returns the answer and whether the server closes the
+// connection after it.
+func (s *listenerStand) slowJSON(t *testing.T, path, body string) (answer, bool) {
+	t.Helper()
+	conn, err := net.Dial("tcp", s.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = conn.Close() }()
+	start := time.Now()
+	if _, err := fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: %s\r\n%s: %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\n\r\n%s",
+		path, s.addr, auth.HeaderAPIKey, s.key, len(body), body[:3]); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(start.Add(listenerReadLimit / 2))
+	resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+	if err != nil {
+		t.Fatalf("no answer while the body is held, before the route's multipart read limit: %v", err)
+	}
+	raw, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("reading the answer's body: %v", err)
+	}
+	return answer{status: resp.StatusCode, header: resp.Header, body: raw}, resp.Close
 }
 
 // TestPublicImportListener_EarlyRefusal — row 105 (OST-3-6). An HTTP/1

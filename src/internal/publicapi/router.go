@@ -94,12 +94,13 @@ type RouterOptions struct {
 	// preconditions again (US-7). Required when the table has such a route.
 	Idempotency RouteWrapper
 	// ImportReadLimit is the time from the start of a request of a
-	// BodyImport route to the end of its body (imports.MultipartReadLimit
-	// in production). Required when the table has such a route.
+	// BodyImport route to the end of its multipart body
+	// (imports.MultipartReadLimit in production); a JSON body keeps
+	// ReadTimeout. Required when the table has such a route.
 	ImportReadLimit time.Duration
 	// ReadTimeout is the read timeout of the server the router runs on
-	// (ReadTimeout in production): a BodyImportWait route counts its write
-	// deadline from it. Required when the table has a BodyImport or
+	// (ReadTimeout in production): an import route with a JSON body counts
+	// its write deadline from it. Required when the table has a BodyImport or
 	// BodyImportWait route.
 	ReadTimeout time.Duration
 }
@@ -251,7 +252,7 @@ func routeHandler(opts RouterOptions, rt Route) http.Handler {
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, MaxBodyBytes)
 		}
-		r, ok := refuseNUL(w, r)
+		r, ok := refuseNUL(w, r, rt)
 		if !ok {
 			return
 		}
@@ -297,8 +298,9 @@ type windowContextKey struct{}
 
 // importDeadlines sets the deadlines of the connection for a request of an
 // import route, before its body is read (INV-19, INV-27): the read deadline
-// of a BodyImport route is the start plus ImportReadLimit (a BodyImportWait
-// route keeps the server's read timeout), and the write deadline of both
+// of a multipart body of a BodyImport route is the start plus
+// ImportReadLimit; a JSON body, of either import route, keeps the server's
+// read timeout, as on every other route. The write deadline of both
 // is the end of that read time plus the window ω, the read that follows a
 // committed write and the time to write the response — so a slow body
 // within the route's limit, the named refusal of a read past it and the
@@ -307,7 +309,7 @@ func importDeadlines(w http.ResponseWriter, r *http.Request, rt Route, opts Rout
 	start := time.Now()
 	read := opts.ReadTimeout
 	rc := http.NewResponseController(w)
-	if rt.Body == BodyImport {
+	if rt.Body == BodyImport && isMultipart(r.Header.Get("Content-Type")) {
 		read = opts.ImportReadLimit
 		if err := rc.SetReadDeadline(start.Add(read)); err != nil && !errors.Is(err, http.ErrNotSupported) {
 			slog.ErrorContext(r.Context(), "public API: the read deadline of an import could not be set",
@@ -342,8 +344,10 @@ func OperationContext(r *http.Request) (context.Context, context.CancelFunc, tim
 // MaxBodyBytes, and handed on unchanged; a body that is not valid JSON is
 // left to the decoder of the operation, which answers it. The status is the
 // domain's 422, not the parsing layer's 400: the request is well-formed and
-// the value is refused because it cannot be stored.
-func refuseNUL(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+// the value is refused because it cannot be stored. On an import route, a
+// body still unread when the read deadline passes is answered 400
+// request_body_timeout, the connection closed.
+func refuseNUL(w http.ResponseWriter, r *http.Request, rt Route) (*http.Request, bool) {
 	if err := textvalidate.FindNULInURL(r.URL); err != nil {
 		writeNULProblem(w, err)
 		return r, false
@@ -355,6 +359,10 @@ func refuseNUL(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	if err != nil {
 		if IsBodyTooLarge(err) {
 			WriteProblem(w, Problem{Code: errcode.PayloadTooLarge, Origin: OriginParse})
+			return r, false
+		}
+		if rt.Body != BodyJSON && isReadTimeout(err) {
+			writeBodyTimeout(w)
 			return r, false
 		}
 		WriteParseError(w, errors.New("the request body could not be read"))

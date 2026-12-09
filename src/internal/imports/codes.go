@@ -72,6 +72,7 @@ var codes = []errcode.Code{
 	errcode.UploadLimitExceeded,
 	errcode.ImportTooLarge,
 	errcode.ImportRateLimited,
+	errcode.RequestBodyTimeout,
 	errcode.Sha256Mismatch,
 	errcode.ProjectMismatch,
 	errcode.ImportNotFound,

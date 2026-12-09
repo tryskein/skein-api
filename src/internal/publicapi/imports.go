@@ -277,7 +277,7 @@ func (a *importsAPI) createImportUpload(w http.ResponseWriter, r *http.Request) 
 // @Description
 // @Description Answers: 200 with the result file whole plus a fresh link to it (state succeeded, or valid for dryRun: counts and no ids); 202 when the import still runs as the window ends, with retryAfter and Retry-After — then call retryImport (or the same call again); 422 with the findings of a refusal (import_rejected: errors, at most 200, errorCount, errorCodes as a map of code to count; import_failed with retryable; sha256_mismatch, import_id_conflict, import_options_conflict) and a link to the report. The same bytes under a new multipart boundary are the same file.
 // @Description
-// @Description Limits: the file at most 10 MiB (import_too_large); a multipart body at most the file limit plus 64 KiB, read within 60 s from the start of the request (payload_too_large, request_body_timeout); a JSON body at most 1 MiB; a bounded number of calls with a file per hour (import_rate_limited, retryable, refused before the file part is read, with Connection: close). The owner of the key must be able to create issues in the project of the manifest. Side effects: the issues, edges and events of the manifest (issue.created and the rest, by the key's owner); with dupCheck warn, warnings in the result.
+// @Description Limits: the file at most 10 MiB (import_too_large); a multipart body at most the file limit plus 64 KiB, read within 60 s from the start of the request (payload_too_large, request_body_timeout); a JSON body at most 1 MiB, read within the read timeout of the server (request_body_timeout); a bounded number of calls with a file per hour (import_rate_limited, retryable, refused before the file part is read, with Connection: close). The owner of the key must be able to create issues in the project of the manifest. Side effects: the issues, edges and events of the manifest (issue.created and the rest, by the key's owner); with dupCheck warn, warnings in the result.
 // @Tags Imports
 // @Accept json,mpfd
 // @Security SkeinApiKey[write]
@@ -458,11 +458,18 @@ func writeMultipartError(w http.ResponseWriter, err error, msg string) {
 	case IsBodyTooLarge(err):
 		WriteProblem(w, Problem{Code: errcode.PayloadTooLarge, Origin: OriginParse})
 	case isReadTimeout(err):
-		WriteProblem(w, Problem{Code: errcode.RequestBodyTimeout, Origin: OriginParse,
-			Detail: "the request body did not arrive within the read limit of the route"})
+		writeBodyTimeout(w)
 	default:
 		WriteParseError(w, errors.New(msg))
 	}
+}
+
+// writeBodyTimeout answers a body of an import route still unread when its
+// read deadline passed: 400 request_body_timeout, the connection closed.
+func writeBodyTimeout(w http.ResponseWriter) {
+	w.Header().Set("Connection", "close")
+	WriteProblem(w, Problem{Code: errcode.RequestBodyTimeout, Origin: OriginParse,
+		Detail: "the request body did not arrive within the read limit of the route"})
 }
 
 // isReadTimeout reports whether err is the read deadline of the connection.
@@ -556,7 +563,7 @@ func (a *importsAPI) call(r *http.Request, o importCallOptions, window time.Dura
 // @Security SkeinApiKey[write]
 // @Param body body retryImportBody true "The import to repeat"
 // @Produce application/problem+json
-// @Failure 400 {object} ProblemDocument "Malformed body, unknown field or parameter (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Malformed body, unknown field or parameter (code validation_error); the body did not arrive within the read timeout of the server (code request_body_timeout, retryable)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks write (code insufficient_scope)"
 // @Failure 413 {object} ProblemDocument "Body over 1 MiB (code payload_too_large)"
