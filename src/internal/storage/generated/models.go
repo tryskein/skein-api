@@ -206,8 +206,8 @@ type Import struct {
 	CreatedBy pgtype.UUID `json:"created_by"`
 	// Key of the original call; the write authority is re-checked against its grant before each write transaction.
 	ApiKeyID pgtype.UUID `json:"api_key_id"`
-	// MCP session of the original call; NULL for the public REST API.
-	McpSessionID *string `json:"mcp_session_id"`
+	// Holder of the original call (INV-30): the MCP session id, or for the public REST API the REST holder api:<keyId>[:<workerId>].
+	ActorSessionID string `json:"actor_session_id"`
 	// Defaults resolved at acceptance (assignee, foreign ancestor rule, review flag, kind); every pass applies them.
 	Defaults []byte `json:"defaults"`
 	// Token of the executor of the current pass; the fencing statement of a commit compares it.
@@ -220,15 +220,17 @@ type Import struct {
 
 // Calls with a file that did not become an import record (rejected, dry run): report and expiry; project and import_id are NULL when not parsed.
 type ImportAttempt struct {
-	ID        pgtype.UUID        `json:"id"`
-	ProjectID pgtype.UUID        `json:"project_id"`
-	ImportID  *string            `json:"import_id"`
-	UploadID  pgtype.UUID        `json:"upload_id"`
-	CreatedBy pgtype.UUID        `json:"created_by"`
-	State     string             `json:"state"`
-	Report    []byte             `json:"report"`
-	CreatedAt pgtype.Timestamptz `json:"created_at"`
-	ExpiresAt pgtype.Timestamptz `json:"expires_at"`
+	ID        pgtype.UUID `json:"id"`
+	ProjectID pgtype.UUID `json:"project_id"`
+	ImportID  *string     `json:"import_id"`
+	// Project the attempt belongs to: the project of its upload, else the parsed project of the manifest; NULL when there is no upload and the file was not parsed to a project. Never cleared with the key or upload_id; deleting a project or space removes the attempts by this column.
+	OwnerProjectID pgtype.UUID        `json:"owner_project_id"`
+	UploadID       pgtype.UUID        `json:"upload_id"`
+	CreatedBy      pgtype.UUID        `json:"created_by"`
+	State          string             `json:"state"`
+	Report         []byte             `json:"report"`
+	CreatedAt      pgtype.Timestamptz `json:"created_at"`
+	ExpiresAt      pgtype.Timestamptz `json:"expires_at"`
 }
 
 // State of each edge of an import record: origin edge is the index in edges[], origin close_target the index of the closed item in items[].

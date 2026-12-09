@@ -12,7 +12,7 @@
 --    succeeded or partial (these states hold the import id); failed records
 --    stay beside it for their report. It keeps the sha256 of the applied
 --    bytes, the write options, the identity of the original call (user, key,
---    MCP session), the defaults resolved at acceptance, the token of the
+--    holder of the call), the defaults resolved at acceptance, the token of the
 --    current executor and the pass number.
 -- 2. import_leases - the executor's lease of a running record. The long write
 --    transaction never touches it: the executor renews it in short
@@ -26,7 +26,8 @@
 --    transaction that terminates the pass.
 -- 5. import_attempts - a call with a file that did not become a record
 --    (rejected, dry run), with its report and expiry. Project and import id
---    are NULL when the file was not parsed that far.
+--    (the key of a repeat) are NULL when the file was not parsed that far;
+--    owner_project_id keeps the project the attempt belongs to.
 -- 6. import_uploads - uploads of both paths: to a project (kind project) and
 --    as a pending attachment of an issue (kind attachment). State, upload
 --    object key, digest of the descriptor token, the signed form, the key and
@@ -57,14 +58,17 @@ CREATE TABLE imports (
     state            text        NOT NULL CHECK (state IN ('running', 'succeeded', 'partial', 'failed')),
     created_by       uuid        NOT NULL REFERENCES users(id),
     api_key_id       uuid        REFERENCES api_keys(id) ON DELETE SET NULL,
-    mcp_session_id   text,
+    actor_session_id text        NOT NULL CHECK (actor_session_id <> ''),
     defaults         jsonb       NOT NULL,
     executor_token   uuid,
     pass_no          integer     NOT NULL DEFAULT 1 CHECK (pass_no >= 1),
     accepted_at      timestamptz NOT NULL DEFAULT now(),
     finished_at      timestamptz,
     CONSTRAINT imports_running_has_executor
-        CHECK (state <> 'running' OR executor_token IS NOT NULL)
+        CHECK (state <> 'running' OR executor_token IS NOT NULL),
+    -- INV-18: only a per-node import ends partially.
+    CONSTRAINT imports_partial_is_per_node
+        CHECK (state <> 'partial' OR atomic = 'per-node')
 );
 
 -- INV-18: running, succeeded and partial hold the import id; failed frees it.
@@ -84,8 +88,8 @@ COMMENT ON COLUMN imports.call_kind IS
     'The kind of the original call, the default kind of the items.';
 COMMENT ON COLUMN imports.api_key_id IS
     'Key of the original call; the write authority is re-checked against its grant before each write transaction.';
-COMMENT ON COLUMN imports.mcp_session_id IS
-    'MCP session of the original call; NULL for the public REST API.';
+COMMENT ON COLUMN imports.actor_session_id IS
+    'Holder of the original call (INV-30): the MCP session id, or for the public REST API the REST holder api:<keyId>[:<workerId>].';
 COMMENT ON COLUMN imports.defaults IS
     'Defaults resolved at acceptance (assignee, foreign ancestor rule, review flag, kind); every pass applies them.';
 COMMENT ON COLUMN imports.executor_token IS
@@ -202,6 +206,7 @@ CREATE TABLE import_attempts (
     id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
     project_id       uuid        REFERENCES projects(id),
     import_id        text        CHECK (import_id IS NULL OR import_id ~ '^[A-Za-z0-9._:-]{1,64}$'),
+    owner_project_id uuid        REFERENCES projects(id),
     upload_id        uuid        REFERENCES import_uploads(id) ON DELETE SET NULL,
     created_by       uuid        NOT NULL REFERENCES users(id),
     state            text        NOT NULL CHECK (state IN ('rejected', 'dry_run')),
@@ -209,16 +214,21 @@ CREATE TABLE import_attempts (
     created_at       timestamptz NOT NULL DEFAULT now(),
     expires_at       timestamptz NOT NULL,
     CONSTRAINT import_attempts_key_whole
-        CHECK ((project_id IS NULL) = (import_id IS NULL))
+        CHECK ((project_id IS NULL) = (import_id IS NULL)),
+    CONSTRAINT import_attempts_keyed_has_owner
+        CHECK (project_id IS NULL OR owner_project_id IS NOT NULL)
 );
 
 CREATE INDEX idx_import_attempts_key ON import_attempts (project_id, import_id, created_by, created_at DESC)
     WHERE project_id IS NOT NULL;
 CREATE INDEX idx_import_attempts_upload ON import_attempts (upload_id, created_at DESC) WHERE upload_id IS NOT NULL;
 CREATE INDEX idx_import_attempts_expires ON import_attempts (expires_at);
+CREATE INDEX idx_import_attempts_owner ON import_attempts (owner_project_id) WHERE owner_project_id IS NOT NULL;
 
 COMMENT ON TABLE import_attempts IS
     'Calls with a file that did not become an import record (rejected, dry run): report and expiry; project and import_id are NULL when not parsed.';
+COMMENT ON COLUMN import_attempts.owner_project_id IS
+    'Project the attempt belongs to: the project of its upload, else the parsed project of the manifest; NULL when there is no upload and the file was not parsed to a project. Never cleared with the key or upload_id; deleting a project or space removes the attempts by this column.';
 
 CREATE TABLE import_pin_attempts (
     id               uuid        PRIMARY KEY DEFAULT gen_random_uuid(),
