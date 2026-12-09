@@ -875,7 +875,7 @@ func createdIssues(ctx context.Context, tx pgx.Tx, ids, node []string) ([]Create
 // else; an ancestor item without one is assigned the creator by the same
 // default or is passed over. Above the manifest the rule decided at the
 // root parent on acceptance (Defaults.ForeignAncestor) stands.
-func foreignAncestors(ctx context.Context, tx pgx.Tx, m *Manifest, keyIndex map[string]int, a Authority) ([]bool, error) {
+func foreignAncestors(ctx context.Context, tx notifications.RowQuerier, m *Manifest, keyIndex map[string]int, a Authority) ([]bool, error) {
 	foreign := make([]bool, len(m.Items))
 	if a.Defaults.Assignee == "" {
 		return foreign, nil

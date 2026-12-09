@@ -948,6 +948,60 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 		}
 	})
 
+	// narrowTo narrows the key of the calls made so far to projects, and
+	// gives the later calls a key of their own.
+	narrowTo := func(t *testing.T, projects ...uuid.UUID) {
+		t.Helper()
+		original, _ := auth.APIKeyIDFrom(e.ctx)
+		e.widenKey()
+		g := projectsGrant(projects...)
+		if err := e.pool.QueryRow(ctx, `SELECT expires_at FROM api_keys WHERE id = $1`, original).Scan(&g.ExpiresAt); err != nil {
+			t.Fatal(err)
+		}
+		if err := apikeys.New(e.pool).Narrow(ctx, e.alice, original, g); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	t.Run("a key that no longer reaches the target of one unit refuses only that unit", func(t *testing.T) {
+		q, qPrefix := e.project("")
+		target := testsupport.SeedIssue(t, e.pool, q, e.alice, qPrefix+"-117n", "external", "open", 2)
+		data := tree("pn117n", e.p, "", []string{it("a", ""), it("x", ""), it("b", `"parent":"a"`), it("y", `"parent":"x"`)},
+			[]string{edge(`"from":"b","toId":` + quote(target) + `,"type":"waits-for"`)})
+		failUnits(t, "a", "x")
+		e.file(data)
+		unitWritesSeam = nil
+		narrowTo(t, e.p, e.far)
+		s := e.snap(e.file(data).SnapshotID)
+		if s.State != ResultPartial || !slices.Contains(s.Partial.Committed, "y") {
+			t.Fatalf("the pass: %s, %+v; want y written and the record partial", s.State, s.Partial)
+		}
+		if len(s.Partial.Failed) != 1 || s.Partial.Failed[0].Key != "b" ||
+			s.Partial.Failed[0].Code != errcode.ImportGrantRevoked.String() {
+			t.Errorf("partial.failed %+v, want b refused with %s", s.Partial.Failed, errcode.ImportGrantRevoked)
+		}
+		if len(s.Errors) != 1 || s.Errors[0].Path != "edges[0].toId" || s.Errors[0].Code != errcode.ImportGrantRevoked.String() {
+			t.Errorf("errors %+v, want one %s at edges[0].toId", s.Errors, errcode.ImportGrantRevoked)
+		}
+	})
+
+	t.Run("the target of a link already written does not stop the pass", func(t *testing.T) {
+		q, qPrefix := e.project("")
+		target := testsupport.SeedIssue(t, e.pool, q, e.alice, qPrefix+"-117w", "external", "open", 2)
+		data := tree("pn117w", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)},
+			[]string{edge(`"from":"a","toId":` + quote(target) + `,"type":"waits-for"`)})
+		failUnits(t, "a")
+		first := e.snap(e.file(data).SnapshotID)
+		if first.State != ResultPartial || !slices.Equal(first.Partial.Committed, []string{"a"}) || len(first.Partial.WaitingEdges) != 0 {
+			t.Fatalf("the first pass: %s, %+v; want a and its link written", first.State, first.Partial)
+		}
+		unitWritesSeam = nil
+		narrowTo(t, e.p, e.far)
+		if s := e.snap(e.file(data).SnapshotID); s.State != ResultSucceeded || len(s.Errors) != 0 {
+			t.Errorf("the continuation: %s, errors %+v; want b written", s.State, s.Errors)
+		}
+	})
+
 	t.Run("a key narrowed between the passes", func(t *testing.T) {
 		data := tree("pn117d", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
 		failUnits(t, "a")

@@ -31,6 +31,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"skein-api/internal/auth"
+	"skein-api/internal/authz"
 	"skein-api/internal/dependencies"
 	"skein-api/internal/errcode"
 	"skein-api/internal/issueops"
@@ -171,6 +172,9 @@ type passView struct {
 	keyIndex map[string]int
 	children map[string][]int
 	pg       *Progress
+	// foreign tells, per item, whether someone else's ancestor keeps the
+	// default from assigning it (foreignAncestors), read once per pass.
+	foreign []bool
 }
 
 func newPassView(m *Manifest, pg *Progress) (*passView, error) {
@@ -290,6 +294,9 @@ func (x *Executor) runPerNode(ctx context.Context, l *lease, out Outcome) (Execu
 	if err != nil {
 		return ExecutionResult{}, err
 	}
+	if v.foreign, err = foreignAncestors(ctx, x.Pool, m, v.keyIndex, out.Authority); err != nil {
+		return ExecutionResult{}, err
+	}
 	for idx, u := range out.Precheck.Units {
 		if ctx.Err() != nil {
 			return ExecutionResult{}, fmt.Errorf("the pass stopped before unit %d: %w", idx, context.Cause(ctx))
@@ -328,13 +335,19 @@ func (x *Executor) runUnit(ctx context.Context, l *lease, out Outcome, t allTarg
 				return err
 			}
 		}
-		externals, err := visibleExternalProjects(ctx, x.Pool, m, out.Authority.UserID)
+		// A revoked key or a lost write on the target project ends the
+		// pass; a key that no longer reaches the existing issue a link of
+		// this unit names refuses only this unit (INV-30).
+		wctx, err := out.Authority.Recheck(ctx, x.Pool, x.Keys, x.Clock.Now(), t.ID, nil)
 		if err != nil {
 			return err
 		}
-		wctx, err := out.Authority.Recheck(ctx, x.Pool, x.Keys, x.Clock.Now(), t.ID, externals)
+		lost, err := x.unreachedTargets(wctx, out.Authority.UserID, t.ID, unitTargets(m, v, u))
 		if err != nil {
 			return err
+		}
+		if len(lost) > 0 {
+			return x.failUnit(ctx, l, out, idx, u, lost)
 		}
 		var done unitDone
 		err = issues.RunImportTx(wctx, x.Pool, "importUnit", func(tx pgx.Tx) error {
@@ -371,6 +384,98 @@ func (x *Executor) runUnit(ctx context.Context, l *lease, out Outcome, t allTarg
 		}
 		return err
 	}
+}
+
+// unitTarget is an existing issue a link of a unit names: its id, the path
+// of the reference in the manifest and the key of the item it is on.
+type unitTarget struct {
+	id, path, key string
+}
+
+// unitTargets are the existing issues the links unit u writes in this pass
+// name: root.parentId for the unit of the top items, the toId of its
+// waiting edges and the closeTargetId of its items.
+func unitTargets(m *Manifest, v *passView, u Unit) []unitTarget {
+	var out []unitTarget
+	if u.Parent == "" && m.RootParentID != "" {
+		out = append(out, unitTarget{id: m.RootParentID, path: rootParentPath})
+	}
+	for _, i := range v.unitEdges(u) {
+		if e := m.Edges[i]; e.ToID != "" {
+			out = append(out, unitTarget{id: e.ToID, path: edgePath(i) + ".toId", key: e.From})
+		}
+	}
+	for _, i := range u.Items {
+		if it := m.Items[i]; it.CloseTargetID != "" {
+			out = append(out, unitTarget{id: it.CloseTargetID, path: itemPath(i) + ".closeTargetId", key: it.Key})
+		}
+	}
+	return out
+}
+
+// unreachedTargets are the findings import_grant_revoked of the targets
+// whose project the user still sees but the key of the original call, as
+// wctx carries it, no longer reaches. A target in the project of the
+// import, or in a project the user no longer sees, is left to the check
+// inside the write, which names it not found or not visible.
+func (x *Executor) unreachedTargets(wctx context.Context, user, project uuid.UUID, targets []unitTarget) ([]Diagnostic, error) {
+	if len(targets) == 0 {
+		return nil, nil
+	}
+	ids := make([]string, len(targets))
+	for k, t := range targets {
+		ids[k] = t.id
+	}
+	rows, err := x.Pool.Query(wctx, `SELECT id, project_id FROM issues WHERE id = ANY($1)`, ids)
+	if err != nil {
+		return nil, fmt.Errorf("reading the projects the unit links to: %w", err)
+	}
+	projectOf := map[string]uuid.UUID{}
+	for rows.Next() {
+		var (
+			id string
+			p  uuid.UUID
+		)
+		if err := rows.Scan(&id, &p); err != nil {
+			rows.Close()
+			return nil, fmt.Errorf("reading the projects the unit links to: %w", err)
+		}
+		projectOf[id] = p
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading the projects the unit links to: %w", err)
+	}
+	scope := authz.FromContext(wctx)
+	reached := map[uuid.UUID]bool{}
+	var out []Diagnostic
+	for _, t := range targets {
+		p, ok := projectOf[t.id]
+		if !ok || p == project {
+			continue
+		}
+		r, known := reached[p]
+		if !known {
+			// The user's own relation, without the key: a project the user
+			// no longer sees is left to the write.
+			r = true
+			if _, err := authz.ProjectAccess(wctx, x.Pool, authz.ForUser(user), p); err == nil {
+				if _, err := authz.ProjectAccess(wctx, x.Pool, scope, p); errors.Is(err, authz.ErrNotVisible) {
+					r = false
+				} else if err != nil {
+					return nil, fmt.Errorf("checking the reach of external project %s: %w", p, err)
+				}
+			} else if !errors.Is(err, authz.ErrNotVisible) {
+				return nil, fmt.Errorf("checking the reach of project %s: %w", p, err)
+			}
+			reached[p] = r
+		}
+		if !r {
+			out = append(out, unitDiag(errcode.ImportGrantRevoked.String(), t.path, t.key,
+				"the key of the original call no longer reaches the project of this existing issue"))
+		}
+	}
+	return out, nil
 }
 
 // unitDiag is a finding of a unit, placed in the order of INV-22 by its
@@ -531,10 +636,7 @@ func (x *Executor) writeUnit(ctx context.Context, tx pgx.Tx, l *lease, out Outco
 	}
 	ia := issues.Actor{UserID: a.UserID, Username: username, Role: actorRole, SessionID: a.SessionID}
 	da := dependencies.Actor{UserID: a.UserID, Username: username, Role: actorRole, SessionID: a.SessionID}
-	foreign, err := foreignAncestors(ctx, tx, m, v.keyIndex, a)
-	if err != nil {
-		return unitDone{}, err
-	}
+	foreign := v.foreign
 	idOf := func(i int) string {
 		if id, ok := ids[i]; ok {
 			return id
