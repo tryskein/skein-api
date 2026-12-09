@@ -1089,13 +1089,19 @@ func TestExecutor_BoundedReservations(t *testing.T) {
 		_ = x.Stop(ctx)
 	})
 	release := holdTarget(t, e.pool, e.p)
+	var slotWaits atomic.Int32
+	setSeam(t, &passSlotSeam, func(uuid.UUID) { slotWaits.Add(1) })
 	var runs []*Execution
 	for i := range 4 {
 		out := e.accept(tree("x-bound-"+string(rune('a'+i)), e.p, "", []string{it("a", "")}, nil))
 		runs = append(runs, x.Start(e.ctx, out))
 	}
-	eventually(t, "an importer waiting for the project lock", func() bool { return advisoryWaiters(t, e.pool) == 1 })
-	time.Sleep(500 * time.Millisecond)
+	// One importer holds the only pass slot and waits for the project
+	// lock; the other three found the slot taken and wait for it, so none
+	// of them can come to the lock before the first is done.
+	eventually(t, "one importer waiting for the project lock and three for the slot", func() bool {
+		return slotWaits.Load() == 3 && advisoryWaiters(t, e.pool) == 1
+	})
 	if n := advisoryWaiters(t, e.pool); n != 1 {
 		t.Errorf("%d importers wait for the lock, want 1", n)
 	}
