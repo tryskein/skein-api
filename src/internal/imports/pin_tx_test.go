@@ -110,26 +110,15 @@ ON CONFLICT (user_id, reason) DO UPDATE SET feed_enabled = true, push_enabled = 
 	}
 }
 
-// attachmentOf is the pending attachment of a path (a) upload.
-func (e *pinEnv) attachmentOf(uploadID uuid.UUID) uuid.UUID {
-	e.t.Helper()
-	var id uuid.UUID
-	if err := e.pool.QueryRow(context.Background(), `SELECT attachment_id FROM import_uploads WHERE id = $1`,
-		uploadID).Scan(&id); err != nil {
-		e.t.Fatal(err)
-	}
-	return id
-}
-
-// feedRows counts the feed rows of bob for the attachment.added event of
-// attachmentID.
-func (e *pinEnv) feedRows(attachmentID uuid.UUID) int {
+// feedRows counts the feed rows of bob for the attachment.added events of
+// issue; an event of an attachment names its issue as the entity.
+func (e *pinEnv) feedRows(issue string) int {
 	e.t.Helper()
 	var n int
 	if err := e.pool.QueryRow(context.Background(), `
 SELECT count(*) FROM notifications n JOIN events ev ON ev.id = n.event_id
- WHERE n.user_id = $1 AND ev.type = $2 AND ev.entity_id = $3`,
-		e.bob, attachments.EventAttachmentAdded, attachmentID.String()).Scan(&n); err != nil {
+ WHERE n.user_id = $1 AND ev.type = $2 AND ev.entity_type = 'issue' AND ev.entity_id = $3`,
+		e.bob, attachments.EventAttachmentAdded, issue).Scan(&n); err != nil {
 		e.t.Fatal(err)
 	}
 	return n
@@ -156,7 +145,6 @@ func TestPinTx_SignalsTheWatchers(t *testing.T) {
 	x := []byte(`{"schema":"skein-import/v1","s":1}`)
 	uploadID, issue := e.attachmentUpload(e.p, e.pPrefix, x)
 	e.watched(issue)
-	attachmentID := e.attachmentOf(uploadID)
 	sink := startSignalSink(t)
 	if n := sink.count(e.bob, string(signals.AreaWatching)); n != 0 {
 		t.Fatalf("%d watching signals before the pin, want none", n)
@@ -165,7 +153,7 @@ func TestPinTx_SignalsTheWatchers(t *testing.T) {
 	if got, err := e.call(uploadID, sum(x)); err != nil || !got.Won {
 		t.Fatalf("pin: %+v, %v", got, err)
 	}
-	if n := e.feedRows(attachmentID); n != 1 {
+	if n := e.feedRows(issue); n != 1 {
 		t.Fatalf("feed rows of the watcher for the attachment.added of the pin: %d, want 1", n)
 	}
 	sink.awaitSignals(t, e.bob, 1)
@@ -183,7 +171,6 @@ func TestPinTx_RetriesItsTransaction(t *testing.T) {
 			x := []byte(`{"schema":"skein-import/v1","t":"` + code + `"}`)
 			uploadID, issue := e.attachmentUpload(e.p, e.pPrefix, x)
 			e.watched(issue)
-			attachmentID := e.attachmentOf(uploadID)
 			events := testsupport.CountEventsForProject(t, e.pool, e.p, attachments.EventAttachmentAdded)
 			usage := e.usage(e.p)
 			sink := startSignalSink(t)
@@ -215,7 +202,7 @@ func TestPinTx_RetriesItsTransaction(t *testing.T) {
 			if got := testsupport.CountEventsForProject(t, e.pool, e.p, attachments.EventAttachmentAdded); got != events+1 {
 				t.Errorf("attachment.added %d → %d, want one", events, got)
 			}
-			if n := e.feedRows(attachmentID); n != 1 {
+			if n := e.feedRows(issue); n != 1 {
 				t.Errorf("feed rows of the watcher: %d, want 1", n)
 			}
 			sink.awaitSignals(t, e.bob, 1)

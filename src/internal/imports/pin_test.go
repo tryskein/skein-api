@@ -633,13 +633,16 @@ func TestPin_WindowEnds(t *testing.T) {
 
 	t.Run("in the winner's transaction", func(t *testing.T) {
 		uploadID, _ := e.attachmentUpload(e.p, e.pPrefix, x)
-		// Another transaction holds the row of the upload past the window.
+		// Another transaction holds the row of the upload past the window,
+		// in a mode the winner's FOR UPDATE waits for and the key check of
+		// the attempt's insert does not: the attempt writes its copy, then
+		// waits in the winner's transaction.
 		tx, err := e.pool.Begin(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		if _, err := tx.Exec(ctx, `SELECT 1 FROM import_uploads WHERE id = $1 FOR UPDATE`, uploadID); err != nil {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM import_uploads WHERE id = $1 FOR NO KEY UPDATE`, uploadID); err != nil {
 			t.Fatal(err)
 		}
 		reads, puts := e.mem.readCount(), e.mem.putCount()

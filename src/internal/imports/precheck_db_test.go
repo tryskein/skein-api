@@ -400,20 +400,33 @@ func TestPrecheckDB_WindowEnds(t *testing.T) {
 			_, f := e.checker.Check(wctx, m, CheckOptions{UserID: e.alice})
 			out <- f
 		}()
-		const rootQuery = `SELECT project_id, status FROM issues WHERE id = $1`
+		// The first query of the precheck that touches issues waits for the
+		// lock; which step that is does not matter, only that the window
+		// ends while a query of the precheck is in flight.
 		deadline := time.Now().Add(30 * time.Second)
 		for {
-			var waiting int
-			if err := e.pool.QueryRow(bg, `
-SELECT count(*) FROM pg_stat_activity
- WHERE datname = current_database() AND wait_event_type = 'Lock' AND query = $1`, rootQuery).Scan(&waiting); err != nil {
+			var waiting []string
+			rows, err := e.pool.Query(bg, `
+SELECT query FROM pg_stat_activity
+ WHERE datname = current_database() AND wait_event_type = 'Lock'
+   AND pid <> pg_backend_pid()`)
+			if err != nil {
 				t.Fatal(err)
 			}
-			if waiting > 0 {
+			for rows.Next() {
+				var q string
+				if err := rows.Scan(&q); err != nil {
+					t.Fatal(err)
+				}
+				waiting = append(waiting, q)
+			}
+			rows.Close()
+			if len(waiting) > 0 {
+				t.Logf("the window ends while the precheck waits in: %s", strings.Join(strings.Fields(waiting[0]), " "))
 				break
 			}
 			if time.Now().After(deadline) {
-				t.Fatal("the precheck never waited in its query of root.parentId")
+				t.Fatal("the precheck never waited for the lock on issues")
 			}
 			time.Sleep(20 * time.Millisecond)
 		}
