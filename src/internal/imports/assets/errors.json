@@ -5,7 +5,7 @@
     "format": "the bytes of the manifest do not follow the format",
     "semantic": "the manifest is well-formed but its content cannot be imported",
     "conflict": "another import record holds the importId",
-    "execution": "the import was accepted and its execution ended this way",
+    "execution": "the import was accepted and its execution ended this way; also the download of a result or report file, whether of an executed import, of a refused attempt or of a dry run, failed this way",
     "warning": "the import goes on; the response reports the finding"
   },
   "codes": [
