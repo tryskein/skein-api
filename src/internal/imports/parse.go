@@ -269,20 +269,16 @@ type parser struct {
 // known to be one valid value.
 func (p *parser) readDocument(data []byte) (*node, *Diagnostic) {
 	p.data = data
-	check := json.NewDecoder(bytes.NewReader(data))
-	var raw json.RawMessage
-	if err := check.Decode(&raw); err != nil {
-		var syntax *json.SyntaxError
-		if errors.As(err, &syntax) {
-			// Offset counts the bytes read including the one that broke
-			// the syntax.
-			return nil, p.positioned(int(syntax.Offset)-1, "the file is not valid JSON")
-		}
-		return nil, p.positioned(len(data), "the file ends before its JSON value does")
+	raw, syntaxAt, syntaxReason := checkSyntax(data)
+	// encoding/json replaces bytes that are not UTF-8 with U+FFFD without
+	// an error; RFC 8259 (8.1) requires UTF-8, so such a byte is a syntax
+	// defect of its own. Of the two defects the one earlier in the file is
+	// the finding.
+	if bad := firstInvalidUTF8(data); bad >= 0 && (syntaxReason == "" || bad < syntaxAt) {
+		return nil, p.positioned(bad, "the file is not valid UTF-8")
 	}
-	end := int(check.InputOffset())
-	if rest := bytes.TrimLeft(data[end:], " \t\r\n"); len(rest) > 0 {
-		return nil, p.positioned(len(data)-len(rest), "the file has data after its JSON value")
+	if syntaxReason != "" {
+		return nil, p.positioned(syntaxAt, syntaxReason)
 	}
 
 	p.dec = json.NewDecoder(bytes.NewReader(raw))
@@ -294,6 +290,42 @@ func (p *parser) readDocument(data []byte) (*node, *Diagnostic) {
 		return nil, p.positioned(len(data), "the file is not valid JSON")
 	}
 	return root, nil
+}
+
+// checkSyntax reads exactly one JSON value from data. On a defect it returns
+// the byte offset of the defect and its reason; reason is empty when the
+// value is valid.
+func checkSyntax(data []byte) (json.RawMessage, int, string) {
+	check := json.NewDecoder(bytes.NewReader(data))
+	var raw json.RawMessage
+	if err := check.Decode(&raw); err != nil {
+		var syntax *json.SyntaxError
+		if errors.As(err, &syntax) {
+			// Offset counts the bytes read including the one that broke
+			// the syntax.
+			return nil, int(syntax.Offset) - 1, "the file is not valid JSON"
+		}
+		return nil, len(data), "the file ends before its JSON value does"
+	}
+	end := int(check.InputOffset())
+	if rest := bytes.TrimLeft(data[end:], " \t\r\n"); len(rest) > 0 {
+		return nil, len(data) - len(rest), "the file has data after its JSON value"
+	}
+	return raw, 0, ""
+}
+
+// firstInvalidUTF8 is the offset of the first byte of data that does not
+// start a valid UTF-8 sequence, or -1 when data is valid UTF-8. An encoded
+// U+FFFD is valid.
+func firstInvalidUTF8(data []byte) int {
+	for i := 0; i < len(data); {
+		r, size := utf8.DecodeRune(data[i:])
+		if r == utf8.RuneError && size <= 1 {
+			return i
+		}
+		i += size
+	}
+	return -1
 }
 
 // positioned is an invalid_json finding at the byte offset, as a line and a

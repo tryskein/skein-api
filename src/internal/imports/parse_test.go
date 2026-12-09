@@ -247,6 +247,48 @@ func TestParse_InvalidJSON(t *testing.T) {
 	}
 }
 
+// TestParse_InvalidUTF8 — matrix row 8 (FR-005, RFC 8259 8.1): a byte that
+// is not UTF-8 inside a string is one invalid_json finding at its position,
+// not a silent U+FFFD; an encoded U+FFFD is an ordinary character; of a
+// syntax error and a bad byte the earlier one is the finding.
+func TestParse_InvalidUTF8(t *testing.T) {
+	cases := []struct {
+		name         string
+		in           string
+		line, column int
+	}{
+		{"bad byte in a string", "{\n\"schema\":\"skein-import/v1\",\n\"project\":\"ж\xffx\"}", 3, 13},
+		{"truncated sequence", "{\"schema\":\"\xd0\"}", 1, 12},
+		{"bad byte after a syntax error", "{\"schema\": x \"\xff\"}", 1, 12},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m, d := Parse([]byte(tc.in))
+			if m != nil {
+				t.Error("a manifest was returned for a file that is not UTF-8")
+			}
+			if len(d) != 1 {
+				t.Fatalf("got %d findings %+v, want exactly one", len(d), foundOf(d))
+			}
+			if d[0].Code != "invalid_json" || d[0].Line != tc.line || d[0].Column != tc.column {
+				t.Errorf("got %s at %d:%d, want invalid_json at %d:%d", d[0].Code, d[0].Line, d[0].Column, tc.line, tc.column)
+			}
+		})
+	}
+
+	t.Run("encoded U+FFFD is accepted", func(t *testing.T) {
+		in := manifest(topOK, []string{item(`"key":"a\uFFFD","type":"task","title":"T \ufffd"`),
+			item(`"key":"b","type":"task","title":"` + "\uFFFD" + `"`)}, nil)
+		m, d := Parse([]byte(in))
+		if len(d) != 0 {
+			t.Fatalf("got findings %+v for valid UTF-8 with U+FFFD", foundOf(d))
+		}
+		if m.Items[1].Title != "\uFFFD" {
+			t.Errorf("title = %q, want the U+FFFD character", m.Items[1].Title)
+		}
+	})
+}
+
 // scrambled is a file whose defects appear in the file in another order
 // than INV-22 lists them: edges first, then items, then a top-level member.
 func scrambled() string {
