@@ -390,21 +390,28 @@ func TestPerNode_ContinuationCycles(t *testing.T) {
 	})
 
 	t.Run("a cycle only through an edge people deleted", func(t *testing.T) {
-		data := tree("pn113b", e.p, "", items, edges)
+		// The manifest has no cycle: a → x, b → c, c → a. Between the
+		// passes people delete the imported a → x and add x → b, so the
+		// edges of c would close c → a → x → b → c only through the
+		// deleted edge: the check reads the live graph, and c is written.
+		data := tree("pn113b", e.p, "", []string{it("a", ""), it("x", ""), it("b", ""), it("c", `"parent":"a"`)},
+			[]string{edge(`"from":"a","to":"x","type":"blocks"`), edge(`"from":"b","to":"c","type":"blocks"`),
+				edge(`"from":"c","to":"a","type":"blocks"`)})
 		failUnits(t, "a")
 		first := e.file(data)
 		unitWritesSeam = nil
 		s1 := e.snap(first.SnapshotID)
-		// People add a blocks b, which would close c → a → b → c, and
-		// delete it before the continuation: the check reads the live graph.
-		a, b := idOf(t, s1, "a"), idOf(t, s1, "b")
-		testsupport.SeedDep(t, e.pool, a, b, dependencies.DepBlocks, e.alice)
-		e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'blocks'`, a, b)
+		a, x, b := idOf(t, s1, "a"), idOf(t, s1, "x"), idOf(t, s1, "b")
+		e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'blocks'`, a, x)
+		testsupport.SeedDep(t, e.pool, x, b, dependencies.DepBlocks, e.alice)
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
-		wantState(t, "the continuation", s, ResultSucceeded)
-		if len(codeMap(s)) != 0 {
-			t.Errorf("the findings %v, want none", codeMap(s))
+		wantState(t, "the continuation", s, ResultPartial)
+		if !sameMap(codeMap(s), map[string]int{errcode.LinkChangedAfterImport.String(): 1}) || s.Errors[0].Path != "edges[0]" {
+			t.Errorf("the findings %+v, want one %s at edges[0]", s.Errors, errcode.LinkChangedAfterImport)
+		}
+		if s.Partial == nil || !slices.Contains(s.Partial.Committed, "c") || len(s.Partial.Failed) != 0 {
+			t.Errorf("the detail %+v, want c written", s.Partial)
 		}
 	})
 
