@@ -512,3 +512,44 @@ func TestWait_OutcomeNeedsTheRightToCreate(t *testing.T) {
 		notFound(t, "the same file", out, err)
 	})
 }
+
+// TestWait_UploadAcceptedMeanwhile — INV-32: a call by an upload reads
+// the file while the upload is still pinned; another call by the same
+// upload is accepted before the first reads the record of the pair. The
+// record is the upload's own, so the first call gets its outcome as a call
+// by the used upload — its other parameters are not compared.
+func TestWait_UploadAcceptedMeanwhile(t *testing.T) {
+	e := newWEnv(t)
+	data := tree("w11", e.p, "", []string{it("a", "")}, nil)
+	up := e.projectUpload(data)
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	setSeam(t, &pinnedSeam, func(id uuid.UUID) {
+		if id != up {
+			return
+		}
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+	})
+	other := e.byUpload(up)
+	other.Options = CallOptions{Atomic: "all", DupCheck: "warn", Kind: "agent_autonomous"}
+	late := e.answerAsync(e.ctx, other)
+	select {
+	case <-entered:
+	case <-time.After(30 * time.Second):
+		t.Fatal("the first call did not read its file")
+	}
+	first, err := e.answer(e.ctx, e.byUpload(up))
+	if err != nil || first.Kind != OutcomeResult {
+		t.Fatalf("the call accepted meanwhile: %+v, %v", first, err)
+	}
+	close(release)
+	select {
+	case a := <-late:
+		wantResult(t, "the call that read the pinned upload", a, first.RecordID)
+	case <-time.After(60 * time.Second):
+		t.Fatal("the first call did not answer")
+	}
+}

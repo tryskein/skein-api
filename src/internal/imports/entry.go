@@ -244,6 +244,9 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 				return out, false, err
 			}
 		}
+		if pinnedSeam != nil && err == nil {
+			pinnedSeam(found.ID)
+		}
 		switch {
 		case errors.Is(err, ErrSha256Mismatch):
 			owner := found.ProjectID
@@ -294,6 +297,20 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	rec, err := LoadRecord(ctx, e.Pool, project, m.ImportID)
 	if err != nil {
 		return Outcome{}, false, err
+	}
+	if up != nil && rec != nil {
+		// The upload was read while it was still pinned, and another call
+		// by it was accepted since: the record of the pair is the record of
+		// this upload, and the call is a repeat by the used upload, whose
+		// parameters are not compared (INV-32).
+		by, err := usedBy(ctx, e.Pool, up.ID)
+		if err != nil {
+			return Outcome{}, false, err
+		}
+		if by != nil && *by == rec.ID {
+			out, err := e.byUsedUpload(ctx, project, rec.ID)
+			return out, false, err
+		}
 	}
 	keyed := func() attemptRow {
 		row := attemptOf(&project, owner, uploadID, sum, call)
@@ -668,6 +685,23 @@ func uploadRecord(ctx context.Context, pool *pgxpool.Pool, upload uuid.UUID) (uu
 	var id uuid.UUID
 	if err := pool.QueryRow(ctx, `SELECT import_record_id FROM import_uploads WHERE id = $1`, upload).Scan(&id); err != nil {
 		return uuid.Nil, fmt.Errorf("reading the record of the upload: %w", err)
+	}
+	return id, nil
+}
+
+// pinnedSeam, when set by a test, runs after a call read the file of its
+// upload, before it reads the record of its pair.
+var pinnedSeam func(upload uuid.UUID)
+
+// usedBy is the record a used upload became; nil while it is not used.
+func usedBy(ctx context.Context, pool *pgxpool.Pool, upload uuid.UUID) (*uuid.UUID, error) {
+	var id *uuid.UUID
+	err := pool.QueryRow(ctx, `SELECT import_record_id FROM import_uploads WHERE id = $1 AND state = 'used'`, upload).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("reading the record of the upload: %w", err)
 	}
 	return id, nil
 }
