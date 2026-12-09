@@ -150,6 +150,12 @@ func (p *Pinner) pin(ctx context.Context, uploadID, caller uuid.UUID, expected *
 		case "pinned":
 			return p.readWinner(ctx, up, snapshotRef{key: up.SnapshotKey, sha: up.SnapshotSHA256}, expected)
 		case "waiting":
+			// Path (a) after the sweeper removed its pending attachment:
+			// the upload has nothing to confirm, and its object is not
+			// read (INV-23).
+			if up.Kind == UploadKindAttachment && up.AttachmentID == nil {
+				return Pinned{}, ErrUploadMissing
+			}
 		default:
 			return Pinned{}, ErrUploadMissing
 		}
@@ -299,10 +305,14 @@ UPDATE import_pin_attempts SET state = 'won', state_changed_at = now()
 		if tag.RowsAffected() == 0 {
 			return nil
 		}
+		// R runs from the pinning itself, not from the start of the
+		// transaction: both marks are one reading of the clock (INV-32).
 		if _, err := tx.Exec(ctx, `
+WITH pinned AS (SELECT clock_timestamp() AS at)
 UPDATE import_uploads
-   SET state = 'pinned', snapshot_key = $2, snapshot_sha256 = $3, pinned_at = now(),
-       retry_until = now() + make_interval(secs => $4)
+   SET state = 'pinned', snapshot_key = $2, snapshot_sha256 = $3, pinned_at = pinned.at,
+       retry_until = pinned.at + make_interval(secs => $4)
+  FROM pinned
  WHERE id = $1 AND state = 'waiting'`, up.ID, key, sum[:], RetryWindow.Seconds()); err != nil {
 			return fmt.Errorf("pinning the upload: %w", err)
 		}
@@ -386,7 +396,9 @@ func usedPin(up Upload, snap snapshotRef) Pinned {
 	return Pinned{SHA256: snap.sha, Key: snap.key, Size: up.SizeBytes, Used: true}
 }
 
-// state reads the state of the upload and its snapshot.
+// state reads the state of the upload and its snapshot. A waiting upload of
+// path (a) whose pending attachment the sweeper removed reads as expired:
+// it has nothing left to confirm.
 func (p *Pinner) state(ctx context.Context, uploadID uuid.UUID) (string, snapshotRef, error) {
 	var (
 		state string
@@ -394,7 +406,9 @@ func (p *Pinner) state(ctx context.Context, uploadID uuid.UUID) (string, snapsho
 		sha   []byte
 	)
 	if err := p.Pool.QueryRow(ctx, `
-SELECT state, snapshot_key, snapshot_sha256 FROM import_uploads WHERE id = $1`, uploadID).Scan(&state, &key, &sha); err != nil {
+SELECT CASE WHEN state = 'waiting' AND kind = $2 AND attachment_id IS NULL THEN 'expired' ELSE state END,
+       snapshot_key, snapshot_sha256
+  FROM import_uploads WHERE id = $1`, uploadID, UploadKindAttachment).Scan(&state, &key, &sha); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return "expired", snapshotRef{}, nil
 		}

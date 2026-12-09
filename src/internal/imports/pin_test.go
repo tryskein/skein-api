@@ -44,14 +44,16 @@ UPDATE import_uploads SET state = 'used', import_record_id = (SELECT id FROM rec
 // storage client does.
 type memIO struct {
 	mu   sync.Mutex
-	objs map[string][]byte
-	puts int
-	wait bool
+	objs  map[string][]byte
+	puts  int
+	reads int
+	wait  bool
 }
 
 func (m *memIO) GetObjectExact(ctx context.Context, key string, size int64) ([]byte, error) {
 	m.mu.Lock()
 	wait := m.wait
+	m.reads++
 	m.mu.Unlock()
 	if wait {
 		<-ctx.Done()
@@ -96,6 +98,24 @@ func (m *memIO) putCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return m.puts
+}
+
+func (m *memIO) readCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.reads
+}
+
+func (m *memIO) setWait(t *testing.T) {
+	t.Helper()
+	m.mu.Lock()
+	m.wait = true
+	m.mu.Unlock()
+	t.Cleanup(func() {
+		m.mu.Lock()
+		m.wait = false
+		m.mu.Unlock()
+	})
 }
 
 type pinEnv struct {
@@ -422,6 +442,48 @@ func TestPin_AttachmentConfirmedOnce(t *testing.T) {
 			t.Errorf("space storage %d → %d after the refusal", quota, got)
 		}
 	})
+}
+
+// TestPin_AfterTheSweep — INV-23, INV-32: once the sweeper removed the
+// pending attachment of a path (a) upload, a call is upload_missing, whatever
+// its expectedSha256 and although the uploaded object is still stored: the
+// object is not read and nothing is written.
+func TestPin_AfterTheSweep(t *testing.T) {
+	e := newPinEnv(t)
+	ctx := context.Background()
+	x := []byte(`{"schema":"skein-import/v1","swept":1}`)
+	for name, expected := range map[string]*[32]byte{
+		"the sha256 of the stored bytes": sum(x),
+		"another sha256":                 sum([]byte("other bytes")),
+		"no expectedSha256":              nil,
+	} {
+		t.Run(name, func(t *testing.T) {
+			uploadID, _ := e.attachmentUpload(e.p, e.pPrefix, x)
+			var attachmentID uuid.UUID
+			if err := e.pool.QueryRow(ctx, `SELECT attachment_id FROM import_uploads WHERE id = $1`,
+				uploadID).Scan(&attachmentID); err != nil {
+				t.Fatal(err)
+			}
+			if _, deleted, err := e.store.DeleteStalePending(ctx, attachmentID); err != nil || !deleted {
+				t.Fatalf("the sweep of the pending attachment: deleted %v, %v", deleted, err)
+			}
+			reads, puts := e.mem.readCount(), e.mem.putCount()
+
+			if _, err := e.call(uploadID, expected); !errors.Is(err, ErrUploadMissing) {
+				t.Errorf("after the sweep: %v, want upload_missing", err)
+			}
+			if e.mem.readCount() != reads || e.mem.putCount() != puts {
+				t.Errorf("after the sweep the call read %d and wrote %d objects, want none",
+					e.mem.readCount()-reads, e.mem.putCount()-puts)
+			}
+			if n := e.attempts(uploadID); n != 0 {
+				t.Errorf("%d pin attempts after the sweep, want none", n)
+			}
+			if r := e.row(uploadID); r.state != "waiting" || r.won != 0 {
+				t.Errorf("after the sweep: %+v; want the upload untouched", r)
+			}
+		})
+	}
 }
 
 // TestPin_RetryWindow — INV-32: within R a pinned upload is answered with
