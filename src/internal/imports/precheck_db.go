@@ -55,6 +55,11 @@ type CheckOptions struct {
 	// DupCheck is dupCheck=warn: each item is compared with the issues of
 	// the project.
 	DupCheck bool
+	// Progress is what the passes of a partial record of the same file
+	// left: the check reads only what is still to write — the items not
+	// applied, the edges still waiting, root.parentId while a top item is
+	// not applied (INV-32, R-6). nil checks the whole manifest.
+	Progress *Progress
 }
 
 // Precheck is the outcome of the precheck of a manifest.
@@ -129,6 +134,10 @@ func (c DBChecker) check(ctx context.Context, m *Manifest, opt CheckOptions) (Pr
 
 	r := &dbRun{tx: tx, m: m, projectID: projectID, prefix: project.IDPrefix, custom: custom,
 		caller: issues.DependenciesCaller{UserID: opt.UserID}}
+	if pg := opt.Progress; pg != nil {
+		r.skipItem, r.skipEdge = pg.Applied, func(e int) bool { return !pg.Waiting(e) }
+		r.skipRoot = pg.TopApplied(m)
+	}
 	for _, step := range []func(context.Context) error{
 		r.checkRoot, r.checkItems, r.checkEdges, r.matchExternalRefs,
 	} {
@@ -175,11 +184,19 @@ type dbRun struct {
 	prefix    string
 	custom    bool
 	caller    issues.DependenciesCaller
+	// skipItem and skipEdge leave an item or an edge out of the check, and
+	// skipRoot root.parentId: what a pass already wrote, or what another
+	// unit of per-node writes. nil checks every one.
+	skipItem, skipEdge func(int) bool
+	skipRoot           bool
 	// rootStanding tells that root.parentId is a standing issue.
 	rootStanding bool
 	diags        []Diagnostic
 	warns        []Diagnostic
 }
+
+func (r *dbRun) itemOut(i int) bool { return r.skipItem != nil && r.skipItem(i) }
+func (r *dbRun) edgeOut(i int) bool { return r.skipEdge != nil && r.skipEdge(i) }
 
 func (r *dbRun) itemDiag(i int, code, path, reason string) {
 	r.diags = append(r.diags, Diagnostic{Code: code, Path: path, Key: r.m.Items[i].Key, Reason: reason,
@@ -191,7 +208,7 @@ func (r *dbRun) itemDiag(i int, code, path, reason string) {
 // refuses children.
 func (r *dbRun) checkRoot(ctx context.Context) error {
 	id := r.m.RootParentID
-	if id == "" {
+	if id == "" || r.skipRoot {
 		return nil
 	}
 	top := func(code, reason string) {
@@ -238,6 +255,9 @@ func (r *dbRun) checkRoot(ctx context.Context) error {
 func (r *dbRun) checkItems(ctx context.Context) error {
 	ids := map[string]bool{}
 	for _, it := range r.m.Items {
+		if r.itemOut(it.Index) {
+			continue
+		}
 		i, path := it.Index, itemPath(it.Index)
 		if r.rootStanding && it.Parent == "" && it.Status == issues.StatusStanding {
 			r.itemDiag(i, errcode.NestedStandingForbidden.String(), path+".status",
@@ -333,7 +353,7 @@ func (r *dbRun) reachable(ctx context.Context, id string) (bool, error) {
 // blocking edge at a standing issue.
 func (r *dbRun) checkEdges(ctx context.Context) error {
 	for _, e := range r.m.Edges {
-		if e.ToID == "" || e.To != "" {
+		if e.ToID == "" || e.To != "" || r.edgeOut(e.Index) {
 			continue
 		}
 		path := edgePath(e.Index) + ".toId"
@@ -368,7 +388,7 @@ func (r *dbRun) checkEdges(ctx context.Context) error {
 // (SC-018).
 func (r *dbRun) matchExternalRefs(ctx context.Context) error {
 	for _, it := range r.m.Items {
-		if it.ExternalRef == nil || strings.TrimSpace(*it.ExternalRef) == "" {
+		if it.ExternalRef == nil || strings.TrimSpace(*it.ExternalRef) == "" || r.itemOut(it.Index) {
 			continue
 		}
 		rows, err := r.tx.Query(ctx,
@@ -398,7 +418,7 @@ func (r *dbRun) matchExternalRefs(ctx context.Context) error {
 func (r *dbRun) similar(ctx context.Context, deps *dependencies.Store) error {
 	degraded := false
 	for _, it := range r.m.Items {
-		if it.Title == "" {
+		if it.Title == "" || r.itemOut(it.Index) {
 			continue
 		}
 		description := ""
@@ -438,13 +458,34 @@ func (r *dbRun) similar(ctx context.Context, deps *dependencies.Store) error {
 func recheckInTx(ctx context.Context, tx pgx.Tx, m *Manifest, projectID uuid.UUID, prefix string, custom bool,
 	caller issues.DependenciesCaller,
 ) ([]Diagnostic, error) {
-	r := &dbRun{tx: tx, m: m, projectID: projectID, prefix: prefix, custom: custom, caller: caller}
+	return recheck(ctx, &dbRun{tx: tx, m: m, projectID: projectID, prefix: prefix, custom: custom, caller: caller})
+}
+
+// recheckUnitInTx is recheckInTx of one unit of per-node, inside its write
+// transaction: root.parentId for the unit of the root, the items of the
+// unit and its edges.
+func recheckUnitInTx(ctx context.Context, tx pgx.Tx, m *Manifest, u Unit, projectID uuid.UUID, prefix string,
+	custom bool, caller issues.DependenciesCaller,
+) ([]Diagnostic, error) {
+	items, edges := map[int]bool{}, map[int]bool{}
+	for _, i := range u.Items {
+		items[i] = true
+	}
+	for _, e := range u.Edges {
+		edges[e] = true
+	}
+	return recheck(ctx, &dbRun{tx: tx, m: m, projectID: projectID, prefix: prefix, custom: custom, caller: caller,
+		skipItem: func(i int) bool { return !items[i] }, skipEdge: func(e int) bool { return !edges[e] },
+		skipRoot: u.Parent != ""})
+}
+
+func recheck(ctx context.Context, r *dbRun) ([]Diagnostic, error) {
 	for _, step := range []func(context.Context) error{r.checkRoot, r.checkItems, r.checkEdges} {
 		if err := step(ctx); err != nil {
 			return nil, err
 		}
 	}
-	m.place(r.diags)
+	r.m.place(r.diags)
 	SortDiagnostics(r.diags)
 	return r.diags, nil
 }

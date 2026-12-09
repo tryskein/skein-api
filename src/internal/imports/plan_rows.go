@@ -115,6 +115,14 @@ type recordPlan struct {
 	Manifest   *Manifest
 	IssueIDs   []string
 	EdgeStates []string
+	// ItemStates and ItemCodes are the state of each item and the code of
+	// a failed one; EdgeCodes the code of each edge refused.
+	ItemStates []string
+	ItemCodes  []string
+	EdgeCodes  []string
+	// Closes are the close links drawn apart from edges[], by the index of
+	// the closed item.
+	Closes map[int]planLink
 	// Warnings are the warnings of the check that accepted the record.
 	Warnings []ReportDiagnostic
 }
@@ -135,20 +143,20 @@ func loadPlan(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, importID strin
 		m.RootParentID = *root
 	}
 
-	var ids []string
+	var ids, itemStates, itemCodes []string
 	rows, err := tx.Query(ctx, `
-SELECT item_index, item_key, parent_key, close_outcome, close_target_key, close_target_id, state, planned_issue_id
+SELECT item_index, item_key, parent_key, close_outcome, close_target_key, close_target_id, state, planned_issue_id, error_code
   FROM import_items WHERE import_record_id = $1 ORDER BY item_index`, recordID)
 	if err != nil {
 		return recordPlan{}, fmt.Errorf("reading the items of the import: %w", err)
 	}
 	for rows.Next() {
 		var (
-			it                                  Item
-			parent, outcome, tKey, tID, planned *string
-			state                               string
+			it                                        Item
+			parent, outcome, tKey, tID, planned, code *string
+			state                                     string
 		)
-		if err := rows.Scan(&it.Index, &it.Key, &parent, &outcome, &tKey, &tID, &state, &planned); err != nil {
+		if err := rows.Scan(&it.Index, &it.Key, &parent, &outcome, &tKey, &tID, &state, &planned, &code); err != nil {
 			rows.Close()
 			return recordPlan{}, fmt.Errorf("reading an item of the import: %w", err)
 		}
@@ -162,27 +170,27 @@ SELECT item_index, item_key, parent_key, close_outcome, close_target_key, close_
 		if state == "applied" && planned != nil {
 			id = *planned
 		}
-		ids = append(ids, id)
+		ids, itemStates, itemCodes = append(ids, id), append(itemStates, state), append(itemCodes, deref(code))
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return recordPlan{}, fmt.Errorf("reading the items of the import: %w", err)
 	}
 
-	var states []string
+	var states, codes []string
 	rows, err = tx.Query(ctx, `
-SELECT position, from_key, to_key, to_id, type, gate, state
+SELECT position, from_key, to_key, to_id, type, gate, state, error_code
   FROM import_edges WHERE import_record_id = $1 AND origin = 'edge' ORDER BY position`, recordID)
 	if err != nil {
 		return recordPlan{}, fmt.Errorf("reading the edges of the import: %w", err)
 	}
 	for rows.Next() {
 		var (
-			e              Edge
-			to, toID, gate *string
-			state          string
+			e                    Edge
+			to, toID, gate, code *string
+			state                string
 		)
-		if err := rows.Scan(&e.Index, &e.From, &to, &toID, &e.Type, &gate, &state); err != nil {
+		if err := rows.Scan(&e.Index, &e.From, &to, &toID, &e.Type, &gate, &state, &code); err != nil {
 			rows.Close()
 			return recordPlan{}, fmt.Errorf("reading an edge of the import: %w", err)
 		}
@@ -192,13 +200,44 @@ SELECT position, from_key, to_key, to_id, type, gate, state
 			return recordPlan{}, fmt.Errorf("the edges of import record %s are not contiguous at %d", recordID, e.Index)
 		}
 		m.Edges = append(m.Edges, e)
-		states = append(states, state)
+		states, codes = append(states, state), append(codes, deref(code))
 	}
 	rows.Close()
 	if err := rows.Err(); err != nil {
 		return recordPlan{}, fmt.Errorf("reading the edges of the import: %w", err)
 	}
-	return recordPlan{Manifest: m, IssueIDs: ids, EdgeStates: states, Warnings: warnings}, nil
+	closes := map[int]planLink{}
+	rows, err = tx.Query(ctx, `
+SELECT position, state, error_code FROM import_edges WHERE import_record_id = $1 AND origin = 'close_target'`, recordID)
+	if err != nil {
+		return recordPlan{}, fmt.Errorf("reading the close links of the import: %w", err)
+	}
+	for rows.Next() {
+		var (
+			pos  int
+			l    planLink
+			code *string
+		)
+		if err := rows.Scan(&pos, &l.State, &code); err != nil {
+			rows.Close()
+			return recordPlan{}, fmt.Errorf("reading a close link of the import: %w", err)
+		}
+		l.Code = deref(code)
+		closes[pos] = l
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return recordPlan{}, fmt.Errorf("reading the close links of the import: %w", err)
+	}
+	return recordPlan{Manifest: m, IssueIDs: ids, EdgeStates: states, Warnings: warnings,
+		ItemStates: itemStates, ItemCodes: itemCodes, EdgeCodes: codes, Closes: closes}, nil
+}
+
+// planLink is the state of a close link of the record, with the code of a
+// refusal.
+type planLink struct {
+	State string
+	Code  string
 }
 
 func deref(s *string) string {

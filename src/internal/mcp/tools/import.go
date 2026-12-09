@@ -89,7 +89,8 @@ func RegisterImport(s *server.MCPServer, deps ImportDeps) {
 		),
 		mcpgo.WithString("atomic",
 			mcpgo.Enum(imports.AtomicModes()...),
-			mcpgo.Description("import: write mode, default "+imports.AtomicModes()[0]+"."),
+			mcpgo.Description("import: write mode, default "+imports.AtomicModes()[0]+
+				"; per-node commits unit by unit, may end partial, the same call again continues."),
 		),
 		mcpgo.WithString("dupCheck",
 			mcpgo.Enum(imports.DupCheckModes()...),

@@ -245,7 +245,8 @@ func endExpired(ctx context.Context, tx pgx.Tx, rec passRecord, stored []byte) e
 	if err != nil {
 		return err
 	}
-	end.Errors = diags
+	end.Errors = append(end.Errors, diags...)
+	SortDiagnostics(end.Errors)
 	end.HoldCharge = true
 	if _, err := tx.Exec(ctx, `UPDATE imports SET state = $2, finished_at = clock_timestamp() WHERE id = $1`, rec.ID, end.State); err != nil {
 		return fmt.Errorf("ending the import record: %w", err)
@@ -272,16 +273,32 @@ type storedDiagnostic struct {
 
 // encodeEndErrors is the import_leases.end_errors document of diags.
 func encodeEndErrors(diags []Diagnostic) ([]byte, error) {
+	doc, err := json.Marshal(encodeStored(diags))
+	if err != nil {
+		return nil, fmt.Errorf("encoding the cause of the end of the import: %w", err)
+	}
+	return doc, nil
+}
+
+// encodeStored is diags as the rows of the imports keep findings
+// (import_leases.end_errors, the contributions of units).
+func encodeStored(diags []Diagnostic) []storedDiagnostic {
 	out := make([]storedDiagnostic, len(diags))
 	for i, d := range diags {
 		out[i] = storedDiagnostic{Code: d.Code, Path: d.Path, Key: d.Key, Reason: d.Reason, Line: d.Line,
 			Column: d.Column, Cycle: d.Cycle, Existing: d.Existing, Section: d.section, Index: d.index, Offset: d.offset}
 	}
-	doc, err := json.Marshal(out)
-	if err != nil {
-		return nil, fmt.Errorf("encoding the cause of the end of the import: %w", err)
+	return out
+}
+
+// decodeStored is the findings of their stored form.
+func decodeStored(in []storedDiagnostic) []Diagnostic {
+	out := make([]Diagnostic, len(in))
+	for i, d := range in {
+		out[i] = Diagnostic{Code: d.Code, Path: d.Path, Key: d.Key, Reason: d.Reason, Line: d.Line,
+			Column: d.Column, Cycle: d.Cycle, Existing: d.Existing, section: d.Section, index: d.Index, offset: d.Offset}
 	}
-	return doc, nil
+	return out
 }
 
 // storedEndErrors decodes the findings an executor gave up its lease with;
@@ -297,10 +314,5 @@ func storedEndErrors(stored []byte) ([]Diagnostic, error) {
 	if len(in) == 0 {
 		return []Diagnostic{DiagExecutorLost()}, nil
 	}
-	diags := make([]Diagnostic, len(in))
-	for i, d := range in {
-		diags[i] = Diagnostic{Code: d.Code, Path: d.Path, Key: d.Key, Reason: d.Reason, Line: d.Line,
-			Column: d.Column, Cycle: d.Cycle, Existing: d.Existing, section: d.Section, index: d.Index, offset: d.Offset}
-	}
-	return diags, nil
+	return decodeStored(in), nil
 }

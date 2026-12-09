@@ -57,7 +57,7 @@ func TestImportTool_DescriptionNamesThePublicAddresses(t *testing.T) {
 	}
 	// Written out, not taken from the service: a mode added there without
 	// a decision about the tool turns this red.
-	if want := []string{"all"}; !slices.Equal(atomic, want) {
+	if want := []string{"all", "per-node"}; !slices.Equal(atomic, want) {
 		t.Errorf("atomic enum = %v, want %v", atomic, want)
 	}
 }

@@ -196,6 +196,31 @@ UPDATE imports SET state = $3, finished_at = now()
 	return nil
 }
 
+// fenceUnit runs the fencing statement of a unit of per-node as the last
+// statement of tx: the record stays running, and its row is updated only
+// under the executor's token while the confirmed expiry is ahead of the
+// clock of the statement. Its row lock orders the unit with the
+// terminalization of the pass, which locks the row first (INV-31).
+func (l *lease) fenceUnit(ctx context.Context, tx pgx.Tx) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lost {
+		return errFenced
+	}
+	tag, err := tx.Exec(ctx, `
+UPDATE imports SET state = 'running'
+ WHERE id = $1 AND executor_token = $2 AND state = 'running' AND $3::timestamptz > clock_timestamp()`,
+		l.recordID, l.token, l.until())
+	if err != nil {
+		return fmt.Errorf("fencing the unit of the import: %w", err)
+	}
+	if tag.RowsAffected() != 1 {
+		return errFenced
+	}
+	l.fenced = true
+	return nil
+}
+
 // running fails with errFenced unless the record still runs under the
 // token of the lease, as tx sees it.
 func (l *lease) running(ctx context.Context, tx pgx.Tx) error {

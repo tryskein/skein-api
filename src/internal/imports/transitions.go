@@ -21,15 +21,17 @@ const (
 // The values of the write options of a call (FR-009); the first of each is
 // the default.
 const (
-	AtomicAll    = "all"
-	DupCheckOff  = "off"
-	DupCheckWarn = "warn"
+	AtomicAll     = "all"
+	AtomicPerNode = "per-node"
+	DupCheckOff   = "off"
+	DupCheckWarn  = "warn"
 )
 
 // AtomicModes returns the values of atomic the import accepts, the default
-// first. It needs no instance of the service: the surfaces build their
-// schemas from it at registration.
-func AtomicModes() []string { return []string{AtomicAll} }
+// first: all writes the whole manifest in one transaction, per-node unit by
+// unit (INV-28). It needs no instance of the service: the surfaces build
+// their schemas from it at registration.
+func AtomicModes() []string { return []string{AtomicAll, AtomicPerNode} }
 
 // DupCheckModes returns the values of dupCheck the import accepts, the
 // default first.

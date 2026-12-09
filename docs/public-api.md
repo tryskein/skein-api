@@ -438,6 +438,30 @@ The same bytes under another multipart boundary are the same file: a repeat
 finds its import. `Idempotency-Key` is refused as on every operation that does not
 accept it: `importId` is the key of an import.
 
+**Write modes.** `atomic` is `all`, the default, or `per-node`. `all` writes
+the whole tree in one transaction: the import succeeds or writes nothing.
+`per-node` commits it unit by unit — the items without a parent, then the
+children of each item — each unit after the unit of its parent and of the
+close target of its closed items; an edge is written with the later of its
+two ends. A unit the live state refuses leaves its items failed, the units
+that depend on it not started and its edges waiting; the other units are
+written. Such an import answers 200 with state `partial`: the member
+`partial` of the result lists the items committed, not started and failed
+(with their code) and the edges waiting and refused (with their code), and
+`errorCodes` counts the findings of the pass. The same file again with the
+same parameters — the same multipart call, an import of the same upload while
+its copy is kept, or a new upload of the same bytes — continues the import: it
+writes what is left with the parameters, identity and defaults of the first
+call, and never creates again an issue people deleted (an edge to it is
+refused with `target_deleted`). A link the import wrote that people removed or
+changed since is reported as `link_changed_after_import` and keeps the import
+`partial`; it is `succeeded` only when every item, edge and close link is
+written and every link it wrote is still in place, and a `succeeded` import is
+not compared again. A `dryRun` with the file of a partial import checks what is
+left. The price of `per-node`: an issue created before the target of its
+`blocks` or `waits-for` edge is seen unblocked until the unit of that target
+commits.
+
 **The window.** A call waits for the outcome for ω = min(20 s,
 `SKEIN_PUBLIC_API_WRITE_TIMEOUT`), counted from the end of its body, not from
 the start of the request; then it answers 202. The server's write deadline
@@ -459,7 +483,7 @@ the import itself runs on to its outcome either way, within 120 s.
 | reading a multipart body | 60 s from the start of the request (`request_body_timeout`) |
 | a JSON body of these operations | 1 MiB, read within the server's read timeout of 30 s (`request_body_timeout`), on `POST /api/v1/imports` as well |
 | window of one call, W | 20 s, or less as above |
-| execution of one import, E | 120 s; an `all` import past it fails with `import_timeout` |
+| execution of one import, E | 120 s; an `all` import past it fails with `import_timeout`, a `per-node` import keeps the units it committed |
 | lease of a running import | 30 s, renewed by the executor |
 | hold of an issue counter, L | 5 s; an ordinary issue create waits for an import's hold at most about this long |
 | calls with a file per user | 60 in a sliding hour; then `import_rate_limited` with `Retry-After`; on a multipart call it is answered before the part `file` is read, with `Connection: close` |

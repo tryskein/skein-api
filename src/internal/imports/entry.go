@@ -137,6 +137,10 @@ type Outcome struct {
 	ExecutorToken uuid.UUID
 	// LeaseUntil is the expiry of the executor's lease the acceptance wrote.
 	LeaseUntil time.Time
+	// Atomic is the write mode of the accepted record, and PassNo the pass
+	// the acceptance opened: 1, or the next pass of a continuation.
+	Atomic string
+	PassNo int
 	// sinceAccepted is the time since the acceptance by the monotonic clock
 	// of the intake, from a reading taken before the record was written —
 	// not later than accepted_at — so E of the execution is never counted
@@ -268,9 +272,15 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		if call.DryRun {
 			data, sum, err = e.dryRunBytes(window, found, call.ExpectedSha256)
 		} else {
-			var out Outcome
-			var done bool
-			data, sum, out, done, err = e.pinned(ctx, window, found, call)
+			var (
+				out    Outcome
+				done   bool
+				record *uuid.UUID
+			)
+			data, sum, record, out, done, err = e.pinned(ctx, window, found, call)
+			if record != nil {
+				return e.used(ctx, window, adm, call, found, *record, nil)
+			}
 			if done {
 				return out, false, err
 			}
@@ -291,8 +301,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 				return Outcome{}, false, e.inWindow(ctx, window, uerr)
 			}
 			if by != nil {
-				out, uerr := e.byUsedUpload(window, *by)
-				return out, false, e.inWindow(ctx, window, uerr)
+				return e.used(ctx, window, adm, call, found, *by, data)
 			}
 		}
 		switch {
@@ -324,8 +333,12 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	project, err := issueops.ResolveProjectHandle(ctx, e.Pool, e.Checker.Projects, m.Project, call.UserID)
 	if err != nil {
 		// The file names no project the caller reaches: the attempt has
-		// no key (INV-25).
+		// no key (INV-25). A failure to read the projects is a failure of
+		// the server, not a finding of the file: no attempt is stored.
 		f := issueops.ProjectFailure(err)
+		if f.Code == issueops.ErrCodeInternalError {
+			return Outcome{}, false, fmt.Errorf("resolving the project of the manifest: %w", err)
+		}
 		row := attemptOf(nil, owner, uploadID, sum, call)
 		row.manifest = m
 		findings := append(parsed, Diagnostic{Code: f.Code, Path: "project", Reason: f.Message})
@@ -370,8 +383,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		return Outcome{}, false, e.inWindow(ctx, window, err)
 	}
 	if boundTo != nil {
-		out, err := e.byUsedUpload(window, *boundTo)
-		return out, false, e.inWindow(ctx, window, err)
+		return e.used(ctx, window, adm, call, *up, *boundTo, data)
 	}
 	keyed := func() attemptRow {
 		row := attemptOf(&project, owner, uploadID, sum, call)
@@ -406,17 +418,28 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	case BranchRunning:
 		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: sum, ImportID: rec.ImportID,
 			AcceptedAt: rec.AcceptedAt}, false, nil
-	case BranchResult, BranchContinue:
-		// A partial record does not exist before the continuation opens;
-		// until then its stored outcome is the answer.
+	case BranchResult:
 		return e.stored(ctx, *rec, OutcomeResult)
+	case BranchContinue:
+		return e.continueFile(ctx, window, adm, call, up, *rec, data)
 	}
 
+	// A dry run of the file of a partial record checks what is left to
+	// write (FR-009, INV-32).
+	opts := CheckOptions{UserID: call.UserID, ProjectID: project,
+		PerNode: call.Options.Atomic == AtomicPerNode, DupCheck: call.Options.DupCheck == DupCheckWarn}
+	if branch == BranchDryRun && rec != nil && rec.State == RecordPartial && rec.Sha256 == sum {
+		windowRead(window, "progress")
+		pg, err := LoadProgress(window, e.Pool, rec.ID)
+		if err != nil {
+			return Outcome{}, false, e.inWindow(ctx, window, err)
+		}
+		opts.Progress, opts.PerNode = pg, true
+	}
 	if precheckSeam != nil {
 		precheckSeam(window)
 	}
-	pre, f := e.Checker.Check(window, m, CheckOptions{UserID: call.UserID, ProjectID: project,
-		PerNode: call.Options.Atomic == "per-node", DupCheck: call.Options.DupCheck == "warn"})
+	pre, f := e.Checker.Check(window, m, opts)
 	if f != nil {
 		if f.Code == errcode.ImportPrecheckTimeout.String() {
 			return Outcome{}, false, fmt.Errorf("%w: %w", ErrPrecheckTimeout, f)
@@ -429,6 +452,9 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	}
 	if call.DryRun {
 		row := keyed()
+		if opts.Progress != nil {
+			row.manifest = Remaining(m, opts.Progress)
+		}
 		row.state = "dry_run"
 		row.warnings = pre.Warnings
 		if len(pre.Diagnostics) > 0 {
@@ -449,63 +475,77 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 }
 
 // pinned reads the file of an ordinary call by its upload: it pins a
-// waiting upload or reads the pinned copy. done is set when the upload
-// itself answers the call: a used upload repeats its record, a pinned one
-// whose copy is gone gives the report of its attempt, if any.
-func (e *Intake) pinned(ctx, window context.Context, up Upload, call Call) ([]byte, [32]byte, Outcome, bool, error) {
+// waiting upload or reads the pinned copy. record is set for a used
+// upload: the call goes to the record it became. done is set when the
+// upload itself answers the call: a pinned one whose copy is gone gives the
+// report of its attempt, if any.
+func (e *Intake) pinned(ctx, window context.Context, up Upload, call Call) ([]byte, [32]byte, *uuid.UUID, Outcome, bool, error) {
 	pin, err := e.Pinner.Pin(window, up.ID, call.UserID, call.ExpectedSha256, call.Actor)
 	switch {
 	case errors.Is(err, ErrUploadSnapshotGone):
 		id, found, aerr := lastAttemptOfUpload(ctx, e.Pool, up.ID)
 		if aerr != nil {
-			return nil, [32]byte{}, Outcome{}, true, aerr
+			return nil, [32]byte{}, nil, Outcome{}, true, aerr
 		}
 		if found {
-			return nil, [32]byte{}, Outcome{Kind: OutcomeReport, AttemptID: id}, true, nil
+			return nil, [32]byte{}, nil, Outcome{Kind: OutcomeReport, AttemptID: id}, true, nil
 		}
-		return nil, [32]byte{}, Outcome{}, true, err
+		return nil, [32]byte{}, nil, Outcome{}, true, err
 	case err != nil:
-		return nil, pin.SHA256, Outcome{}, false, err
+		return nil, pin.SHA256, nil, Outcome{}, false, err
 	}
 	if pin.Used {
 		windowRead(window, "upload record")
 		recordID, rerr := uploadRecord(window, e.Pool, up.ID)
 		if rerr != nil {
-			return nil, [32]byte{}, Outcome{}, true, e.inWindow(ctx, window, rerr)
+			return nil, [32]byte{}, nil, Outcome{}, true, e.inWindow(ctx, window, rerr)
 		}
-		out, uerr := e.byUsedUpload(window, recordID)
-		return nil, [32]byte{}, out, true, e.inWindow(ctx, window, uerr)
+		return nil, [32]byte{}, &recordID, Outcome{}, false, nil
 	}
-	return pin.Bytes, pin.SHA256, Outcome{}, false, nil
+	return pin.Bytes, pin.SHA256, nil, Outcome{}, false, nil
 }
 
-// byUsedUpload answers a call by an upload that became the record
-// recordID: its outcome, whatever the parameters of the call (INV-32), to
-// a caller who may still create issues in the project of the record
-// (INV-30); ErrImportNotFound to any other. ctx is the window of the call.
-func (e *Intake) byUsedUpload(ctx context.Context, recordID uuid.UUID) (Outcome, error) {
-	windowRead(ctx, "by used upload")
-	rec, err := LoadRecordByID(ctx, e.Pool, recordID)
+// used answers an ordinary call by the upload up, which became the record
+// recordID, to a caller who may still create issues in the project of the
+// record (INV-30); ErrImportNotFound to any other. Whatever the parameters
+// of the call (INV-32): a running record is «in progress», a failed one
+// gives its report, a partial one is continued with its own parameters
+// while the bytes of the upload are there (data, or its pinned copy) and
+// gives its stored outcome once they are gone, any other gives its stored
+// outcome.
+func (e *Intake) used(ctx, window context.Context, adm Admission, call Call, up Upload, recordID uuid.UUID,
+	data []byte) (Outcome, bool, error) {
+	windowRead(window, "by used upload")
+	rec, err := LoadRecordByID(window, e.Pool, recordID)
 	if err != nil || rec == nil {
-		return Outcome{}, errors.Join(err, ErrUploadNotFound)
+		return Outcome{}, false, e.inWindow(ctx, window, errors.Join(err, ErrUploadNotFound))
 	}
-	ok, err := e.mayCreate(ctx, rec.Project)
+	ok, err := e.mayCreate(window, rec.Project)
 	if err != nil {
-		return Outcome{}, err
+		return Outcome{}, false, e.inWindow(ctx, window, err)
 	}
 	if !ok {
-		return Outcome{}, ErrImportNotFound
+		return Outcome{}, false, ErrImportNotFound
 	}
 	switch ClassifyUsed(*rec) {
 	case BranchRunning:
 		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID,
-			AcceptedAt: rec.AcceptedAt}, nil
+			AcceptedAt: rec.AcceptedAt}, false, nil
 	case BranchReport:
-		out, _, err := e.stored(ctx, *rec, OutcomeReport)
-		return out, err
+		return e.stored(ctx, *rec, OutcomeReport)
+	case BranchContinue:
+		if data == nil {
+			data, err = e.uploadCopy(window, up)
+			if errors.Is(err, ErrUploadSnapshotGone) {
+				return e.stored(ctx, *rec, OutcomeResult)
+			}
+			if err != nil {
+				return Outcome{}, false, e.inWindow(ctx, window, err)
+			}
+		}
+		return e.continueFile(ctx, window, adm, call, &up, *rec, data)
 	}
-	out, _, err := e.stored(ctx, *rec, OutcomeResult)
-	return out, err
+	return e.stored(ctx, *rec, OutcomeResult)
 }
 
 // mayCreate tells whether the caller of ctx may create issues in project
@@ -601,7 +641,7 @@ func (e *Intake) stored(ctx context.Context, rec Record, kind OutcomeKind) (Outc
 // call to its classification again.
 func (e *Intake) accept(ctx, window context.Context, adm Admission, call Call, up *Upload, m *Manifest, pre Precheck,
 	sum [32]byte, size int) (Outcome, bool, error) {
-	out := Outcome{Kind: OutcomeAccepted, Manifest: m, Precheck: pre, Sha256: sum}
+	out := Outcome{Kind: OutcomeAccepted, Manifest: m, Precheck: pre, Sha256: sum, Atomic: call.Options.Atomic, PassNo: 1}
 	err := e.windowTx(ctx, window, func(ctx context.Context, tx pgx.Tx) error {
 		auth, err := CaptureAuthority(ctx, tx, CallInput{ProjectID: pre.ProjectID, RootParentID: m.RootParentID,
 			Kind: call.Options.Kind, AssignByDefault: call.AssignByDefault})
@@ -787,8 +827,8 @@ func (e *Intake) storeAttempt(ctx, window context.Context, adm Admission, row at
 		for _, it := range m.Items {
 			report.Items = append(report.Items, SnapshotItem{Key: it.Key, Parent: it.Parent, ExternalRef: it.ExternalRef})
 		}
-		for i, ed := range m.Edges {
-			report.Edges = append(report.Edges, SnapshotEdge{Path: edgePath(i), From: ed.From, Type: ed.Type})
+		for _, ed := range m.Edges {
+			report.Edges = append(report.Edges, SnapshotEdge{Path: edgePath(ed.Index), From: ed.From, Type: ed.Type})
 		}
 	}
 	for _, d := range row.warnings {

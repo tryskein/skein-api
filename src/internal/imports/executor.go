@@ -253,7 +253,11 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 	}
 	if pass {
 		defer func() { <-x.passes }()
-		res, err = x.runAll(ctx, l, out)
+		if out.Atomic == AtomicPerNode {
+			res, err = x.runPerNode(ctx, l, out)
+		} else {
+			res, err = x.runAll(ctx, l, out)
+		}
 	}
 	endOwn := func(diags []Diagnostic) ExecutionResult { return x.endOwn(ctx, out, diags, pass) }
 	if err == nil {
@@ -280,8 +284,11 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 		slog.WarnContext(ctx, "import executor lost its lease", "record", out.RecordID)
 		return ExecutionResult{Lost: true}
 	case errors.Is(cause, errExecutionTimeout):
-		return endOwn([]Diagnostic{{Code: errcode.ImportTimeout.String(),
-			Reason: "the import did not finish within its execution limit; nothing was written"}})
+		reason := "the import did not finish within its execution limit; nothing was written"
+		if out.Atomic == AtomicPerNode {
+			reason = "the import did not finish within its execution limit; the units it had not committed were not written"
+		}
+		return endOwn([]Diagnostic{{Code: errcode.ImportTimeout.String(), Reason: reason}})
 	case errors.Is(cause, errStopping):
 		return endOwn([]Diagnostic{DiagExecutorLost()})
 	}
@@ -293,8 +300,11 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 		return endOwn([]Diagnostic{{Code: errcode.ImportGrantRevoked.String(),
 			Reason: "the key of the original call no longer grants this write"}})
 	case errors.Is(err, issues.ErrSerializationRetry):
-		return endOwn([]Diagnostic{{Code: errcode.ImportFailed.String(),
-			Reason: "the write of the import kept losing serialization races; nothing was written, the same file may be imported again"}})
+		reason := "the write of the import kept losing serialization races; nothing was written, the same file may be imported again"
+		if out.Atomic == AtomicPerNode {
+			reason = "the write of the import kept losing serialization races; the units it had not committed were not written, the same file may be imported again"
+		}
+		return endOwn([]Diagnostic{{Code: errcode.ImportFailed.String(), Reason: reason}})
 	}
 	slog.ErrorContext(ctx, "import execution failed", "record", out.RecordID, "error", err.Error())
 	return endOwn([]Diagnostic{DiagExecutorLost()})
@@ -312,7 +322,8 @@ var passSlotSeam func(recordID uuid.UUID)
 // transaction of an atomic pass begins.
 var allAttemptSeam func(recordID uuid.UUID)
 
-// endOwn ends the executor's own pass as failed with diags, in a context
+// endOwn ends the executor's own pass with diags as its cause — failed for
+// all, the state its committed units accumulated for per-node — in a context
 // detached from the execution's, within TerminalizeBudget. The cause is
 // first stored with the lease, which is given up (handOver): whoever ends
 // the pass — this execution, the janitor of any replica, a repeat — ends
@@ -342,11 +353,14 @@ func (x *Executor) endOwn(ctx context.Context, out Outcome, diags []Diagnostic, 
 	}
 	var err error
 	if pass {
-		var ended bool
-		ended, err = Terminalize(tctx, x.Pool, out.RecordID, TerminalizeBy{Token: out.ExecutorToken, Errors: diags})
+		var (
+			ended bool
+			state string
+		)
+		state, ended, err = terminalize(tctx, x.Pool, out.RecordID, TerminalizeBy{Token: out.ExecutorToken, Errors: diags})
 		switch {
 		case err == nil && ended:
-			return ExecutionResult{State: ResultFailed, Code: code}
+			return ExecutionResult{State: state, Code: code}
 		case err == nil:
 			return ExecutionResult{Lost: true}
 		}
