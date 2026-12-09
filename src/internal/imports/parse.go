@@ -57,11 +57,14 @@ type Item struct {
 	Unassigned         bool
 	Kind               string
 	SourceContext      *string
-	ReviewRequired     *bool
-	ComponentIDs       []uuid.UUID
-	Status             string
-	CloseOutcome       string
-	ClosedReason       *string
+	// WantsReview is the manifest member reviewRequired. It is not named
+	// after the field of the issue card: only the review-visibility gate of
+	// internal/issues fills fields of that name.
+	WantsReview  *bool
+	ComponentIDs []uuid.UUID
+	Status       string
+	CloseOutcome string
+	ClosedReason *string
 	// CloseTarget is the key of the close target in NFC, empty when absent.
 	CloseTarget   string
 	CloseTargetID string
@@ -658,7 +661,7 @@ func (p *parser) readItem(i int, el *node) Item {
 	}
 	it.Kind = f.enum("kind", kinds, false, "kind must be directed or autonomous")
 	it.SourceContext = f.prose("sourceContext")
-	it.ReviewRequired = f.boolean("reviewRequired")
+	it.WantsReview = f.boolean("reviewRequired")
 	it.ComponentIDs = f.componentIDs("componentIds")
 	if s, ok := f.str("status", false); ok {
 		if st, err := issues.ValidateStatus(s); err != nil || st != s {

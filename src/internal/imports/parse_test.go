@@ -212,7 +212,7 @@ func TestParse_NullManifestMembers(t *testing.T) {
 		t.Errorf("root.parentId %q, edges %d: want both absent", m.RootParentID, len(m.Edges))
 	}
 	it := m.Items[0]
-	if it.Parent != "" || it.Status != "" || it.Labels != nil || it.ReviewRequired != nil {
+	if it.Parent != "" || it.Status != "" || it.Labels != nil || it.WantsReview != nil {
 		t.Errorf("item %+v: null members must read as absent", it)
 	}
 }
