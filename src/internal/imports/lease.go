@@ -21,6 +21,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -62,6 +63,13 @@ RETURNING expires_at`, recordID, token, leaseTerm.Microseconds()).Scan(&until); 
 type lease struct {
 	recordID, token uuid.UUID
 	confirmed       atomic.Int64 // UnixMicro of the confirmed expiry
+
+	// mu orders the fencing statement and a pulse that found the lease
+	// lost: a pass fenced before the loss commits (INV-31), a loss signaled
+	// first refuses the fence.
+	mu     sync.Mutex
+	fenced bool
+	lost   bool
 }
 
 func newLease(recordID, token uuid.UUID, until time.Time) *lease {
@@ -118,7 +126,13 @@ func (l *lease) pulse(ctx context.Context, pool *pgxpool.Pool, cancel context.Ca
 		held, err := l.renew(rctx, pool)
 		done()
 		if err == nil && !held {
-			cancel(errLeaseLost)
+			l.mu.Lock()
+			fenced := l.fenced
+			if !fenced {
+				l.lost = true
+				cancel(errLeaseLost)
+			}
+			l.mu.Unlock()
 			return
 		}
 	}
@@ -126,8 +140,15 @@ func (l *lease) pulse(ctx context.Context, pool *pgxpool.Pool, cancel context.Ca
 
 // fence runs the fencing statement as the last statement of tx: the record
 // moves from running to state only under the executor's token and while the
-// confirmed expiry is ahead of the clock of the statement.
+// confirmed expiry is ahead of the clock of the statement. Once it has, a
+// pulse that finds the lease expired no longer cancels the commit: the
+// fenced pass is ordered before any terminalization.
 func (l *lease) fence(ctx context.Context, tx pgx.Tx, state string) error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.lost {
+		return errFenced
+	}
 	tag, err := tx.Exec(ctx, `
 UPDATE imports SET state = $3, finished_at = now()
  WHERE id = $1 AND executor_token = $2 AND state = 'running' AND $4::timestamptz > clock_timestamp()`,
@@ -138,7 +159,16 @@ UPDATE imports SET state = $3, finished_at = now()
 	if tag.RowsAffected() != 1 {
 		return errFenced
 	}
+	l.fenced = true
 	return nil
+}
+
+// attempt opens a new attempt of the write transaction: a fence of an
+// attempt that did not commit no longer shields the pass from a lost lease.
+func (l *lease) attempt() {
+	l.mu.Lock()
+	l.fenced = false
+	l.mu.Unlock()
 }
 
 // dropLease removes the lease of a record that is no longer running: the

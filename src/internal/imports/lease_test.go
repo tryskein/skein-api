@@ -445,3 +445,49 @@ func TestLease_AdmissionClosed(t *testing.T) {
 		t.Errorf("the refused call left %d records", n)
 	}
 }
+
+// TestLease_LatePulseAfterTheFence: a pulse that finds the lease expired
+// after the fencing statement succeeded does not cancel the commit of the
+// fenced pass (INV-31: the fence orders the pass before any end).
+func TestLease_LatePulseAfterTheFence(t *testing.T) {
+	e := newXEnv(t)
+	shortLease(t)
+	var (
+		mu     sync.Mutex
+		record uuid.UUID
+		stall  bool
+	)
+	setSeam(t, &pulseSeam, func(id uuid.UUID) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return id != record || !stall
+	})
+	setSeam(t, &allFenceSeam, func(id uuid.UUID) {
+		mu.Lock()
+		mine := id == record
+		stall = mine
+		mu.Unlock()
+		if !mine {
+			return
+		}
+		eventually(t, "the lease expired after the fence", func() bool { return e.leaseExpired(id) })
+		mu.Lock()
+		stall = false
+		mu.Unlock()
+		// Two beats: a pulse surely ran and found the lease expired.
+		time.Sleep(2 * pulseInterval())
+	})
+	out := e.accept(tree("x19-1", e.p, "", []string{it("a", "")}, nil))
+	mu.Lock()
+	record = out.RecordID
+	mu.Unlock()
+	if res := e.wait(e.x.Start(e.ctx, out)); res.State != ResultSucceeded {
+		t.Fatalf("the fenced pass ended %+v, want committed", res)
+	}
+	if s := e.state(out.RecordID); s != RecordSucceeded {
+		t.Errorf("the record is %s, want succeeded", s)
+	}
+	if ids := e.imported("x19-1"); len(ids) != 1 {
+		t.Errorf("the project has %v of the import, want the one issue", ids)
+	}
+}

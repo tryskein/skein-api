@@ -318,6 +318,7 @@ func (x *Executor) runAll(ctx context.Context, l *lease, out Outcome) (Execution
 		}
 		var res ExecutionResult
 		err = issues.RunImportTx(wctx, x.Pool, "importAll", func(tx pgx.Tx) error {
+			l.attempt()
 			var werr error
 			res, werr = x.writeAll(wctx, tx, l, out, t, plan)
 			return werr
