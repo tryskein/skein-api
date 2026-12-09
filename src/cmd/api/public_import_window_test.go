@@ -41,6 +41,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/apikeys"
@@ -176,6 +177,8 @@ type windowStand struct {
 	project uuid.UUID
 	parent  string
 	n       int
+	// probe is the connection of inWait, outside the pool of the server.
+	probe *pgx.Conn
 }
 
 func newWindowStand(t *testing.T) *windowStand {
@@ -638,14 +641,27 @@ func (s *windowStand) dbNow() time.Time {
 // running record in a wait for it (the lease read of the wait of the
 // import service, a statement no other path runs) started after mark, by
 // the database clock: a call whose body ended before mark is then in its
-// wait. The statement is matched from its start: a probe — this one, or an
-// earlier one left idle on another connection of the pool — holds the
-// pattern only inside its own text, after "SELECT count(*)".
+// wait. The statement is matched from its start, so no probe matches it,
+// and the probe runs on a connection of its own: on a connection of the
+// pool the server reads with, it would take the idle connection that last
+// ran the lease read and replace the text it looks for.
 func (s *windowStand) inWait(what string, mark time.Time) {
 	s.t.Helper()
+	if s.probe == nil {
+		conn, err := pgx.ConnectConfig(context.Background(), s.pool.Config().ConnConfig.Copy())
+		if err != nil {
+			s.t.Fatalf("connecting the probe of the wait: %v", err)
+		}
+		s.probe = conn
+		s.t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	}
 	s.until(what, func() bool {
-		return s.count(`SELECT count(*) FROM pg_stat_activity
+		var n int
+		if err := s.probe.QueryRow(context.Background(), `SELECT count(*) FROM pg_stat_activity
  WHERE btrim(query, E' \n\t') LIKE 'SELECT NOT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id%'
-   AND query_start > $1`, mark) > 0
+   AND query_start > $1`, mark).Scan(&n); err != nil {
+			s.t.Fatalf("probing the wait: %v", err)
+		}
+		return n > 0
 	})
 }
