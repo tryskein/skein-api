@@ -243,7 +243,9 @@ type ImportEdge struct {
 	State          string      `json:"state"`
 	ErrorCode      *string     `json:"error_code"`
 	// Key of the item the edge starts at.
-	FromKey string `json:"from_key"`
+	FromKey *string `json:"from_key"`
+	// Existing issue the edge starts at: the target of an item closed as superseded by closeTargetId.
+	FromID *string `json:"from_id"`
 	// Key of the item of the manifest the edge points at.
 	ToKey *string `json:"to_key"`
 	// Existing issue the edge points at.

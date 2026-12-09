@@ -85,7 +85,10 @@ type SnapshotItem struct {
 // its source key, type and state, and for a blocking edge the project and
 // the status of its target at the end of the pass.
 type SnapshotEdge struct {
-	Path  string `json:"path"`
+	Path string `json:"path"`
+	// From is where the edge starts: the key of an item, or, for the
+	// supersedes link of an item closed as superseded by an existing issue,
+	// the id of that issue (the link starts at its target, INV-24).
 	From  string `json:"from"`
 	Type  string `json:"type"`
 	State string `json:"state"`
@@ -158,6 +161,41 @@ type SnapshotInput struct {
 // closeLinkType is the type of the link a close outcome draws to its close
 // target.
 var closeLinkType = map[string]string{"duplicate": dependencies.DepDuplicates, "superseded": dependencies.DepSupersedes}
+
+// closeEnds is the close link of an item in its canonical direction, the
+// one the live graph holds (INV-24): a duplicate starts at the closed item
+// and points at its target; a supersedes link starts at the target and
+// points at the item it supersedes. Each end is a key of the manifest or
+// the id of an existing issue.
+type closeEnds struct {
+	Link            string
+	FromKey, FromID string
+	ToKey, ToID     string
+}
+
+// closeLinkOf is the close link item it draws; ok is false for an item that
+// draws none.
+func closeLinkOf(it Item) (closeEnds, bool) {
+	link, ok := closeLinkType[it.CloseOutcome]
+	if !ok || (it.CloseTarget == "" && it.CloseTargetID == "") {
+		return closeEnds{}, false
+	}
+	c := closeEnds{Link: link}
+	if link == dependencies.DepSupersedes {
+		c.FromKey, c.FromID, c.ToKey = it.CloseTarget, it.CloseTargetID, it.Key
+	} else {
+		c.FromKey, c.ToKey, c.ToID = it.Key, it.CloseTarget, it.CloseTargetID
+	}
+	return c, true
+}
+
+// from is the start of the link as the snapshot names it.
+func (c closeEnds) from() string {
+	if c.FromKey != "" {
+		return c.FromKey
+	}
+	return c.FromID
+}
 
 // BuildSnapshot builds, inside the terminal transaction tx of a pass, its
 // snapshot: the items with the version, status and externalRef of their
@@ -239,12 +277,11 @@ func BuildSnapshot(ctx context.Context, tx pgx.Tx, in SnapshotInput) (Snapshot, 
 		s.Edges = append(s.Edges, se)
 	}
 	for i, it := range m.Items {
-		link, ok := closeLinkType[it.CloseOutcome]
-		if !ok || (it.CloseTarget == "" && it.CloseTargetID == "") || in.IssueIDs[i] == "" ||
-			sameAsManifestEdge(m, it, link) {
+		c, ok := closeLinkOf(it)
+		if !ok || in.IssueIDs[i] == "" || sameAsManifestEdge(m, c) {
 			continue
 		}
-		s.Edges = append(s.Edges, SnapshotEdge{Path: itemPath(i) + ".closeTarget", From: it.Key, Type: link, State: EdgeWritten})
+		s.Edges = append(s.Edges, SnapshotEdge{Path: itemPath(i) + ".closeTarget", From: c.from(), Type: c.Link, State: EdgeWritten})
 	}
 
 	for _, d := range in.Warnings {
@@ -264,11 +301,16 @@ func BuildSnapshot(ctx context.Context, tx pgx.Tx, in SnapshotInput) (Snapshot, 
 }
 
 // sameAsManifestEdge reports whether edges[] already draws the close link
-// of item it: then the link is one edge (INV-24) and counts once.
-func sameAsManifestEdge(m *Manifest, it Item, link string) bool {
+// c, compared by its canonical triple (start, type, end): then the link is
+// one edge (INV-24) and counts once. An edge of edges[] starts at a key, so
+// a link that starts at an existing issue is never one of them.
+func sameAsManifestEdge(m *Manifest, c closeEnds) bool {
+	if c.FromKey == "" {
+		return false
+	}
 	for _, e := range m.Edges {
-		if e.From == it.Key && e.Type == link &&
-			((it.CloseTarget != "" && e.To == it.CloseTarget) || (it.CloseTargetID != "" && e.ToID == it.CloseTargetID)) {
+		if e.From == c.FromKey && e.Type == c.Link &&
+			((c.ToKey != "" && e.To == c.ToKey) || (c.ToID != "" && e.ToID == c.ToID)) {
 			return true
 		}
 	}

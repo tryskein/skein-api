@@ -59,29 +59,33 @@ SELECT $1, i, k, p, o, tk, ti
 	var (
 		origins           []string
 		positions         []int32
-		froms, types      []string
+		types             []string
+		fromKeys, fromIDs []*string
 		toKeys, toIDs, gs []*string
 	)
 	for i, e := range m.Edges {
 		origins, positions = append(origins, originEdge), append(positions, int32(i))
-		froms, types = append(froms, e.From), append(types, e.Type)
+		fromKeys, fromIDs, types = append(fromKeys, nonEmpty(e.From)), append(fromIDs, nil), append(types, e.Type)
 		toKeys, toIDs, gs = append(toKeys, nonEmpty(e.To)), append(toIDs, nonEmpty(e.ToID)), append(gs, nonEmpty(e.Gate))
 	}
+	// The close link of an item is kept in its canonical direction (INV-24);
+	// one edges[] already draws is not kept twice.
 	for i, it := range m.Items {
-		link, ok := closeLinkType[it.CloseOutcome]
-		if !ok || (it.CloseTarget == "" && it.CloseTargetID == "") || sameAsManifestEdge(m, it, link) {
+		c, ok := closeLinkOf(it)
+		if !ok || sameAsManifestEdge(m, c) {
 			continue
 		}
 		origins, positions = append(origins, originCloseTarget), append(positions, int32(i))
-		froms, types = append(froms, it.Key), append(types, link)
-		toKeys, toIDs, gs = append(toKeys, nonEmpty(it.CloseTarget)), append(toIDs, nonEmpty(it.CloseTargetID)), append(gs, nil)
+		fromKeys, fromIDs, types = append(fromKeys, nonEmpty(c.FromKey)), append(fromIDs, nonEmpty(c.FromID)), append(types, c.Link)
+		toKeys, toIDs, gs = append(toKeys, nonEmpty(c.ToKey)), append(toIDs, nonEmpty(c.ToID)), append(gs, nil)
 	}
 	if len(origins) > 0 {
 		if _, err := tx.Exec(ctx, `
-INSERT INTO import_edges (import_record_id, origin, position, from_key, to_key, to_id, type, gate)
-SELECT $1, o, p, f, tk, ti, t, g
-  FROM unnest($2::text[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[]) AS u(o, p, f, tk, ti, t, g)`,
-			recordID, origins, positions, froms, toKeys, toIDs, types, gs); err != nil {
+INSERT INTO import_edges (import_record_id, origin, position, from_key, from_id, to_key, to_id, type, gate)
+SELECT $1, o, p, fk, fi, tk, ti, t, g
+  FROM unnest($2::text[], $3::int[], $4::text[], $5::text[], $6::text[], $7::text[], $8::text[], $9::text[])
+       AS u(o, p, fk, fi, tk, ti, t, g)`,
+			recordID, origins, positions, fromKeys, fromIDs, toKeys, toIDs, types, gs); err != nil {
 			return fmt.Errorf("recording the edges of the import: %w", err)
 		}
 	}

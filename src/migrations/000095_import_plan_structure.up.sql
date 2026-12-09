@@ -10,9 +10,9 @@
 -- 1. imports.root_parent_id - root.parentId of the manifest.
 -- 2. import_items - the parent key of the item and its close outcome and
 --    close target (by key or by id).
--- 3. import_edges - the source key, the target (by key or by id), the type
---    and the gate of each edge; a close_target row carries the link its
---    closed item draws.
+-- 3. import_edges - the source and the target of each edge (each by key or
+--    by id), its type and gate; a close_target row carries the link its
+--    closed item draws, in the direction the live graph holds it.
 
 ALTER TABLE imports ADD COLUMN root_parent_id varchar(1000);
 
@@ -36,18 +36,23 @@ COMMENT ON COLUMN import_items.close_target_key IS
 COMMENT ON COLUMN import_items.close_target_id IS
     'closeTargetId of the item: an existing issue.';
 
--- No record holds edge rows yet: the columns are NOT NULL from the start.
+-- No record holds edge rows yet: the type is NOT NULL from the start.
 ALTER TABLE import_edges
-    ADD COLUMN from_key text NOT NULL,
+    ADD COLUMN from_key text,
+    ADD COLUMN from_id  varchar(1000),
     ADD COLUMN to_key   text,
     ADD COLUMN to_id    varchar(1000),
     ADD COLUMN type     text NOT NULL,
     ADD COLUMN gate     text,
+    ADD CONSTRAINT import_edges_one_source
+        CHECK ((from_key IS NULL) <> (from_id IS NULL)),
     ADD CONSTRAINT import_edges_one_target
         CHECK ((to_key IS NULL) <> (to_id IS NULL));
 
 COMMENT ON COLUMN import_edges.from_key IS
     'Key of the item the edge starts at.';
+COMMENT ON COLUMN import_edges.from_id IS
+    'Existing issue the edge starts at: the target of an item closed as superseded by closeTargetId.';
 COMMENT ON COLUMN import_edges.to_key IS
     'Key of the item of the manifest the edge points at.';
 COMMENT ON COLUMN import_edges.to_id IS

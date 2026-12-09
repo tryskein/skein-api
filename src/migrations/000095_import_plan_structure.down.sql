@@ -8,10 +8,12 @@
 
 ALTER TABLE import_edges
     DROP CONSTRAINT import_edges_one_target,
+    DROP CONSTRAINT import_edges_one_source,
     DROP COLUMN gate,
     DROP COLUMN type,
     DROP COLUMN to_id,
     DROP COLUMN to_key,
+    DROP COLUMN from_id,
     DROP COLUMN from_key;
 
 ALTER TABLE import_items
