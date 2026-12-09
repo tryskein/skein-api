@@ -62,6 +62,17 @@ func TestAuthority_Recheck(t *testing.T) {
 	authorityOf := func(key uuid.UUID) Authority {
 		return Authority{UserID: user, APIKeyID: key, SessionID: "mcp-session-original"}
 	}
+	// narrow narrows key to g, keeping the key's expiry: a narrowing may
+	// not remove it.
+	narrow := func(t *testing.T, key uuid.UUID, g apikeys.Grant) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT expires_at FROM api_keys WHERE id = $1`, key).Scan(&g.ExpiresAt); err != nil {
+			t.Fatalf("expiry of the key: %v", err)
+		}
+		if err := keys.Narrow(ctx, user, key, g); err != nil {
+			t.Fatalf("narrow: %v", err)
+		}
+	}
 
 	t.Run("an intact grant writes under the original identity, narrowed by the key", func(t *testing.T) {
 		key := seedKey(t, pool, user, projectsGrant(target, external))
@@ -91,25 +102,19 @@ func TestAuthority_Recheck(t *testing.T) {
 	}{
 		{"the key narrowed to exclude the target project", func(t *testing.T) (Authority, uuid.UUID, []uuid.UUID) {
 			key := seedKey(t, pool, user, projectsGrant(target, external))
-			if err := keys.Narrow(ctx, user, key, projectsGrant(external)); err != nil {
-				t.Fatalf("narrow: %v", err)
-			}
+			narrow(t, key, projectsGrant(external))
 			return authorityOf(key), target, nil
 		}},
 		{"the key narrowed to exclude only an external target", func(t *testing.T) (Authority, uuid.UUID, []uuid.UUID) {
 			key := seedKey(t, pool, user, projectsGrant(target, external))
-			if err := keys.Narrow(ctx, user, key, projectsGrant(target)); err != nil {
-				t.Fatalf("narrow: %v", err)
-			}
+			narrow(t, key, projectsGrant(target))
 			return authorityOf(key), target, []uuid.UUID{external}
 		}},
 		{"the key narrowed to read", func(t *testing.T) (Authority, uuid.UUID, []uuid.UUID) {
 			key := seedKey(t, pool, user, projectsGrant(target, external))
 			g := projectsGrant(target, external)
 			g.Level = apikeys.LevelRead
-			if err := keys.Narrow(ctx, user, key, g); err != nil {
-				t.Fatalf("narrow: %v", err)
-			}
+			narrow(t, key, g)
 			return authorityOf(key), target, nil
 		}},
 		{"the key revoked", func(t *testing.T) (Authority, uuid.UUID, []uuid.UUID) {
