@@ -1,6 +1,6 @@
 -- 000095_import_plan_structure (down) — sk-720.
 --
--- Drops: imports.root_parent_id, the parent and close-target columns of
+-- Drops: imports.root_parent_id and imports.warnings, the parent and close-target columns of
 -- import_items and the source, target, type and gate columns of
 -- import_edges, with their constraints, and every row of import_edges: an
 -- edge row means nothing without its ends, and the up migration adds its
@@ -29,4 +29,4 @@ ALTER TABLE import_items
     DROP COLUMN close_outcome,
     DROP COLUMN parent_key;
 
-ALTER TABLE imports DROP COLUMN root_parent_id;
+ALTER TABLE imports DROP COLUMN warnings, DROP COLUMN root_parent_id;

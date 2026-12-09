@@ -62,7 +62,6 @@ func scanPassRecord(row pgx.Row) (passRecord, error) {
 type passEnd struct {
 	State    string
 	Errors   []Diagnostic
-	Warnings []Diagnostic
 	Created  []CreatedIssue
 	Counters CompletedCounters
 }
@@ -111,7 +110,9 @@ func finishPass(ctx context.Context, tx pgx.Tx, rec passRecord, end passEnd) (uu
 }
 
 // passSnapshot builds the snapshot of the end of a pass from the rows of
-// its record as tx sees them: the one builder of every end of a pass.
+// its record as tx sees them: the one builder of every end of a pass. The
+// warnings are those stored at acceptance, so a failed pass carries them as
+// a successful one does (INV-33).
 func passSnapshot(ctx context.Context, tx pgx.Tx, rec passRecord, end passEnd) (Snapshot, error) {
 	plan, err := loadPlan(ctx, tx, rec.ID, rec.ImportID)
 	if err != nil {
@@ -121,7 +122,7 @@ func passSnapshot(ctx context.Context, tx pgx.Tx, rec passRecord, end passEnd) (
 		ImportID: rec.ImportID, Project: rec.Project, State: end.State, Sha256: rec.Sha256,
 		Options: ResultOptions{Atomic: rec.Atomic, DupCheck: rec.DupCheck}, PassNo: rec.PassNo,
 		Manifest: plan.Manifest, IssueIDs: plan.IssueIDs, EdgeStates: plan.EdgeStates,
-		Warnings: end.Warnings, Errors: end.Errors,
+		Warnings: plan.Warnings, Errors: end.Errors,
 	})
 }
 

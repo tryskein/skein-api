@@ -1,7 +1,8 @@
 package imports
 
 // plan_rows.go — the structure of the manifest a record applies, kept in
-// the rows of the record (import_items, import_edges, imports.root_parent_id):
+// the rows of the record (import_items, import_edges, imports.root_parent_id,
+// imports.warnings):
 // what the result snapshot of a pass is built from (INV-33). The transaction
 // that accepts the record writes it; every terminalization — the executor's,
 // the janitor's, a repeat's — reads it back with the states of the items
@@ -10,6 +11,7 @@ package imports
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -26,11 +28,18 @@ const (
 // for the record recordID: an item row per item (pending, no planned id),
 // an edge row per edge and a close_target row per close link a closed item
 // draws apart from the manifest's edges (all waiting).
-func writePlan(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, m *Manifest) error {
-	if m.RootParentID != "" {
-		if _, err := tx.Exec(ctx, `UPDATE imports SET root_parent_id = $2 WHERE id = $1`, recordID, m.RootParentID); err != nil {
-			return fmt.Errorf("recording root.parentId: %w", err)
-		}
+func writePlan(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, m *Manifest, warnings []Diagnostic) error {
+	stored := make([]ReportDiagnostic, 0, len(warnings))
+	for _, w := range warnings {
+		stored = append(stored, w.Report())
+	}
+	raw, err := json.Marshal(stored)
+	if err != nil {
+		return fmt.Errorf("encoding the warnings of the import: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `UPDATE imports SET root_parent_id = $2, warnings = $3 WHERE id = $1`,
+		recordID, nonEmpty(m.RootParentID), raw); err != nil {
+		return fmt.Errorf("recording root.parentId and the warnings of the import: %w", err)
 	}
 	n := len(m.Items)
 	idx := make([]int32, n)
@@ -106,15 +115,21 @@ type recordPlan struct {
 	Manifest   *Manifest
 	IssueIDs   []string
 	EdgeStates []string
+	// Warnings are the warnings of the check that accepted the record.
+	Warnings []ReportDiagnostic
 }
 
 // loadPlan reads the structure of the record recordID with the states its
 // committed passes left, as tx sees them.
 func loadPlan(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, importID string) (recordPlan, error) {
 	m := &Manifest{ImportID: importID}
-	var root *string
-	if err := tx.QueryRow(ctx, `SELECT root_parent_id FROM imports WHERE id = $1`, recordID).Scan(&root); err != nil {
-		return recordPlan{}, fmt.Errorf("reading the root of the import: %w", err)
+	var (
+		root     *string
+		warnings []ReportDiagnostic
+	)
+	if err := tx.QueryRow(ctx, `SELECT root_parent_id, warnings FROM imports WHERE id = $1`, recordID).
+		Scan(&root, &warnings); err != nil {
+		return recordPlan{}, fmt.Errorf("reading the root and the warnings of the import: %w", err)
 	}
 	if root != nil {
 		m.RootParentID = *root
@@ -183,7 +198,7 @@ SELECT position, from_key, to_key, to_id, type, gate, state
 	if err := rows.Err(); err != nil {
 		return recordPlan{}, fmt.Errorf("reading the edges of the import: %w", err)
 	}
-	return recordPlan{Manifest: m, IssueIDs: ids, EdgeStates: states}, nil
+	return recordPlan{Manifest: m, IssueIDs: ids, EdgeStates: states, Warnings: warnings}, nil
 }
 
 func deref(s *string) string {

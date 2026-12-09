@@ -153,9 +153,11 @@ type SnapshotInput struct {
 	IssueIDs []string
 	// EdgeStates are the states of edges[], by index.
 	EdgeStates []string
-	Warnings   []Diagnostic
-	Errors     []Diagnostic
-	Partial    *SnapshotPartial
+	// Warnings are the warnings as the report shows them: those stored at
+	// acceptance for a pass of a record.
+	Warnings []ReportDiagnostic
+	Errors   []Diagnostic
+	Partial  *SnapshotPartial
 }
 
 // closeLinkType is the type of the link a close outcome draws to its close
@@ -285,7 +287,7 @@ func BuildSnapshot(ctx context.Context, tx pgx.Tx, in SnapshotInput) (Snapshot, 
 	}
 
 	for _, d := range in.Warnings {
-		s.Warnings = append(s.Warnings, SnapshotDiagnostic{ReportDiagnostic: d.Report()})
+		s.Warnings = append(s.Warnings, SnapshotDiagnostic{ReportDiagnostic: d})
 	}
 	for _, d := range in.Errors {
 		sd := SnapshotDiagnostic{ReportDiagnostic: d.Report()}

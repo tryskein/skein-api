@@ -7,17 +7,23 @@
 -- the file. Titles, descriptions and other bodies are not kept: a
 -- continuation brings the same bytes again.
 --
--- 1. imports.root_parent_id - root.parentId of the manifest.
+-- 1. imports.root_parent_id - root.parentId of the manifest; imports.warnings
+--    - the warnings of the check that accepted the record, which every
+--    snapshot of its passes carries.
 -- 2. import_items - the parent key of the item and its close outcome and
 --    close target (by key or by id).
 -- 3. import_edges - the source and the target of each edge (each by key or
 --    by id), its type and gate; a close_target row carries the link its
 --    closed item draws, in the direction the live graph holds it.
 
-ALTER TABLE imports ADD COLUMN root_parent_id varchar(1000);
+ALTER TABLE imports
+    ADD COLUMN root_parent_id varchar(1000),
+    ADD COLUMN warnings       jsonb NOT NULL DEFAULT '[]'::jsonb;
 
 COMMENT ON COLUMN imports.root_parent_id IS
     'root.parentId of the manifest: the existing issue the top items are created under; NULL at the top of the project.';
+COMMENT ON COLUMN imports.warnings IS
+    'Warnings of the check that accepted the record, as the report shows them; carried by the snapshot of every pass.';
 
 ALTER TABLE import_items
     ADD COLUMN parent_key       text,

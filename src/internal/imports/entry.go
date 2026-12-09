@@ -481,7 +481,7 @@ RETURNING id`, pre.ProjectID, m.ImportID, sum[:], call.Options.Atomic, call.Opti
 		if err != nil {
 			return fmt.Errorf("accepting the import: %w", err)
 		}
-		if err := writePlan(ctx, tx, out.RecordID, m); err != nil {
+		if err := writePlan(ctx, tx, out.RecordID, m, pre.Warnings); err != nil {
 			return err
 		}
 		if out.LeaseUntil, err = startLease(ctx, tx, out.RecordID, token); err != nil {

@@ -640,7 +640,7 @@ UPDATE import_items i SET planned_issue_id = u.id, state = 'applied'
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("reading the import record: %w", err)
 	}
-	if _, err := finishPass(ctx, tx, rec, passEnd{State: ResultSucceeded, Warnings: out.Precheck.Warnings,
+	if _, err := finishPass(ctx, tx, rec, passEnd{State: ResultSucceeded,
 		Created: created, Counters: counters}); err != nil {
 		return ExecutionResult{}, err
 	}

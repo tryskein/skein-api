@@ -218,6 +218,8 @@ type Import struct {
 	FinishedAt pgtype.Timestamptz `json:"finished_at"`
 	// root.parentId of the manifest: the existing issue the top items are created under; NULL at the top of the project.
 	RootParentID *string `json:"root_parent_id"`
+	// Warnings of the check that accepted the record, as the report shows them; carried by the snapshot of every pass.
+	Warnings []byte `json:"warnings"`
 }
 
 // Calls with a file that did not become an import record (rejected, dry run): report and expiry; project and import_id are NULL when not parsed.

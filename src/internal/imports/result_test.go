@@ -336,7 +336,7 @@ func TestResult_TokenTermAndForm(t *testing.T) {
 	warning := Diagnostic{Code: WarningExternalRefDuplicate, Path: "items[0].externalRef", Key: "second",
 		Reason: "an issue of the project has this externalRef", Existing: []string{existing}}
 	in := SnapshotInput{ImportID: "res-import", Project: e.p, State: ResultSucceeded, Manifest: m,
-		IssueIDs: []string{second, first}, EdgeStates: []string{}, Warnings: []Diagnostic{warning}}
+		IssueIDs: []string{second, first}, EdgeStates: []string{}, Warnings: []ReportDiagnostic{warning.Report()}}
 
 	t.Run("form of the file", func(t *testing.T) {
 		d := e.render(e.snapshot(in), reader.Scope)
