@@ -12,6 +12,8 @@ import (
 	"testing"
 
 	"github.com/google/uuid"
+
+	"skein-api/internal/testsupport"
 )
 
 func TestMigration000095_UpDownUpWithAnImport(t *testing.T) {
@@ -28,7 +30,10 @@ func TestMigration000095_UpDownUpWithAnImport(t *testing.T) {
 	}
 
 	owner := seedUser(t, pool, "m95")
-	project, _ := seedProject(t, pool, owner, "m95")
+	// A space of the test's own: the rollback moves charges to its counter,
+	// which no other test reads.
+	space := testsupport.SeedSpace(t, pool, owner)
+	project, _ := testsupport.SeedProjectInSpace(t, pool, owner, space, "m95")
 	var record uuid.UUID
 	if err := pool.QueryRow(ctx, `
 INSERT INTO imports (project_id, import_id, sha256, atomic, dup_check, call_kind, state, created_by,
@@ -48,10 +53,6 @@ VALUES ($1, 'edge', 0, 'b', NULL, 'a', NULL, 'related'),
 
 	// Two records of one space hold charges not yet moved to its counter;
 	// a reservation of a running pass is not a charge.
-	var space uuid.UUID
-	if err := pool.QueryRow(ctx, `SELECT space_id FROM projects WHERE id = $1`, project).Scan(&space); err != nil {
-		t.Fatal(err)
-	}
 	var second uuid.UUID
 	if err := pool.QueryRow(ctx, `
 INSERT INTO imports (project_id, import_id, sha256, atomic, dup_check, call_kind, state, created_by,
@@ -62,11 +63,7 @@ RETURNING id`, project, owner).Scan(&second); err != nil {
 	}
 	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM imports WHERE id = $1`, second) })
 	m59Exec(t, pool, "seed the counter", `
-INSERT INTO space_storage_usage (space_id, bytes, updated_at) VALUES ($1, 1000, now())
-ON CONFLICT (space_id) DO UPDATE SET bytes = 1000`, space)
-	t.Cleanup(func() {
-		_, _ = pool.Exec(context.Background(), `DELETE FROM space_storage_usage WHERE space_id = $1`, space)
-	})
+INSERT INTO space_storage_usage (space_id, bytes, updated_at) VALUES ($1, 1000, now())`, space)
 	m59Exec(t, pool, "seed the charges", `
 INSERT INTO import_storage_reservations (space_id, import_record_id, pass_no, bytes, charged)
 VALUES ($1, $2, 1, 30, true), ($1, $3, 1, 12, true), ($1, $3, 2, 7, false)`, space, record, second)
