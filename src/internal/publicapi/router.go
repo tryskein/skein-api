@@ -284,6 +284,9 @@ func routeHandler(opts RouterOptions, rt Route) http.Handler {
 			budget = read + window + issues.ReadBackTimeout
 			r = r.WithContext(context.WithValue(r.Context(), windowContextKey{}, window))
 		}
+		if rt.Body != BodyJSON && hasBody(r) {
+			w, r = closeOnUnreadRefusal(w, r)
+		}
 		ctx, cancel := context.WithTimeout(r.Context(), budget)
 		defer cancel()
 		ctx = context.WithValue(ctx, routeContextKey{}, rt)
@@ -291,6 +294,75 @@ func routeHandler(opts RouterOptions, rt Route) http.Handler {
 		ctx = issueops.WithPublicAPI(ctx)
 		cancelAware.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// closeOnUnreadRefusal wraps the writer and the body of a request of an
+// import route: a refusal (a status of 400 or more) written before the body
+// was read to its end carries Connection: close — the authentication, an
+// Idempotency-Key, the admission of a multipart call before its part file,
+// whichever layer refuses. Without it the server would read up to 256 KiB
+// of the unread body within the read deadline before or after the answer,
+// or close the connection without saying so.
+func closeOnUnreadRefusal(w http.ResponseWriter, r *http.Request) (http.ResponseWriter, *http.Request) {
+	body := &endTracker{ReadCloser: r.Body}
+	r.Body = body
+	return &unreadRefusalWriter{ResponseWriter: w, body: body}, r
+}
+
+// endTracker records whether its body was read to the end.
+type endTracker struct {
+	io.ReadCloser
+	ended bool
+}
+
+func (b *endTracker) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if errors.Is(err, io.EOF) {
+		b.ended = true
+	}
+	return n, err
+}
+
+// unreadRefusalWriter sets Connection: close on a refusal written while its
+// body is unread. Unwrap keeps http.NewResponseController (full duplex,
+// deadlines, flush) reaching the server's writer.
+type unreadRefusalWriter struct {
+	http.ResponseWriter
+	body    *endTracker
+	decided bool
+}
+
+func (u *unreadRefusalWriter) WriteHeader(status int) {
+	if status >= http.StatusOK {
+		u.decide(status)
+	}
+	u.ResponseWriter.WriteHeader(status)
+}
+
+func (u *unreadRefusalWriter) Write(p []byte) (int, error) {
+	u.decide(http.StatusOK)
+	return u.ResponseWriter.Write(p)
+}
+
+// Flush passes a flush on (a writer above may assert http.Flusher); a
+// flush before the status sends 200.
+func (u *unreadRefusalWriter) Flush() {
+	u.decide(http.StatusOK)
+	if err := http.NewResponseController(u.ResponseWriter).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		slog.Debug("public API: a flush of an import response failed", "error", err.Error())
+	}
+}
+
+func (u *unreadRefusalWriter) Unwrap() http.ResponseWriter { return u.ResponseWriter }
+
+func (u *unreadRefusalWriter) decide(status int) {
+	if u.decided {
+		return
+	}
+	u.decided = true
+	if status >= http.StatusBadRequest && !u.body.ended {
+		u.Header().Set("Connection", "close")
+	}
 }
 
 // windowContextKey carries the operation window ω of an import route.

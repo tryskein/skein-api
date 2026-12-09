@@ -467,3 +467,81 @@ func TestPublicImportListener_EarlyRefusal(t *testing.T) {
 		t.Errorf("%d records of the refused call", n)
 	}
 }
+
+// TestPublicImportListener_EarlyRefusalWithoutExpect — rows 105 (OST-3-6)
+// and the close of an unread body. A client without Expect: 100-continue
+// sends the headers and the head of the body and holds the rest. Each
+// refusal of an import route that comes before the body is read — the
+// authentication (an unknown key), Idempotency-Key on importIssues and on
+// retryImport, the hourly limit of a multipart call before its part file —
+// arrives while the client still holds the body, whole, with
+// Connection: close. Red when a layer answers an unread body without
+// closing the connection, or waits for the body.
+func TestPublicImportListener_EarlyRefusalWithoutExpect(t *testing.T) {
+	s := newListenerStand(t)
+	idem := auth.HeaderAPIKey + ": %s\r\n" + publicapi.IdempotencyKeyHeader + ": k-" + uuid.NewString() + "\r\n"
+	for _, c := range []struct {
+		name, path, code string
+		status           int
+		// headers is the key line (and the others) of the request, with %s
+		// for the key.
+		headers string
+		key     string
+		// multipart — the body is a multipart import; else a JSON body.
+		multipart bool
+		limited   bool
+	}{
+		{"an unknown key", "/api/v1/imports", "unauthenticated", http.StatusUnauthorized,
+			auth.HeaderAPIKey + ": %s\r\n", "ska_" + strings.Repeat("0", 40), true, false},
+		{"Idempotency-Key on importIssues", "/api/v1/imports", "idempotency_not_supported", http.StatusBadRequest,
+			idem, s.key, true, false},
+		{"Idempotency-Key on retryImport", "/api/v1/imports/retry", "idempotency_not_supported", http.StatusBadRequest,
+			idem, s.key, false, false},
+		{"the hourly limit before the part file", "/api/v1/imports", "import_rate_limited", http.StatusUnprocessableEntity,
+			auth.HeaderAPIKey + ": %s\r\n", s.key, true, true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s.t, s.w.t = t, t
+			if c.limited {
+				if _, err := s.pool.Exec(context.Background(), `INSERT INTO import_file_calls (user_id)
+ SELECT $1 FROM generate_series(1, $2)`, s.w.owner, imports.HourlyFileCalls); err != nil {
+					t.Fatalf("seed the hourly log: %v", err)
+				}
+				t.Cleanup(func() {
+					_, _ = s.pool.Exec(context.Background(), `DELETE FROM import_file_calls WHERE user_id = $1`, s.w.owner)
+				})
+			}
+			ct, body := "application/json", []byte(`{"project":"`+s.project.String()+`","importId":"held"}`)
+			held := len(body) - 3
+			if c.multipart {
+				ct, body = importMultipart(t, `{}`, s.manifest(s.importID()))
+				held = bytes.Index(body, []byte(`{"schema"`))
+				if held < 0 {
+					t.Fatal("the file is not in the body")
+				}
+			}
+			conn, err := net.Dial("tcp", s.addr)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = conn.Close() }()
+			head := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: %s\r\n"+c.headers+"Content-Type: %s\r\nContent-Length: %d\r\n\r\n",
+				c.path, s.addr, c.key, ct, len(body))
+			if _, err := io.WriteString(conn, head); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := conn.Write(body[:held]); err != nil {
+				t.Fatal(err)
+			}
+			rc := &rawCall{t: t, conn: conn, br: bufio.NewReader(conn)}
+			a, resp := rc.response()
+			if a.status != c.status || a.code() != c.code {
+				t.Fatalf("%d %s, want %d %s", a.status, a.body, c.status, c.code)
+			}
+			// http.ReadResponse moves a Connection: close header into Close.
+			if !resp.Close {
+				t.Error("the refusal of an unread body keeps the connection (no Connection: close)")
+			}
+		})
+	}
+}
