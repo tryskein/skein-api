@@ -596,6 +596,7 @@ func TestPublicImportWindow(t *testing.T) {
 				body := []byte(`{"project":"` + s.project.String() + `","importId":"` + importID + `"}`)
 				c.write(t, body[:5])
 				t0 := s.ended(c, body[5:], heldBody)
+				mark := s.dbNow()
 				s.window(t0)
 				if !atBoundary {
 					s.clock.set(t0.Add(windowWriteTimeout - time.Millisecond))
@@ -604,6 +605,10 @@ func TestPublicImportWindow(t *testing.T) {
 					succeeded(t, c.answer(t))
 					return
 				}
+				// Every read of the repeat falls within its window: the
+				// clock moves once the repeat waits for the running record,
+				// or the window would end its reads before it.
+				s.inWait("the repeat of "+importID+" waiting for the record", mark)
 				c.notAnswered(t, "before the clock reached the window's moment")
 				s.clock.set(t0.Add(windowWriteTimeout))
 				running(t, c.answer(t), importID)
@@ -617,4 +622,27 @@ func TestPublicImportWindow(t *testing.T) {
 			})
 		}
 	}
+}
+
+// dbNow is the database clock now.
+func (s *windowStand) dbNow() time.Time {
+	s.t.Helper()
+	var now time.Time
+	if err := s.pool.QueryRow(context.Background(), `SELECT clock_timestamp()`).Scan(&now); err != nil {
+		s.t.Fatalf("reading the database clock: %v", err)
+	}
+	return now
+}
+
+// inWait returns once a session of the server has read the lease of a
+// running record in a wait for it (the lease read of the wait of the
+// import service, a statement no other path runs) started after mark, by
+// the database clock: a call whose body ended before mark is then in its
+// wait.
+func (s *windowStand) inWait(what string, mark time.Time) {
+	s.t.Helper()
+	s.until(what, func() bool {
+		return s.count(`SELECT count(*) FROM pg_stat_activity
+ WHERE query LIKE '%SELECT NOT EXISTS (SELECT 1 FROM import_leases WHERE import_record_id%' AND query_start > $1`, mark) > 0
+	})
 }
