@@ -232,8 +232,11 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 
 	t.Run("no unit committed: failed, the importId free", func(t *testing.T) {
 		failUnits(t, "")
-		out := e.file(tree("pn111a", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil))
-		_ = out
+		// A failed record answers its last snapshot as a report.
+		out, err := e.answerIn(e.ctx, e.intake, e.byBytes(tree("pn111a", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)))
+		if err != nil || out.Kind != OutcomeReport || out.SnapshotID == uuid.Nil {
+			t.Fatalf("the call answered %+v, %v; want the report of the failed record", out, err)
+		}
 		var state string
 		if err := e.pool.QueryRow(context.Background(), `SELECT state FROM imports WHERE project_id = $1 AND import_id = 'pn111a'`,
 			e.p).Scan(&state); err != nil {
@@ -263,17 +266,17 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 		if s := e.state(first.RecordID); s != RecordPartial || e.holding(e.p, "pn111b") != 1 {
 			t.Errorf("the record is %s, %d records hold the importId", s, e.holding(e.p, "pn111b"))
 		}
-		if n := e.completed(first.RecordID, 2); n != 1 {
-			t.Errorf("%d events of the lost pass", n)
+		// The lost pass committed no unit: it created nothing, so it writes
+		// no import.completed (a pass without created issues has no effects).
+		if n := countOf(t, e.pool, `SELECT count(*) FROM import_unit_contributions WHERE import_record_id = $1 AND pass_no = 2`,
+			first.RecordID); n != 0 {
+			t.Errorf("%d units contributed by the lost pass", n)
 		}
-		var created int
-		if err := e.pool.QueryRow(context.Background(), `SELECT (new_data->'counters'->>'created')::int FROM events
- WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND (new_data->>'passNo')::int = 2`,
-			first.RecordID.String()).Scan(&created); err != nil {
-			t.Fatal(err)
+		if n := e.completed(first.RecordID, 2); n != 0 {
+			t.Errorf("%d events of the lost pass, want none", n)
 		}
-		if created != 0 {
-			t.Errorf("the lost pass reports %d issues created, want only those of its units: 0", created)
+		if again := e.again("pn111b"); e.snap(again.SnapshotID).PassNo != 2 {
+			t.Errorf("the repeat does not give the end of the lost pass")
 		}
 	})
 
@@ -380,22 +383,21 @@ func TestPerNode_ContinuationCycles(t *testing.T) {
 	})
 
 	t.Run("a cycle only through an edge people deleted", func(t *testing.T) {
-		data := tree("pn113b", e.p, "", items,
-			[]string{edges[0], edges[1], edge(`"from":"a","to":"b","type":"blocks"`)})
+		data := tree("pn113b", e.p, "", items, edges)
 		failUnits(t, "a")
 		first := e.file(data)
 		unitWritesSeam = nil
 		s1 := e.snap(first.SnapshotID)
-		// edges[2] a blocks b, written by the first pass, closes c → a → b → c;
-		// people delete it before the continuation.
-		e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'blocks'`, idOf(t, s1, "a"), idOf(t, s1, "b"))
+		// People add a blocks b, which would close c → a → b → c, and
+		// delete it before the continuation: the check reads the live graph.
+		a, b := idOf(t, s1, "a"), idOf(t, s1, "b")
+		testsupport.SeedDep(t, e.pool, a, b, dependencies.DepBlocks, e.alice)
+		e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'blocks'`, a, b)
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
-		if s.Partial == nil || !slices.Contains(s.Partial.Committed, "c") {
-			t.Errorf("the continuation did not write c: %+v (errors %v)", s.Partial, codeMap(s))
-		}
-		if !sameMap(codeMap(s), map[string]int{errcode.LinkChangedAfterImport.String(): 1}) {
-			t.Errorf("the findings %v, want only the deleted edge", codeMap(s))
+		wantState(t, "the continuation", s, ResultSucceeded)
+		if len(codeMap(s)) != 0 {
+			t.Errorf("the findings %v, want none", codeMap(s))
 		}
 	})
 
@@ -669,12 +671,14 @@ func TestPerNode_Authority(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("a closed duplicate whose target unit failed is not created", func(t *testing.T) {
-		data := tree("pn117a", e.p, "", []string{it("a", ""), it("t", `"parent":"a"`),
-			it("d", `"status":"closed","closeOutcome":"duplicate","closeTarget":"t"`)}, nil)
+		// d is in the unit of r, which waits for the unit of t (the children
+		// of a); that unit fails.
+		data := tree("pn117a", e.p, "", []string{it("a", ""), it("t", `"parent":"a"`), it("r", ""),
+			it("d", `"parent":"r","status":"closed","closeOutcome":"duplicate","closeTarget":"t"`)}, nil)
 		failUnits(t, "a")
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
-		if s.Partial == nil || !slices.Equal(s.Partial.Committed, []string{"a"}) || !slices.Contains(s.Partial.NotStarted, "d") {
+		if s.Partial == nil || !slices.Equal(s.Partial.Committed, []string{"a", "r"}) || !slices.Contains(s.Partial.NotStarted, "d") {
 			t.Errorf("the detail %+v, want d not started", s.Partial)
 		}
 		unitWritesSeam = nil

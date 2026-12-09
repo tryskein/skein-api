@@ -87,7 +87,7 @@ func (s *pnStand) manifest(importID, target string) []byte {
 	return []byte(fmt.Sprintf(`{"schema":%q,"importId":%q,"project":%q,"items":[`+
 		`{"key":"a","type":"task","title":"Root %[2]s"},{"key":"b","type":"task","title":"Other %[2]s"},`+
 		`{"key":"c","parent":"a","type":"task","title":"Child %[2]s"}],"edges":[`+
-		`{"from":"b","to":"a","type":"related"},{"from":"c","toId":%q,"type":"waits-for"}]}`,
+		`{"from":"b","to":"a","type":"related"},{"from":"c","toId":%[4]q,"type":"waits-for"}]}`,
 		imports.SchemaV1, importID, s.u.project.String(), target))
 }
 
@@ -109,11 +109,21 @@ func (s *pnStand) channels() []pnChannel {
 		if rec.Code != http.StatusOK {
 			s.t.Fatalf("REST %s answered %d %s", path, rec.Code, rec.Body.Bytes())
 		}
-		var a importAnswer
-		if err := json.Unmarshal(rec.Body.Bytes(), &a); err != nil {
+		// The 200 of REST is the result document with its link.
+		var doc imports.ResultDocument
+		var link struct {
+			ResultURL   string `json:"resultUrl"`
+			ResultToken string `json:"resultToken"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &doc); err != nil {
 			s.t.Fatal(err)
 		}
-		return a, rec.Body.Bytes()
+		if err := json.Unmarshal(rec.Body.Bytes(), &link); err != nil {
+			s.t.Fatal(err)
+		}
+		warnings := len(doc.Warnings)
+		return importAnswer{State: doc.State, ImportID: doc.ImportID, Warnings: &warnings, ErrorCodes: codesOf(doc),
+			ResultURL: link.ResultURL, ResultToken: link.ResultToken}, rec.Body.Bytes()
 	}
 	uploads := map[string]string{}
 	return []pnChannel{
@@ -205,10 +215,17 @@ func mustJSONMain(t *testing.T, v any) []byte {
 // TestImportPerNode_Channels — matrix row 121.
 func TestImportPerNode_Channels(t *testing.T) {
 	s := newPNStand(t)
-	for _, ch := range s.channels() {
+	// The targets are seeded before any import: a seeded id moves the
+	// counter of the project past it, so the imports never take one.
+	chans := s.channels()
+	targets := make([]string, 2*len(chans))
+	for i := range targets {
+		targets[i] = testsupport.SeedIssue(t, s.pool, s.u.project, s.u.id, fmt.Sprintf("%s-%d", s.prefix, 7100+i), "target", "open", 2)
+	}
+	for i, ch := range chans {
 		t.Run(ch.name+": a failed unit, then the continuation", func(t *testing.T) {
 			importID := "pn121f-" + strings.ToLower(ch.name)
-			target := testsupport.SeedIssue(t, s.pool, s.u.project, s.u.id, s.prefix+"-f"+strings.ToLower(ch.name), "target", "open", 2)
+			target := targets[2*i]
 			s.hook("Root "+importID, target)
 			data := s.manifest(importID, target)
 			a, raw := ch.call(data)
@@ -233,7 +250,7 @@ func TestImportPerNode_Channels(t *testing.T) {
 
 		t.Run(ch.name+": a link changed", func(t *testing.T) {
 			importID := "pn121l-" + strings.ToLower(ch.name)
-			target := testsupport.SeedIssue(t, s.pool, s.u.project, s.u.id, s.prefix+"-l"+strings.ToLower(ch.name), "target", "open", 2)
+			target := targets[2*i+1]
 			s.hook("Root "+importID, target)
 			data := s.manifest(importID, target)
 			first, _ := ch.call(data)
