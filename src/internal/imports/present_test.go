@@ -35,7 +35,9 @@ func TestPresent_FromTheIssuedRendering(t *testing.T) {
 	}
 	findings = append(findings, Diagnostic{Code: errcode.ParentClosed.String(), Path: "root.parentId",
 		Reason: "a finding that is not retryable"})
-	if ended, err := Terminalize(e.ctx, e.pool, accepted.RecordID, TerminalizeBy{Errors: findings}); err != nil || !ended {
+	// The executor's own end: its lease is live, so only its token ends it.
+	if ended, err := Terminalize(e.ctx, e.pool, accepted.RecordID,
+		TerminalizeBy{Token: accepted.ExecutorToken, Errors: findings}); err != nil || !ended {
 		t.Fatalf("failing the record: %v %v", ended, err)
 	}
 	out, err := e.again(e.ctx, e.alice, importID)
