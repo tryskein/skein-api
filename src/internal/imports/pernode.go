@@ -360,7 +360,7 @@ func (x *Executor) runUnit(ctx context.Context, l *lease, out Outcome, t allTarg
 			if err != nil {
 				return err
 			}
-			lost, err := unreachedTargets(wctx, tx, out.Authority.UserID, t.ID, unitTargets(m, v, u))
+			lost, err := unreachedTargets(wctx, tx, t.ID, unitTargets(m, v, u))
 			if err != nil {
 				return err
 			}
@@ -429,11 +429,11 @@ func unitTargets(m *Manifest, v *passView, u Unit) []unitTarget {
 }
 
 // unreachedTargets are the findings import_grant_revoked of the targets
-// whose project the user still sees but the key of the original call, as
-// wctx carries it, no longer reaches. A target in the project of the
-// import, or in a project the user no longer sees, is left to the check
-// inside the write, which names it not found or not visible.
-func unreachedTargets(wctx context.Context, q rowsQuerier, user, project uuid.UUID, targets []unitTarget) ([]Diagnostic, error) {
+// whose project the user and the key of the original call, as wctx
+// carries them, no longer reach together: the key narrowed, or the user
+// lost the project (INV-30). A target in the project of the import, and an
+// issue that no longer exists, are left to the check inside the write.
+func unreachedTargets(wctx context.Context, q rowsQuerier, project uuid.UUID, targets []unitTarget) ([]Diagnostic, error) {
 	if len(targets) == 0 {
 		return nil, nil
 	}
@@ -471,23 +471,20 @@ func unreachedTargets(wctx context.Context, q rowsQuerier, user, project uuid.UU
 		}
 		r, known := reached[p]
 		if !known {
-			// The user's own relation, without the key: a project the user
-			// no longer sees is left to the write.
-			r = true
-			if _, err := authz.ProjectAccess(wctx, q, authz.ForUser(user), p); err == nil {
-				if _, err := authz.ProjectAccess(wctx, q, scope, p); errors.Is(err, authz.ErrNotVisible) {
-					r = false
-				} else if err != nil {
-					return nil, fmt.Errorf("checking the reach of external project %s: %w", p, err)
-				}
-			} else if !errors.Is(err, authz.ErrNotVisible) {
-				return nil, fmt.Errorf("checking the reach of project %s: %w", p, err)
+			_, err := authz.ProjectAccess(wctx, q, scope, p)
+			switch {
+			case err == nil:
+				r = true
+			case errors.Is(err, authz.ErrNotVisible):
+				r = false
+			default:
+				return nil, fmt.Errorf("checking the reach of external project %s: %w", p, err)
 			}
 			reached[p] = r
 		}
 		if !r {
 			out = append(out, unitDiag(errcode.ImportGrantRevoked.String(), t.path, t.key,
-				"the key of the original call no longer reaches the project of this existing issue"))
+				"the user or the key of the original call no longer reaches the project of this existing issue"))
 		}
 	}
 	return out, nil

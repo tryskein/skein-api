@@ -1099,6 +1099,33 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 		}
 	})
 
+	t.Run("a target the user no longer sees refuses its unit", func(t *testing.T) {
+		q, qPrefix := testsupport.SeedProject(t, e.pool, e.bob, "impx")
+		testsupport.AddProjectMember(t, e.pool, q, e.alice, "member")
+		e.widenKey(q)
+		target := testsupport.SeedIssue(t, e.pool, q, e.bob, qPrefix+"-117u", "external", "open", 2)
+		data := tree("pn117u", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)},
+			[]string{edge(`"from":"b","toId":` + quote(target) + `,"type":"waits-for"`)})
+		failUnits(t, "a")
+		e.file(data)
+		unitWritesSeam = nil
+		e.exec(`DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`, q, e.alice)
+		if _, err := authz.ProjectAccess(ctx, e.pool, authz.ForUser(e.alice), q); !errors.Is(err, authz.ErrNotVisible) {
+			t.Fatalf("alice still sees the project of the target: %v", err)
+		}
+		s := e.snap(e.file(data).SnapshotID)
+		if s.State != ResultPartial || s.Partial == nil || !slices.Equal(s.Partial.Committed, []string{"a"}) {
+			t.Fatalf("the continuation: %s, %+v; want b refused and the record partial", s.State, s.Partial)
+		}
+		if len(s.Partial.Failed) != 1 || s.Partial.Failed[0].Key != "b" ||
+			s.Partial.Failed[0].Code != errcode.ImportGrantRevoked.String() {
+			t.Errorf("partial.failed %+v, want b refused with %s", s.Partial.Failed, errcode.ImportGrantRevoked)
+		}
+		if len(s.Errors) != 1 || s.Errors[0].Path != "edges[0].toId" || s.Errors[0].Code != errcode.ImportGrantRevoked.String() {
+			t.Errorf("errors %+v, want one %s at edges[0].toId", s.Errors, errcode.ImportGrantRevoked)
+		}
+	})
+
 	t.Run("the target of a link already written does not stop the pass", func(t *testing.T) {
 		q, qPrefix := e.project("")
 		target := testsupport.SeedIssue(t, e.pool, q, e.alice, qPrefix+"-117w", "external", "open", 2)
