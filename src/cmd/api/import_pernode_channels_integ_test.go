@@ -122,7 +122,7 @@ func (s *pnStand) channels() []pnChannel {
 			s.t.Fatal(err)
 		}
 		warnings := len(doc.Warnings)
-		return importAnswer{State: doc.State, ImportID: doc.ImportID, Warnings: &warnings, ErrorCodes: codesOf(doc),
+		return importAnswer{State: doc.State, ImportID: doc.ImportID, Warnings: &warnings, ErrorCodes: doc.ErrorCodes,
 			ResultURL: link.ResultURL, ResultToken: link.ResultToken}, rec.Body.Bytes()
 	}
 	uploads := map[string]string{}
@@ -154,15 +154,6 @@ func (s *pnStand) channels() []pnChannel {
 func (s *pnStand) file(a importAnswer) imports.ResultDocument {
 	s.t.Helper()
 	return s.u.mcp.result(a.ResultURL, a.ResultToken)
-}
-
-// codesOf counts the findings of a file by code.
-func codesOf(d imports.ResultDocument) map[string]int {
-	out := map[string]int{}
-	for _, e := range d.Errors {
-		out[e.Code]++
-	}
-	return out
 }
 
 func equalCodes(a, b map[string]int) bool {
@@ -198,7 +189,7 @@ func (s *pnStand) sameAsFile(ch pnChannel, a importAnswer, raw []byte, f imports
 	var summary imports.ResultSummary
 	_ = json.Unmarshal(a.SummaryRaw, &summary)
 	if a.State != f.State || a.ImportID != f.ImportID || !bytes.Equal(mustJSONMain(s.t, summary), mustJSONMain(s.t, f.Summary)) ||
-		a.Warnings == nil || *a.Warnings != len(f.Warnings) || !equalCodes(a.ErrorCodes, codesOf(f)) {
+		a.Warnings == nil || *a.Warnings != len(f.Warnings) || !equalCodes(a.ErrorCodes, f.ErrorCodes) {
 		s.t.Errorf("MCP: the answer %s does not match the file %+v", raw, f)
 	}
 }
