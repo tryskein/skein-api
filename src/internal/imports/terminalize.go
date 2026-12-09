@@ -130,15 +130,30 @@ func passSnapshot(ctx context.Context, tx pgx.Tx, rec passRecord, end passEnd) (
 	if err != nil {
 		return Snapshot{}, err
 	}
-	var partial *SnapshotPartial
+	var (
+		partial *SnapshotPartial
+		gone    map[int]bool
+	)
 	if rec.Atomic == AtomicPerNode {
 		partial = partialOf(plan)
+		// The edges earlier passes wrote may have been removed by people
+		// since; the snapshot follows the live graph at the end of the pass.
+		changed, err := changedLinks(ctx, tx, plan)
+		if err != nil {
+			return Snapshot{}, err
+		}
+		gone = map[int]bool{}
+		for _, d := range changed {
+			if d.section == sectionEdges {
+				gone[d.index] = true
+			}
+		}
 	}
 	return BuildSnapshot(ctx, tx, SnapshotInput{
 		ImportID: rec.ImportID, Project: rec.Project, State: end.State, Sha256: rec.Sha256,
 		Options: ResultOptions{Atomic: rec.Atomic, DupCheck: rec.DupCheck}, PassNo: rec.PassNo,
 		Manifest: plan.Manifest, IssueIDs: plan.IssueIDs, EdgeStates: plan.EdgeStates,
-		Warnings: plan.Warnings, Errors: end.Errors, Partial: partial,
+		Warnings: plan.Warnings, Errors: end.Errors, Partial: partial, GoneEdges: gone,
 	})
 }
 

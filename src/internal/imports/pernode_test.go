@@ -846,6 +846,43 @@ func TestPerNode_CounterSkipsTakenNumbers(t *testing.T) {
 	}
 }
 
+// TestPerNode_DeletedBlockingEdgeBlocksNothing — a blocking edge an
+// earlier pass wrote and people deleted since is not counted as blocking in
+// the snapshot of a later pass: blocked follows the live graph as the pass
+// ends (INV-29).
+func TestPerNode_DeletedBlockingEdgeBlocksNothing(t *testing.T) {
+	e := newPNEnv(t)
+	data := tree("pn132", e.p, "", []string{it("a", ""), it("t", ""), it("b", `"parent":"a"`), it("c", `"parent":"t"`)},
+		[]string{edge(`"from":"b","to":"t","type":"blocks"`)})
+	blockedOf := func(cell string, s Snapshot) int {
+		t.Helper()
+		for _, n := range e.render(s, authz.ForUser(e.alice)).Nodes {
+			if n.Key == "a" {
+				return n.Blocked
+			}
+		}
+		t.Fatalf("%s: no node a in the result", cell)
+		return 0
+	}
+	failUnits(t, "t")
+	firstID := e.file(data).SnapshotID
+	first := e.snap(firstID)
+	unitWritesSeam = nil
+	if n := blockedOf("the first pass", first); n != 1 {
+		t.Fatalf("the first pass counts %d blocked children of a, want b", n)
+	}
+	e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'blocks'`, idOf(t, first, "b"), idOf(t, first, "t"))
+
+	s := e.snap(e.file(data).SnapshotID)
+	wantState(t, "the continuation", s, ResultPartial)
+	if n := blockedOf("the continuation", s); n != 0 {
+		t.Errorf("the continuation counts %d blocked children of a, want none: the edge is gone", n)
+	}
+	if again := blockedOf("the first snapshot again", e.snap(firstID)); again != 1 {
+		t.Errorf("the snapshot of the first pass changed: %d blocked", again)
+	}
+}
+
 // TestPerNode_Authority — matrix row 117 (SC-025).
 func TestPerNode_Authority(t *testing.T) {
 	e := newPNEnv(t)

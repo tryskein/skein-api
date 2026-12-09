@@ -174,6 +174,10 @@ type SnapshotInput struct {
 	Warnings []ReportDiagnostic
 	Errors   []Diagnostic
 	Partial  *SnapshotPartial
+	// GoneEdges are the edges[] the record wrote that are no longer in the
+	// live graph as the pass ends (changedLinks): they block nothing, so
+	// they carry no target (INV-29).
+	GoneEdges map[int]bool
 }
 
 // closeLinkType is the type of the link a close outcome draws to its close
@@ -280,7 +284,7 @@ func BuildSnapshot(ctx context.Context, tx pgx.Tx, in SnapshotInput) (Snapshot, 
 
 	for i, e := range m.Edges {
 		se := SnapshotEdge{Path: edgePath(i), From: e.From, Type: e.Type, State: in.EdgeStates[i]}
-		if se.State == EdgeWritten && (e.Type == dependencies.DepBlocks || e.Type == dependencies.DepWaitsFor) {
+		if se.State == EdgeWritten && !in.GoneEdges[i] && (e.Type == dependencies.DepBlocks || e.Type == dependencies.DepWaitsFor) {
 			switch {
 			case e.ToID != "":
 				if t, ok := targets[e.ToID]; ok {
