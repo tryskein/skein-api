@@ -152,8 +152,12 @@ VALUES ($1, 1, '{}'::jsonb, 2)`, record)
 		e.exec(`UPDATE import_uploads SET state = 'used', import_record_id = $2 WHERE id = $1`, upload, record)
 		t.Cleanup(func() { _, _ = e.pool.Exec(context.Background(), `DELETE FROM imports WHERE id = $1`, record) })
 
+		// The outcome of a record goes to a caller who may create issues in
+		// its project (INV-30): alice, with a key that writes there.
+		g := projectsGrant(e.p)
+		actx := callCtx(e.alice, seedKey(t, e.pool, e.alice, g), g, "mcp-session-slots")
 		for i := range 3 {
-			out, err := intake.Run(ctx, intakeCall(e.alice, upload))
+			out, err := intake.Run(actx, intakeCall(e.alice, upload))
 			if err != nil || out.Kind != OutcomeResult || out.RecordID != record {
 				t.Fatalf("repeat %d: %+v, %v; want the stored result of %s", i, out, err, record)
 			}

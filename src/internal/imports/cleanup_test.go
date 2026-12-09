@@ -652,6 +652,9 @@ RETURNING id`, e.alice).Scan(&attempt); err != nil {
 // gone ends failed.
 func TestCleanup_JanitorEndsALostImport(t *testing.T) {
 	e := newCEnv(t)
+	// A short lease: the import is accepted and nothing renews its lease,
+	// so it expires within the wait below.
+	shortLease(t)
 	out := e.accept(tree("c87", e.p, "", []string{it("a", "")}, nil))
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
