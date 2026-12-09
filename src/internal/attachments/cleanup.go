@@ -100,6 +100,10 @@ func RunCleanupWorker(
 	}
 }
 
+// cleanupListedSeam, when set by a test, runs between reading the list of
+// stale rows and deleting them.
+var cleanupListedSeam func()
+
 // cleanupTick: one stale-pending sweep. Refreshes the pending-rows
 // gauge and processes one batch.
 func cleanupTick(
@@ -121,7 +125,7 @@ func cleanupTick(
 		pendingRowsGauge.Set(float64(n))
 	}
 
-	rows, _, keys, err := store.ListStalePending(ctx, cfg.PendingMaxAge, cfg.BatchSize)
+	rows, _, _, err := store.ListStalePending(ctx, cfg.PendingMaxAge, cfg.BatchSize)
 	if err != nil {
 		slog.WarnContext(ctx, "attachments cleanup: list stale failed",
 			"error", err.Error())
@@ -129,24 +133,32 @@ func cleanupTick(
 		return
 	}
 
-	for i, row := range rows {
-		// Best-effort S3 delete (the row may be a phantom whose object
-		// never landed). s3 == nil → S3 disabled, skip.
-		if s3 != nil {
-			if err := s3.RemoveObject(ctx, keys[i]); err != nil {
-				slog.WarnContext(ctx, "attachments cleanup: S3 delete failed",
-					"key", keys[i], "error", err.Error())
-				// Do not bail — we still want to remove the row so it
-				// doesn't keep showing up in the next tick.
-			}
-		}
-		if err := store.DeleteByID(ctx, row.ID); err != nil {
+	if cleanupListedSeam != nil {
+		cleanupListedSeam()
+	}
+	for _, row := range rows {
+		// The row goes first and only while it is still pending: a row
+		// confirmed after the list was read keeps its row and its object.
+		key, deleted, err := store.DeleteStalePending(ctx, row.ID)
+		if err != nil {
 			slog.WarnContext(ctx, "attachments cleanup: row delete failed",
 				"id", row.ID.String(), "error", err.Error())
 			cleanupRunsTotal.WithLabelValues("db", "pending").Inc()
 			return
 		}
+		if !deleted {
+			continue
+		}
 		cleanupRowsDeletedTotal.Inc()
+		// Best-effort S3 delete (the row may be a phantom whose object
+		// never landed). s3 == nil → S3 disabled, skip. An object left by
+		// a failed delete has no row and goes with the orphan pass.
+		if s3 != nil {
+			if err := s3.RemoveObject(ctx, key); err != nil {
+				slog.WarnContext(ctx, "attachments cleanup: S3 delete failed",
+					"key", key, "error", err.Error())
+			}
+		}
 	}
 	cleanupRunsTotal.WithLabelValues("ok", "pending").Inc()
 }

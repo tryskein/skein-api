@@ -12,6 +12,7 @@ import (
 
 	"skein-api/internal/attachments"
 	"skein-api/internal/authz"
+	"skein-api/internal/errcode"
 	"skein-api/internal/projects"
 	"skein-api/internal/spaces"
 )
@@ -261,6 +262,13 @@ func (h *AttachmentsHandler) UploadURL(w http.ResponseWriter, r *http.Request) {
 // @Failure 503 {object} map[string]any "Attachments subsystem disabled (S3 not configured)"
 // @Failure 500 {object} map[string]any "internal_error — the request could not be served"
 // @Router /ui/v1/attachments/{id}/confirm [post]
+// writeImportPending — INV-23: the pending attachment of an import upload
+// is confirmed by the import alone.
+func writeImportPending(w http.ResponseWriter) {
+	writeProblem(w, http.StatusUnprocessableEntity, errcode.AttachmentImportPending.String(),
+		"this attachment is an import upload; the import confirms it", nil)
+}
+
 func (h *AttachmentsHandler) Confirm(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	if !h.attachmentsAvailable(w) {
@@ -303,6 +311,17 @@ func (h *AttachmentsHandler) Confirm(w http.ResponseWriter, r *http.Request) {
 	// S3 existence probe — only when transitioning pending→ready.
 	// Confirms against an already-ready row skip the probe (idempotent).
 	if att.Status == attachments.StatusPending {
+		owned, err := h.store.ImportPending(ctx, id)
+		if err != nil {
+			slog.ErrorContext(ctx, "confirm: import upload check failed",
+				"attachmentId", id.String(), "error", err.Error())
+			writeProblem(w, http.StatusInternalServerError, "internal_error", "", nil)
+			return
+		}
+		if owned {
+			writeImportPending(w)
+			return
+		}
 		if err := h.s3Access.StatObject(ctx, s3Key); err != nil {
 			writeProblem(w, http.StatusUnprocessableEntity, "object_not_uploaded",
 				"the file has not been uploaded to storage", nil)
@@ -320,6 +339,10 @@ func (h *AttachmentsHandler) Confirm(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		if errors.Is(err, attachments.ErrNotFound) {
 			writeProblem(w, http.StatusNotFound, "not_found", "attachment not found", nil)
+			return
+		}
+		if errors.Is(err, attachments.ErrImportPending) {
+			writeImportPending(w)
 			return
 		}
 		if mapAccessErr(w, err) {

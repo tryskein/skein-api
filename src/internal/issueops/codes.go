@@ -58,6 +58,7 @@ var (
 	ErrCodeAttachmentNotReady            = errcode.AttachmentNotReady.String()
 	ErrCodeAttachmentObjectMissing       = errcode.AttachmentObjectMissing.String()
 	ErrCodeAttachmentLimit               = errcode.AttachmentLimitExceeded.String()
+	ErrCodeAttachmentImportPending       = errcode.AttachmentImportPending.String()
 	ErrCodeAttachmentMIMEBlocked         = errcode.AttachmentMIMEBlocked.String()
 	ErrCodeAttachmentTooLarge            = errcode.AttachmentTooLarge.String()
 	ErrCodeRepoNotFound                  = errcode.RepoNotFound.String()

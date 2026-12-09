@@ -253,6 +253,11 @@ func AttachmentUploadURL(ctx context.Context, d AttachmentDeps, userID uuid.UUID
 	}, nil
 }
 
+// importPendingFailure — INV-23: the pending attachment of an import upload
+// is confirmed by the import alone.
+var importPendingFailure = Fail(ErrCodeAttachmentImportPending,
+	"this attachment is an import upload; import it with skein_import, which confirms it", nil)
+
 // AttachmentConfirm marks an uploaded attachment ready (action confirm;
 // confirmAttachment): only its uploader confirms, the object must be in
 // storage, and the space's storage quota is charged. Confirming a ready
@@ -275,6 +280,17 @@ func AttachmentConfirm(ctx context.Context, d AttachmentDeps, userID uuid.UUID, 
 		return nil, hidden
 	}
 	if att.Status == attachments.StatusPending {
+		owned, err := d.Store.ImportPending(ctx, id)
+		if err != nil {
+			slog.ErrorContext(ctx, logMessage(ctx, "error"),
+				"tool", attachmentTool, "action", "confirm",
+				"reason", "import upload check failed",
+				"userId", userID.String(), "attachmentId", id.String(), "error", err.Error())
+			return nil, Fail(ErrCodeInternalError, "failed to confirm attachment", nil)
+		}
+		if owned {
+			return nil, importPendingFailure
+		}
 		if err := d.S3.StatObject(ctx, s3Key); err != nil {
 			return nil, Fail(ErrCodeAttachmentObjectMissing, "the file has not been uploaded to storage", nil)
 		}
@@ -284,6 +300,9 @@ func AttachmentConfirm(ctx context.Context, d AttachmentDeps, userID uuid.UUID, 
 	if err != nil {
 		if errors.Is(err, attachments.ErrNotFound) {
 			return nil, hidden
+		}
+		if errors.Is(err, attachments.ErrImportPending) {
+			return nil, importPendingFailure
 		}
 		if f := attachmentAccessFailure(err); f != nil {
 			return nil, f

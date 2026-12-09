@@ -27,6 +27,7 @@
     {"code": "insufficient_scope", "class": "input", "retryable": false, "action": "Use a key that holds the write right."},
     {"code": "forbidden", "class": "input", "retryable": false, "action": "Ask the project owner for the role the import needs."},
     {"code": "attachment_limit_exceeded", "class": "input", "retryable": false, "action": "Remove an attachment of the issue or upload to a project instead."},
+    {"code": "attachments_unavailable", "class": "input", "retryable": true, "action": "Repeat when the file storage of the instance is available again."},
 
     {"code": "schema_unsupported", "class": "format", "retryable": false, "action": "Set schema to a supported version, skein-import/v1."},
     {"code": "unknown_field", "class": "format", "retryable": false, "action": "Remove the field the path names; the format has a closed set of fields."},

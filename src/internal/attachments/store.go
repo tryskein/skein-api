@@ -88,6 +88,14 @@ var ErrIssueNotFound = errors.New("issue not found")
 // commentId whose parent issue does not match the attachment's issueId.
 var ErrCommentNotForIssue = errors.New("comment does not belong to this issue")
 
+// ErrImportPending — the pending attachment was issued by an upload
+// permission of the issue-tree import: only the import confirms it, the
+// ordinary confirm refuses (attachment_import_pending).
+var ErrImportPending = errors.New("the attachment is an upload of an import; only the import confirms it")
+
+// importOwnedSQL is true for an attachment issued by an import upload.
+const importOwnedSQL = `EXISTS (SELECT 1 FROM import_uploads iu WHERE iu.attachment_id = %s)`
+
 // ErrLimitExceeded surfaces the per-issue cap (50 soft / 100 hard).
 // The spec uses the same code ("attachment_limit_exceeded") for both
 // — soft mode is reserved for future UI nags.
@@ -158,10 +166,10 @@ func (e *ErrStorageQuota) Error() string {
 	return fmt.Sprintf("storage quota of space %s reached: %d of %d bytes", e.SpaceID, e.StorageUsedBytes, e.StorageQuotaBytes)
 }
 
-// adjustStorage moves the K-8 counter of the space of project by delta
+// AdjustStorage moves the K-8 counter of the space of project by delta
 // bytes, inside tx: the counter row is created on the first confirmed
 // upload and never goes below zero.
-func adjustStorage(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, delta int64) error {
+func AdjustStorage(ctx context.Context, tx pgx.Tx, projectID uuid.UUID, delta int64) error {
 	if _, err := tx.Exec(ctx, `
 INSERT INTO space_storage_usage (space_id, bytes, updated_at)
 SELECT p.space_id, GREATEST($2::bigint, 0), now() FROM projects p WHERE p.id = $1
@@ -171,6 +179,46 @@ ON CONFLICT (space_id) DO UPDATE
 		return fmt.Errorf("updating the space storage counter: %w", err)
 	}
 	return nil
+}
+
+// checkIssueCap refuses with *ErrLimitExceeded when the issue already has
+// HardPerIssueCap ready attachments.
+func checkIssueCap(ctx context.Context, tx pgx.Tx, issueID string) error {
+	var existing int
+	if err := tx.QueryRow(ctx,
+		`SELECT count(*) FROM attachments WHERE issue_id = $1 AND status = 'ready'`,
+		issueID).Scan(&existing); err != nil {
+		return fmt.Errorf("counting issue attachments: %w", err)
+	}
+	if existing >= HardPerIssueCap {
+		return &ErrLimitExceeded{Cap: HardPerIssueCap}
+	}
+	return nil
+}
+
+// InsertImportPending inserts, inside tx, the pending attachment an import
+// upload permission issues for an issue (path (a), INV-23): its object key
+// is the key of the upload, and only the import confirms it. The caller has
+// checked the issue and the right to write in its project. Refuses with
+// *ErrLimitExceeded at the attachment cap of the issue, like CreatePending.
+func InsertImportPending(ctx context.Context, tx pgx.Tx, issueID, filename, contentType string,
+	sizeBytes int64, bucket, s3Key string, uploadedBy uuid.UUID) (uuid.UUID, error) {
+	if err := checkIssueCap(ctx, tx, issueID); err != nil {
+		return uuid.Nil, err
+	}
+	id, err := uuid.NewV7()
+	if err != nil {
+		return uuid.Nil, fmt.Errorf("attachment id: %w", err)
+	}
+	if _, err := tx.Exec(ctx, `
+INSERT INTO attachments (
+    id, issue_id, filename, content_type, size_bytes,
+    s3_bucket, s3_key, status, uploaded_by, uploaded_at, metadata
+) VALUES ($1, $2, $3, $4, $5, $6, $7, 'pending', $8, now(), '{}'::jsonb)`,
+		id, issueID, filename, contentType, sizeBytes, bucket, s3Key, uploadedBy); err != nil {
+		return uuid.Nil, fmt.Errorf("inserting the import attachment row: %w", err)
+	}
+	return id, nil
 }
 
 // CreatePending inserts a new row in 'pending' state. The S3 key and
@@ -238,14 +286,8 @@ func (s *Store) CreatePending(
 		// (flaky client retries) can't lock honest users out — pending
 		// is reaped by the cleanup goroutine. ListByIssue surfaces the
 		// same ready-only set so UI counters stay consistent.
-		var existing int
-		if err := tx.QueryRow(ctx,
-			`SELECT count(*) FROM attachments WHERE issue_id = $1 AND status = 'ready'`,
-			issueID).Scan(&existing); err != nil {
-			return fmt.Errorf("counting issue attachments: %w", err)
-		}
-		if existing >= HardPerIssueCap {
-			return &ErrLimitExceeded{Cap: HardPerIssueCap}
+		if err := checkIssueCap(ctx, tx, issueID); err != nil {
+			return err
 		}
 
 		_, err = tx.Exec(ctx, `
@@ -365,6 +407,16 @@ SELECT a.issue_id, a.comment_id, a.filename, a.content_type, a.size_bytes,
 			return nil
 		}
 
+		// INV-23: a pending attachment of an import upload is confirmed by
+		// the import alone.
+		var importOwned bool
+		if err := tx.QueryRow(ctx, `SELECT `+fmt.Sprintf(importOwnedSQL, "$1"), attachmentID).Scan(&importOwned); err != nil {
+			return fmt.Errorf("checking the import upload of the attachment: %w", err)
+		}
+		if importOwned {
+			return ErrImportPending
+		}
+
 		// INV-15, K-8: the soft storage quota of the project's space —
 		// confirmed while the used bytes are strictly below it, read in O(1)
 		// from the counter; pending uploads are not counted, so parallel
@@ -413,7 +465,7 @@ SELECT s.short_id, s.kind = 'personal',
 			return nil
 		}
 		att.Status = StatusReady
-		if err := adjustStorage(ctx, tx, projectID, sizeBytes); err != nil {
+		if err := AdjustStorage(ctx, tx, projectID, sizeBytes); err != nil {
 			return err
 		}
 
@@ -654,7 +706,7 @@ SELECT a.s3_bucket, a.s3_key, a.issue_id, i.project_id, a.filename, a.status, a.
 		}
 		// K-8: a confirmed attachment leaves the space's storage counter.
 		if status == StatusReady {
-			if err := adjustStorage(ctx, tx, projectID, -size); err != nil {
+			if err := AdjustStorage(ctx, tx, projectID, -size); err != nil {
 				return err
 			}
 		}
@@ -690,7 +742,8 @@ func (s *Store) CountByIssue(ctx context.Context, issueID string) (int, error) {
 }
 
 // ListStalePending returns up to `limit` attachment ids in 'pending'
-// state older than `olderThan`. Used by the cleanup goroutine.
+// state older than `olderThan`. Used by the cleanup goroutine. Pending
+// attachments of import uploads are not listed: the import owns them.
 //
 // Returns rows oldest-first (ORDER BY uploaded_at ASC) so a FIFO backlog
 // is chewed from the front without re-scanning the same prefix every tick.
@@ -701,6 +754,7 @@ SELECT id, issue_id, filename, content_type, size_bytes, status,
        uploaded_by, uploaded_at, s3_bucket, s3_key
   FROM attachments
  WHERE status = 'pending' AND uploaded_at < $1
+   AND NOT `+fmt.Sprintf(importOwnedSQL, "attachments.id")+`
  ORDER BY uploaded_at ASC
  LIMIT $2`, cutoff, limit)
 	if err != nil {
@@ -758,10 +812,49 @@ RETURNING a.status, a.size_bytes, i.project_id`, id).Scan(&status, &size, &proje
 			return fmt.Errorf("deleting attachment row: %w", err)
 		}
 		if status == StatusReady {
-			return adjustStorage(ctx, tx, projectID, -size)
+			return AdjustStorage(ctx, tx, projectID, -size)
 		}
 		return nil
 	})
+}
+
+// DeleteStalePending deletes the row of a stale pending attachment only
+// while it is still pending and not an import upload, and returns its
+// object key; deleted is false when the row is gone or has changed (a
+// confirm that won the race keeps its row and object). The confirm flips
+// pending → ready with a conditional update of the same row, so the two
+// exclude each other.
+func (s *Store) DeleteStalePending(ctx context.Context, id uuid.UUID) (key string, deleted bool, err error) {
+	err = s.pool.QueryRow(ctx, `
+DELETE FROM attachments
+ WHERE id = $1 AND status = 'pending'
+   AND NOT `+fmt.Sprintf(importOwnedSQL, "attachments.id")+`
+RETURNING s3_key`, id).Scan(&key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", false, fmt.Errorf("deleting stale pending attachment: %w", err)
+	}
+	return key, true, nil
+}
+
+// ImportPending reports whether the attachment is a pending attachment of
+// an import upload, which the ordinary confirm refuses (INV-23). The
+// confirm routes ask before probing the storage, so the refusal does not
+// depend on whether the file was uploaded; Confirm checks it again in its
+// transaction.
+func (s *Store) ImportPending(ctx context.Context, id uuid.UUID) (bool, error) {
+	var owned bool
+	if err := s.pool.QueryRow(ctx, `
+SELECT `+fmt.Sprintf(importOwnedSQL, "a.id")+`
+  FROM attachments a WHERE a.id = $1 AND a.status = 'pending'`, id).Scan(&owned); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return false, nil
+		}
+		return false, fmt.Errorf("checking the import upload of the attachment: %w", err)
+	}
+	return owned, nil
 }
 
 // ExistsByID returns true iff an attachment row exists with the given

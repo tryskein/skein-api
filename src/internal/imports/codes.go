@@ -81,6 +81,7 @@ var codes = []errcode.Code{
 	errcode.InsufficientScope,
 	errcode.Forbidden,
 	errcode.AttachmentLimitExceeded,
+	errcode.AttachmentsUnavailable,
 	errcode.SchemaUnsupported,
 	errcode.UnknownField,
 	errcode.DuplicateJSONField,
