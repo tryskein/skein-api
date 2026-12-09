@@ -742,7 +742,8 @@ func TestWait_AcceptanceWithinTheWindow(t *testing.T) {
 }
 
 // TestWait_WindowEndsTheReadsBeforeAcceptance — INV-19: the reads a call
-// makes within its window before it accepts — the binding of its upload,
+// makes within its window before it accepts — the reach of the call's
+// scope to the project of its upload, the binding of its upload,
 // the record of the pair, the record of a used upload and its outcome, the
 // right to create — end with the window: the call answers
 // import_precheck_timeout and writes no record.
@@ -770,7 +771,7 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 		}
 	}
 
-	for _, read := range []string{"used by", "pair"} {
+	for _, read := range []string{"upload in scope", "used by", "pair"} {
 		t.Run("a new upload, "+read, func(t *testing.T) {
 			id := "w9-new-" + strings.ReplaceAll(read, " ", "-")
 			up := e.projectUpload(tree(id, e.p, "", []string{it("a", "")}, nil))

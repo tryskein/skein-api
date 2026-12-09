@@ -1260,6 +1260,33 @@ func TestPublicAPIClasses_KeyScope(t *testing.T) {
 				t.Errorf("%s, the base line: %d %s", c.op, a.status, a.body)
 			}
 		}
+
+		// INV-7: one user, one upload of Q, two keys. The key outside Q is
+		// told of no such upload, and the upload is neither pinned nor
+		// read: it stays waiting with no pin attempt and no report.
+		upload, _ := w.importUpload(w.q)
+		untouched := func() int {
+			return w.idemCount(`SELECT count(*) FROM import_uploads WHERE id = $1 AND state = 'waiting'`, upload) -
+				w.idemCount(`SELECT count(*) FROM import_pin_attempts WHERE upload_id = $1`, upload) -
+				w.idemCount(`SELECT count(*) FROM import_attempts WHERE upload_id = $1`, upload)
+		}
+		for _, dryRun := range []bool{true, false} {
+			body := map[string]any{"uploadId": upload}
+			if dryRun {
+				body["dryRun"] = true
+			}
+			since := w.lastEvent()
+			if s := w.do(scopedW, opCall{http.MethodPost, "/api/v1/imports", body, nil}, "", nil); s.status != http.StatusUnprocessableEntity || s.code() != "upload_not_found" {
+				t.Errorf("an upload of Q by the P key (dryRun %v): %d %s, want 422 upload_not_found", dryRun, s.status, s.body)
+			}
+			if untouched() != 1 {
+				t.Errorf("an upload of Q by the P key (dryRun %v) changed the upload", dryRun)
+			}
+			w.wantNothingWritten(t, "an upload of Q by the P key", since)
+		}
+		if a := w.do(allW, opCall{http.MethodPost, "/api/v1/imports", map[string]any{"uploadId": upload, "dryRun": true}, nil}, "", nil); !success(a.status) {
+			t.Errorf("the same upload by the key that reaches Q, the base line: %d %s", a.status, a.body)
+		}
 	})
 	for _, c := range []struct{ path, code string }{
 		{"/api/v1/projects/" + q, "project_not_found"},

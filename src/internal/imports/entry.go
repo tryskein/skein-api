@@ -254,6 +254,12 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		if err != nil {
 			return Outcome{}, false, err
 		}
+		// INV-7: the caller's key must reach the project of the upload
+		// before its file is read or pinned; one outside its scope is as
+		// unknown as an upload of another user.
+		if err := e.uploadInScope(window, found); err != nil {
+			return Outcome{}, false, e.inWindow(ctx, window, err)
+		}
 		up = &found
 		if call.DryRun {
 			data, sum, err = e.dryRunBytes(window, found, call.ExpectedSha256)
@@ -516,6 +522,20 @@ func (e *Intake) mayCreate(ctx context.Context, project uuid.UUID) (bool, error)
 		return false, fmt.Errorf("checking the right to create issues in project %s: %w", project, err)
 	}
 	return true, nil
+}
+
+// uploadInScope refuses with ErrUploadNotFound an upload whose project the
+// scope of the request does not reach (a key limited to other projects):
+// nothing of the upload is read or changed for such a call.
+func (e *Intake) uploadInScope(ctx context.Context, up Upload) error {
+	windowRead(ctx, "upload in scope")
+	if _, err := authz.ProjectAccess(ctx, e.Pool, authz.FromContext(ctx), up.ProjectID); err != nil {
+		if errors.Is(err, authz.ErrNotVisible) {
+			return ErrUploadNotFound
+		}
+		return fmt.Errorf("checking the scope of the call for the project of upload %s: %w", up.ID, err)
+	}
+	return nil
 }
 
 // dryRunBytes reads the file a dry run checks without pinning it: the

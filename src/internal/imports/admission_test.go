@@ -193,7 +193,10 @@ VALUES ($1, 1, '{}'::jsonb, 2)`, record)
 		e.mem.mu.Lock()
 		delete(e.mem.objs, pinned.Key)
 		e.mem.mu.Unlock()
-		if _, err := intake.Run(ctx, intakeCall(e.alice, upload)); !errors.Is(err, ErrUploadSnapshotGone) {
+		// The call is the user's own, with a key that reaches the project.
+		g := projectsGrant(e.p)
+		actx := callCtx(e.alice, seedKey(t, e.pool, e.alice, g), g, "mcp-session-slots-gone")
+		if _, err := intake.Run(actx, intakeCall(e.alice, upload)); !errors.Is(err, ErrUploadSnapshotGone) {
 			t.Fatalf("a pinned upload without its copy: %v", err)
 		}
 		if n := slotsOf(t, e.pool, e.alice); n != 0 {
