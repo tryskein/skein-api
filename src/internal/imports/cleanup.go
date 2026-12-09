@@ -59,8 +59,10 @@ type Cleaner struct {
 }
 
 // RunCleaner runs a pass every CleanupInterval and walks the imports/
-// prefix every ReconcileInterval until ctx ends.
-func RunCleaner(ctx context.Context, c *Cleaner) {
+// prefix every ReconcileInterval until ctx ends; done closes when it has
+// returned, so the teardown waits for a pass under way.
+func RunCleaner(ctx context.Context, c *Cleaner, done chan<- struct{}) {
+	defer close(done)
 	t := time.NewTicker(CleanupInterval)
 	defer t.Stop()
 	var reconciled time.Time

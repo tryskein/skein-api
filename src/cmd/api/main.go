@@ -236,6 +236,11 @@ type teardownDeps struct {
 	// has returned. nil skips the leg — main always sets it.
 	importJanitorDone <-chan struct{}
 
+	// importCleanerDone closes when the import sweeper
+	// (imports.RunCleaner) has returned. nil skips the leg — main always
+	// sets it.
+	importCleanerDone <-chan struct{}
+
 	// countsGateDone closes when every batch computation of the
 	// header-counts gate (handler/countsgate.go) has returned after
 	// workerCtx is cancelled. nil skips the leg — main always sets it.
@@ -309,6 +314,10 @@ func runTeardown(d teardownDeps) {
 	if d.importJanitorDone != nil {
 		wg.Add(1)
 		go func() { defer wg.Done(); awaitRunner("import janitor", d.importJanitorDone) }()
+	}
+	if d.importCleanerDone != nil {
+		wg.Add(1)
+		go func() { defer wg.Done(); awaitRunner("import sweeper", d.importCleanerDone) }()
 	}
 	if d.nc != nil {
 		wg.Add(1)
@@ -975,7 +984,8 @@ func main() {
 	if s3Access != nil {
 		importCleaner.Objects = s3Access
 	}
-	go imports.RunCleaner(workerCtx, importCleaner)
+	importCleanerDone := make(chan struct{})
+	go imports.RunCleaner(workerCtx, importCleaner, importCleanerDone)
 
 	// R3.2a — outbox dispatcher. Single goroutine, sibling to the
 	// embedding worker. Lifetime is tied to workerCtx so SIGTERM cancels
@@ -1081,6 +1091,7 @@ func main() {
 		notificationWorkersDone: notificationWorkersDone,
 		emailWorkersDone:        emailWorkersDone,
 		importJanitorDone:       importJanitorDone,
+		importCleanerDone:       importCleanerDone,
 		countsGateDone:          countsGateDone,
 	}
 	var teardownOnce sync.Once
