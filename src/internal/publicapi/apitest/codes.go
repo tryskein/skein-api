@@ -189,4 +189,55 @@ var Codes = map[string]Expect{
 	"blocker_target_standing":           every(422, false),
 	"cannot_claim_standing":             every(422, false),
 	"standing_has_open_children":        every(422, false),
+
+	// Issue-tree import. Not found or outside the reach: the upload, the
+	// import a retry names by project and importId (422 from the body), the
+	// result of a token.
+	"upload_not_found": notFound(),
+	"import_not_found": notFound(),
+	"result_not_found": notFound(),
+	// Malformed call or manifest.
+	"dry_run_requires_file": format(),
+	"schema_unsupported":    format(),
+	"unknown_field":         format(),
+	"duplicate_json_field":  format(),
+	// Hourly limit of import calls with a file.
+	"import_rate_limited": every(429, true),
+	// Another file with the same importId is being imported.
+	"import_in_progress": every(409, true),
+	// The key of the original call lost the write authority.
+	"import_grant_revoked": every(403, false),
+	// The snapshot store is unavailable; the process stops and admits no
+	// new import.
+	"result_unavailable":      every(503, true),
+	"import_admission_closed": every(503, true),
+	// Business refusals of the import whose outcome may change without the
+	// client.
+	"upload_limit_exceeded":   every(422, true),
+	"import_failed":           every(422, true),
+	"import_precheck_timeout": every(422, true),
+	// Business refusals of the import.
+	"upload_missing":            every(422, false),
+	"upload_snapshot_gone":      every(422, false),
+	"upload_size_mismatch":      every(422, false),
+	"upload_project_mismatch":   every(422, false),
+	"import_too_large":          every(422, false),
+	"sha256_mismatch":           every(422, false),
+	"project_mismatch":          every(422, false),
+	"attachment_import_pending": every(422, false),
+	"parent_cycle":              every(422, false),
+	"unit_order_cycle":          every(422, false),
+	"gate_not_allowed":          every(422, false),
+	"dependency_self_reference": every(422, false),
+	"duplicate_edge":            every(422, false),
+	"close_target_conflict":     every(422, false),
+	"id_not_allowed":            every(422, false),
+	"id_required":               every(422, false),
+	"import_rejected":           every(422, false),
+	"import_id_conflict":        every(422, false),
+	"import_options_conflict":   every(422, false),
+	"import_timeout":            every(422, false),
+	"storage_quota_exceeded":    every(422, false),
+	"target_deleted":            every(422, false),
+	"link_changed_after_import": every(422, false),
 }
