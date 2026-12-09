@@ -445,8 +445,8 @@ children of each item — each unit after the unit of its parent and of the
 close target of its closed items; an edge is written with the later of its
 two ends. A unit the live state refuses leaves its items failed, the units
 that depend on it not started and its edges waiting; the other units are
-written. When at least one unit committed, such an import answers 200 with
-state `partial`: the member
+written. When at least one unit committed over all the passes of the import
+and the graph is not whole, it answers 200 with state `partial`: the member
 `partial` of the result lists the items committed, not started and failed
 (with their code) and the edges waiting and refused (with their code), and
 `errorCodes` counts the findings of the pass. A first pass in which no unit
