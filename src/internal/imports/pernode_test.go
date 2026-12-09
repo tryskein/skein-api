@@ -1278,6 +1278,82 @@ func TestPerNode_DryRunOfPartial(t *testing.T) {
 	}
 }
 
+// TestPerNode_DryRunOfPartialMeetsTheLiveState — a dry run of a partial
+// record finds what the write of the units left would meet in the live
+// state: a parent the import applied and people closed, an id planned for
+// a child that an issue holds now, an edge that closes a cycle through a
+// live edge (FR-009, INV-32). The record is not continued.
+func TestPerNode_DryRunOfPartialMeetsTheLiveState(t *testing.T) {
+	e := newPNEnv(t)
+	dryRun := func(t *testing.T, data []byte) []SnapshotDiagnostic {
+		t.Helper()
+		c := e.byBytes(data)
+		c.Options, c.DryRun = pnOptions(), true
+		out, err := e.run(c)
+		if err != nil || out.Kind != OutcomeRejected || out.Code != errcode.ImportRejected.String() {
+			t.Fatalf("the dry run answered %+v, %v; want %s", out, err, errcode.ImportRejected)
+		}
+		var raw []byte
+		if err := e.pool.QueryRow(e.ctx, `SELECT report FROM import_attempts WHERE id = $1`, out.AttemptID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var s Snapshot
+		if err := json.Unmarshal(raw, &s); err != nil {
+			t.Fatal(err)
+		}
+		return s.Errors
+	}
+	wantOne := func(t *testing.T, errs []SnapshotDiagnostic, code, path string) {
+		t.Helper()
+		if len(errs) != 1 || errs[0].Code != code || errs[0].Path != path {
+			t.Errorf("the findings %+v, want one %s at %s", errs, code, path)
+		}
+	}
+	partial := func(t *testing.T, data []byte) Snapshot {
+		t.Helper()
+		failUnits(t, "a")
+		s := e.snap(e.file(data).SnapshotID)
+		unitWritesSeam = nil
+		wantState(t, "the first pass", s, ResultPartial)
+		return s
+	}
+
+	t.Run("a parent the import applied, closed since", func(t *testing.T) {
+		data := tree("pn119c", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+		s1 := partial(t, data)
+		e.closeIssue(idOf(t, s1, "a"))
+		wantOne(t, dryRun(t, data), errcode.ParentClosed.String(), "items[1]")
+	})
+
+	t.Run("an id planned for a child, taken since", func(t *testing.T) {
+		data := tree("pn119t", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+		partial(t, data)
+		var planned string
+		if err := e.pool.QueryRow(e.ctx, `
+SELECT i.planned_issue_id FROM import_items i JOIN imports r ON r.id = i.import_record_id
+ WHERE r.project_id = $1 AND r.import_id = 'pn119t' AND i.item_key = 'b'`, e.p).Scan(&planned); err != nil {
+			t.Fatal(err)
+		}
+		testsupport.SeedIssue(t, e.pool, e.p, e.alice, planned, "created by hand", "open", 2)
+		wantOne(t, dryRun(t, data), errcode.IDTaken.String(), "items[1]")
+	})
+
+	t.Run("an edge that closes a cycle through a live edge", func(t *testing.T) {
+		// c is refused in the first pass; people add a blocks b, so the
+		// edges of c close c → a → b → c.
+		data := tree("pn119y", e.p, "", []string{it("a", ""), it("b", ""), it("c", `"parent":"a"`)},
+			[]string{edge(`"from":"c","to":"a","type":"blocks"`), edge(`"from":"b","to":"c","type":"blocks"`)})
+		s1 := partial(t, data)
+		testsupport.SeedDep(t, e.pool, idOf(t, s1, "a"), idOf(t, s1, "b"), dependencies.DepBlocks, e.alice)
+		wantOne(t, dryRun(t, data), errcode.DependencyCycle.String(), "edges[1]")
+		// The write meets the same refusal.
+		s := e.snap(e.file(data).SnapshotID)
+		if s.Partial == nil || len(s.Partial.Failed) != 1 || s.Partial.Failed[0].Code != errcode.DependencyCycle.String() {
+			t.Errorf("the continuation: %+v, want c refused with %s", s.Partial, errcode.DependencyCycle)
+		}
+	})
+}
+
 // TestPerNode_OneEffectPerPass — matrix row 120 (SC-021(5), INV-31).
 func TestPerNode_OneEffectPerPass(t *testing.T) {
 	e := newPNEnv(t)

@@ -1060,6 +1060,195 @@ SELECT EXISTS (SELECT 1 FROM import_pin_attempts WHERE upload_id = $1 AND state 
 	return e.Pinner.ReadPinned(window, Pinned{SHA256: cur.SnapshotSHA256, Key: cur.SnapshotKey, Size: cur.SizeBytes})
 }
 
+// remainingUnitFindings are the findings of a dry run of the partial record
+// whose progress is pg: the refusals the write of its units left would meet
+// in the live state, which the check of the file does not read (FR-009,
+// INV-32). The units are taken in the order of a pass, each as if the
+// units before it were written: a parent the import applied and people
+// closed since (parent_closed), an id planned for a child that an issue
+// holds now (id_taken), and an edge that would close a cycle through the
+// live graph (dependency_cycle). A unit with a finding is not taken as
+// written, and the units under it are not checked.
+func (e *Intake) remainingUnitFindings(window context.Context, m *Manifest, pre Precheck, pg *Progress,
+	project uuid.UUID) ([]Diagnostic, error) {
+	v, err := newPassView(m, pg)
+	if err != nil {
+		return nil, err
+	}
+	unitOf := make([]int, len(m.Items))
+	for i := range unitOf {
+		unitOf[i] = -1
+	}
+	for k, u := range pre.Units {
+		if v.done(u) {
+			continue
+		}
+		for _, i := range u.Items {
+			unitOf[i] = k
+		}
+	}
+	// The end of an edge in the graph a dry run builds: the issue of an
+	// applied item or an existing issue, the planned id of an item, or a
+	// name of its own for an item no id is planned for yet.
+	node := func(key string) string {
+		i := v.keyIndex[key]
+		switch {
+		case pg.Applied(i):
+			return pg.IDs[i]
+		case pg.Planned[i] != "":
+			return pg.Planned[i]
+		}
+		return itemNode + key
+	}
+	var out []Diagnostic
+	err = pgx.BeginTxFunc(window, e.Pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly},
+		func(tx pgx.Tx) error {
+			t := allTarget{ID: project}
+			if err := tx.QueryRow(window, `SELECT id_prefix, default_id_mode FROM projects WHERE id = $1`, project).
+				Scan(&t.Prefix, &t.Mode); err != nil {
+				return fmt.Errorf("loading the target project: %w", err)
+			}
+			added := map[string][]string{}
+			refused := map[int]bool{}
+			for k, u := range pre.Units {
+				if v.done(u) {
+					continue
+				}
+				var diags []Diagnostic
+				if u.Parent != "" {
+					p := v.keyIndex[u.Parent]
+					if unitOf[p] >= 0 && refused[unitOf[p]] {
+						refused[k] = true
+						continue
+					}
+					if pg.Applied(p) {
+						var status string
+						if err := tx.QueryRow(window, `SELECT status FROM issues WHERE id = $1`, pg.IDs[p]).Scan(&status); err != nil &&
+							!errors.Is(err, pgx.ErrNoRows) {
+							return fmt.Errorf("reading the parent of a unit: %w", err)
+						}
+						if status == issues.StatusClosed && m.Items[p].Status != issues.StatusClosed {
+							diags = append(diags, unitDiag(errcode.ParentClosed.String(), itemPath(u.Items[0]),
+								m.Items[u.Items[0]].Key, "the parent the import created for the unit was closed since"))
+						}
+						ids := map[int]string{}
+						for _, i := range u.Items {
+							ids[i] = pg.Planned[i]
+						}
+						var ref *refusal
+						if err := takenIDs(window, tx, m, t, u, ids); errors.As(err, &ref) {
+							diags = append(diags, ref.diags...)
+						} else if err != nil {
+							return err
+						}
+					}
+				}
+				var edges [][2]string
+				for _, ei := range v.unitEdges(u) {
+					ed := m.Edges[ei]
+					if ed.Type != dependencies.DepBlocks && ed.Type != dependencies.DepWaitsFor {
+						continue
+					}
+					if ed.To != "" && unitOf[v.keyIndex[ed.To]] > k {
+						continue
+					}
+					from, to := node(ed.From), ed.ToID
+					if ed.To != "" {
+						to = node(ed.To)
+					}
+					cycle, err := closesCycle(window, tx, added, from, to)
+					if err != nil {
+						return err
+					}
+					if cycle {
+						diags = append(diags, unitDiag(errcode.DependencyCycle.String(), edgePath(ei), ed.From,
+							"the edge would close a cycle of blocking links through the live graph"))
+						continue
+					}
+					// The next edges of the unit meet this one, as in the
+					// write transaction of the unit.
+					edges = append(edges, [2]string{from, to})
+					added[from] = append(added[from], to)
+				}
+				if len(diags) > 0 {
+					// A refused unit writes none of its edges.
+					for j := len(edges) - 1; j >= 0; j-- {
+						f := edges[j][0]
+						added[f] = added[f][:len(added[f])-1]
+					}
+					refused[k] = true
+					out = append(out, diags...)
+				}
+			}
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+	m.place(out)
+	SortDiagnostics(out)
+	return out, nil
+}
+
+// itemNode starts the name of an item no id is planned for in the graph of
+// a dry run; no issue id has a space.
+const itemNode = "item "
+
+// closesCycle tells whether the blocking edge from → to would close a
+// cycle in the blocks ∪ waits-for graph of tx with the edges added
+// (from → to, by from) a dry run takes as written: whether from is
+// reachable from to.
+func closesCycle(ctx context.Context, tx pgx.Tx, added map[string][]string, from, to string) (bool, error) {
+	if from == to {
+		return true, nil
+	}
+	seen := map[string]bool{to: true}
+	frontier := []string{to}
+	for len(frontier) > 0 {
+		var next []string
+		visit := func(id string) bool {
+			if id == from {
+				return true
+			}
+			if !seen[id] {
+				seen[id] = true
+				next = append(next, id)
+			}
+			return false
+		}
+		for _, id := range frontier {
+			for _, n := range added[id] {
+				if visit(n) {
+					return true, nil
+				}
+			}
+		}
+		existing := make([]string, 0, len(frontier))
+		for _, id := range frontier {
+			if !strings.HasPrefix(id, itemNode) {
+				existing = append(existing, id)
+			}
+		}
+		rows, err := tx.Query(ctx, `
+SELECT to_id FROM dependencies WHERE from_id = ANY($1::text[]) AND type = ANY($2::text[])`,
+			existing, []string{dependencies.DepBlocks, dependencies.DepWaitsFor})
+		if err != nil {
+			return false, fmt.Errorf("walking the blocking links: %w", err)
+		}
+		live, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		if err != nil {
+			return false, fmt.Errorf("walking the blocking links: %w", err)
+		}
+		for _, n := range live {
+			if visit(n) {
+				return true, nil
+			}
+		}
+		frontier = next
+	}
+	return false, nil
+}
+
 // continuedSeam, when set by a test, runs in the transaction that reopens
 // a partial record, right after the record is reopened.
 var continuedSeam func(recordID uuid.UUID, passNo int)

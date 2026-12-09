@@ -462,6 +462,15 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		pre.Diagnostics = append(append([]Diagnostic{}, parsed...), pre.Diagnostics...)
 		SortDiagnostics(pre.Diagnostics)
 	}
+	if call.DryRun && opts.Progress != nil && len(pre.Diagnostics) == 0 {
+		// The units left meet the live state their write would meet.
+		windowRead(window, "remaining units")
+		more, err := e.remainingUnitFindings(window, m, pre, opts.Progress, project)
+		if err != nil {
+			return Outcome{}, false, e.inWindow(ctx, window, err)
+		}
+		pre.Diagnostics = more
+	}
 	if call.DryRun {
 		row := keyed()
 		if opts.Progress != nil {
