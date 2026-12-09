@@ -49,6 +49,22 @@ func newDBEnv(t *testing.T) *dbEnv {
 	space := testsupport.SeedSpace(t, pool, e.alice)
 	e.far, e.fPrefix = testsupport.SeedProjectInSpace(t, pool, e.alice, space, "impfar")
 	e.checker = DBChecker{Pool: pool, Projects: projects.NewStore(pool), Deps: dependencies.NewStore(pool)}
+	// The rows of the imports that refer to the projects without a cascade
+	// go before the projects (this cleanup runs before theirs): otherwise
+	// a project stays behind in the shared test space.
+	t.Cleanup(func() {
+		ctx := context.Background()
+		ids := []uuid.UUID{e.p, e.hidden, e.far}
+		for _, q := range []string{
+			`DELETE FROM import_attempts WHERE project_id = ANY($1::uuid[]) OR owner_project_id = ANY($1::uuid[])`,
+			`DELETE FROM imports WHERE project_id = ANY($1::uuid[])`,
+			`DELETE FROM import_uploads WHERE project_id = ANY($1::uuid[])`,
+		} {
+			if _, err := pool.Exec(ctx, q, ids); err != nil {
+				t.Errorf("removing the imports of the test projects: %v", err)
+			}
+		}
+	})
 	return e
 }
 
