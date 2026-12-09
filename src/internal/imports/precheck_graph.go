@@ -353,15 +353,29 @@ type edgeTriple struct {
 	depType  string
 }
 
-// checkEdges checks each usable edge: gate only on waits-for, no edge to
-// itself, no repeated edge, no blocking edge at a standing item of the
-// manifest, and an edge against the close link of its item.
+// checkEdges checks the close links of the items against each other, then
+// each usable edge: gate only on waits-for, no edge to itself, no repeated
+// edge, no blocking edge at a standing item of the manifest, and an edge
+// against the close link of its item. An edge with the ends and type of a
+// close link is that link: one edge is written.
 func (g *graph) checkEdges() {
 	closeLinks := map[edgeTriple]bool{}
 	for _, it := range g.m.Items {
-		if from, to, t, ok := g.closeLink(it); ok {
-			closeLinks[edgeTriple{from, to, t}] = true
+		from, to, t, ok := g.closeLink(it)
+		if !ok {
+			continue
 		}
+		link := edgeTriple{from, to, t}
+		// Two items closed as duplicates of each other, or each superseded
+		// by the other, write two links of one type in opposite
+		// directions: the write of the later one refuses (INV-24), so the
+		// manifest is refused here, at the later item.
+		if closeLinks[edgeTriple{to, from, t}] {
+			g.itemDiag(it.Index, errcode.CloseTargetConflict, itemPath(it.Index)+".closeTarget",
+				"the close target is closed against this item the same way")
+			continue
+		}
+		closeLinks[link] = true
 	}
 	seen := map[edgeTriple]bool{}
 	for _, e := range g.m.Edges {
