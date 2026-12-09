@@ -86,8 +86,12 @@ type Executor struct {
 
 	mu       sync.Mutex
 	stopping bool
-	live     map[uuid.UUID]context.CancelCauseFunc
-	wg       sync.WaitGroup
+	// live holds the cancellation of each execution under way, by the
+	// execution: a pass of a record started while the execution of its
+	// last pass still ends has its own entry, which that one does not
+	// remove.
+	live map[*Execution]context.CancelCauseFunc
+	wg   sync.WaitGroup
 	// passes bounds the executions that work in the database at the same
 	// time: each holds one slot from its first statement to its end (the
 	// reservation of ids, the write transaction, the terminalization) and
@@ -106,7 +110,7 @@ func NewExecutor(pool *pgxpool.Pool, store *issues.Store, keys KeyStatusReader, 
 	maxConns := pool.Config().MaxConns
 	return &Executor{
 		Pool: pool, Issues: store, Keys: keys, Clock: clock,
-		live:   map[uuid.UUID]context.CancelCauseFunc{},
+		live:   map[*Execution]context.CancelCauseFunc{},
 		passes: make(chan struct{}, PassConnections(maxConns)),
 		pulses: make(chan struct{}, PulseConnections(maxConns)),
 	}
@@ -153,6 +157,10 @@ type ExecutionResult struct {
 	Err error
 }
 
+// executionEndSeam, when set by a test, runs when an execution has ended
+// its pass, before its registration is removed.
+var executionEndSeam func(recordID uuid.UUID)
+
 // Start runs the execution of an accepted record. It is detached from the
 // cancellation of ctx (the call that accepted it answers within its window
 // and the execution goes on), keeps its values, and ends within E. When the
@@ -167,7 +175,7 @@ func (x *Executor) Start(ctx context.Context, out Outcome) *Execution {
 		return ex
 	}
 	ectx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
-	x.live[out.RecordID] = cancel
+	x.live[ex] = cancel
 	x.wg.Add(1)
 	x.mu.Unlock()
 
@@ -176,8 +184,11 @@ func (x *Executor) Start(ctx context.Context, out Outcome) *Execution {
 		defer close(ex.done)
 		ex.result = x.run(ectx, cancel, out)
 		cancel(errExecutionEnded)
+		if executionEndSeam != nil {
+			executionEndSeam(out.RecordID)
+		}
 		x.mu.Lock()
-		delete(x.live, out.RecordID)
+		delete(x.live, ex)
 		x.mu.Unlock()
 	}()
 	return ex

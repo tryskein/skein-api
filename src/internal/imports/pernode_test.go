@@ -705,11 +705,15 @@ func TestPerNode_ContinuationByUpload(t *testing.T) {
 // third (INV-17, INV-32).
 func TestPerNode_ConcurrentContinuation(t *testing.T) {
 	e := newPNEnv(t)
-	data := tree("pn116r", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+	data := tree("pn116r", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("c", `"parent":"b"`)}, nil)
 	up, _ := e.pinnedUpload(data)
-	failUnits(t, "a")
+	failUnits(t, "a", "b")
 	first := e.answer(e.byUpload(up))
 	wantState(t, "the first pass", e.snap(first.SnapshotID), ResultPartial)
+	// The continuation writes b and is refused c: it advances and ends
+	// partial again.
+	unitWritesSeam = nil
+	failUnits(t, "b")
 
 	// Both calls are classified against pass 1, then wait before the
 	// capture of the record.
@@ -750,6 +754,68 @@ func TestPerNode_ConcurrentContinuation(t *testing.T) {
 	}
 	if p := e.passNo(first.RecordID); p != 2 {
 		t.Errorf("the record is at pass %d after two calls that met pass 1, want 2", p)
+	}
+}
+
+// TestPerNode_StopReachesTheContinuation — the execution of a pass that
+// ended removes only its own registration: a continuation accepted between
+// the end of the last pass and that removal is still cancelled by Stop
+// (INV-20).
+func TestPerNode_StopReachesTheContinuation(t *testing.T) {
+	e := newPNEnv(t)
+	data := tree("pn120s", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+	ended, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	setSeam(t, &executionEndSeam, func(uuid.UUID) {
+		once.Do(func() {
+			close(ended)
+			<-release
+		})
+	})
+	failUnits(t, "a")
+	c1 := e.byBytes(data)
+	c1.Options = pnOptions()
+	first, err := e.run(c1)
+	if err != nil || first.Kind != OutcomeAccepted {
+		t.Fatalf("the first call answered %+v, %v", first, err)
+	}
+	ex1 := e.x.Start(e.ctx, first)
+	waitClosed(t, ended, "the first execution did not reach its end")
+	if s := e.state(first.RecordID); s != RecordPartial {
+		t.Fatalf("the record is %s after the first pass, want partial", s)
+	}
+
+	// The continuation writes no unit until it is cancelled.
+	writing := make(chan struct{})
+	var writeOnce sync.Once
+	setSeam(t, &unitWritesSeam, func(ctx context.Context, _ uuid.UUID, passNo int, _ Unit) error {
+		if passNo == 2 {
+			writeOnce.Do(func() { close(writing) })
+			<-ctx.Done()
+			return ctx.Err()
+		}
+		return nil
+	})
+	c := e.byBytes(data)
+	c.Options = pnOptions()
+	out, err := e.run(c)
+	if err != nil || out.Kind != OutcomeAccepted || out.PassNo != 2 {
+		t.Fatalf("the continuation answered %+v, %v", out, err)
+	}
+	ex := e.x.Start(e.ctx, out)
+	waitClosed(t, writing, "the continuation did not reach its unit")
+	// The first execution removes its registration only now.
+	close(release)
+	e.wait(ex1)
+
+	stop, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	if err := e.x.Stop(stop); err != nil {
+		t.Fatalf("Stop did not end the continuation: %v", err)
+	}
+	e.wait(ex)
+	if s := e.state(first.RecordID); s == RecordRunning {
+		t.Errorf("the record is still running after Stop")
 	}
 }
 
