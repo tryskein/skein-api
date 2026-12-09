@@ -61,10 +61,11 @@ type Item struct {
 	Notes              *string
 	Labels             []string
 	Priority           *int
-	Assignee           *string
-	Unassigned         bool
-	Kind               string
-	SourceContext      *string
+	// Assignee is trimmed, nil when absent, null or blank.
+	Assignee      *string
+	Unassigned    bool
+	Kind          string
+	SourceContext *string
 	// WantsReview is the manifest member reviewRequired. It is not named
 	// after the field of the issue card: only the review-visibility gate of
 	// internal/issues fills fields of that name.
@@ -809,11 +810,19 @@ func (p *parser) readItem(i int, el *node) Item {
 	it.Notes = f.prose("notes")
 	it.Labels = f.labels("labels")
 	it.Priority = f.priority("priority")
+	// assignee and unassigned as skein_create reads them
+	// (issueops.AssigneeFromArgs, issueops.AssignCreatorByDefault): a
+	// blank assignee is no assignee, and unassigned:true refuses one.
 	if s, ok := f.str("assignee", false); ok {
-		it.Assignee = &s
+		if trimmed := strings.TrimSpace(s); trimmed != "" {
+			it.Assignee = &trimmed
+		}
 	}
 	if b := f.boolean("unassigned"); b != nil {
 		it.Unassigned = *b
+		if it.Unassigned && it.Assignee != nil {
+			f.fail("unassigned", "unassigned:true cannot be combined with a non-empty assignee")
+		}
 	}
 	it.Kind = f.enum("kind", kinds, false, "kind must be directed or autonomous")
 	it.SourceContext = f.prose("sourceContext")

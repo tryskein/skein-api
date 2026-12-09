@@ -192,12 +192,37 @@ func TestParse_DefectClasses(t *testing.T) {
 		{"member of the wrong type",
 			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","unassigned":"yes"`)}, nil),
 			[]found{{"validation_error", "items[0].unassigned", "a"}}},
+		{"assignee together with unassigned:true",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","assignee":" bob ","unassigned":true`)}, nil),
+			[]found{{"validation_error", "items[0].unassigned", "a"}}},
+		{"blank assignee with unassigned:true",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","assignee":"  ","unassigned":true`)}, nil),
+			nil},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			_, got := Parse([]byte(tc.in))
 			sameFound(t, got, tc.want)
 		})
+	}
+}
+
+// TestParse_AssigneeAsCreate — FR-007: assignee and unassigned read as
+// skein_create reads them: the assignee trimmed, a blank one absent.
+func TestParse_AssigneeAsCreate(t *testing.T) {
+	m, d := Parse([]byte(manifest(topOK, []string{
+		item(`"key":"a","type":"task","title":"T","assignee":"  bob  "`),
+		item(`"key":"b","type":"task","title":"T","assignee":" \t "`),
+		item(`"key":"c","type":"task","title":"T","assignee":"","unassigned":false`),
+	}, nil)))
+	sameFound(t, d, nil)
+	if a := m.Items[0].Assignee; a == nil || *a != "bob" {
+		t.Errorf("assignee of a = %v, want bob trimmed", a)
+	}
+	for _, i := range []int{1, 2} {
+		if a := m.Items[i].Assignee; a != nil {
+			t.Errorf("assignee of item %d = %q, want none for a blank value", i, *a)
+		}
 	}
 }
 
