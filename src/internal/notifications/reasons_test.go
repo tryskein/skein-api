@@ -123,6 +123,13 @@ var specRegistry = []expectedReason{
 		feedApplicable: false,
 		pushApplicable: true, pushAudience: AudienceInvitationParty, pushDefault: true,
 	},
+	// sk-720 / R-11, INV-26: the summary of an import pass, push only, to
+	// the assignees of the issues it created other than the caller.
+	{
+		key: ReasonKeyImportSummary, state: ReasonStateActive,
+		feedApplicable: false,
+		pushApplicable: true, pushAudience: AudienceImportAssignee, pushDefault: true,
+	},
 }
 
 // TestRegistryMatchesSpec — composition, order, states, applicability,
@@ -318,9 +325,9 @@ func TestFormProjectionExcludesReserved(t *testing.T) {
 	}
 }
 
-// TestNarrowDefaultSevenInStorageSevenInForm — the default: exactly NINE reasons
-// are enabled in STORAGE (the ninth is "Space invitation", sk-674.18 T040, push
-// only). Before sk-303.14 seven were enabled, two of them
+// TestNarrowDefaultSevenInStorageSevenInForm — the default: exactly TEN reasons
+// are enabled in STORAGE (the ninth is "Space invitation", sk-674.18 T040, the
+// tenth "Import summary", sk-720; both push only). Before sk-303.14 seven were enabled, two of them
 // were reserved, and the form showed five; sk-303.14 activated both, and the numbers
 // matched; sk-489 added the eighth — "Closed issue outcome changed".
 // The match of the storage and form numbers is a property of the current registry, not
@@ -331,7 +338,7 @@ func TestFormProjectionExcludesReserved(t *testing.T) {
 // The test name is kept on purpose: the coverage matrix
 // refers to the test by it, and renaming would break the link. The numbers in the body are current.
 func TestNarrowDefaultSevenInStorageSevenInForm(t *testing.T) {
-	const wantDefaultEnabled = 9
+	const wantDefaultEnabled = 10
 
 	enabled := DefaultEnabledReasons()
 	if len(enabled) != wantDefaultEnabled {
@@ -349,6 +356,7 @@ func TestNarrowDefaultSevenInStorageSevenInForm(t *testing.T) {
 		ReasonKeyReviewReminder:     true,
 		ReasonKeyOutcomeChanged:     true,
 		ReasonKeySpaceInvitation:    true,
+		ReasonKeyImportSummary:      true,
 	}
 	got := map[ReasonKey]bool{}
 	for _, k := range enabled {
@@ -365,8 +373,8 @@ func TestNarrowDefaultSevenInStorageSevenInForm(t *testing.T) {
 		}
 	}
 
-	// How many of the nine are visible in the form: there is no reserve in the registry now — all
-	// nine. The number is derived from the state of the reasons, not written as a constant
+	// How many of the ten are visible in the form: there is no reserve in the registry now — all
+	// ten. The number is derived from the state of the reasons, not written as a constant
 	// twice: "enabled in storage" minus "enabled but reserved".
 	reservedEnabled := 0
 	for _, r := range AllReasons() {

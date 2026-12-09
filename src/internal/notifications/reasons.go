@@ -111,6 +111,14 @@ const (
 	// invitations package in the transaction of the invitation, not by the
 	// event fan-out (invitations/notify.go).
 	ReasonKeySpaceInvitation ReasonKey = "space_invitation"
+	// ReasonKeyImportSummary — the summary of an import pass: one push per
+	// pass to each assignee of the issues the pass first created in open or
+	// in_progress, except the caller of the import ("N issues in <project>:
+	// <node>"). The import does not send the per-issue assignment push.
+	// No feed: the created issues have their own Inbox rows. The rows are
+	// written by the imports package in the transaction that ends the pass,
+	// not by the event fan-out (imports/effects.go).
+	ReasonKeyImportSummary ReasonKey = "import_summary"
 )
 
 // Event types this wave adds. They are named here, beside the registry, for
@@ -162,6 +170,14 @@ const (
 	// them.
 	EventTypeSpaceInvitationSent     = "space.invitation_sent"
 	EventTypeSpaceInvitationAccepted = "space.invitation_accepted"
+
+	// EventTypeImportCompleted — a terminal pass of an import that created
+	// at least one issue (imports/effects.go): a project event whose new_data
+	// carries the project, the root node when there is one, the importId,
+	// the state and the counters. It is journal-only for the fan-out
+	// (auditOnlyEventTypes): the summaries of the pass are written beside it
+	// by its producer (ReasonKeyImportSummary, DirectWriter).
+	EventTypeImportCompleted = "import.completed"
 )
 
 // ReasonState is the two-valued lifecycle of a registry entry. There is no
@@ -216,6 +232,11 @@ const (
 	// (sk-674.18 T040). A relation of its own: an invitation is about a
 	// space, not an issue, so none of the issue relations describes it.
 	AudienceInvitationParty Audience = "invitation_party"
+	// AudienceImportAssignee — addressed to an assignee of the issues an
+	// import pass created, other than the caller of the import. A relation
+	// of its own: the summary speaks of several issues of one pass, not of
+	// one issue.
+	AudienceImportAssignee Audience = "import_assignee"
 )
 
 // Channel is one of the two independent delivery channels of a reason.
@@ -466,6 +487,19 @@ var reasonRegistry = []Reason{
 		Priority:     priorityAddressed,
 		Feed:         ChannelSpec{Applicable: false},
 		Push:         ChannelSpec{Applicable: true, Audience: AudienceInvitationParty, DefaultOn: true},
+		DirectWriter: true,
+	},
+	// sk-720 / R-11, INV-26: one summary push per import pass instead of a
+	// push per assigned issue. The feed is not applicable: each created
+	// issue already has its own Inbox row.
+	{
+		Key:          ReasonKeyImportSummary,
+		Label:        "Import summary",
+		Hint:         "push only: one summary per import of the issues it assigned to me",
+		State:        ReasonStateActive,
+		Priority:     priorityAssignment,
+		Feed:         ChannelSpec{Applicable: false},
+		Push:         ChannelSpec{Applicable: true, Audience: AudienceImportAssignee, DefaultOn: true},
 		DirectWriter: true,
 	},
 }
@@ -829,6 +863,10 @@ var auditOnlyEventTypes = map[string]struct{}{
 	"user.deactivated":            {},
 	"user.reactivated":            {},
 	"user.password_changed":       {},
+	// The end of an import pass: its summaries are written by the producer
+	// (ReasonKeyImportSummary is a direct-writer reason), the fan-out has
+	// nothing to deliver.
+	EventTypeImportCompleted: {},
 }
 
 // IsAuditOnlyEventType reports whether the event type is journal-only by

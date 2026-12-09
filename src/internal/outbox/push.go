@@ -667,6 +667,21 @@ func (r *PushRunner) deliver(ctx context.Context, c pushClaim) {
 		}
 	}
 
+	// 3.5 THE SUMMARY OF AN IMPORT PASS (sk-720, R-11) is the fourth payload
+	//     kind: several issues of one project, written by the imports
+	//     package (Reason.DirectWriter). It stands AFTER the access gate on
+	//     purpose: its row has a project, and neither the project's name nor
+	//     a node's title may be read for a recipient who lost the project
+	//     (push_import.go).
+	if notifications.ReasonKey(reasonLabel(c.reason)) == notifications.ReasonKeyImportSummary {
+		payload, ok := r.buildImportSummary(ctx, work, c)
+		if !ok {
+			return
+		}
+		r.sendPayload(ctx, work, c, payload)
+		return
+	}
+
 	// 4. Payload. The event is resolved to its ISSUE — including through the
 	//    comment for a mention in a comment, which is what makes the push
 	//    "lead to the task with its context" rather than dead-ending.

@@ -297,6 +297,13 @@ func TestDirectWriterReasonsNeverClassified(t *testing.T) {
 	if len(direct) == 0 {
 		t.Fatal("the registry declares no direct-writer reason — space_invitation (T040) is one; the invariant would be inert")
 	}
+	// The reasons whose rows their producers write: the invitations package
+	// (space_invitation) and the end of an import pass (import_summary, sk-720).
+	for _, k := range []ReasonKey{ReasonKeySpaceInvitation, ReasonKeyImportSummary} {
+		if !direct[k] {
+			t.Errorf("%s must be a direct-writer reason", k)
+		}
+	}
 	everyone := allRelations()
 	for _, et := range productionEventTypes {
 		for _, fields := range [][]string{nil, {"assignee"}, {"priority"}} {
@@ -354,6 +361,7 @@ var productionEventTypes = []string{
 	"component.archived", "component.created", "component.field_changed",
 	"component.unarchived", "component.updated",
 	"dependency.created", "dependency.deleted",
+	"import.completed",
 	"issue.accepted", "issue.archived", "issue.assigned", "issue.claimed",
 	"issue.closed", "issue.commits_attached", "issue.components_changed",
 	"issue.created", "issue.delegation_dropped", "issue.delegation_resumed",

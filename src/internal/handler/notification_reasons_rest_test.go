@@ -108,10 +108,11 @@ func TestReasonPrefsREST_ActiveOnlyNarrowDefault(t *testing.T) {
 
 	body := callGetReasonPrefs(t, pool, caller)
 
-	// Composition: exactly fifteen active reasons of the spec, not one more.
+	// Composition: exactly sixteen active reasons of the spec, not one more.
 	// Eleven from the start, two reminder categories moved later to
 	// active (sk-303.14 / T005), "Closed issue outcome changed" (sk-489 /
-	// US-3) and "Space invitation" (sk-674.18 T040 / US-5, push only). The number and list are written here as literals on purpose: a comparison with
+	// US-3), "Space invitation" (sk-674.18 T040 / US-5, push only) and
+	// "Import summary" (sk-720 / R-11, push only). The number and list are written here as literals on purpose: a comparison with
 	// ActiveReasons() would miss a sixteenth "active" reason added
 	// to the registry together with a mistake — the test must speak for the spec, not
 	// retell the code it checks.
@@ -122,9 +123,10 @@ func TestReasonPrefsREST_ActiveOnlyNarrowDefault(t *testing.T) {
 		"unaccepted_reminder", "review_reminder",
 		"outcome_changed",
 		"space_invitation",
+		"import_summary",
 	}
-	if len(body.Reasons) != 15 {
-		t.Fatalf("form returned %d reasons, the spec has 15 active", len(body.Reasons))
+	if len(body.Reasons) != 16 {
+		t.Fatalf("form returned %d reasons, the spec has 16 active", len(body.Reasons))
 	}
 	for _, key := range specActive {
 		if _, ok := body.byKey(key); !ok {

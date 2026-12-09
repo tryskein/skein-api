@@ -335,6 +335,14 @@ type ImportStorageReservation struct {
 	CreatedAt      pgtype.Timestamptz `json:"created_at"`
 }
 
+// The content of the import_summary push of one notification row: the number of issues the import pass assigned to the recipient, the number of nodes they are in, and the node when there is one (sk-720, INV-26).
+type ImportSummary struct {
+	NotificationID int64   `json:"notification_id"`
+	IssueCount     int32   `json:"issue_count"`
+	NodeCount      int32   `json:"node_count"`
+	NodeIssueID    *string `json:"node_issue_id"`
+}
+
 // What a committed unit adds to the outcome of its pass; read by the terminalization of the pass.
 type ImportUnitContribution struct {
 	ImportRecordID pgtype.UUID        `json:"import_record_id"`
@@ -793,7 +801,7 @@ type UserNotificationPref struct {
 // State of the two channels (feed, push) for each reason for each user. Absence of a row means the registry's narrow default, not "everything is on".
 type UserNotificationReasonPref struct {
 	UserID pgtype.UUID `json:"user_id"`
-	// Notification reason from the closed registry (internal/notifications/reasons.go). The fourteenth value is outcome_changed (sk-489): the outcome of a closed issue changed, the addressee is the issue author.
+	// Notification reason from the closed registry (internal/notifications/reasons.go). The sixteenth value is import_summary (sk-720): the summary push of an import pass.
 	Reason      string             `json:"reason"`
 	FeedEnabled bool               `json:"feed_enabled"`
 	PushEnabled bool               `json:"push_enabled"`

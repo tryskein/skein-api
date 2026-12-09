@@ -603,6 +603,36 @@ func TestBuildPushPayload(t *testing.T) {
 			}
 		})
 	}
+
+	// sk-720, R-11: the summary of an import pass is its own payload kind —
+	// "N issues in <project>: <node>", "in K nodes" when the issues are in
+	// several, the node's card or the web UI's root.
+	summaries := []struct {
+		name                string
+		facts               importSummaryFacts
+		wantTitle, wantURL  string
+		wantIssue, wantBody string
+	}{
+		{"one node", importSummaryFacts{issues: 3, nodes: 1, project: "Alpha", nodeID: "alp-7", nodeTitle: "Release plan", actor: "bob", actorType: "human"},
+			"📦 3 issues in Alpha: Release plan", base + "/issues/alp-7", "alp-7", "Imported by bob"},
+		{"one issue", importSummaryFacts{issues: 1, nodes: 1, project: "Alpha", nodeID: "alp-7", nodeTitle: "Release plan", actor: "bob", actorType: "agent"},
+			"📦 1 issue in Alpha: Release plan", base + "/issues/alp-7", "alp-7", "Imported by bob"},
+		{"several nodes", importSummaryFacts{issues: 5, nodes: 2, project: "Alpha", actor: "bob", actorType: "human"},
+			"📦 5 issues in Alpha in 2 nodes", base + "/", "", "Imported by bob"},
+		{"the node deleted since", importSummaryFacts{issues: 2, nodes: 1, project: "Alpha", actor: "system", actorType: "system"},
+			"📦 2 issues in Alpha", base + "/", "", ""},
+	}
+	for _, tc := range summaries {
+		t.Run("import summary: "+tc.name, func(t *testing.T) {
+			p := buildImportSummaryPayload(tc.facts, base)
+			if p.Title != tc.wantTitle || p.URL != tc.wantURL || p.IssueID != tc.wantIssue || p.Body != tc.wantBody {
+				t.Errorf("payload %+v, want title %q url %q issue %q body %q", p, tc.wantTitle, tc.wantURL, tc.wantIssue, tc.wantBody)
+			}
+			if p.Category != "import_summary" {
+				t.Errorf("category %q, want import_summary", p.Category)
+			}
+		})
+	}
 }
 
 // Every status the issues package accepts must have a push label. The list is
