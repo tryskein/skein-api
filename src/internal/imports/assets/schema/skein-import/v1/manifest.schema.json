@@ -47,11 +47,11 @@
   },
   "$defs": {
     "key": {
-      "description": "Key of an item within the manifest: 1 to 100 characters, in NFC, without control characters and without leading or trailing whitespace.",
+      "description": "Key of an item within the manifest: 1 to 100 characters, in NFC, without control characters and without leading or trailing whitespace (any Unicode whitespace).",
       "type": "string",
       "minLength": 1,
       "maxLength": 100,
-      "pattern": "^[^\\s\u0000-\u001f\u007f-\u009f](?:[^\u0000-\u001f\u007f-\u009f]*[^\\s\u0000-\u001f\u007f-\u009f])?$"
+      "pattern": "^[^\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\u0000-\u001f\u007f-\u009f](?:[^\u0000-\u001f\u007f-\u009f]*[^\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\u0000-\u001f\u007f-\u009f])?$"
     },
     "text": {
       "type": ["string", "null"]
@@ -75,9 +75,9 @@
           "enum": ["bug", "feature", "task", "epic", "chore", "decision", "idea", "note"]
         },
         "title": {
+          "description": "Title with at least one character other than whitespace. The server trims leading and trailing whitespace and checks the length of what remains (at most 1000 characters).",
           "type": "string",
-          "minLength": 1,
-          "maxLength": 1000
+          "pattern": "[^\u0009-\u000d\u0085\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]"
         },
         "description": {"$ref": "#/$defs/text"},
         "acceptanceCriteria": {"$ref": "#/$defs/text"},
@@ -111,7 +111,10 @@
         },
         "componentIds": {
           "type": ["array", "null"],
-          "items": {"type": "string", "format": "uuid"}
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{12}$"
+          }
         },
         "status": {
           "description": "Status the issue is created in.",
@@ -153,9 +156,16 @@
           "enum": ["blocks", "related", "discovered-from", "supersedes", "duplicates", "waits-for"]
         },
         "gate": {
-          "description": "Only on waits-for edges.",
+          "description": "Only on waits-for edges; null means no gate.",
           "enum": ["all-children", "any-children", null]
         }
+      },
+      "if": {
+        "required": ["gate"],
+        "properties": {"gate": {"type": "string"}}
+      },
+      "then": {
+        "properties": {"type": {"const": "waits-for"}}
       },
       "oneOf": [
         {
