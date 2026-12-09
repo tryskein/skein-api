@@ -342,42 +342,58 @@ func qualified(cond string) string { return "u." + cond }
 func (c *Cleaner) dropFailedRecords(ctx context.Context) error {
 	return pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-SELECT i.id FROM imports i
+SELECT i.id, i.project_id FROM imports i
  WHERE i.state = 'failed' AND i.finished_at <= now() - make_interval(secs => $1)
  ORDER BY i.finished_at LIMIT $2
    FOR UPDATE OF i SKIP LOCKED`, ReportAvailable.Seconds(), cleanupBatch)
 		if err != nil {
 			return fmt.Errorf("selecting expired failed imports: %w", err)
 		}
-		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		type expired struct{ id, project uuid.UUID }
+		list, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (expired, error) {
+			var x expired
+			return x, row.Scan(&x.id, &x.project)
+		})
 		if err != nil {
 			return fmt.Errorf("selecting expired failed imports: %w", err)
 		}
-		if len(ids) == 0 {
+		if len(list) == 0 {
 			return nil
 		}
-		refunds, err := tx.Query(ctx, `
-SELECT i.project_id, sum(
-         coalesce((SELECT sum(s.size_bytes) FROM import_result_snapshots s WHERE s.import_record_id = i.id), 0)
-       + coalesce((SELECT sum(r.size_bytes) FROM import_renderings r
-                     JOIN import_result_snapshots s ON s.id = r.snapshot_id
-                    WHERE s.import_record_id = i.id), 0))::bigint
-  FROM imports i
- WHERE i.id = ANY($1::uuid[])
- GROUP BY i.project_id`, ids)
-		if err != nil {
-			return fmt.Errorf("summing the storage of expired failed imports: %w", err)
+		ids := make([]uuid.UUID, len(list))
+		projectOf := make(map[uuid.UUID]uuid.UUID, len(list))
+		for i, x := range list {
+			ids[i] = x.id
+			projectOf[x.id] = x.project
 		}
-		type refund struct {
-			project uuid.UUID
-			bytes   int64
-		}
-		list, err := pgx.CollectRows(refunds, func(row pgx.CollectableRow) (refund, error) {
-			var f refund
-			return f, row.Scan(&f.project, &f.bytes)
-		})
-		if err != nil {
-			return fmt.Errorf("summing the storage of expired failed imports: %w", err)
+		// Every byte is given back once (INV-31): only what this
+		// transaction removes is refunded. The renderings go first, by a
+		// statement of their own: one a concurrent SweepRenderings holds is
+		// waited for, and, removed and refunded there, is not seen here.
+		refund := map[uuid.UUID]int64{}
+		for _, q := range []struct{ what, sql string }{
+			{"renderings", `
+DELETE FROM import_renderings r USING import_result_snapshots s
+ WHERE s.id = r.snapshot_id AND s.import_record_id = ANY($1::uuid[])
+RETURNING s.import_record_id, r.size_bytes`},
+			{"snapshots", `
+DELETE FROM import_result_snapshots WHERE import_record_id = ANY($1::uuid[])
+RETURNING import_record_id, size_bytes`},
+		} {
+			gone, err := tx.Query(ctx, q.sql, ids)
+			if err != nil {
+				return fmt.Errorf("removing the %s of expired failed imports: %w", q.what, err)
+			}
+			var (
+				record uuid.UUID
+				size   int64
+			)
+			if _, err := pgx.ForEachRow(gone, []any{&record, &size}, func() error {
+				refund[projectOf[record]] += size
+				return nil
+			}); err != nil {
+				return fmt.Errorf("removing the %s of expired failed imports: %w", q.what, err)
+			}
 		}
 		if err := queueUploadKeys(ctx, tx, `import_record_id = ANY($1::uuid[])`, ids); err != nil {
 			return err
@@ -385,11 +401,11 @@ SELECT i.project_id, sum(
 		if _, err := tx.Exec(ctx, `DELETE FROM imports WHERE id = ANY($1::uuid[])`, ids); err != nil {
 			return fmt.Errorf("removing expired failed imports: %w", err)
 		}
-		for _, f := range list {
-			if f.bytes == 0 {
+		for project, bytes := range refund {
+			if bytes == 0 {
 				continue
 			}
-			if err := attachments.AdjustStorage(ctx, tx, f.project, -f.bytes); err != nil {
+			if err := attachments.AdjustStorage(ctx, tx, project, -bytes); err != nil {
 				return err
 			}
 		}
