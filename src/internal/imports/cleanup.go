@@ -111,11 +111,7 @@ func (c *Cleaner) Pass(ctx context.Context) error {
 	once := func(f func(context.Context) error) func(context.Context) (int, error) {
 		return func(ctx context.Context) (int, error) { return 0, f(ctx) }
 	}
-	steps := []struct {
-		name    string
-		run     func(context.Context) (int, error)
-		objects bool
-	}{
+	steps := []sweepStep{
 		{"pin attempts", once(c.settleAttempts), false},
 		{"pin attempt objects", func(ctx context.Context) (int, error) { return c.sweepAttemptObjects(ctx, cur) }, true},
 		{"waiting uploads", c.expireUploads, false},
@@ -126,25 +122,49 @@ func (c *Cleaner) Pass(ctx context.Context) error {
 		{"terms", once(c.terms), false},
 		{"object queue", func(ctx context.Context) (int, error) { return c.drainQueue(ctx, cur) }, true},
 	}
-	deadline := time.Now().Add(cleanupPassBudget)
-	var errs []error
+	var run []sweepStep
 	for _, st := range steps {
-		if st.objects && c.Objects == nil {
-			continue
+		if !st.objects || c.Objects != nil {
+			run = append(run, st)
 		}
+	}
+	return runSweepSteps(ctx, run, cleanupPassBudget)
+}
+
+// sweepStep is one step of a sweep pass: run removes one batch and tells
+// how many rows it took; objects marks a step that needs the storage.
+type sweepStep struct {
+	name    string
+	run     func(context.Context) (int, error)
+	objects bool
+}
+
+// runSweepSteps runs the steps of one pass within budget. The budget is
+// shared by the steps: each runs, within a context that ends with its
+// share, until it has no full batch left or its share is spent, and a
+// share it leaves goes to the steps after it. A step with a backlog thus
+// cannot take the pass from the steps after it.
+func runSweepSteps(ctx context.Context, steps []sweepStep, budget time.Duration) error {
+	deadline := time.Now().Add(budget)
+	var errs []error
+	for k, st := range steps {
+		share := time.Until(deadline) / time.Duration(len(steps)-k)
+		sctx, cancel := context.WithTimeout(ctx, share)
 		for {
-			n, err := st.run(ctx)
+			n, err := st.run(sctx)
 			if ctx.Err() != nil {
+				cancel()
 				return ctx.Err()
 			}
 			if err != nil {
 				slog.ErrorContext(ctx, "import sweep step failed", "step", st.name, "error", err.Error())
 				errs = append(errs, fmt.Errorf("%s: %w", st.name, err))
 			}
-			if n < cleanupBatch || !time.Now().Before(deadline) {
+			if n < cleanupBatch || sctx.Err() != nil {
 				break
 			}
 		}
+		cancel()
 	}
 	return errors.Join(errs...)
 }
@@ -420,9 +440,17 @@ SELECT i.id, i.project_id FROM imports i
 			projectOf[x.id] = x.project
 		}
 		// Every byte is given back once (INV-31): only what this
-		// transaction removes is refunded. The renderings go first, by a
-		// statement of their own: one a concurrent SweepRenderings holds is
-		// waited for, and, removed and refunded there, is not seen here.
+		// transaction removes is refunded. The snapshots are locked first:
+		// a rendering of one of them that is being written is waited for
+		// and then seen below, and none can be written after, so no
+		// rendering goes with its snapshot by the cascade unrefunded. The
+		// renderings go next, by a statement of their own: one a concurrent
+		// SweepRenderings holds is waited for, and, removed and refunded
+		// there, is not seen here.
+		if _, err := tx.Exec(ctx, `
+SELECT 1 FROM import_result_snapshots WHERE import_record_id = ANY($1::uuid[]) FOR UPDATE`, ids); err != nil {
+			return fmt.Errorf("locking the snapshots of expired failed imports: %w", err)
+		}
 		refund := map[uuid.UUID]int64{}
 		for _, q := range []struct{ what, sql string }{
 			{"renderings", `

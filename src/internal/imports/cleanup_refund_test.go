@@ -5,7 +5,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/attachments"
 	"skein-api/internal/authz"
@@ -40,11 +42,7 @@ func TestCleanup_RefundOnceUnderTwoSweepers(t *testing.T) {
 	}
 	// A margin of other bytes in the space, so a second refund shows
 	// instead of being clamped at zero.
-	if err := pgx.BeginTxFunc(ctx, e.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		return attachments.AdjustStorage(ctx, tx, e.p, 1<<20)
-	}); err != nil {
-		t.Fatal(err)
-	}
+	addMargin(t, e.pool, e.p)
 	// The record is now an expired failed report, its token expired.
 	e.exec(`UPDATE imports SET state = 'failed', finished_at = now() - interval '25 hours' WHERE id = $1`, out.RecordID)
 	e.exec(`UPDATE import_result_tokens SET expires_at = now() - interval '1 second' WHERE rendering_id = $1`, tok.RenderingID)
@@ -84,5 +82,91 @@ func TestCleanup_RefundOnceUnderTwoSweepers(t *testing.T) {
 	if got, want := e.usage(e.p), before-snapBytes-renderBytes; got != want {
 		t.Errorf("usage %d, want %d: the snapshot (%d) and the rendering (%d) refunded once each",
 			got, want, snapBytes, renderBytes)
+	}
+}
+
+// addMargin adds a margin of 1 MiB to the storage of the space of project,
+// so a refund given twice shows instead of being clamped at zero, and takes
+// it back when the test ends: the space is shared by the tests.
+func addMargin(t *testing.T, pool *pgxpool.Pool, project uuid.UUID) {
+	t.Helper()
+	ctx := context.Background()
+	adjust := func(delta int64) error {
+		return pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+			return attachments.AdjustStorage(ctx, tx, project, delta)
+		})
+	}
+	if err := adjust(1 << 20); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := adjust(-(1 << 20)); err != nil {
+			t.Errorf("taking the margin back: %v", err)
+		}
+	})
+}
+
+// TestCleanup_RenderingWrittenDuringTheRemoval: a rendering of the
+// snapshot of an expired failed record is being written while the record
+// is removed. The removal waits for it, removes it and gives its bytes
+// back with those of the snapshot: no rendering goes with its snapshot by
+// the cascade without a refund (INV-31).
+func TestCleanup_RenderingWrittenDuringTheRemoval(t *testing.T) {
+	e := newCEnv(t)
+	ctx := context.Background()
+	out, res := e.execute(tree("c12-render", e.p, "", []string{it("a", "")}, nil))
+	if res.State != ResultSucceeded {
+		t.Fatalf("the import ended %+v", res)
+	}
+	snapshot := e.snapshotOf(out.RecordID)
+	var snapBytes int64
+	if err := e.pool.QueryRow(ctx, `SELECT size_bytes FROM import_result_snapshots WHERE id = $1`, snapshot).
+		Scan(&snapBytes); err != nil {
+		t.Fatal(err)
+	}
+	addMargin(t, e.pool, e.p)
+	e.exec(`UPDATE imports SET state = 'failed', finished_at = now() - interval '25 hours' WHERE id = $1`, out.RecordID)
+	before := e.usage(e.p)
+
+	// A rendering is being written: inserted and charged, not committed.
+	writer, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = writer.Rollback(ctx) }()
+	var renderBytes int64
+	if err := writer.QueryRow(ctx, `
+INSERT INTO import_renderings (snapshot_id, digest, document, size_bytes)
+SELECT $1, decode(repeat('cd', 32), 'hex'), d, octet_length(d::text) FROM (SELECT '{"r": 1}'::jsonb AS d) x
+RETURNING size_bytes`, snapshot).Scan(&renderBytes); err != nil {
+		t.Fatal(err)
+	}
+	if err := attachments.AdjustStorage(ctx, writer, e.p, renderBytes); err != nil {
+		t.Fatal(err)
+	}
+
+	dropped := make(chan error, 1)
+	go func() {
+		_, err := e.sweeper.dropFailedRecords(ctx)
+		dropped <- err
+	}()
+	eventually(t, "the removal of the record waits for the rendering being written", func() bool { return e.waitingLocks() > 0 })
+	if err := writer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-dropped:
+		if err != nil {
+			t.Fatalf("the removal of the failed record: %v", err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the removal of the failed record did not end")
+	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM imports WHERE id = $1`, out.RecordID); n != 0 {
+		t.Fatal("the expired failed record stayed")
+	}
+	if got, want := e.usage(e.p), before+renderBytes-snapBytes-renderBytes; got != want {
+		t.Errorf("usage %d, want %d: the rendering written meanwhile (%d) and the snapshot (%d) given back",
+			got, want, renderBytes, snapBytes)
 	}
 }
