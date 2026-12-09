@@ -18,13 +18,19 @@ package issues
 //     project holds a segment at a time.
 //
 // Every importer takes them in the order P → Q → K and releases them in the
-// order K → Q → P, so they cannot deadlock. The importer's hold of K is
-// bounded by a budget (Lr ≤ L/2); an ordinary create therefore waits at most
-// one budget for its counter, whatever the number of imports. The release
-// runs in a defer, under a context detached from the caller's with a short
-// deadline of its own, on error and cancellation too; when it fails, the
-// connection is closed and the server drops its session locks — a
-// connection with a lock left on it never returns to the pool.
+// order K → Q → P, so they cannot deadlock. The importer's hold of K is one
+// term of twice its budget Lr (2·Lr ≤ L) from taking K: the transaction that
+// advances the counter runs within the budget, its statements bounded on
+// the server by the same budget, and the release of K — and, when that
+// fails, the closing of the connection — gets only what is left of the
+// term, never a term of its own. The release runs in a defer, under a
+// context detached from the caller's, on error and cancellation too; a
+// connection a lock may be left on is closed and never returns to the pool.
+// The server drops the session locks of a closed connection when it reads
+// the close: the connection is then idle or in a statement the budget ends.
+// An ordinary create therefore waits for its counter at most L, plus that
+// reaction of the server when a release fails, whatever the number of
+// imports.
 
 import (
 	"context"
@@ -65,8 +71,10 @@ const (
 	advisoryImportTarget = "skein.import_project:"
 )
 
-// counterReleaseTimeout bounds the release of the session locks; past it
-// the connection is closed instead.
+// counterReleaseTimeout bounds the release of a session lock while no
+// importer holds K on the connection (Q, P, a create's shared K) and the
+// closing of such a connection; past it the connection is closed instead.
+// While an importer holds K, its hold term bounds both (sessionLocks.holdEnd).
 const counterReleaseTimeout = 2 * time.Second
 
 // ErrCounterHoldExpired — the importer held a counter longer than its
@@ -80,8 +88,11 @@ var (
 	// create holding K shared; an error it returns is the attempt's error.
 	counterAttemptSeam func(ctx context.Context, tx pgx.Tx, key CounterKey, attempt int) error
 	// counterUnlockSeam replaces the answer of one advisory unlock: false
-	// makes the release fail.
-	counterUnlockSeam func(name string) bool
+	// makes the release fail. It runs under the release's context and may
+	// wait on it, as an unlock the server does not answer does.
+	counterUnlockSeam func(ctx context.Context, name string) bool
+	// counterCloseSeam observes the context a connection is closed under.
+	counterCloseSeam func(ctx context.Context)
 )
 
 // createCounterKey is the counter an ordinary create takes its id from, as
@@ -108,6 +119,21 @@ type sessionLocks struct {
 	conn  *pgxpool.Conn
 	held  []sessionLock
 	close bool // set when a lock may be left on the connection
+	// holdEnd, when set, ends an importer's term on K, held at
+	// held[holdAt]: the release of K and the closing of a connection K may
+	// be left on finish by it. Cleared once K is released.
+	holdEnd time.Time
+	holdAt  int
+}
+
+// releaseContext is the context one release step runs under: detached from
+// the caller's, ending with the hold term while an importer's K may be on
+// the connection, else after counterReleaseTimeout.
+func (l *sessionLocks) releaseContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	if !l.holdEnd.IsZero() {
+		return context.WithDeadline(context.WithoutCancel(ctx), l.holdEnd)
+	}
+	return context.WithTimeout(context.WithoutCancel(ctx), counterReleaseTimeout)
 }
 
 type sessionLock struct {
@@ -154,29 +180,37 @@ func (l *sessionLocks) unlockLast(ctx context.Context) bool {
 	if last.shared {
 		fn = "pg_advisory_unlock_shared"
 	}
-	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), counterReleaseTimeout)
+	rctx, cancel := l.releaseContext(ctx)
 	defer cancel()
 	var ok bool
 	if err := l.conn.QueryRow(rctx, `SELECT `+fn+`(hashtextextended($1, 0))`, last.name).Scan(&ok); err != nil {
 		ok = false
 	}
 	if counterUnlockSeam != nil {
-		ok = ok && counterUnlockSeam(last.name)
+		ok = ok && counterUnlockSeam(rctx, last.name)
 	}
 	if !ok {
 		l.close = true
+		return false
 	}
-	return ok
+	if !l.holdEnd.IsZero() && len(l.held) <= l.holdAt {
+		l.holdEnd = time.Time{}
+	}
+	return true
 }
 
 // release drops every lock still held, newest first, and gives the
-// connection back — or closes it when any lock may be left on it.
+// connection back — or closes it when any lock may be left on it. A failed
+// release of an importer's K leaves the closing only the rest of its term.
 func (l *sessionLocks) release(ctx context.Context) {
 	for len(l.held) > 0 {
 		l.unlockLast(ctx)
 	}
 	if l.close {
-		cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), counterReleaseTimeout)
+		cctx, cancel := l.releaseContext(ctx)
+		if counterCloseSeam != nil {
+			counterCloseSeam(cctx)
+		}
 		_ = l.conn.Conn().Close(cctx)
 		cancel()
 	}
@@ -219,9 +253,11 @@ type IDRange struct{ First, Last int }
 
 // ReserveOptions bound and observe one reservation.
 type ReserveOptions struct {
-	// Budget is the longest hold of the counter (Lr): from taking K to
-	// releasing it. Past it the reservation ends with
-	// ErrCounterHoldExpired and the counter is free again.
+	// Budget is Lr: from taking K, the transaction that advances the
+	// counter ends within it, or the reservation ends with
+	// ErrCounterHoldExpired. The whole hold of K — that transaction, the
+	// release of K and, when the release fails, the closing of the
+	// connection — ends within twice the budget (≤ L).
 	Budget time.Duration
 	// WhileHeld, when set, runs with K held, before the counter moves,
 	// under the budget's context. It observes the segment (instrumentation
@@ -294,11 +330,17 @@ func reserveRange(ctx context.Context, pool *pgxpool.Pool, targetProject uuid.UU
 	if err := locks.lock(ctx, advisoryCounterQueue+string(key), false); err != nil {
 		return IDRange{}, err
 	}
-	if err := locks.lock(ctx, advisoryCounter+string(key), false); err != nil {
+	// The term on K starts when K is granted. A wait for K that fails may
+	// have been granted as it ended, so its closing is bounded the same way.
+	locks.holdAt = len(locks.held)
+	err = locks.lock(ctx, advisoryCounter+string(key), false)
+	taken := time.Now()
+	locks.holdEnd = taken.Add(2 * budget)
+	if err != nil {
 		return IDRange{}, err
 	}
 
-	bctx, cancel := context.WithTimeout(ctx, budget)
+	bctx, cancel := context.WithDeadline(ctx, taken.Add(budget))
 	defer cancel()
 	if opts.WhileHeld != nil {
 		opts.WhileHeld(bctx)
@@ -315,7 +357,9 @@ func reserveRange(ctx context.Context, pool *pgxpool.Pool, targetProject uuid.UU
 	}
 	var last int
 	err = pgx.BeginTxFunc(bctx, locks.conn, pgx.TxOptions{}, func(tx pgx.Tx) error {
-		ms := max(budget.Milliseconds(), 1)
+		// The server ends the statements by the budget too, so a connection
+		// closed past it is not left in one.
+		ms := max(time.Until(taken.Add(budget)).Milliseconds(), 1)
 		for _, setting := range []string{"lock_timeout", "statement_timeout"} {
 			if _, err := tx.Exec(bctx, fmt.Sprintf(`SET LOCAL %s = %d`, setting, ms)); err != nil {
 				return err

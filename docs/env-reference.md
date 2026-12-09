@@ -1343,13 +1343,17 @@ migration, before the HTTP listener opens:
   enabled.
 - **Below `10s`:** an issue create that takes its id from a counter an import
   is reserving a range of may wait for the import's hold of that counter
-  before it starts. The hold lasts at most the import's budget Lr (half of
-  the hold limit L, `2.5s`) and then the release of the counter, bounded by
-  `2s`; a release that fails closes the import's connection, which takes at
-  most `2s` more and drops the hold with the session. The create therefore
-  waits at most `6.5s`. With a value of at least twice L (`5s`, so at least
-  `10s`) that wait never ends the request; with a smaller value such a
-  create can fail with the existing timeout answer.
+  before it starts. The import's whole hold of that counter — advancing it
+  within the budget Lr (half of the hold limit L, `2.5s`), releasing it and,
+  when the release fails, closing the import's connection — ends within L
+  (`5s`) of taking it; the release and the closing share what is left of
+  that term. When the connection is closed, the database drops the hold as
+  soon as it reads the close; the import's statements end within the budget,
+  so that is not delayed by a statement in flight. The create therefore
+  waits at most L, plus that reaction of the database after a failed
+  release. With a value of at least twice L (so at least `10s`) that wait
+  never ends the request; with a smaller value such a create can fail with
+  the existing timeout answer.
 
 #### `SKEIN_API_KEY_DEFAULT_TTL`
 

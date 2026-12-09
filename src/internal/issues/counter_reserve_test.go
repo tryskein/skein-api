@@ -409,7 +409,7 @@ func TestReserve_FailedReleaseClosesTheConnection(t *testing.T) {
 
 	var once sync.Once
 	prev := counterUnlockSeam
-	counterUnlockSeam = func(name string) bool {
+	counterUnlockSeam = func(_ context.Context, name string) bool {
 		failed := false
 		if name == kName(key) {
 			once.Do(func() { failed = true })
@@ -448,6 +448,53 @@ func TestReserve_FailedReleaseClosesTheConnection(t *testing.T) {
 		if pid == pidA {
 			t.Fatalf("acquisition %d returned the connection whose lock was not released (%d)", i, pidA)
 		}
+	}
+}
+
+// TestReserve_FailedReleaseStaysInTheHoldTerm — row 30b, its bound: a
+// release of K the server does not answer and the closing after it share
+// one term, twice the budget from taking K (2·Lr ≤ L); neither gets a term
+// of its own. The deadlines are read from the contexts, not from a clock.
+func TestReserve_FailedReleaseStaysInTheHoldTerm(t *testing.T) {
+	e := newArbEnv(t)
+	poolA := singleConnPool(t)
+	key := ChildCounterKey(e.parent)
+	const budget = 300 * time.Millisecond
+
+	var unlockEnd, closeEnd time.Time
+	var unlockHasEnd, closeHasEnd bool
+	prevUnlock, prevClose := counterUnlockSeam, counterCloseSeam
+	counterUnlockSeam = func(ctx context.Context, name string) bool {
+		if name != kName(key) {
+			return true
+		}
+		unlockEnd, unlockHasEnd = ctx.Deadline()
+		<-ctx.Done() // no answer within the term
+		return false
+	}
+	counterCloseSeam = func(ctx context.Context) { closeEnd, closeHasEnd = ctx.Deadline() }
+	t.Cleanup(func() { counterUnlockSeam, counterCloseSeam = prevUnlock, prevClose })
+
+	var segmentEnd time.Time
+	var segmentHasEnd bool
+	r, err := ReserveChildRange(context.Background(), poolA, e.pid, e.parent, 3, ReserveOptions{
+		Budget:    budget,
+		WhileHeld: func(ctx context.Context) { segmentEnd, segmentHasEnd = ctx.Deadline() },
+	})
+	if err != nil {
+		t.Fatalf("A: %v (the range is committed; only its release fails)", err)
+	}
+	if r.Last-r.First != 2 {
+		t.Errorf("range %+v, want 3 values", r)
+	}
+	if !segmentHasEnd || !unlockHasEnd || !closeHasEnd {
+		t.Fatalf("deadlines: segment %v, unlock %v, close %v — every step must be bounded", segmentHasEnd, unlockHasEnd, closeHasEnd)
+	}
+	if want := segmentEnd.Add(budget); !unlockEnd.Equal(want) {
+		t.Errorf("the release of K ends at %v, want the end of the term %v (the transaction's end plus one budget)", unlockEnd, want)
+	}
+	if !closeEnd.Equal(unlockEnd) {
+		t.Errorf("the closing ends at %v, want the same end of the term %v, not a term of its own", closeEnd, unlockEnd)
 	}
 }
 
