@@ -139,15 +139,9 @@ func passSnapshot(ctx context.Context, tx pgx.Tx, rec passRecord, end passEnd) (
 		partial = partialOf(plan)
 		// The edges earlier passes wrote may have been removed by people
 		// since; the snapshot follows the live graph at the end of the pass.
-		changed, err := changedLinks(ctx, tx, plan)
-		if err != nil {
+		var err error
+		if _, gone, err = changedLinks(ctx, tx, plan); err != nil {
 			return Snapshot{}, err
-		}
-		gone = map[int]bool{}
-		for _, d := range changed {
-			if d.section == sectionEdges {
-				gone[d.index] = true
-			}
 		}
 	}
 	return BuildSnapshot(ctx, tx, SnapshotInput{
@@ -400,7 +394,7 @@ SELECT contribution FROM import_unit_contributions
 		return end, nil
 	}
 	end.Errors = append(end.Errors, standingRefusals(plan, end.Errors)...)
-	changed, err := changedLinks(ctx, tx, plan)
+	changed, _, err := changedLinks(ctx, tx, plan)
 	if err != nil {
 		return passEnd{}, err
 	}
@@ -450,8 +444,11 @@ func standingRefusals(plan recordPlan, found []Diagnostic) []Diagnostic {
 // root.parentId), each edge of edges[] written and each close link
 // written. A link the live graph no longer holds — removed, or replaced by
 // another parent — is a finding link_changed_after_import at the path of
-// the item, the edge or the close target (INV-28).
-func changedLinks(ctx context.Context, tx pgx.Tx, plan recordPlan) ([]Diagnostic, error) {
+// the item, the edge or the close target (INV-28). gone are the edges of
+// edges[] whose link (from, to, type) the live graph no longer holds at
+// all; an edge whose waits-for gate alone changed is a finding but stays
+// in the graph.
+func changedLinks(ctx context.Context, tx pgx.Tx, plan recordPlan) (changed []Diagnostic, gone map[int]bool, err error) {
 	m := plan.Manifest
 	keyIndex := make(map[string]int, len(m.Items))
 	for i, it := range m.Items {
@@ -515,7 +512,7 @@ func changedLinks(ctx context.Context, tx pgx.Tx, plan recordPlan) ([]Diagnostic
 			diag: diag(itemPath(i)+".closeTarget", it.Key, sectionItems, i)})
 	}
 	if len(links) == 0 {
-		return nil, nil
+		return nil, nil, nil
 	}
 	n := len(links)
 	froms, tos, types, gates := make([]string, n), make([]string, n), make([]string, n), make([]string, n)
@@ -523,22 +520,35 @@ func changedLinks(ctx context.Context, tx pgx.Tx, plan recordPlan) ([]Diagnostic
 		froms[k], tos[k], types[k], gates[k] = l.from, l.to, l.typ, l.gate
 	}
 	rows, err := tx.Query(ctx, `
-SELECT u.k - 1 FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS u(f, t, ty, g, k)
+SELECT u.k - 1,
+       NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.from_id = u.f AND d.to_id = u.t AND d.type = u.ty)
+  FROM unnest($1::text[], $2::text[], $3::text[], $4::text[]) WITH ORDINALITY AS u(f, t, ty, g, k)
  WHERE NOT EXISTS (SELECT 1 FROM dependencies d WHERE d.from_id = u.f AND d.to_id = u.t AND d.type = u.ty
                       AND COALESCE(d.metadata->>'gate', '') = u.g)
  ORDER BY u.k`, froms, tos, types, gates)
 	if err != nil {
-		return nil, fmt.Errorf("comparing the links of the import with the live graph: %w", err)
+		return nil, nil, fmt.Errorf("comparing the links of the import with the live graph: %w", err)
 	}
-	missing, err := pgx.CollectRows(rows, pgx.RowTo[int64])
-	if err != nil {
-		return nil, fmt.Errorf("comparing the links of the import with the live graph: %w", err)
+	defer rows.Close()
+	gone = map[int]bool{}
+	for rows.Next() {
+		var (
+			k      int64
+			absent bool
+		)
+		if err := rows.Scan(&k, &absent); err != nil {
+			return nil, nil, fmt.Errorf("comparing the links of the import with the live graph: %w", err)
+		}
+		d := links[k].diag
+		changed = append(changed, d)
+		if absent && d.section == sectionEdges {
+			gone[d.index] = true
+		}
 	}
-	out := make([]Diagnostic, 0, len(missing))
-	for _, k := range missing {
-		out = append(out, links[k].diag)
+	if err := rows.Err(); err != nil {
+		return nil, nil, fmt.Errorf("comparing the links of the import with the live graph: %w", err)
 	}
-	return out, nil
+	return changed, gone, nil
 }
 
 // DiagExecutorLost is the finding of a pass whose executor stopped before

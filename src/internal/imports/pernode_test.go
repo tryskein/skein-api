@@ -933,6 +933,43 @@ func TestPerNode_DeletedBlockingEdgeBlocksNothing(t *testing.T) {
 	}
 }
 
+// TestPerNode_GateChangeKeepsTheBlocker — a waits-for edge whose gate
+// alone people changed is reported as link_changed_after_import, but the
+// link is still in the live graph: the snapshot keeps counting it as
+// blocking.
+func TestPerNode_GateChangeKeepsTheBlocker(t *testing.T) {
+	e := newPNEnv(t)
+	data := tree("pn133", e.p, "", []string{it("a", ""), it("t", ""), it("b", `"parent":"a"`), it("c", `"parent":"t"`)},
+		[]string{edge(`"from":"b","to":"t","type":"waits-for","gate":"any-children"`)})
+	blockedOf := func(cell string, s Snapshot) int {
+		t.Helper()
+		for _, n := range e.render(s, authz.ForUser(e.alice)).Nodes {
+			if n.Key == "a" {
+				return n.Blocked
+			}
+		}
+		t.Fatalf("%s: no node a in the result", cell)
+		return 0
+	}
+	failUnits(t, "t")
+	first := e.snap(e.file(data).SnapshotID)
+	unitWritesSeam = nil
+	if n := blockedOf("the first pass", first); n != 1 {
+		t.Fatalf("the first pass counts %d blocked children of a, want b", n)
+	}
+	e.exec(`UPDATE dependencies SET metadata = jsonb_set(metadata, '{gate}', '"all-children"')
+ WHERE from_id = $1 AND to_id = $2 AND type = 'waits-for'`, idOf(t, first, "b"), idOf(t, first, "t"))
+
+	s := e.snap(e.file(data).SnapshotID)
+	wantState(t, "the continuation", s, ResultPartial)
+	if !sameMap(codeMap(s), map[string]int{errcode.LinkChangedAfterImport.String(): 1}) || s.Errors[0].Path != "edges[0]" {
+		t.Errorf("the findings %+v, want one %s at edges[0]", s.Errors, errcode.LinkChangedAfterImport)
+	}
+	if n := blockedOf("the continuation", s); n != 1 {
+		t.Errorf("the continuation counts %d blocked children of a, want b: the link is still in the graph", n)
+	}
+}
+
 // TestPerNode_Authority — matrix row 117 (SC-025).
 func TestPerNode_Authority(t *testing.T) {
 	e := newPNEnv(t)
