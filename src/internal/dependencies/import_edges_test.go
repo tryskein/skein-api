@@ -47,7 +47,7 @@ func countEdge(t *testing.T, pool *pgxpool.Pool, fromID, toID, depType string) (
 		fromID, toID, depType).Scan(&rows); err != nil {
 		t.Fatalf("count edges: %v", err)
 	}
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE event_type = $1 AND entity_id = $2`,
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM events WHERE type = $1 AND entity_id = $2`,
 		EventDependencyCreated, dependencyEntityID(fromID, toID, depType)).Scan(&events); err != nil {
 		t.Fatalf("count events: %v", err)
 	}

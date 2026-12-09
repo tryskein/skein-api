@@ -49,10 +49,10 @@ func (e *tsEnv) edgesBetween(a, b, depType string) (ab, ba, abEvents, baEvents i
 	err := e.pool.QueryRow(context.Background(), `
 SELECT (SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = $3),
        (SELECT count(*) FROM dependencies WHERE from_id = $2 AND to_id = $1 AND type = $3),
-       (SELECT count(*) FROM events WHERE event_type = 'dependency.created'
-           AND new_data->>'fromId' = $1 AND new_data->>'toId' = $2 AND new_data->>'type' = $3),
-       (SELECT count(*) FROM events WHERE event_type = 'dependency.created'
-           AND new_data->>'fromId' = $2 AND new_data->>'toId' = $1 AND new_data->>'type' = $3)`,
+       (SELECT count(*) FROM events WHERE type = 'dependency.created'
+           AND entity_id = $1 || '::' || $2 || '::' || $3),
+       (SELECT count(*) FROM events WHERE type = 'dependency.created'
+           AND entity_id = $2 || '::' || $1 || '::' || $3)`,
 		a, b, depType).Scan(&ab, &ba, &abEvents, &baEvents)
 	if err != nil {
 		e.t.Fatalf("count edges: %v", err)

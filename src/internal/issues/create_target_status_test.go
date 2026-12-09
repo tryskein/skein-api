@@ -124,7 +124,7 @@ SELECT status, close_outcome, closed_reason, closed_at IS NOT NULL, started_at I
 func (e *tsEnv) eventsOf(id string) [][3]string {
 	e.t.Helper()
 	rows, err := e.pool.Query(context.Background(), `
-SELECT event_type, coalesce(reason, ''), coalesce(payload->>'importId', '')
+SELECT type, coalesce(reason, ''), coalesce(payload->>'importId', '')
   FROM events WHERE entity_type = 'issue' AND entity_id = $1 ORDER BY id`, id)
 	if err != nil {
 		e.t.Fatalf("read events of %s: %v", id, err)
