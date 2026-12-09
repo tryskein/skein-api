@@ -143,6 +143,9 @@ type PartialFinding struct {
 	// TargetProject is the project of the existing issue the refusal is
 	// about, when the reader sees it.
 	TargetProject *uuid.UUID `json:"targetProject,omitempty"`
+	// origin is the path of the finding the refusal came from, which
+	// BuildSnapshot turns into TargetProject; not stored.
+	origin string
 }
 
 // The states of an edge in a snapshot (import_edges.state).
@@ -301,6 +304,24 @@ func BuildSnapshot(ctx context.Context, tx pgx.Tx, in SnapshotInput) (Snapshot, 
 
 	for _, d := range in.Warnings {
 		s.Warnings = append(s.Warnings, SnapshotDiagnostic{ReportDiagnostic: d})
+	}
+	if in.Partial != nil {
+		p := *in.Partial
+		concern := func(in []PartialFinding) []PartialFinding {
+			out := make([]PartialFinding, len(in))
+			for k, f := range in {
+				if id := concernedIssue(m, f.origin); id != "" {
+					if t, ok := targets[id]; ok {
+						project := t.project
+						f.TargetProject = &project
+					}
+				}
+				out[k] = f
+			}
+			return out
+		}
+		p.Failed, p.RefusedEdges = concern(p.Failed), concern(p.RefusedEdges)
+		s.Partial = &p
 	}
 	for _, d := range in.Errors {
 		sd := SnapshotDiagnostic{ReportDiagnostic: d.Report()}

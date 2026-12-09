@@ -119,7 +119,10 @@ type recordPlan struct {
 	// a failed one; EdgeCodes the code of each edge refused.
 	ItemStates []string
 	ItemCodes  []string
-	EdgeCodes  []string
+	// ItemOrigins are the paths of the findings the failed items failed
+	// by, from the last contribution that refused each ("" when unknown).
+	ItemOrigins []string
+	EdgeCodes   []string
 	// Closes are the close links drawn apart from edges[], by the index of
 	// the closed item.
 	Closes map[int]planLink
@@ -229,8 +232,42 @@ SELECT position, state, error_code FROM import_edges WHERE import_record_id = $1
 	if err := rows.Err(); err != nil {
 		return recordPlan{}, fmt.Errorf("reading the close links of the import: %w", err)
 	}
+	origins, err := itemOrigins(ctx, tx, recordID, len(m.Items))
+	if err != nil {
+		return recordPlan{}, err
+	}
 	return recordPlan{Manifest: m, IssueIDs: ids, EdgeStates: states, Warnings: warnings,
-		ItemStates: itemStates, ItemCodes: itemCodes, EdgeCodes: codes, Closes: closes}, nil
+		ItemStates: itemStates, ItemCodes: itemCodes, ItemOrigins: origins, EdgeCodes: codes, Closes: closes}, nil
+}
+
+// itemOrigins reads, for each item of the record, the path of the finding
+// the last unit that refused it gave it (its contributions, in the order of
+// the passes); "" for an item no unit refused.
+func itemOrigins(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, n int) ([]string, error) {
+	out := make([]string, n)
+	rows, err := tx.Query(ctx, `
+SELECT contribution->'failed' FROM import_unit_contributions
+ WHERE import_record_id = $1 AND contribution ? 'failed'
+ ORDER BY pass_no, unit_index`, recordID)
+	if err != nil {
+		return nil, fmt.Errorf("reading the refused units of the import: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var failed []failedItem
+		if err := rows.Scan(&failed); err != nil {
+			return nil, fmt.Errorf("reading a refused unit of the import: %w", err)
+		}
+		for _, f := range failed {
+			if f.Index >= 0 && f.Index < n {
+				out[f.Index] = f.Path
+			}
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading the refused units of the import: %w", err)
+	}
+	return out, nil
 }
 
 // planLink is the state of a close link of the record, with the code of a

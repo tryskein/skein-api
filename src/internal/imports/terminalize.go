@@ -79,6 +79,9 @@ type unitContribution struct {
 	// Errors are the findings of the unit: why it was refused, or the
 	// edges it refused for good.
 	Errors []storedDiagnostic `json:"errors,omitempty"`
+	// Failed are the items of a refused unit, each with the finding it
+	// failed by.
+	Failed []failedItem `json:"failed,omitempty"`
 }
 
 // finishPass writes, inside tx, everything the end of a pass writes except
@@ -142,7 +145,8 @@ func passSnapshot(ctx context.Context, tx pgx.Tx, rec passRecord, end passEnd) (
 // record: the items committed over all its passes, those not started and
 // those whose unit was refused, with the code, the edges still waiting and
 // those refused for good — the close links among them, by the path of
-// their closed item.
+// their closed item. Each refusal keeps the path of the finding it came
+// from, so the snapshot names the existing issue it concerns.
 func partialOf(plan recordPlan) *SnapshotPartial {
 	p := &SnapshotPartial{Committed: []string{}, NotStarted: []string{}, Failed: []PartialFinding{},
 		WaitingEdges: []string{}, RefusedEdges: []PartialFinding{}}
@@ -152,25 +156,34 @@ func partialOf(plan recordPlan) *SnapshotPartial {
 		case "applied":
 			p.Committed = append(p.Committed, it.Key)
 		case "failed":
-			p.Failed = append(p.Failed, PartialFinding{Key: it.Key, Code: plan.ItemCodes[i]})
+			p.Failed = append(p.Failed, PartialFinding{Key: it.Key, Code: plan.ItemCodes[i], origin: plan.ItemOrigins[i]})
 		default:
 			p.NotStarted = append(p.NotStarted, it.Key)
 		}
 	}
-	link := func(path, state, code string) {
+	// A refused link is about its existing target, when it has one.
+	link := func(path, state, code, origin string) {
 		switch state {
 		case EdgeWaiting:
 			p.WaitingEdges = append(p.WaitingEdges, path)
 		case EdgeRefused:
-			p.RefusedEdges = append(p.RefusedEdges, PartialFinding{Path: path, Code: code})
+			p.RefusedEdges = append(p.RefusedEdges, PartialFinding{Path: path, Code: code, origin: origin})
 		}
 	}
-	for i := range m.Edges {
-		link(edgePath(i), plan.EdgeStates[i], plan.EdgeCodes[i])
+	for i, e := range m.Edges {
+		origin := ""
+		if e.ToID != "" {
+			origin = edgePath(i) + ".toId"
+		}
+		link(edgePath(i), plan.EdgeStates[i], plan.EdgeCodes[i], origin)
 	}
-	for i := range m.Items {
+	for i, it := range m.Items {
 		if l, ok := plan.Closes[i]; ok {
-			link(itemPath(i)+".closeTarget", l.State, l.Code)
+			origin := ""
+			if it.CloseTargetID != "" {
+				origin = itemPath(i) + ".closeTargetId"
+			}
+			link(itemPath(i)+".closeTarget", l.State, l.Code, origin)
 		}
 	}
 	return p

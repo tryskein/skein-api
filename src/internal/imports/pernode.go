@@ -24,6 +24,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -400,9 +401,10 @@ func scanPath(path, format string, idx *int) bool {
 }
 
 // failUnit records, in a fenced transaction of its own, that unit u was
-// refused with diags: its items failed with the code of the first finding,
-// its edges left waiting, and the findings as the contribution of the unit
-// to the pass, so whoever ends the pass reports them.
+// refused with diags: each of its items failed with its own finding, or the
+// first finding of the unit when it has none of its own (failedItems), its
+// edges left waiting, and the findings as the contribution of the unit to
+// the pass, so whoever ends the pass reports them.
 func (x *Executor) failUnit(ctx context.Context, l *lease, out Outcome, idx int, u Unit, diags []Diagnostic) error {
 	for i := range diags {
 		if diags[i].section == sectionTop {
@@ -412,9 +414,10 @@ func (x *Executor) failUnit(ctx context.Context, l *lease, out Outcome, idx int,
 	out.Manifest.place(diags)
 	SortDiagnostics(diags)
 	stored := encodeStored(diags)
-	items := make([]int32, len(u.Items))
-	for k, i := range u.Items {
-		items[k] = int32(i)
+	failed := failedItems(u, diags)
+	items, codes := make([]int32, len(failed)), make([]string, len(failed))
+	for k, f := range failed {
+		items[k], codes[k] = int32(f.Index), f.Code
 	}
 	return issues.RunImportTx(ctx, x.Pool, "importUnitFailure", func(tx pgx.Tx) error {
 		l.attempt()
@@ -422,15 +425,45 @@ func (x *Executor) failUnit(ctx context.Context, l *lease, out Outcome, idx int,
 			return err
 		}
 		if _, err := tx.Exec(ctx, `
-UPDATE import_items SET state = 'failed', error_code = $3
- WHERE import_record_id = $1 AND item_index = ANY($2::int[])`, out.RecordID, items, diags[0].Code); err != nil {
+UPDATE import_items i SET state = 'failed', error_code = f.code
+  FROM unnest($2::int[], $3::text[]) AS f(item_index, code)
+ WHERE i.import_record_id = $1 AND i.item_index = f.item_index`, out.RecordID, items, codes); err != nil {
 			return fmt.Errorf("recording the failed items of the unit: %w", err)
 		}
-		if err := insertContribution(ctx, tx, out.RecordID, out.PassNo, idx, unitContribution{Errors: stored}); err != nil {
+		if err := insertContribution(ctx, tx, out.RecordID, out.PassNo, idx,
+			unitContribution{Errors: stored, Failed: failed}); err != nil {
 			return err
 		}
 		return l.fenceUnit(ctx, tx)
 	})
+}
+
+// failedItem is an item of a refused unit with the finding it failed by:
+// the code and the path the finding is at, which tells the existing issue
+// it concerns (INV-29).
+type failedItem struct {
+	Index int    `json:"index"`
+	Code  string `json:"code"`
+	Path  string `json:"path,omitempty"`
+}
+
+// failedItems gives each item of u the finding it failed by: the first
+// finding at the item or one of its members, else the first finding of the
+// unit (diags, sorted).
+func failedItems(u Unit, diags []Diagnostic) []failedItem {
+	out := make([]failedItem, len(u.Items))
+	for k, i := range u.Items {
+		d := diags[0]
+		own := itemPath(i)
+		for _, c := range diags {
+			if c.Path == own || strings.HasPrefix(c.Path, own+".") {
+				d = c
+				break
+			}
+		}
+		out[k] = failedItem{Index: i, Code: d.Code, Path: d.Path}
+	}
+	return out
 }
 
 func insertContribution(ctx context.Context, tx pgx.Tx, recordID uuid.UUID, passNo, idx int, c unitContribution) error {

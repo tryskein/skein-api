@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"sync"
 	"testing"
@@ -761,6 +762,68 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 		s := e.snap(e.file(data).SnapshotID)
 		if s.Partial == nil || len(s.Partial.Failed) != 1 || s.Partial.Failed[0].Code != errcode.BlockerTargetStanding.String() {
 			t.Errorf("the detail %+v, want b refused with %s", s.Partial, errcode.BlockerTargetStanding)
+		}
+	})
+
+	t.Run("the refusal of a unit by a hidden target is rendered by the reader's horizon", func(t *testing.T) {
+		q, qPrefix := e.project("")
+		target := testsupport.SeedIssue(t, e.pool, q, e.alice, qPrefix+"-117h", "external", "open", 2)
+		data := tree("pn117h", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)},
+			[]string{edge(`"from":"b","toId":` + quote(target) + `,"type":"waits-for"`)})
+		failUnits(t, "a")
+		e.file(data)
+		unitWritesSeam = nil
+		e.exec(`UPDATE issues SET status = 'standing' WHERE id = $1`, target)
+		standing, hidden := errcode.BlockerTargetStanding.String(), errcode.IssueNotFound.String()
+		check := func(cell string, s Snapshot) {
+			t.Helper()
+			for _, r := range []struct {
+				reader string
+				scope  authz.Scope
+				code   string
+			}{{"alice", authz.ForUser(e.alice), standing}, {"bob", authz.ForUser(e.bob), hidden}} {
+				doc := e.render(s, r.scope)
+				if doc.Partial == nil || len(doc.Partial.Failed) != 1 || doc.Partial.Failed[0].Code != r.code ||
+					doc.Partial.Failed[0].TargetProject != nil {
+					t.Errorf("%s, %s: partial.failed %+v, want b with %s", cell, r.reader, doc.Partial, r.code)
+				}
+				if len(doc.Errors) != 1 || doc.Errors[0].Code != r.code || !sameMap(doc.ErrorCodes, map[string]int{r.code: 1}) {
+					t.Errorf("%s, %s: errors %+v, errorCodes %v, want one %s", cell, r.reader, doc.Errors, doc.ErrorCodes, r.code)
+				}
+			}
+		}
+		first := e.file(data)
+		check("the pass that refused b", e.snap(first.SnapshotID))
+		// A pass that makes no progress: b is refused again by the same
+		// target.
+		again := e.file(data)
+		check("the next pass", e.snap(again.SnapshotID))
+	})
+
+	t.Run("each item of a refused unit fails by its own finding", func(t *testing.T) {
+		data := tree("pn117i", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("c", `"parent":"a"`),
+			it("d", `"parent":"a"`)}, nil)
+		setSeam(t, &unitWritesSeam, func(_ context.Context, _ uuid.UUID, _ int, u Unit) error {
+			if u.Parent != "a" {
+				return nil
+			}
+			// b has no finding of its own; c and d each have one.
+			return &refusal{diags: []Diagnostic{
+				unitDiag(errcode.AssigneeNotAllowed.String(), itemPath(u.Items[2])+".assignee", "d", "forced by the test"),
+				unitDiag(errcode.IDTaken.String(), itemPath(u.Items[1])+".id", "c", "forced by the test"),
+			}}
+		})
+		s := e.snap(e.file(data).SnapshotID)
+		unitWritesSeam = nil
+		got := map[string]string{}
+		if s.Partial != nil {
+			for _, f := range s.Partial.Failed {
+				got[f.Key] = f.Code
+			}
+		}
+		want := map[string]string{"b": errcode.IDTaken.String(), "c": errcode.IDTaken.String(), "d": errcode.AssigneeNotAllowed.String()}
+		if !maps.Equal(got, want) {
+			t.Errorf("partial.failed %v, want %v (b by the first finding of the unit)", got, want)
 		}
 	})
 
