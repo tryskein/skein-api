@@ -43,7 +43,7 @@ UPDATE import_uploads SET state = 'used', import_record_id = (SELECT id FROM rec
 // set, until the context of the read ends, and fails with its error as the
 // storage client does.
 type memIO struct {
-	mu   sync.Mutex
+	mu    sync.Mutex
 	objs  map[string][]byte
 	puts  int
 	reads int

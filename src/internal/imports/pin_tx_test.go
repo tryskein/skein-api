@@ -26,6 +26,7 @@ import (
 	"skein-api/internal/notifications"
 	"skein-api/internal/projects"
 	"skein-api/internal/signals"
+	"skein-api/internal/testsupport"
 )
 
 // signalSink receives the personal signals the process publishes, through
@@ -78,26 +79,25 @@ func startSignalSink(t *testing.T) *signalSink {
 	return s
 }
 
-func (s *signalSink) has(uid uuid.UUID, area string) bool {
+// count is the number of signals of area uid received so far.
+func (s *signalSink) count(uid uuid.UUID, area string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	n := 0
 	for _, a := range s.areas[uid] {
 		if a == area {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
-// TestPinTx_SignalsTheWatchers — the confirm of a path (a) upload signals
-// a watcher of the issue its Watching card, as the ordinary confirm does.
-func TestPinTx_SignalsTheWatchers(t *testing.T) {
-	e := newPinEnv(t)
+// watched prepares a watcher of issue: bob, with the attachment reason in
+// his feed. The watch is added before any sink is connected, so its own
+// signal is not received.
+func (e *pinEnv) watched(issue string) {
+	e.t.Helper()
 	ctx := context.Background()
-	sink := startSignalSink(t)
-	x := []byte(`{"schema":"skein-import/v1","s":1}`)
-	uploadID, issue := e.attachmentUpload(e.p, e.pPrefix, x)
-
 	e.exec(`
 INSERT INTO user_notification_reason_prefs (user_id, reason, feed_enabled, push_enabled)
 VALUES ($1, $2, true, false)
@@ -106,27 +106,125 @@ ON CONFLICT (user_id, reason) DO UPDATE SET feed_enabled = true, push_enabled = 
 	if err := signals.BeginTxFunc(ctx, e.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
 		return notifications.AddIssueWatcher(ctx, tx, issue, e.bob, "manual")
 	}); err != nil {
-		t.Fatalf("watch the issue: %v", err)
+		e.t.Fatalf("watch the issue: %v", err)
+	}
+}
+
+// attachmentOf is the pending attachment of a path (a) upload.
+func (e *pinEnv) attachmentOf(uploadID uuid.UUID) uuid.UUID {
+	e.t.Helper()
+	var id uuid.UUID
+	if err := e.pool.QueryRow(context.Background(), `SELECT attachment_id FROM import_uploads WHERE id = $1`,
+		uploadID).Scan(&id); err != nil {
+		e.t.Fatal(err)
+	}
+	return id
+}
+
+// feedRows counts the feed rows of bob for the attachment.added event of
+// attachmentID.
+func (e *pinEnv) feedRows(attachmentID uuid.UUID) int {
+	e.t.Helper()
+	var n int
+	if err := e.pool.QueryRow(context.Background(), `
+SELECT count(*) FROM notifications n JOIN events ev ON ev.id = n.event_id
+ WHERE n.user_id = $1 AND ev.type = $2 AND ev.entity_id = $3`,
+		e.bob, attachments.EventAttachmentAdded, attachmentID.String()).Scan(&n); err != nil {
+		e.t.Fatal(err)
+	}
+	return n
+}
+
+// awaitSignals waits until bob has received want watching signals.
+func (s *signalSink) awaitSignals(t *testing.T, uid uuid.UUID, want int) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for s.count(uid, string(signals.AreaWatching)) < want {
+		if time.Now().After(deadline) {
+			t.Fatalf("watching signals of the watcher: %d, want %d", s.count(uid, string(signals.AreaWatching)), want)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestPinTx_SignalsTheWatchers — the confirm of a path (a) upload writes the
+// watcher's feed row of its attachment.added event and signals the watcher
+// its Watching card, as the ordinary confirm does. The sink is connected
+// after the watch, so the only signal it can receive is the pin's.
+func TestPinTx_SignalsTheWatchers(t *testing.T) {
+	e := newPinEnv(t)
+	x := []byte(`{"schema":"skein-import/v1","s":1}`)
+	uploadID, issue := e.attachmentUpload(e.p, e.pPrefix, x)
+	e.watched(issue)
+	attachmentID := e.attachmentOf(uploadID)
+	sink := startSignalSink(t)
+	if n := sink.count(e.bob, string(signals.AreaWatching)); n != 0 {
+		t.Fatalf("%d watching signals before the pin, want none", n)
 	}
 
 	if got, err := e.call(uploadID, sum(x)); err != nil || !got.Won {
 		t.Fatalf("pin: %+v, %v", got, err)
 	}
-	var feed int
-	if err := e.pool.QueryRow(ctx, `
-SELECT count(*) FROM notifications n JOIN events ev ON ev.id = n.event_id
- WHERE n.user_id = $1 AND ev.type = $2`, e.bob, attachments.EventAttachmentAdded).Scan(&feed); err != nil {
-		t.Fatal(err)
+	if n := e.feedRows(attachmentID); n != 1 {
+		t.Fatalf("feed rows of the watcher for the attachment.added of the pin: %d, want 1", n)
 	}
-	if feed != 1 {
-		t.Fatalf("feed rows of the watcher for attachment.added: %d, want 1", feed)
-	}
-	deadline := time.Now().Add(10 * time.Second)
-	for !sink.has(e.bob, string(signals.AreaWatching)) {
-		if time.Now().After(deadline) {
-			t.Fatal("the watcher got no watching signal for the attachment the import confirmed")
-		}
-		time.Sleep(20 * time.Millisecond)
+	sink.awaitSignals(t, e.bob, 1)
+}
+
+// TestPinTx_RetriesItsTransaction — a serialization failure or a deadlock
+// raised by the server inside the winner's transaction is retried: the
+// upload is confirmed once — one won attempt, one charge of the quota, one
+// attachment.added, one feed row, one watching signal — and the failed
+// try leaves nothing behind.
+func TestPinTx_RetriesItsTransaction(t *testing.T) {
+	for _, code := range []string{"serialization_failure", "deadlock_detected"} {
+		t.Run(code, func(t *testing.T) {
+			e := newPinEnv(t)
+			x := []byte(`{"schema":"skein-import/v1","t":"` + code + `"}`)
+			uploadID, issue := e.attachmentUpload(e.p, e.pPrefix, x)
+			e.watched(issue)
+			attachmentID := e.attachmentOf(uploadID)
+			events := testsupport.CountEventsForProject(t, e.pool, e.p, attachments.EventAttachmentAdded)
+			usage := e.usage(e.p)
+			sink := startSignalSink(t)
+
+			tries := 0
+			pinTxSeam = func(ctx context.Context, tx pgx.Tx, try int) error {
+				tries = try
+				if try > 1 {
+					return nil
+				}
+				_, err := tx.Exec(ctx, `DO $$ BEGIN RAISE EXCEPTION 'forced by the test' USING ERRCODE = '`+code+`'; END $$`)
+				return err
+			}
+			t.Cleanup(func() { pinTxSeam = nil })
+
+			got, err := e.call(uploadID, sum(x))
+			if err != nil || !got.Won {
+				t.Fatalf("pin after a %s: %+v, %v; want the confirm", code, got, err)
+			}
+			if tries != 2 {
+				t.Errorf("tries of the winner's transaction: %d, want 2", tries)
+			}
+			if r := e.row(uploadID); r.state != "pinned" || r.won != 1 || r.attStatus != attachments.StatusReady {
+				t.Errorf("after the retry: %+v; want pinned, one won attempt, ready", r)
+			}
+			if got := e.usage(e.p); got != usage+int64(len(x)) {
+				t.Errorf("space storage %d → %d, want one charge of %d", usage, got, len(x))
+			}
+			if got := testsupport.CountEventsForProject(t, e.pool, e.p, attachments.EventAttachmentAdded); got != events+1 {
+				t.Errorf("attachment.added %d → %d, want one", events, got)
+			}
+			if n := e.feedRows(attachmentID); n != 1 {
+				t.Errorf("feed rows of the watcher: %d, want 1", n)
+			}
+			sink.awaitSignals(t, e.bob, 1)
+			// A signal of the failed try would arrive no later than the one
+			// of the committed try: none follows it.
+			if n := sink.count(e.bob, string(signals.AreaWatching)); n != 1 {
+				t.Errorf("watching signals of the watcher: %d, want 1", n)
+			}
+		})
 	}
 }
 

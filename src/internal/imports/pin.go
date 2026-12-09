@@ -84,6 +84,10 @@ type Pinned struct {
 // uploaded object and before it checks or writes anything.
 var pinReadSeam func(uploadID uuid.UUID)
 
+// pinTxSeam, when set by a test, runs first in every try of the winner's
+// transaction, inside it; an error it returns is the try's error.
+var pinTxSeam func(ctx context.Context, tx pgx.Tx, try int) error
+
 // Pin pins the upload of caller, or reads the snapshot another call pinned.
 // expected, when not nil, is compared with the stored sha256 before any
 // write of this call. A used upload is answered with Used and its snapshot
@@ -380,7 +384,14 @@ UPDATE import_uploads
 // refusal (upload_missing), never in the raw error.
 func (p *Pinner) winnerTx(ctx context.Context, fn func(pgx.Tx) error) error {
 	for try := 1; ; try++ {
-		err := signals.BeginTxFunc(ctx, p.Pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, fn)
+		err := signals.BeginTxFunc(ctx, p.Pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx) error {
+			if pinTxSeam != nil {
+				if err := pinTxSeam(ctx, tx, try); err != nil {
+					return err
+				}
+			}
+			return fn(tx)
+		})
 		if err == nil || !retryableTx(err) {
 			return err
 		}
