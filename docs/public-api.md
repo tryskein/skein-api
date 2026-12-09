@@ -445,10 +445,13 @@ children of each item — each unit after the unit of its parent and of the
 close target of its closed items; an edge is written with the later of its
 two ends. A unit the live state refuses leaves its items failed, the units
 that depend on it not started and its edges waiting; the other units are
-written. Such an import answers 200 with state `partial`: the member
+written. When at least one unit committed, such an import answers 200 with
+state `partial`: the member
 `partial` of the result lists the items committed, not started and failed
 (with their code) and the edges waiting and refused (with their code), and
-`errorCodes` counts the findings of the pass. The same file again with the
+`errorCodes` counts the findings of the pass. A first pass in which no unit
+commits writes nothing: it answers 422 `import_failed` with its findings, and
+the `importId` stays free for a new import. The same file again with the
 same parameters — the same multipart call, an import of the same upload while
 its copy is kept, or a new upload of the same bytes — continues the import: it
 writes what is left with the parameters, identity and defaults of the first
@@ -492,7 +495,7 @@ the import itself runs on to its outcome either way, within 120 s.
 | an unused upload | lives at least 1 h after its permission |
 | repeating an import of an upload, R | 24 h from its pin by the first import; calls do not extend it |
 | a report of a refusal or a failure | available 24 h |
-| stop of the process | running imports are cancelled and ended as failed (a repeat may succeed); the stop waits for them at most 5 s, before the servers stop |
+| stop of the process | running imports are cancelled; an `all` import is ended as failed (a repeat may succeed), a `per-node` import by what it accumulated: `partial` when a unit committed and work is left, `succeeded` when nothing is left, `failed` when no unit committed; the stop waits for them at most 5 s, before the servers stop |
 
 The server never splits an import silently: a file past a limit is refused
 whole.
