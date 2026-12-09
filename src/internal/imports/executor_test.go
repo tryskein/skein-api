@@ -102,7 +102,7 @@ func (e *xEnv) accept(data []byte) Outcome {
 		e.t.Fatalf("the import call: %v", err)
 	}
 	if out.Kind != OutcomeAccepted {
-		e.t.Fatalf("the import call answered kind %d code %q, want accepted", out.Kind, out.Code)
+		e.t.Fatalf("the import call answered kind %d code %q (%v), want accepted", out.Kind, out.Code, out.ErrorCodes)
 	}
 	return out
 }
@@ -265,7 +265,7 @@ func TestExecutor_DeadlineE(t *testing.T) {
 	before := tablesOf(t, e.pool)
 	held := make(chan struct{})
 	setSeam(t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
-		close(held)
+		closeOnce(held)
 		<-ctx.Done()
 		return ctx.Err()
 	})
@@ -495,7 +495,8 @@ SELECT i.planned_issue_id, c.last_child
 			var prio int
 			var parent *string
 			var labels []string
-			if err := e.pool.QueryRow(ctx, `SELECT i.priority, i.parent_id,
+			if err := e.pool.QueryRow(ctx, `SELECT i.priority,
+       (SELECT d.to_id FROM dependencies d WHERE d.from_id = i.id AND d.type = 'parent-child'),
        coalesce((SELECT array_agg(l.label ORDER BY l.label) FROM issue_labels l WHERE l.issue_id = i.id), '{}')
   FROM issues i WHERE i.id = $1`, id).Scan(&prio, &parent, &labels); err != nil {
 				t.Fatal(err)
@@ -591,7 +592,7 @@ func TestExecutor_OrdinaryCreatesNotHeld(t *testing.T) {
 
 	held, release := make(chan struct{}), make(chan struct{})
 	setSeam(t, &allWritesSeam, func(context.Context, uuid.UUID) error {
-		close(held)
+		closeOnce(held)
 		<-release
 		return nil
 	})
@@ -644,7 +645,7 @@ func TestExecutor_FullFormat(t *testing.T) {
 		item(`"key":"e","type":"epic","title":"Epic","description":"D","acceptanceCriteria":"AC","design":"DS","notes":"N",` +
 			`"labels":["x","y"],"priority":1,"assignee":` + quote(bobName) + `,"kind":"autonomous","sourceContext":"SC",` +
 			`"reviewRequired":true,"externalRef":"ext-72"`),
-		it("f", `"parent":"e","type":"feature","status":"in_progress"`),
+		item(`"key":"f","parent":"e","type":"feature","title":"T","status":"in_progress"`),
 		it("t1", `"parent":"f"`),
 		it("t2", `"parent":"f","status":"deferred"`),
 		it("t3", `"parent":"f"`),
@@ -658,7 +659,7 @@ func TestExecutor_FullFormat(t *testing.T) {
 	edges := []string{
 		edge(`"from":"t2","to":"t1","type":"blocks"`),
 		edge(`"from":"t1","to":"s","type":"related"`),
-		edge(`"from":"co","to":"t2","type":"waits-for","gate":"review"`),
+		edge(`"from":"co","to":"t2","type":"waits-for","gate":"all-children"`),
 		edge(`"from":"t3","toId":` + quote(other) + `,"type":"blocks"`),
 	}
 	out, res := e.execute(tree("x72", e.p, "", items, edges))
@@ -709,7 +710,7 @@ func TestExecutor_FullFormat(t *testing.T) {
 			t.Errorf("edge %s -%s-> %s: %d rows", w.from, w.typ, w.to, n)
 		}
 	}
-	if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND metadata->>'gate' = 'review'`,
+	if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND metadata->>'gate' = 'all-children'`,
 		id("co"), id("t2")); n != 1 {
 		t.Errorf("the waits-for edge lost its gate")
 	}
@@ -775,6 +776,9 @@ func TestExecutor_HashIDs(t *testing.T) {
 		plans++
 		if plans == 1 {
 			foreign = testsupport.SeedIssue(t, e.pool, hp, e.alice, tops[0], "foreign", "open", 2)
+			// SeedIssue raises the project counter to the leading digits
+			// of a suffix; a hash id is not a counter number.
+			e.exec(`UPDATE project_counters SET counter = $2 WHERE project_id = $1`, hp, counterBefore)
 		}
 	})
 	out, res := e.execute(tree("x72a", hp, "", []string{it("r1", ""), it("a", `"parent":"r1"`), it("b", `"parent":"r1"`), it("r2", "")}, nil))
@@ -829,7 +833,8 @@ func TestExecutor_ForeignRootAndExhaustion(t *testing.T) {
 		if want := root + "." + string(rune('1'+i)); id != want {
 			t.Errorf("%s got %s, want %s", k, id, want)
 		}
-		if n := countOf(t, e.pool, `SELECT count(*) FROM issues WHERE id = $1 AND project_id = $2 AND parent_id = $3`, id, e.p, root); n != 1 {
+		if n := countOf(t, e.pool, `SELECT count(*) FROM issues i JOIN dependencies d ON d.from_id = i.id AND d.type = 'parent-child'
+ WHERE i.id = $1 AND i.project_id = $2 AND d.to_id = $3`, id, e.p, root); n != 1 {
 			t.Errorf("%s is not in the target project under %s", id, root)
 		}
 	}
@@ -1048,5 +1053,15 @@ func TestExecutor_ReserveWaitWithinE(t *testing.T) {
 	release()
 	if n := e.holding(e.p, "x-wait-e"); n != 0 {
 		t.Errorf("%d records hold the importId", n)
+	}
+}
+
+// closeOnce closes ch unless it is closed: a seam runs again when its
+// transaction is retried after a serialization failure.
+func closeOnce(ch chan struct{}) {
+	select {
+	case <-ch:
+	default:
+		close(ch)
 	}
 }

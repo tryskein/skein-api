@@ -106,7 +106,7 @@ func TestLease_NoClientCall(t *testing.T) {
 		t.Cleanup(func() { close(dead) })
 		committed := make(chan struct{})
 		setSeam(t, &allCommitSeam, func(uuid.UUID) {
-			close(committed)
+			closeOnce(committed)
 			<-dead
 		})
 		data := tree("x66-1", e.p, "", []string{it("a", `"assignee":`+quote(bobName)), it("b", `"parent":"a","assignee":`+quote(bobName))}, nil)
@@ -242,7 +242,7 @@ func TestLease_NoClientCall(t *testing.T) {
 	t.Run("(3) the executors stop during all", func(t *testing.T) {
 		held := make(chan struct{})
 		setSeam(t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
-			close(held)
+			closeOnce(held)
 			<-ctx.Done()
 			return ctx.Err()
 		})
@@ -309,7 +309,7 @@ func TestLease_ThreeWindows(t *testing.T) {
 	holdAfterFence := func(t *testing.T, importID string) (*Execution, chan struct{}) {
 		fenced, release := make(chan struct{}), make(chan struct{})
 		setSeam(t, &allFenceSeam, func(uuid.UUID) {
-			close(fenced)
+			closeOnce(fenced)
 			<-release
 		})
 		out := e.accept(tree(importID, e.p, "", []string{it("a", "")}, nil))

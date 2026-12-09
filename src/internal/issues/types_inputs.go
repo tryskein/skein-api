@@ -141,6 +141,10 @@ type ImportCreate struct {
 	// closed; a child may be created under that parent, and only under
 	// it. Every other closed parent still refuses children.
 	ClosedParentFromImport string
+	// DefaultAssignee tells that Assignee is the creator's default the
+	// import fixed at its acceptance (INV-30): it is the substituted
+	// default of an ordinary create, with no assignee auto-subscription.
+	DefaultAssignee bool
 }
 
 // DependencyEdgeInput is the per-edge shape accepted by CreateIssueInput.

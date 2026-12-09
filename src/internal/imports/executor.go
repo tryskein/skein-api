@@ -731,9 +731,9 @@ func createInput(it Item, d Defaults, importID, id string) issues.CreateIssueInp
 	switch {
 	case it.Assignee != nil:
 		in.Assignee = it.Assignee
-	case !it.Unassigned && d.Assignee != "" && !d.ForeignAncestor:
+	case !it.Unassigned && d.Assignee != "" && !d.ForeignAncestor && status != issues.StatusStanding:
 		a := d.Assignee
-		in.Assignee = &a
+		in.Assignee, in.Import.DefaultAssignee = &a, true
 	}
 	switch {
 	case it.WantsReview != nil:

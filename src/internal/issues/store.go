@@ -791,6 +791,11 @@ func (s *Store) createIssueInTx(
 				}
 			}
 		}
+		// An import fixed its default at acceptance; the assignee it
+		// passes is that default, substituted as the block above would.
+		if input.Import != nil && input.Import.DefaultAssignee && explicitAssignee {
+			substituted = true
+		}
 
 		// Step 3: insert issues row.
 		//
