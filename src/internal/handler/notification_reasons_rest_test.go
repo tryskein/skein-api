@@ -112,10 +112,11 @@ func TestReasonPrefsREST_ActiveOnlyNarrowDefault(t *testing.T) {
 	// Eleven from the start, two reminder categories moved later to
 	// active (sk-303.14 / T005), "Closed issue outcome changed" (sk-489 /
 	// US-3), "Space invitation" (sk-674.18 T040 / US-5, push only) and
-	// "Import summary" (sk-720 / R-11, push only). The number and list are written here as literals on purpose: a comparison with
-	// ActiveReasons() would miss a sixteenth "active" reason added
-	// to the registry together with a mistake — the test must speak for the spec, not
-	// retell the code it checks.
+	// "Import summary" (sk-720 / R-11, push only). The number and list are
+	// written here as literals on purpose: a comparison with
+	// ActiveReasons() would miss any active reason the spec does not
+	// declare that is added to the registry by mistake — the test must
+	// speak for the spec, not retell the code it checks.
 	specActive := []string{
 		"assignment", "accepted", "delegated_status", "reminder", "mention",
 		"issue_created", "comment", "attachment", "reparent", "auto_unclaim",
