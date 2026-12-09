@@ -344,8 +344,8 @@ func TestPin_AttachmentConfirmedOnce(t *testing.T) {
 
 		_, err := e.call(uploadID, nil)
 		var q *attachments.ErrStorageQuota
-		if !errors.As(err, &q) {
-			t.Fatalf("at the quota: %v, want storage_quota", err)
+		if !errors.Is(err, ErrStorageQuotaExceeded) || !errors.As(err, &q) {
+			t.Fatalf("at the quota: %v, want storage_quota_exceeded with the quota figures", err)
 		}
 		r := e.row(uploadID)
 		if r.state != "waiting" || r.attStatus != attachments.StatusPending || r.won != 0 {

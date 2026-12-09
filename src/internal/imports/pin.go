@@ -45,6 +45,10 @@ var (
 	ErrPinTimeout = errors.New("pinning the upload did not finish within the response window")
 	// ErrPinStorage — the file storage failed (attachments_unavailable).
 	ErrPinStorage = errors.New("the file storage is unavailable")
+	// ErrStorageQuotaExceeded — on path (a) the space has no room for the
+	// confirmed attachment (storage_quota_exceeded, retryable); the
+	// *attachments.ErrStorageQuota it wraps carries the figures.
+	ErrStorageQuotaExceeded = errors.New("the storage of the space has no room for the upload")
 )
 
 // Pinner pins uploads. Build one at startup.
@@ -78,7 +82,7 @@ var pinReadSeam func(uploadID uuid.UUID)
 // Refusals: ErrUploadNotFound, ErrUploadMissing, ErrSha256Mismatch,
 // attachments.ErrObjectSizeMismatch (upload_size_mismatch),
 // ErrUploadSnapshotGone, ErrPinTimeout, ErrPinStorage, and on path (a)
-// *attachments.ErrStorageQuota.
+// ErrStorageQuotaExceeded.
 func (p *Pinner) Pin(ctx context.Context, uploadID, caller uuid.UUID, expected *[32]byte, actor attachments.Actor) (Pinned, error) {
 	for {
 		up, snap, err := p.load(ctx, uploadID, caller)
@@ -266,8 +270,13 @@ UPDATE import_uploads
 	})
 	if err != nil {
 		p.settle(attemptID, "lost")
-		if errors.Is(err, attachments.ErrImportAttachmentGone) {
+		var quota *attachments.ErrStorageQuota
+		switch {
+		case errors.Is(err, attachments.ErrImportAttachmentGone):
 			return Pinned{}, false, ErrUploadMissing
+		case errors.As(err, &quota):
+			// The import names the quota with its own code (INV-23).
+			return Pinned{}, false, fmt.Errorf("%w: %w", ErrStorageQuotaExceeded, err)
 		}
 		return Pinned{}, false, err
 	}
