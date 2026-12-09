@@ -181,6 +181,13 @@ func TestCreate_ImportTargetStatus(t *testing.T) {
 					t.Fatalf("ordinary close: %v", err)
 				}
 			}},
+		{name: "closed without a reason", imp: ImportCreate{Status: StatusClosed, CloseOutcome: CloseOutcomeDone}, terminalis: true,
+			ordinary: func(id string) {
+				if _, err := e.store.Close(ctx, CloseInput{ID: id, ExpectedVersion: e.version(id),
+					CloseOutcome: strp(CloseOutcomeDone), Actor: e.actor()}); err != nil {
+					t.Fatalf("ordinary close without a reason: %v", err)
+				}
+			}},
 		{name: "closed duplicate", imp: ImportCreate{Status: StatusClosed, CloseOutcome: CloseOutcomeDuplicate, ClosedReason: "same as the original"}, terminalis: true,
 			ordinary: func(id string) {
 				if _, err := e.store.Close(ctx, CloseInput{ID: id, ExpectedVersion: e.version(id), Reason: "same as the original",

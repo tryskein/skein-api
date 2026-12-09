@@ -129,7 +129,9 @@ type ImportCreate struct {
 	// Status is the target status: open, in_progress, deferred, closed
 	// or standing.
 	Status string
-	// CloseOutcome and ClosedReason are written with status closed.
+	// CloseOutcome and ClosedReason are written with status closed; an
+	// empty ClosedReason is written as no reason (NULL), as by an
+	// ordinary close.
 	CloseOutcome string
 	ClosedReason string
 	// PresetID is the id issued in advance (FR-006); when set, no

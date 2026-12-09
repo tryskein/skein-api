@@ -921,7 +921,10 @@ func (s *Store) createIssueInTx(
 			startedNow = imp.Status == StatusInProgress
 			if imp.Status == StatusClosed {
 				closedNow = true
-				closedReasonArg = imp.ClosedReason
+				// Like an ordinary close: no reason is NULL, not ''.
+				if imp.ClosedReason != "" {
+					closedReasonArg = imp.ClosedReason
+				}
 				closeOutcomeArg = imp.CloseOutcome
 			}
 		}
@@ -1049,7 +1052,9 @@ ON CONFLICT DO NOTHING`, chosenID, label); err != nil {
 			// mark of the import, machine-readable in the payload.
 			if imp.Status == StatusClosed {
 				snap["closeOutcome"] = imp.CloseOutcome
-				snap["closedReason"] = imp.ClosedReason
+				if imp.ClosedReason != "" {
+					snap["closedReason"] = imp.ClosedReason
+				}
 			}
 			if acceptedAtArg != nil {
 				snap["acceptedBy"] = acceptedByArg
