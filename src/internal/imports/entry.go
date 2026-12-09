@@ -60,6 +60,10 @@ const AttemptReportTerm = ReportAvailable + time.Hour
 // acceptance of its pair, or of its upload, to a concurrent call.
 const entryTries = 3
 
+// precheckSeam, when set by a test, runs before the precheck with the
+// window of the call.
+var precheckSeam func(window context.Context)
+
 // errReclassify — the call lost its pair or its upload to a concurrent
 // acceptance and is classified again.
 var errReclassify = errors.New("reclassify the import call")
@@ -226,16 +230,16 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	if up != nil {
 		uploadID, owner = &up.ID, &up.ProjectID
 	}
-	m, diags := Parse(data)
-	if len(diags) > 0 {
+	// The findings of the parse do not stop the check: the graph and the
+	// database checks read what the parse left valid, and one report
+	// carries every defect (SC-002). A file that is not a manifest at all,
+	// or names no importId or project, has only the findings of the parse
+	// and no key (INV-25).
+	m, parsed := Parse(data)
+	if m == nil || m.ImportID == "" || m.Project == "" {
 		row := attemptOf(nil, owner, uploadID, sum, call)
 		row.manifest = m
-		if m != nil && m.ImportID != "" && m.Project != "" {
-			if project, err := issueops.ResolveProjectHandle(ctx, e.Pool, e.Checker.Projects, m.Project, call.UserID); err == nil {
-				row.keyed(project, m.ImportID)
-			}
-		}
-		return e.reject(ctx, adm, row, errcode.ImportRejected.String(), diags)
+		return e.reject(ctx, adm, row, errcode.ImportRejected.String(), parsed)
 	}
 	project, err := issueops.ResolveProjectHandle(ctx, e.Pool, e.Checker.Projects, m.Project, call.UserID)
 	if err != nil {
@@ -244,7 +248,9 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		f := issueops.ProjectFailure(err)
 		row := attemptOf(nil, owner, uploadID, sum, call)
 		row.manifest = m
-		return e.reject(ctx, adm, row, f.Code, []Diagnostic{{Code: f.Code, Path: "project", Reason: f.Message}})
+		findings := append(parsed, Diagnostic{Code: f.Code, Path: "project", Reason: f.Message})
+		SortDiagnostics(findings)
+		return e.reject(ctx, adm, row, f.Code, findings)
 	}
 	if up != nil && project != up.ProjectID {
 		if up.Kind == UploadKindAttachment {
@@ -284,6 +290,9 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		return e.stored(ctx, *rec, OutcomeResult)
 	}
 
+	if precheckSeam != nil {
+		precheckSeam(window)
+	}
 	pre, f := e.Checker.Check(window, m, CheckOptions{UserID: call.UserID,
 		PerNode: call.Options.Atomic == "per-node", DupCheck: call.Options.DupCheck == "warn"})
 	if f != nil {
@@ -291,6 +300,10 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 			return Outcome{}, false, fmt.Errorf("%w: %w", ErrPrecheckTimeout, f)
 		}
 		return Outcome{}, false, f
+	}
+	if len(parsed) > 0 {
+		pre.Diagnostics = append(append([]Diagnostic{}, parsed...), pre.Diagnostics...)
+		SortDiagnostics(pre.Diagnostics)
 	}
 	if call.DryRun {
 		row := keyed()
