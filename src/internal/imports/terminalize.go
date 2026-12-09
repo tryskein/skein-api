@@ -123,7 +123,8 @@ func finishPass(ctx context.Context, tx pgx.Tx, rec passRecord, end passEnd) (uu
 
 // passSnapshot builds the snapshot of the end of a pass from the rows of
 // its record as tx sees them: the one builder of every end of a pass. The
-// warnings are those stored at acceptance, so a failed pass carries them as
+// warnings are those stored when this pass was opened (at acceptance, or
+// when a continuation reopened the record), so a failed pass carries them as
 // a successful one does (INV-33).
 func passSnapshot(ctx context.Context, tx pgx.Tx, rec passRecord, end passEnd) (Snapshot, error) {
 	plan, err := loadPlan(ctx, tx, rec.ID, rec.ImportID)
