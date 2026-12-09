@@ -84,6 +84,25 @@ func TestWriteProblem_EveryCodeByOrigin(t *testing.T) {
 	}
 }
 
+// TestWriteProblem_DecidedRetryable — a refusal that decides retryable
+// itself (import_failed) states it either way: false is written, not left
+// out, and true holds on a permanent code. Red when an explicit false is
+// dropped as on a code without a decision.
+func TestWriteProblem_DecidedRetryable(t *testing.T) {
+	for _, decided := range []bool{false, true} {
+		rec := httptest.NewRecorder()
+		publicapi.WriteProblem(rec, publicapi.Problem{Code: errcode.ImportFailed,
+			Origin: publicapi.OriginDomain, Retryable: &decided})
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatalf("body is not JSON: %v (%q)", err, rec.Body.String())
+		}
+		if got, present := body["retryable"]; !present || got != decided {
+			t.Errorf("decided %v: retryable %v (present %v), want %v", decided, got, present, decided)
+		}
+	}
+}
+
 // TestWriteProblem_NamesTheObjectByOneMember — a refusal names its object
 // under one member per code in every operation of the public API: the shared
 // operations name the same issue id (or project handle) differently, and the

@@ -302,7 +302,9 @@ succeed later without any change by the client
 `dependency_target_not_visible_yet`, `request_cancelled`,
 `batch_deadline_exceeded`, `idempotency_in_progress`, `rate_limited`,
 `attachments_unavailable`, `preview_unavailable`, `database_unavailable`. Any
-other code needs a change of the request or of the state first.
+other code needs a change of the request or of the state first. A refusal that
+decides it per case (`import_failed`) carries `retryable` always, `false`
+included.
 
 Statuses (`internal/publicapi/problem.go#Status`):
 
@@ -416,8 +418,9 @@ still runs as the window ends: `retryAfter` and `Retry-After` say when to call
 `retryImport` (or the same call again). 422 with a report carries `errors`
 (at most 200, whole), `errorCount`, `errorCodes` (a map of code to count:
 the 10 most frequent codes, the rest under `other`) and the link to the report:
-`import_rejected` (nothing was written), `import_failed` with `retryable`
-(true only when every finding of the report is retryable),
+`import_rejected` (nothing was written), `import_failed` with `retryable`,
+always present (true only when every finding of the report is retryable,
+false otherwise),
 `sha256_mismatch`, `import_id_conflict`, `import_options_conflict`. The same
 bytes under another multipart boundary are the same file: a repeat finds its
 import. `Idempotency-Key` is refused as on every operation that does not

@@ -106,8 +106,9 @@ func Status(code errcode.Code, origin Origin) int {
 
 // Problem is one error response. The members type, title and status are
 // those of RFC 9457; code is the errcode code (the same one MCP answers
-// with); retryable is present, and true, only for a transient code — the
-// same request may succeed later without any change by the client.
+// with); retryable is present, and true, for a transient code — the
+// same request may succeed later without any change by the client — and
+// present either way when the refusal decides it (Retryable).
 // Extensions carries the members a code adds (the required right of
 // insufficient_scope, the current version of version_conflict, …); it never
 // overrides the members above.
@@ -117,8 +118,9 @@ type Problem struct {
 	Detail     string
 	Extensions map[string]any
 	// Retryable, when set, decides retryable for this one refusal instead
-	// of the transience of Code: a failed import (import_failed) is
-	// retryable only when every finding of its report is.
+	// of the transience of Code, and is written whether true or false: a
+	// failed import (import_failed) is retryable only when every finding
+	// of its report is, and always says which.
 	Retryable *bool
 }
 
@@ -221,13 +223,13 @@ func WriteProblem(w http.ResponseWriter, p Problem) {
 	} else {
 		delete(body, "detail")
 	}
-	retryable := p.Code.Transient()
-	if p.Retryable != nil {
-		retryable = *p.Retryable
-	}
-	if retryable {
+	switch {
+	case p.Retryable != nil:
+		// A refusal that decides retryable itself states it either way.
+		body["retryable"] = *p.Retryable
+	case p.Code.Transient():
 		body["retryable"] = true
-	} else {
+	default:
 		delete(body, "retryable")
 	}
 	w.Header().Set("Content-Type", ProblemContentType)
