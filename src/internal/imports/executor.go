@@ -112,19 +112,6 @@ func NewExecutor(pool *pgxpool.Pool, store *issues.Store, keys KeyStatusReader, 
 	}
 }
 
-// PassConnections is how many executions of a pool of maxConns connections
-// work in the database at the same time: a quarter, at least one.
-func PassConnections(maxConns int32) int {
-	return max(1, int(maxConns)/4)
-}
-
-// PulseConnections is how many renewals of leases of a pool of maxConns
-// connections run at the same time: an eighth, at least one. A renewal is
-// one short statement.
-func PulseConnections(maxConns int32) int {
-	return max(1, int(maxConns)/8)
-}
-
 // Admitting tells whether the executor still admits new import calls.
 func (x *Executor) Admitting() bool {
 	if x == nil {
@@ -286,11 +273,13 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 }
 
 // endOwn ends the executor's own pass as failed with diags, in a context
-// detached from the execution's, within TerminalizeBudget.
+// detached from the execution's, within TerminalizeBudget: the wait for a
+// terminalization slot included, so a mass end of executions (E of a queue
+// of passes, the stop) takes no more of the pool than its slots.
 func (x *Executor) endOwn(ctx context.Context, out Outcome, diags []Diagnostic) ExecutionResult {
 	tctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), TerminalizeBudget)
 	defer cancel()
-	ended, err := Terminalize(tctx, x.Pool, out.RecordID, TerminalizeBy{Token: out.ExecutorToken, Errors: diags})
+	ended, err := terminalizeWithin(tctx, x.Pool, out.RecordID, TerminalizeBy{Token: out.ExecutorToken, Errors: diags})
 	if err != nil {
 		slog.ErrorContext(ctx, "import executor could not end its pass; the janitor will", "record", out.RecordID, "error", err.Error())
 		return ExecutionResult{Err: err}

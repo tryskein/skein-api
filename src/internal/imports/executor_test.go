@@ -1076,9 +1076,9 @@ func eventually(t *testing.T, what string, cond func() bool) {
 // pool stays free for ordinary work.
 func TestExecutor_BoundedReservations(t *testing.T) {
 	e := newXEnv(t)
-	small := boundedPool(t, 4)
-	if got := PassConnections(4); got != 1 {
-		t.Fatalf("PassConnections(4) = %d, want 1", got)
+	small := boundedPool(t, MinPoolConnections)
+	if got := PassConnections(MinPoolConnections); got != 1 {
+		t.Fatalf("PassConnections(%d) = %d, want 1", MinPoolConnections, got)
 	}
 	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
 	t.Cleanup(func() {
@@ -1097,8 +1097,8 @@ func TestExecutor_BoundedReservations(t *testing.T) {
 	if n := advisoryWaiters(t, e.pool); n != 1 {
 		t.Errorf("%d importers wait for the lock, want 1", n)
 	}
-	if n, most := small.Stat().AcquiredConns(), int32(PassConnections(4)+PulseConnections(4)); n > most {
-		t.Errorf("waiting importers hold %d connections of 4, want at most %d", n, most)
+	if n, most := small.Stat().AcquiredConns(), int32(PassConnections(MinPoolConnections)+PulseConnections(MinPoolConnections)); n > most {
+		t.Errorf("waiting importers hold %d connections of the pool, want at most %d", n, most)
 	}
 	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -1120,7 +1120,7 @@ func TestExecutor_BoundedReservations(t *testing.T) {
 // ordinary query still finds one. Every import then completes.
 func TestExecutor_BoundedPasses(t *testing.T) {
 	e := newXEnv(t)
-	small := boundedPool(t, 4)
+	small := boundedPool(t, MinPoolConnections)
 	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
@@ -1148,11 +1148,11 @@ func TestExecutor_BoundedPasses(t *testing.T) {
 	}
 	eventually(t, "a pass in its write transaction", func() bool { return inWrites.Load() == 1 })
 	time.Sleep(500 * time.Millisecond)
-	if n := most.Load(); n != int32(PassConnections(4)) {
-		t.Errorf("%d passes were in their write transactions at once, want %d", n, PassConnections(4))
+	if n := most.Load(); n != int32(PassConnections(MinPoolConnections)) {
+		t.Errorf("%d passes were in their write transactions at once, want %d", n, PassConnections(MinPoolConnections))
 	}
-	if n, bound := small.Stat().AcquiredConns(), int32(PassConnections(4)+PulseConnections(4)); n > bound {
-		t.Errorf("the importers hold %d connections of 4, want at most %d", n, bound)
+	if n, bound := small.Stat().AcquiredConns(), int32(PassConnections(MinPoolConnections)+PulseConnections(MinPoolConnections)); n > bound {
+		t.Errorf("the importers hold %d connections of the pool, want at most %d", n, bound)
 	}
 	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
@@ -1164,6 +1164,44 @@ func TestExecutor_BoundedPasses(t *testing.T) {
 		if res := e.wait(ex); res.State != ResultSucceeded {
 			t.Errorf("an import ended %+v", res)
 		}
+	}
+}
+
+// TestExecutor_QueueTimesOutWithinItsSlots — E of a whole queue of passes:
+// with one pass held in its write transaction and the others waiting for a
+// pass slot, E ends every one of them; each is ended as import_timeout
+// through the terminalization slots, and an ordinary query still finds a
+// connection of the minimal pool meanwhile.
+func TestExecutor_QueueTimesOutWithinItsSlots(t *testing.T) {
+	e := newXEnv(t)
+	small := boundedPool(t, MinPoolConnections)
+	clock := &handClock{}
+	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), clock)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = x.Stop(ctx)
+	})
+	held := make(chan struct{})
+	setSeam(t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
+		closeOnce(held)
+		<-ctx.Done()
+		return ctx.Err()
+	})
+	var runs []*Execution
+	for i := range 5 {
+		out := e.accept(tree("x-queue-"+string(rune('a'+i)), e.p, "", []string{it("a", "")}, nil))
+		runs = append(runs, x.Start(e.ctx, out))
+	}
+	waitClosed(t, held, "no pass reached its writes")
+	clock.fire()
+	qctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if _, err := small.Exec(qctx, `SELECT 1`); err != nil {
+		t.Errorf("an ordinary query found no free connection while the queue ended: %v", err)
+	}
+	for i, ex := range runs {
+		wantFailed(t, "x-queue-"+string(rune('a'+i)), e.wait(ex), errcode.ImportTimeout.String())
 	}
 }
 

@@ -76,7 +76,8 @@ type Config struct {
 	// a large node the old "NumCPU*2+1" sizing produced ~193 conns/pod and
 	// exhausted the DB (SQLSTATE 53300). Set via DATABASE_MAX_CONNS in the
 	// deployment config; the default here is a conservative floor for local
-	// docker-compose. Must be >= 2 (the pool MinConns floor).
+	// docker-compose. Must be >= 2 (the pool MinConns floor); the imports
+	// refuse startup below imports.MinPoolConnections (6).
 	DatabaseMaxConns int32 `env:"DATABASE_MAX_CONNS" envDefault:"10"`
 
 	// InternalSecret authenticates skein-web (BFF) calls into skein-api on
