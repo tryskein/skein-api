@@ -36,7 +36,9 @@ COMMENT ON COLUMN import_items.close_target_key IS
 COMMENT ON COLUMN import_items.close_target_id IS
     'closeTargetId of the item: an existing issue.';
 
--- No record holds edge rows yet: the type is NOT NULL from the start.
+-- No record holds edge rows here: before 000095 no version wrote them, and
+-- the down migration removes them with the columns. The type is NOT NULL
+-- from the start.
 ALTER TABLE import_edges
     ADD COLUMN from_key text,
     ADD COLUMN from_id  varchar(1000),

@@ -2,9 +2,15 @@
 --
 -- Drops: imports.root_parent_id, the parent and close-target columns of
 -- import_items and the source, target, type and gate columns of
--- import_edges, with their constraints. Records accepted after the up
--- migration lose the structure their snapshots are built from: a running
--- record can then be terminalized only by a process of the newer version.
+-- import_edges, with their constraints, and every row of import_edges: an
+-- edge row means nothing without its ends, and the up migration adds its
+-- columns to an empty table. Records accepted after the up migration lose
+-- the structure their snapshots are built from: a running record can then
+-- be terminalized only by a process of the newer version, and a snapshot
+-- built after up again reports no edges for a record accepted before the
+-- rollback.
+
+DELETE FROM import_edges;
 
 ALTER TABLE import_edges
     DROP CONSTRAINT import_edges_one_target,
