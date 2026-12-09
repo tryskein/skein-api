@@ -553,3 +553,44 @@ func TestWait_UploadAcceptedMeanwhile(t *testing.T) {
 		t.Fatal("the first call did not answer")
 	}
 }
+
+// TestWait_AcceptanceWithinTheWindow — INV-19: the acceptance of a call
+// falls within its window. A call whose acceptance waits for the quota of
+// the space past the window answers import_precheck_timeout and accepts
+// nothing.
+func TestWait_AcceptanceWithinTheWindow(t *testing.T) {
+	e := newWEnv(t)
+	ctx := context.Background()
+	var space uuid.UUID
+	if err := e.pool.QueryRow(ctx, `SELECT space_id FROM projects WHERE id = $1`, e.p).Scan(&space); err != nil {
+		t.Fatal(err)
+	}
+	holder, err := e.pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('skein.import_quota:' || $1::text, 0))`, space); err != nil {
+		t.Fatal(err)
+	}
+
+	call := e.answerAsync(e.ctx, e.byBytes(tree("w3-window", e.p, "", []string{it("a", "")}, nil)))
+	eventually(t, "the acceptance waits for the quota of the space", func() bool {
+		return countOf(t, e.pool, `SELECT count(*) FROM pg_locks WHERE NOT granted AND locktype = 'advisory'`) > 0
+	})
+	e.w.fire()
+	select {
+	case a := <-call:
+		if !errors.Is(a.err, ErrPrecheckTimeout) {
+			t.Errorf("the call answered %+v, %v; want import_precheck_timeout", a.out, a.err)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the call did not answer at the end of its window")
+	}
+	if err := holder.Rollback(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM imports WHERE project_id = $1 AND import_id = 'w3-window'`, e.p); n != 0 {
+		t.Errorf("%d records accepted after the window ended, want none", n)
+	}
+}

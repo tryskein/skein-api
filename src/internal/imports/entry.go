@@ -224,7 +224,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	if call.Bytes != nil {
 		data, sum = call.Bytes, sha256.Sum256(call.Bytes)
 		if call.ExpectedSha256 != nil && *call.ExpectedSha256 != sum {
-			return e.reject(ctx, adm, attemptOf(nil, nil, nil, sum, call), errcode.Sha256Mismatch.String(),
+			return e.reject(ctx, window, adm, attemptOf(nil, nil, nil, sum, call), errcode.Sha256Mismatch.String(),
 				[]Diagnostic{{Code: errcode.Sha256Mismatch.String(), Path: "expectedSha256",
 					Reason: "the sha256 of the file is not expectedSha256"}})
 		}
@@ -250,7 +250,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		switch {
 		case errors.Is(err, ErrSha256Mismatch):
 			owner := found.ProjectID
-			return e.reject(ctx, adm, attemptOf(nil, &owner, &found.ID, sum, call), errcode.Sha256Mismatch.String(),
+			return e.reject(ctx, window, adm, attemptOf(nil, &owner, &found.ID, sum, call), errcode.Sha256Mismatch.String(),
 				[]Diagnostic{{Code: errcode.Sha256Mismatch.String(), Path: "expectedSha256",
 					Reason: "the sha256 of the file is not expectedSha256"}})
 		case err != nil:
@@ -271,7 +271,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	if m == nil || m.ImportID == "" || m.Project == "" {
 		row := attemptOf(nil, owner, uploadID, sum, call)
 		row.manifest = m
-		return e.reject(ctx, adm, row, errcode.ImportRejected.String(), parsed)
+		return e.reject(ctx, window, adm, row, errcode.ImportRejected.String(), parsed)
 	}
 	project, err := issueops.ResolveProjectHandle(ctx, e.Pool, e.Checker.Projects, m.Project, call.UserID)
 	if err != nil {
@@ -282,7 +282,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		row.manifest = m
 		findings := append(parsed, Diagnostic{Code: f.Code, Path: "project", Reason: f.Message})
 		SortDiagnostics(findings)
-		return e.reject(ctx, adm, row, f.Code, findings)
+		return e.reject(ctx, window, adm, row, f.Code, findings)
 	}
 	if up != nil && project != up.ProjectID {
 		if up.Kind == UploadKindAttachment {
@@ -335,11 +335,11 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	case BranchInProgress:
 		return Outcome{}, false, &ErrInProgress{RecordID: rec.ID, RetryAfter: RunningRetryAfter(rec.AcceptedAt, e.Clock.Now())}
 	case BranchIDConflict:
-		return e.reject(ctx, adm, keyed(), errcode.ImportIDConflict.String(), []Diagnostic{{
+		return e.reject(ctx, window, adm, keyed(), errcode.ImportIDConflict.String(), []Diagnostic{{
 			Code: errcode.ImportIDConflict.String(), Path: "importId",
 			Reason: "the importId is taken by an import of another file"}})
 	case BranchOptionsConflict:
-		return e.reject(ctx, adm, keyed(), errcode.ImportOptionsConflict.String(), []Diagnostic{{
+		return e.reject(ctx, window, adm, keyed(), errcode.ImportOptionsConflict.String(), []Diagnostic{{
 			Code: errcode.ImportOptionsConflict.String(), Path: "importId",
 			Reason: "the same file was imported with other atomic, dupCheck or kind"}})
 	case BranchRunning:
@@ -370,9 +370,9 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		row.state = "dry_run"
 		row.warnings = pre.Warnings
 		if len(pre.Diagnostics) > 0 {
-			return e.reject(ctx, adm, row, errcode.ImportRejected.String(), pre.Diagnostics)
+			return e.reject(ctx, window, adm, row, errcode.ImportRejected.String(), pre.Diagnostics)
 		}
-		id, err := e.storeAttempt(ctx, adm, row, nil)
+		id, err := e.storeAttempt(ctx, window, adm, row, nil)
 		if err != nil {
 			return Outcome{}, false, err
 		}
@@ -381,9 +381,9 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	if len(pre.Diagnostics) > 0 {
 		row := keyed()
 		row.warnings = pre.Warnings
-		return e.reject(ctx, adm, row, errcode.ImportRejected.String(), pre.Diagnostics)
+		return e.reject(ctx, window, adm, row, errcode.ImportRejected.String(), pre.Diagnostics)
 	}
-	return e.accept(ctx, adm, call, up, m, pre, sum, len(data))
+	return e.accept(ctx, window, adm, call, up, m, pre, sum, len(data))
 }
 
 // pinned reads the file of an ordinary call by its upload: it pins a
@@ -510,10 +510,10 @@ func (e *Intake) stored(ctx context.Context, rec Record, kind OutcomeKind) (Outc
 // the snapshot's quota, the upload turned used and the slot given to the
 // record. A concurrent acceptance of the pair or of the upload sends the
 // call to its classification again.
-func (e *Intake) accept(ctx context.Context, adm Admission, call Call, up *Upload, m *Manifest, pre Precheck,
+func (e *Intake) accept(ctx, window context.Context, adm Admission, call Call, up *Upload, m *Manifest, pre Precheck,
 	sum [32]byte, size int) (Outcome, bool, error) {
 	out := Outcome{Kind: OutcomeAccepted, Manifest: m, Precheck: pre, Sha256: sum}
-	err := pgx.BeginTxFunc(ctx, e.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	err := e.windowTx(ctx, window, func(ctx context.Context, tx pgx.Tx) error {
 		auth, err := CaptureAuthority(ctx, tx, CallInput{ProjectID: pre.ProjectID, RootParentID: m.RootParentID,
 			Kind: call.Options.Kind, AssignByDefault: call.AssignByDefault})
 		if err != nil {
@@ -573,6 +573,48 @@ UPDATE import_uploads SET state = 'used', import_record_id = $2
 	return out, true, nil
 }
 
+// commitBudget bounds the commit of a transaction of the entry, which the
+// end of the window does not cut.
+const commitBudget = 5 * time.Second
+
+// windowTx runs fn in one transaction of the entry whose statements all
+// fall within the window of the call (INV-19): the waits for the pair, the
+// upload and the quota included. A window that ends before the commit
+// rolls the transaction back and answers import_precheck_timeout; the
+// commit itself runs past the window, so an acceptance is never left half
+// known to the call.
+func (e *Intake) windowTx(ctx, window context.Context, fn func(context.Context, pgx.Tx) error) error {
+	timedOut := func(err error) error {
+		if window.Err() != nil && ctx.Err() == nil {
+			// Not wrapped: a call whose window ended is not classified
+			// again.
+			return fmt.Errorf("%w: %v", ErrPrecheckTimeout, err)
+		}
+		return err
+	}
+	tx, err := e.Pool.BeginTx(window, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return timedOut(fmt.Errorf("opening the transaction of the call: %w", err))
+	}
+	defer func() {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitBudget)
+		defer cancel()
+		_ = tx.Rollback(rctx)
+	}()
+	if err := fn(window, tx); err != nil {
+		return timedOut(err)
+	}
+	if err := window.Err(); err != nil {
+		return timedOut(err)
+	}
+	cctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), commitBudget)
+	defer cancel()
+	if err := tx.Commit(cctx); err != nil {
+		return fmt.Errorf("committing the transaction of the call: %w", err)
+	}
+	return nil
+}
+
 // attemptRow is an attempt to store.
 type attemptRow struct {
 	project  *uuid.UUID
@@ -600,8 +642,8 @@ func (r *attemptRow) keyed(project uuid.UUID, importID string) {
 
 // reject stores a rejected attempt (or a dry run with findings) with its
 // report and answers OutcomeRejected with code.
-func (e *Intake) reject(ctx context.Context, adm Admission, row attemptRow, code string, findings []Diagnostic) (Outcome, bool, error) {
-	id, err := e.storeAttempt(ctx, adm, row, findings)
+func (e *Intake) reject(ctx, window context.Context, adm Admission, row attemptRow, code string, findings []Diagnostic) (Outcome, bool, error) {
+	id, err := e.storeAttempt(ctx, window, adm, row, findings)
 	if err != nil {
 		return Outcome{}, false, err
 	}
@@ -617,7 +659,7 @@ func (e *Intake) reject(ctx context.Context, adm Admission, row attemptRow, code
 // the items and edges of the manifest by key and type, no ids — and gives
 // the slot to the report. An attempt with a project is keyed by the importId
 // of its manifest (INV-25).
-func (e *Intake) storeAttempt(ctx context.Context, adm Admission, row attemptRow, findings []Diagnostic) (uuid.UUID, error) {
+func (e *Intake) storeAttempt(ctx, window context.Context, adm Admission, row attemptRow, findings []Diagnostic) (uuid.UUID, error) {
 	if row.project != nil && row.importID == nil && row.manifest != nil {
 		row.importID = &row.manifest.ImportID
 	}
@@ -650,7 +692,7 @@ func (e *Intake) storeAttempt(ctx context.Context, adm Admission, row attemptRow
 		report.Errors = append(report.Errors, SnapshotDiagnostic{ReportDiagnostic: d.Report()})
 	}
 	var id uuid.UUID
-	err := pgx.BeginTxFunc(ctx, e.Pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted}, func(tx pgx.Tx) error {
+	err := e.windowTx(ctx, window, func(ctx context.Context, tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `
 INSERT INTO import_attempts (project_id, import_id, owner_project_id, upload_id, created_by, state, report, expires_at)
 VALUES ($1, $2, $3, $4, $5, $6, $7, now() + make_interval(secs => $8))
