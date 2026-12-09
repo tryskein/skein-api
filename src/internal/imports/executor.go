@@ -329,6 +329,17 @@ var executionLimitSeam func(recordID uuid.UUID, limit time.Duration)
 // slot taken, right before it waits for one.
 var passSlotSeam func(recordID uuid.UUID)
 
+// writeAttemptSeam, when set by a test, runs at the start of each attempt
+// of a write transaction (a pass of all, a unit of per-node), before the
+// attempt checks the authority; an error it returns ends the attempt.
+var writeAttemptSeam func(recordID uuid.UUID, attempt int) error
+
+// rowsQuerier reads rows: a pool or a transaction.
+type rowsQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
 // allAttemptSeam, when set by a test, runs as each attempt of the write
 // transaction of an atomic pass begins.
 var allAttemptSeam func(recordID uuid.UUID)
@@ -453,19 +464,35 @@ func (x *Executor) runAll(ctx context.Context, l *lease, out Outcome) (Execution
 		if allPlanSeam != nil {
 			allPlanSeam(out.RecordID, plan.topIDs())
 		}
-		externals, err := visibleExternalProjects(ctx, x.Pool, m, out.Authority.UserID)
-		if err != nil {
-			return ExecutionResult{}, err
-		}
-		wctx, err := out.Authority.Recheck(ctx, x.Pool, x.Keys, x.Clock.Now(), t.ID, externals)
+		// The identity of the original call, for the transaction; the
+		// authority itself is checked again by each attempt.
+		tctx, err := out.Authority.Recheck(ctx, x.Pool, x.Keys, x.Clock.Now(), t.ID, nil)
 		if err != nil {
 			return ExecutionResult{}, err
 		}
 		var res ExecutionResult
-		err = issues.RunImportTx(wctx, x.Pool, "importAll", func(tx pgx.Tx) error {
+		n := 0
+		err = issues.RunImportTx(tctx, x.Pool, "importAll", func(tx pgx.Tx) error {
 			l.attempt()
+			n++
+			if writeAttemptSeam != nil {
+				if err := writeAttemptSeam(out.RecordID, n); err != nil {
+					return err
+				}
+			}
 			if allAttemptSeam != nil {
 				allAttemptSeam(out.RecordID)
+			}
+			// Each attempt, a retry after a serialization failure as well,
+			// checks the authority of the original call before it writes
+			// (INV-30).
+			externals, err := visibleExternalProjects(tctx, tx, m, out.Authority.UserID)
+			if err != nil {
+				return err
+			}
+			wctx, err := out.Authority.Recheck(tctx, tx, x.Keys, x.Clock.Now(), t.ID, externals)
+			if err != nil {
+				return err
 			}
 			var werr error
 			res, werr = x.writeAll(wctx, tx, l, out, t, plan)
@@ -593,7 +620,7 @@ var reserveSeam func(ctx context.Context)
 // (root.parentId, toId, closeTargetId) that the user still sees: the
 // authority is checked against them. One the user no longer sees is left to
 // the check inside the write, which names it not found or not visible.
-func visibleExternalProjects(ctx context.Context, pool *pgxpool.Pool, m *Manifest, userID uuid.UUID) ([]uuid.UUID, error) {
+func visibleExternalProjects(ctx context.Context, pool rowsQuerier, m *Manifest, userID uuid.UUID) ([]uuid.UUID, error) {
 	var ids []string
 	if m.RootParentID != "" {
 		ids = append(ids, m.RootParentID)

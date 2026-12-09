@@ -335,23 +335,38 @@ func (x *Executor) runUnit(ctx context.Context, l *lease, out Outcome, t allTarg
 				return err
 			}
 		}
-		// A revoked key or a lost write on the target project ends the
-		// pass; a key that no longer reaches the existing issue a link of
-		// this unit names refuses only this unit (INV-30).
-		wctx, err := out.Authority.Recheck(ctx, x.Pool, x.Keys, x.Clock.Now(), t.ID, nil)
+		// The identity of the original call, for the transaction; the
+		// authority itself is checked again by each attempt.
+		tctx, err := out.Authority.Recheck(ctx, x.Pool, x.Keys, x.Clock.Now(), t.ID, nil)
 		if err != nil {
 			return err
-		}
-		lost, err := x.unreachedTargets(wctx, out.Authority.UserID, t.ID, unitTargets(m, v, u))
-		if err != nil {
-			return err
-		}
-		if len(lost) > 0 {
-			return x.failUnit(ctx, l, out, idx, u, lost)
 		}
 		var done unitDone
-		err = issues.RunImportTx(wctx, x.Pool, "importUnit", func(tx pgx.Tx) error {
+		n := 0
+		err = issues.RunImportTx(tctx, x.Pool, "importUnit", func(tx pgx.Tx) error {
 			l.attempt()
+			n++
+			if writeAttemptSeam != nil {
+				if err := writeAttemptSeam(out.RecordID, n); err != nil {
+					return err
+				}
+			}
+			// Each attempt, a retry after a serialization failure as well,
+			// checks the authority before it writes (INV-30): a revoked key
+			// or a lost write on the target project ends the pass; a key
+			// that no longer reaches the existing issue a link of this unit
+			// names refuses only this unit.
+			wctx, err := out.Authority.Recheck(tctx, tx, x.Keys, x.Clock.Now(), t.ID, nil)
+			if err != nil {
+				return err
+			}
+			lost, err := unreachedTargets(wctx, tx, out.Authority.UserID, t.ID, unitTargets(m, v, u))
+			if err != nil {
+				return err
+			}
+			if len(lost) > 0 {
+				return &refusal{diags: lost}
+			}
 			var werr error
 			done, werr = x.writeUnit(wctx, tx, l, out, t, v, idx, u, plan)
 			return werr
@@ -418,7 +433,7 @@ func unitTargets(m *Manifest, v *passView, u Unit) []unitTarget {
 // wctx carries it, no longer reaches. A target in the project of the
 // import, or in a project the user no longer sees, is left to the check
 // inside the write, which names it not found or not visible.
-func (x *Executor) unreachedTargets(wctx context.Context, user, project uuid.UUID, targets []unitTarget) ([]Diagnostic, error) {
+func unreachedTargets(wctx context.Context, q rowsQuerier, user, project uuid.UUID, targets []unitTarget) ([]Diagnostic, error) {
 	if len(targets) == 0 {
 		return nil, nil
 	}
@@ -426,7 +441,7 @@ func (x *Executor) unreachedTargets(wctx context.Context, user, project uuid.UUI
 	for k, t := range targets {
 		ids[k] = t.id
 	}
-	rows, err := x.Pool.Query(wctx, `SELECT id, project_id FROM issues WHERE id = ANY($1)`, ids)
+	rows, err := q.Query(wctx, `SELECT id, project_id FROM issues WHERE id = ANY($1)`, ids)
 	if err != nil {
 		return nil, fmt.Errorf("reading the projects the unit links to: %w", err)
 	}
@@ -459,8 +474,8 @@ func (x *Executor) unreachedTargets(wctx context.Context, user, project uuid.UUI
 			// The user's own relation, without the key: a project the user
 			// no longer sees is left to the write.
 			r = true
-			if _, err := authz.ProjectAccess(wctx, x.Pool, authz.ForUser(user), p); err == nil {
-				if _, err := authz.ProjectAccess(wctx, x.Pool, scope, p); errors.Is(err, authz.ErrNotVisible) {
+			if _, err := authz.ProjectAccess(wctx, q, authz.ForUser(user), p); err == nil {
+				if _, err := authz.ProjectAccess(wctx, q, scope, p); errors.Is(err, authz.ErrNotVisible) {
 					r = false
 				} else if err != nil {
 					return nil, fmt.Errorf("checking the reach of external project %s: %w", p, err)
