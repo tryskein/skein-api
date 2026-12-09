@@ -30,6 +30,9 @@ const (
 	PathImportManifestSchema = "/agent/v1/schemas/skein-import/v1/manifest.schema.json"
 	PathImportExample        = "/agent/v1/schemas/skein-import/v1/example.json"
 	PathImportErrors         = "/agent/v1/schemas/skein-import/errors.json"
+
+	PathImportUpload = "/agent/v1/import-upload"
+	PathImportResult = "/agent/v1/import-result"
 )
 
 // Deps are the components the listener's router routes to. The router builds
@@ -52,6 +55,11 @@ type Deps struct {
 	MonitorLoader http.Handler
 	MonitorScript http.Handler
 	MonitorPoll   http.Handler
+	// ImportUpload and ImportResult are the handlers of the upload form and
+	// of the result file of an import. Each reads its own token from the
+	// import token header, the only routes that header reaches.
+	ImportUpload http.Handler
+	ImportResult http.Handler
 	// OAuth is the protected-resource descriptor; nil when OAuth discovery
 	// is off, and then no document is served and a 401 carries no challenge.
 	OAuth *oauthmeta.Descriptor
@@ -80,6 +88,11 @@ type Deps struct {
 //     Authorization is removed as on the monitor routes. Their handlers are
 //     stateless functions of internal/handler serving embedded files, so
 //     Deps carries none of them.
+//   - /agent/v1/import-upload and /agent/v1/import-result (import token):
+//     GET only, any other method is 405; Authorization is removed as on the
+//     monitor routes. They are the only routes the import token header
+//     (imports.TokenHeader) reaches; stripInbound removes it everywhere
+//     else.
 //
 // Root middleware, in order: the admission gate (Deps.Inflight), RequestID,
 // HTTP metrics with entry="mcp", Recoverer, authz.RequestCache, removal of
@@ -96,6 +109,8 @@ func NewRouter(d Deps) http.Handler {
 		panic("mcpentry.NewRouter: MonitorToken is nil")
 	case d.MonitorLoader == nil || d.MonitorScript == nil || d.MonitorPoll == nil:
 		panic("mcpentry.NewRouter: a monitor handler is nil")
+	case d.ImportUpload == nil || d.ImportResult == nil:
+		panic("mcpentry.NewRouter: an import handler is nil")
 	case d.Inflight == nil:
 		panic("mcpentry.NewRouter: Inflight is nil")
 	case d.OAuth != nil && d.OAuthDocument == nil:
@@ -136,6 +151,8 @@ func NewRouter(d Deps) http.Handler {
 	monitor.Method(monitorAllowedOn, PathImportManifestSchema, http.HandlerFunc(handler.AgentImportManifestSchema))
 	monitor.Method(monitorAllowedOn, PathImportExample, http.HandlerFunc(handler.AgentImportExample))
 	monitor.Method(monitorAllowedOn, PathImportErrors, http.HandlerFunc(handler.AgentImportErrors))
+	monitor.Method(monitorAllowedOn, PathImportUpload, d.ImportUpload)
+	monitor.Method(monitorAllowedOn, PathImportResult, d.ImportResult)
 
 	return r
 }
@@ -167,7 +184,8 @@ var chiMethods = map[string]struct{}{
 //
 //   - /mcp and /mcp/ — the same key check and MCP handler, with the
 //     request's own method;
-//   - a monitor route or a document of the import format — 405;
+//   - a monitor route, a document of the import format or an import token
+//     route — 405;
 //   - an OAuth document or any other path — 404.
 //
 // The metrics record such a request with path "unmatched": chi found no
@@ -183,7 +201,8 @@ func methodOutsideChi(mcp http.Handler) func(http.Handler) http.Handler {
 			case PathMCP, PathMCPSlash:
 				mcp.ServeHTTP(w, r)
 			case PathMonitorLoader, PathMonitorScript, PathNotificationsPoll,
-				PathImportManifestSchema, PathImportExample, PathImportErrors:
+				PathImportManifestSchema, PathImportExample, PathImportErrors,
+				PathImportUpload, PathImportResult:
 				w.Header().Set("Allow", monitorAllowedOn)
 				w.WriteHeader(http.StatusMethodNotAllowed)
 			default:

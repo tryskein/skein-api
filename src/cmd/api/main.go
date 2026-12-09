@@ -1746,12 +1746,28 @@ func buildRouterWithRegistry(
 	// above (mcpDepsBundle) and shared with the skein_get_monitor_script MCP
 	// tool — the mint side of this same door.
 	agentPollHandler := handler.NewAgentPollHandler(pool, cfg.MonitorPollSafetyLag)
+	// The upload permissions and the result tokens of the issue-tree import:
+	// one instance of each per process. The listener reads the upload form
+	// and the result file through them.
+	importUploads := &imports.Uploads{
+		Pool:           pool,
+		S3:             s3Access,
+		Bucket:         cfg.S3Bucket,
+		FormTTL:        time.Duration(cfg.AttachmentURLTTLSeconds) * time.Second,
+		AgentPublicURL: cfg.AgentPublicURL,
+	}
+	importResults := &imports.Results{
+		Pool:    pool,
+		LinkTTL: time.Duration(cfg.AttachmentURLTTLSeconds) * time.Second,
+	}
 	surface := programmaticSurface{
 		mcp:           mcpHandler,
 		monitorToken:  auth.RequireMonitorToken(monitorStore, "notifications:poll"),
 		monitorLoader: http.HandlerFunc(agentLoaderHandler.Loader),
 		monitorScript: http.HandlerFunc(agentScriptHandler.Script),
 		monitorPoll:   http.HandlerFunc(agentPollHandler.Poll),
+		importUpload:  handler.AgentImportUpload{Uploads: importUploads},
+		importResult:  handler.AgentImportResult{Results: importResults},
 		oauth:         oauthMeta,
 	}
 	mcpRouter, inflight := newMCPListenerRouter(pool, cfg, surface)
@@ -2484,6 +2500,8 @@ type programmaticSurface struct {
 	monitorLoader http.Handler
 	monitorScript http.Handler
 	monitorPoll   http.Handler
+	importUpload  http.Handler
+	importResult  http.Handler
 	// oauth is nil when OAuth discovery is off.
 	oauth *oauthmeta.Descriptor
 }
@@ -2501,6 +2519,8 @@ func newMCPListenerRouter(pool *pgxpool.Pool, cfg *config.Config, s programmatic
 		MonitorLoader: s.monitorLoader,
 		MonitorScript: s.monitorScript,
 		MonitorPoll:   s.monitorPoll,
+		ImportUpload:  s.importUpload,
+		ImportResult:  s.importResult,
 		OAuth:         s.oauth,
 		Inflight:      inflight,
 	}

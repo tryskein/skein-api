@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"skein-api/internal/auth"
+	"skein-api/internal/imports"
 	"skein-api/internal/monitorcreds"
 	"skein-api/internal/oauthmeta"
 	"skein-api/internal/testsupport"
@@ -60,6 +61,7 @@ type stripRig struct {
 	router                    http.Handler
 	mcp, loader, script, poll *headerRecorder
 	doc                       *headerRecorder
+	importUpload, importRes   *headerRecorder
 	key, token                string
 	wellKnownPath, publicBase string
 }
@@ -108,6 +110,7 @@ func newStripRig(t *testing.T, publicBase string) *stripRig {
 	rig := &stripRig{
 		mcp: &headerRecorder{}, loader: &headerRecorder{}, script: &headerRecorder{},
 		poll: &headerRecorder{}, doc: &headerRecorder{},
+		importUpload: &headerRecorder{}, importRes: &headerRecorder{},
 		key: plain, token: token, wellKnownPath: desc.WellKnownPath, publicBase: publicBase,
 	}
 	rig.router = NewRouter(Deps{
@@ -118,6 +121,8 @@ func newStripRig(t *testing.T, publicBase string) *stripRig {
 		MonitorLoader: rig.loader,
 		MonitorScript: rig.script,
 		MonitorPoll:   rig.poll,
+		ImportUpload:  rig.importUpload,
+		ImportResult:  rig.importRes,
 		OAuth:         desc,
 		OAuthDocument: rig.doc,
 		Inflight:      NewInflight(),
@@ -125,11 +130,17 @@ func newStripRig(t *testing.T, publicBase string) *stripRig {
 	return rig
 }
 
+// importTokenValue is the value of the import token header every request of
+// these tests carries; only the two import token routes may receive it.
+const importTokenValue = "sku_forged-import-token"
+
 // forgedHeaders are the headers a direct client of the listener can send
 // that must not reach a handler: every X-Skein-* of skein-api's own channels
-// (one of them under a non-canonical key), a header named by the bare prefix
+// (one of them under a non-canonical key), a header named by the bare prefix,
+// the import token header (which reaches the two import token routes only)
 // and a browser Cookie.
 var forgedHeaders = map[string]string{
+	imports.TokenHeader:       importTokenValue,
 	"X-Skein-":                "forged-bare-prefix",
 	auth.HeaderInternalSecret: "forged-internal-secret",
 	auth.HeaderUserID:         "00000000-0000-4000-8000-000000000001",
@@ -179,7 +190,9 @@ func (s *stripRig) request(method, path, credential string) *http.Request {
 // row 15 (INV-12, INV-2, P-6): on every route of the listener's table the
 // receiving handler gets neither Cookie nor Authorization nor any X-Skein-*
 // header other than X-Skein-Api-Key, and does get Mcp-Session-Id,
-// X-Correlation-Id and MCP-Protocol-Version. The OAuth document is checked at
+// X-Correlation-Id and MCP-Protocol-Version. Matrix row 91 (INV-21): the
+// import token header is the one exception, and only on import-upload and
+// import-result, which get it unchanged. The OAuth document is checked at
 // the root path, at the path-aware /mcp one and, with a base path, at the
 // computed one.
 func TestListenerStrip_HandlersGetNoCookieAuthorizationOrServiceHeaders(t *testing.T) {
@@ -189,15 +202,20 @@ func TestListenerStrip_HandlersGetNoCookieAuthorizationOrServiceHeaders(t *testi
 			type route struct {
 				name, method, path, credential string
 				recv                           *headerRecorder
+				// importToken: the route reads the import token header,
+				// which must reach it unchanged.
+				importToken bool
 			}
 			routes := []route{
-				{"mcp", http.MethodPost, PathMCP, s.key, s.mcp},
-				{"mcp slash", http.MethodPost, PathMCPSlash, s.key, s.mcp},
-				{"loader", http.MethodGet, PathMonitorLoader, s.token, s.loader},
-				{"script", http.MethodGet, PathMonitorScript, s.token, s.script},
-				{"poll", http.MethodGet, PathNotificationsPoll, s.token, s.poll},
-				{"root document", http.MethodGet, oauthmeta.WellKnownRootPath, s.key, s.doc},
-				{"computed document", http.MethodGet, s.wellKnownPath, s.key, s.doc},
+				{"mcp", http.MethodPost, PathMCP, s.key, s.mcp, false},
+				{"mcp slash", http.MethodPost, PathMCPSlash, s.key, s.mcp, false},
+				{"loader", http.MethodGet, PathMonitorLoader, s.token, s.loader, false},
+				{"script", http.MethodGet, PathMonitorScript, s.token, s.script, false},
+				{"poll", http.MethodGet, PathNotificationsPoll, s.token, s.poll, false},
+				{"root document", http.MethodGet, oauthmeta.WellKnownRootPath, s.key, s.doc, false},
+				{"computed document", http.MethodGet, s.wellKnownPath, s.key, s.doc, false},
+				{"import upload", http.MethodGet, PathImportUpload, s.key, s.importUpload, true},
+				{"import result", http.MethodGet, PathImportResult, s.key, s.importRes, true},
 			}
 			for _, rt := range routes {
 				t.Run(rt.name, func(t *testing.T) {
@@ -218,8 +236,14 @@ func TestListenerStrip_HandlersGetNoCookieAuthorizationOrServiceHeaders(t *testi
 							t.Errorf("Cookie reached the handler: %q", got.Values(name))
 						case lower == "authorization":
 							t.Errorf("Authorization reached the handler: %q", got.Values(name))
+						case rt.importToken && lower == strings.ToLower(imports.TokenHeader):
 						case strings.HasPrefix(lower, "x-skein-") && lower != strings.ToLower(auth.HeaderAPIKey):
 							t.Errorf("%s reached the handler", name)
+						}
+					}
+					if rt.importToken {
+						if v := got.Get(imports.TokenHeader); v != importTokenValue {
+							t.Errorf("%s at the import token route = %q, want the token sent", imports.TokenHeader, v)
 						}
 					}
 					if v := got.Get(auth.HeaderAPIKey); v != rt.credential {

@@ -55,6 +55,11 @@ const (
 // upload id follows it.
 const UploadKeyPrefix = attachments.ImportKeyPrefix + "up/"
 
+// TokenHeader is the request header that carries a descriptor token or a
+// result token. The token is never accepted from the URL or from
+// Authorization, and the header reaches only the two routes that read it.
+const TokenHeader = "X-Skein-Import-Token"
+
 // Paths of the agent listener the permission names.
 const (
 	descriptorPath = "/agent/v1/import-upload"
@@ -295,6 +300,45 @@ func newDescriptorToken() (string, [32]byte, error) {
 // DescriptorDigest is the stored digest of a descriptor token.
 func DescriptorDigest(token string) [32]byte {
 	return sha256.Sum256([]byte(token))
+}
+
+// Descriptor is the upload form a descriptor token reads: the storage
+// address the file is posted to, the fields of the signed form, and the
+// moment the form expires.
+type Descriptor struct {
+	URL       string            `json:"url"`
+	Fields    map[string]string `json:"fields"`
+	ExpiresAt time.Time         `json:"expiresAt"`
+}
+
+// Descriptor returns the form of the upload the descriptor token token
+// names, while the upload waits for its file and its form has not expired
+// by the clock of the database. A malformed or unknown token, an expired
+// form and an upload that is no longer waiting are all ErrUploadNotFound,
+// one answer for every cause (INV-21). Nothing is written.
+func (u *Uploads) Descriptor(ctx context.Context, token string) (Descriptor, error) {
+	if len(token) != DescriptorTokenLength || token[:len(DescriptorTokenTag)] != DescriptorTokenTag {
+		return Descriptor{}, ErrUploadNotFound
+	}
+	digest := DescriptorDigest(token)
+	var (
+		raw     []byte
+		expires time.Time
+	)
+	err := u.Pool.QueryRow(ctx, `
+SELECT form, form_expires_at FROM import_uploads
+ WHERE descriptor_token_digest = $1 AND state = 'waiting' AND form_expires_at > now()`, digest[:]).Scan(&raw, &expires)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Descriptor{}, ErrUploadNotFound
+	}
+	if err != nil {
+		return Descriptor{}, fmt.Errorf("reading the upload form: %w", err)
+	}
+	var form storedForm
+	if err := json.Unmarshal(raw, &form); err != nil {
+		return Descriptor{}, fmt.Errorf("decoding the upload form: %w", err)
+	}
+	return Descriptor{URL: form.URL, Fields: form.Fields, ExpiresAt: expires.UTC()}, nil
 }
 
 // FindUpload loads the upload id of caller: its owner, state, retry window

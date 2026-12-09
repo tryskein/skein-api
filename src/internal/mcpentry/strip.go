@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"skein-api/internal/auth"
+	"skein-api/internal/imports"
 )
 
 // The listener faces clients directly, without the BFF and its channel
@@ -23,17 +24,31 @@ const (
 
 // stripInbound removes, before any other processing of the listener's
 // routes, every X-Skein-* header except X-Skein-Api-Key and every Cookie.
-// Names are matched without regard to case, so a header map built by hand
-// with a non-canonical key is stripped too. The request's header map is
-// cloned, never mutated: the caller's map stays as it was.
+// The import token header (imports.TokenHeader) is kept only on the two
+// routes that read it, PathImportUpload and PathImportResult, matched by
+// the path chi routes by; every other route never sees it. Names are
+// matched without regard to case, so a header map built by hand with a
+// non-canonical key is stripped too. The request's header map is cloned,
+// never mutated: the caller's map stays as it was.
 //
 // Authorization is not removed here: on /mcp and the OAuth documents it is
 // classified first (auth.ClassifyMCPCredentials) and removed after that, on
 // /agent/v1 it is removed by stripAuthorization.
 func stripInbound(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, withoutHeaders(r, dropInbound))
+		drop := dropInbound
+		switch routingPath(r) {
+		case PathImportUpload, PathImportResult:
+			drop = dropInboundKeepImportToken
+		}
+		next.ServeHTTP(w, withoutHeaders(r, drop))
 	})
+}
+
+// dropInboundKeepImportToken is dropInbound on the import token routes: the
+// import token header stays.
+func dropInboundKeepImportToken(name string) bool {
+	return !strings.EqualFold(name, imports.TokenHeader) && dropInbound(name)
 }
 
 // stripAuthorization removes Authorization. It guards the monitor routes,

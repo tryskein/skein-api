@@ -39,6 +39,8 @@ func importStaticRouter(t *testing.T) http.Handler {
 		MonitorLoader: stub,
 		MonitorScript: stub,
 		MonitorPoll:   stub,
+		ImportUpload:  stub,
+		ImportResult:  stub,
 		Inflight:      mcpentry.NewInflight(),
 	})
 }

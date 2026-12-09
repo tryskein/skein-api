@@ -7,7 +7,7 @@ package mcpentry
 //
 // @title Skein MCP listener
 // @version 1.0
-// @description The port programmatic clients of skein-api reach directly (SKEIN_MCP_PORT, 5104 by default): the MCP Streamable HTTP endpoint, the routes of the agent task monitor, the documents of the issue-tree import format and the OAuth 2.0 protected-resource documents. Any other path is 404. Health probes and metrics are served by the internal port, not here.
+// @description The port programmatic clients of skein-api reach directly (SKEIN_MCP_PORT, 5104 by default): the MCP Streamable HTTP endpoint, the routes of the agent task monitor, the documents of the issue-tree import format, the upload form and the result file of an import, and the OAuth 2.0 protected-resource documents. Any other path is 404. Health probes and metrics are served by the internal port, not here.
 //
 // @securityDefinitions.apikey NativeKeyAuth
 // @in header
@@ -23,6 +23,11 @@ package mcpentry
 // @in header
 // @name X-Skein-Api-Key
 // @description The skm_ monitor token a monitor command was minted with (skein_get_monitor_script), sent by the monitor's loader and runner on the routes of /agent/v1 that need it. An API key is not accepted there. A token that is missing, sent more than once, expired, revoked or stopped is 401.
+//
+// @securityDefinitions.apikey ImportTokenAuth
+// @in header
+// @name X-Skein-Import-Token
+// @description A descriptor token (sku_…) on /agent/v1/import-upload or a result token (skr_…) on /agent/v1/import-result, as skein_import returned it. It reads one upload form or one result file for minutes; it is never read from the URL or from another header, it is not an API key, and only these two routes receive the header.
 
 // mcpTransportPost documents POST on the MCP endpoint. swag reads operations
 // only from the comments of function declarations, and the endpoint's handler

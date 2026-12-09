@@ -38,6 +38,8 @@ func stubDeps(t *testing.T, publicBaseURL string) Deps {
 		MonitorLoader: named("loader"),
 		MonitorScript: named("script"),
 		MonitorPoll:   named("poll"),
+		ImportUpload:  named("import-upload"),
+		ImportResult:  named("import-result"),
 		Inflight:      NewInflight(),
 	}
 	if publicBaseURL != "" {
