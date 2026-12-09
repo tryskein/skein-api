@@ -170,3 +170,54 @@ RETURNING size_bytes`, snapshot).Scan(&renderBytes); err != nil {
 			got, want, renderBytes, snapBytes)
 	}
 }
+
+// TestCleanup_HeldChargeOfARemovedRecord: an expired failed record whose
+// snapshot charge is still held by its reservation (not yet moved to the
+// counter) is removed. The removal moves the charge and gives it back, so
+// the counter keeps exactly the bytes of the other data of the space, and
+// no held charge of the record is left.
+func TestCleanup_HeldChargeOfARemovedRecord(t *testing.T) {
+	e := newCEnv(t)
+	ctx := context.Background()
+	out, res := e.execute(tree("c7-held", e.p, "", []string{it("a", "")}, nil))
+	if res.State != ResultSucceeded {
+		t.Fatalf("the import ended %+v", res)
+	}
+	var snapBytes int64
+	if err := e.pool.QueryRow(ctx, `SELECT size_bytes FROM import_result_snapshots WHERE import_record_id = $1`, out.RecordID).
+		Scan(&snapBytes); err != nil {
+		t.Fatal(err)
+	}
+	addMargin(t, e.pool, e.p)
+	// The charge of the snapshot goes back to its reservation, as if the
+	// move after the commit had not run.
+	if err := pgx.BeginTxFunc(ctx, e.pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
+		if err := attachments.AdjustStorage(ctx, tx, e.p, -snapBytes); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+INSERT INTO import_storage_reservations (space_id, import_record_id, pass_no, bytes, charged)
+SELECT p.space_id, $2, 1, $3, true FROM projects p WHERE p.id = $1`, e.p, out.RecordID, snapBytes)
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	others := e.usage(e.p)
+	if others <= 0 {
+		t.Fatalf("the counter holds %d bytes of other data, want some", others)
+	}
+	e.exec(`UPDATE imports SET state = 'failed', finished_at = now() - interval '25 hours' WHERE id = $1`, out.RecordID)
+
+	if _, err := e.sweeper.dropFailedRecords(ctx); err != nil {
+		t.Fatalf("the removal of the failed record: %v", err)
+	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM imports WHERE id = $1`, out.RecordID); n != 0 {
+		t.Fatal("the expired failed record stayed")
+	}
+	if got := e.usage(e.p); got != others {
+		t.Errorf("usage %d, want %d: the other bytes of the space, the held charge (%d) moved and given back", got, others, snapBytes)
+	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_storage_reservations WHERE import_record_id = $1`, out.RecordID); n != 0 {
+		t.Errorf("%d reservations of the removed record are left", n)
+	}
+}

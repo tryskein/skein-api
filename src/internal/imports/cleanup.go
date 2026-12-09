@@ -451,6 +451,25 @@ SELECT i.id, i.project_id FROM imports i
 SELECT 1 FROM import_result_snapshots WHERE import_record_id = ANY($1::uuid[]) FOR UPDATE`, ids); err != nil {
 			return fmt.Errorf("locking the snapshots of expired failed imports: %w", err)
 		}
+		// A charge of these records still held by its reservation (an
+		// atomic pass or the janitor ended them, and the move after the
+		// commit has not run) is moved to the counter first, so the refunds
+		// below take back what the counter holds; the cascade would remove
+		// the reservation without it.
+		if _, err := tx.Exec(ctx, `
+WITH charged AS (
+    DELETE FROM import_storage_reservations
+     WHERE charged AND import_record_id = ANY($1::uuid[])
+    RETURNING space_id, bytes
+), by_space AS (
+    SELECT space_id, sum(bytes)::bigint AS bytes FROM charged GROUP BY space_id
+)
+INSERT INTO space_storage_usage (space_id, bytes, updated_at)
+SELECT space_id, bytes, now() FROM by_space
+ON CONFLICT (space_id) DO UPDATE
+   SET bytes = space_storage_usage.bytes + EXCLUDED.bytes, updated_at = now()`, ids); err != nil {
+			return fmt.Errorf("moving the held charges of expired failed imports: %w", err)
+		}
 		refund := map[uuid.UUID]int64{}
 		for _, q := range []struct{ what, sql string }{
 			{"renderings", `
