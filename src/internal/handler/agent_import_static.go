@@ -73,8 +73,39 @@ func AgentImportErrors(w http.ResponseWriter, r *http.Request) {
 	writeImportDocument(w, r, imports.CatalogueJSON())
 }
 
+// AgentImportHelper handles GET /agent/v1/import-helper.
+//
+// @Summary      Serve the upload helper of the import
+// @Description  Returns skein-import-upload.py, a Python 3.6+ script on the
+// @Description  standard library that uploads a manifest file with an upload
+// @Description  permission of skein_import:
+// @Description  python3 skein-import-upload.py DESCRIPTOR_URL TOKEN_FILE MANIFEST_FILE.
+// @Description  It reads the descriptor token from TOKEN_FILE, sends it only
+// @Description  in the X-Skein-Import-Token header of GET DESCRIPTOR_URL
+// @Description  (never in a URL, an argument, its output or a request to
+// @Description  storage), posts the file with the form it gets straight to
+// @Description  storage and prints one line: "uploaded N bytes" (exit 0) or
+// @Description  "error: CODE ..." (exit 1). Lost or temporary answers are
+// @Description  repeated a few times. The body is the file of the server
+// @Description  build, the same bytes for every caller; it does not depend on
+// @Description  the request. A client may use its own script instead. The
+// @Description  route is public: it needs no credential and ignores any it is
+// @Description  sent. Served by the MCP listener; GET only.
+// @Tags         agent-import
+// @Produce      plain
+// @Success      200  {string}  string  "the helper script"
+// @Failure      405  "method other than GET; empty body, Allow: GET"
+// @Router       /agent/v1/import-helper [get]
+func AgentImportHelper(w http.ResponseWriter, r *http.Request) {
+	writeImportFile(w, r, "text/x-python; charset=utf-8", imports.UploadHelper())
+}
+
 func writeImportDocument(w http.ResponseWriter, r *http.Request, body []byte) {
-	w.Header().Set("Content-Type", "application/json")
+	writeImportFile(w, r, "application/json", body)
+}
+
+func writeImportFile(w http.ResponseWriter, r *http.Request, contentType string, body []byte) {
+	w.Header().Set("Content-Type", contentType)
 	w.WriteHeader(http.StatusOK)
 	if _, err := w.Write(body); err != nil {
 		slog.WarnContext(r.Context(), "import document: write response failed", "path", r.URL.Path, "error", err)

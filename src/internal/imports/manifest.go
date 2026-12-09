@@ -18,6 +18,17 @@ var manifestSchemaV1 []byte
 //go:embed assets/schema/skein-import/v1/example.json
 var exampleV1 []byte
 
+// uploadHelper is the upload helper served at /agent/v1/import-helper: a
+// static client script, the same bytes for every caller within a build.
+//
+//go:embed assets/helper/skein-import-upload.py
+var uploadHelper []byte
+
+// UploadHelper returns the bytes of the upload helper. The slice is a copy.
+func UploadHelper() []byte {
+	return append([]byte(nil), uploadHelper...)
+}
+
 // ManifestSchemaV1 returns the bytes of the version 1 manifest schema. The
 // slice is a copy.
 func ManifestSchemaV1() []byte {

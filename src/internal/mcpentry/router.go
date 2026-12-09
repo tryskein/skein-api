@@ -33,6 +33,7 @@ const (
 
 	PathImportUpload = "/agent/v1/import-upload"
 	PathImportResult = "/agent/v1/import-result"
+	PathImportHelper = "/agent/v1/import-helper"
 )
 
 // Deps are the components the listener's router routes to. The router builds
@@ -151,6 +152,7 @@ func NewRouter(d Deps) http.Handler {
 	monitor.Method(monitorAllowedOn, PathImportManifestSchema, http.HandlerFunc(handler.AgentImportManifestSchema))
 	monitor.Method(monitorAllowedOn, PathImportExample, http.HandlerFunc(handler.AgentImportExample))
 	monitor.Method(monitorAllowedOn, PathImportErrors, http.HandlerFunc(handler.AgentImportErrors))
+	monitor.Method(monitorAllowedOn, PathImportHelper, http.HandlerFunc(handler.AgentImportHelper))
 	monitor.Method(monitorAllowedOn, PathImportUpload, d.ImportUpload)
 	monitor.Method(monitorAllowedOn, PathImportResult, d.ImportResult)
 
@@ -202,7 +204,7 @@ func methodOutsideChi(mcp http.Handler) func(http.Handler) http.Handler {
 				mcp.ServeHTTP(w, r)
 			case PathMonitorLoader, PathMonitorScript, PathNotificationsPoll,
 				PathImportManifestSchema, PathImportExample, PathImportErrors,
-				PathImportUpload, PathImportResult:
+				PathImportHelper, PathImportUpload, PathImportResult:
 				w.Header().Set("Allow", monitorAllowedOn)
 				w.WriteHeader(http.StatusMethodNotAllowed)
 			default:
