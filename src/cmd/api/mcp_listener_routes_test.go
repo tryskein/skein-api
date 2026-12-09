@@ -39,6 +39,9 @@ func TestInternalRouter_ServesNoListenerRoute(t *testing.T) {
 	paths := []string{
 		"/mcp", "/mcp/", "/mcp/x",
 		"/agent/v1", "/agent/v1/monitor-loader", "/agent/v1/monitor-script", "/agent/v1/notifications/poll",
+		"/agent/v1/schemas/skein-import/v1/manifest.schema.json",
+		"/agent/v1/schemas/skein-import/v1/example.json",
+		"/agent/v1/schemas/skein-import/errors.json",
 		oauthmeta.WellKnownRootPath, oauthmeta.WellKnownMCPPath, desc.WellKnownPath,
 	}
 	methods := []string{
