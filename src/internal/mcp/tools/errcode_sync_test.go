@@ -221,6 +221,7 @@ func TestErrCodes_ClassAndTransience(t *testing.T) {
 		"schema_unsupported":   {errcode.ClassFormat, false},
 		"unknown_field":        {errcode.ClassFormat, false},
 		"duplicate_json_field": {errcode.ClassFormat, false},
+		"invalid_json":         {errcode.ClassFormat, false},
 		// The spec of POST /api/v1/imports answers the refusals of an import
 		// call with 422: dryRun without a file; the hourly limit of calls
 		// with a file and another file of the same importId still running
@@ -243,7 +244,7 @@ func TestErrCodes_ClassAndTransience(t *testing.T) {
 		"upload_missing": biz, "upload_snapshot_gone": biz, "upload_size_mismatch": biz,
 		"upload_project_mismatch": biz, "import_too_large": biz, "sha256_mismatch": biz,
 		"project_mismatch": biz, "attachment_import_pending": biz,
-		"parent_cycle": biz, "unit_order_cycle": biz, "gate_not_allowed": biz,
+		"duplicate_key": biz, "parent_cycle": biz, "unit_order_cycle": biz, "gate_not_allowed": biz,
 		"dependency_self_reference": biz, "duplicate_edge": biz, "close_target_conflict": biz,
 		"id_not_allowed": biz, "id_required": biz, "import_rejected": biz,
 		"import_id_conflict": biz, "import_options_conflict": biz, "import_timeout": biz,

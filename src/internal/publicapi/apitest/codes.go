@@ -200,6 +200,7 @@ var Codes = map[string]Expect{
 	"schema_unsupported":   format(),
 	"unknown_field":        format(),
 	"duplicate_json_field": format(),
+	"invalid_json":         format(),
 	// POST /api/v1/imports answers the refusals of the call with 422: dryRun
 	// without a file; the hourly limit of calls with a file and another file
 	// of the same importId still running, both retryable.
@@ -228,6 +229,7 @@ var Codes = map[string]Expect{
 	"sha256_mismatch":           every(422, false),
 	"project_mismatch":          every(422, false),
 	"attachment_import_pending": every(422, false),
+	"duplicate_key":             every(422, false),
 	"parent_cycle":              every(422, false),
 	"unit_order_cycle":          every(422, false),
 	"gate_not_allowed":          every(422, false),

@@ -1,0 +1,451 @@
+package imports
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+	"unicode/utf8"
+)
+
+// item is one item of a test manifest, as JSON members without braces.
+func item(members string) string { return "{" + members + "}" }
+
+// manifest builds a version 1 manifest: the top-level members after schema,
+// then the items and the edges as JSON arrays of their elements.
+func manifest(top string, items []string, edges []string) string {
+	var b strings.Builder
+	b.WriteString(`{"schema":"skein-import/v1"`)
+	if top != "" {
+		b.WriteString("," + top)
+	}
+	if items != nil {
+		b.WriteString(`,"items":[` + strings.Join(items, ",") + "]")
+	}
+	if edges != nil {
+		b.WriteString(`,"edges":[` + strings.Join(edges, ",") + "]")
+	}
+	b.WriteString("}")
+	return b.String()
+}
+
+const topOK = `"importId":"imp-1","project":"demo"`
+
+func okItem(key string) string {
+	return item(`"key":` + quote(key) + `,"type":"task","title":"T"`)
+}
+
+func quote(s string) string {
+	raw, _ := json.Marshal(s)
+	return string(raw)
+}
+
+type found struct {
+	code, path, key string
+}
+
+func foundOf(d []Diagnostic) []found {
+	out := make([]found, 0, len(d))
+	for _, x := range d {
+		out = append(out, found{x.Code, x.Path, x.Key})
+	}
+	return out
+}
+
+func sameFound(t *testing.T, got []Diagnostic, want []found) {
+	t.Helper()
+	g := foundOf(got)
+	if len(g) != len(want) {
+		t.Fatalf("got %d findings %+v, want %d %+v", len(g), g, len(want), want)
+	}
+	for i := range want {
+		if g[i] != want[i] {
+			t.Errorf("finding %d = %+v, want %+v", i, g[i], want[i])
+		}
+	}
+}
+
+// TestParse_DefectClasses — matrix row 8 (FR-001…FR-005, FR-004, US-2): each
+// class of defect of the parse gives its code at its path, as FR-005 and
+// the edge table name them; a valid file gives none.
+func TestParse_DefectClasses(t *testing.T) {
+	key100 := strings.Repeat("ж", 100)
+	key101 := strings.Repeat("ж", 101)
+	id64 := strings.Repeat("a", 64)
+	id65 := strings.Repeat("a", 65)
+	composed := "é"    // é as one code point
+	decomposed := "é" // e + combining acute accent
+
+	cases := []struct {
+		name string
+		in   string
+		want []found
+	}{
+		{"valid", manifest(topOK, []string{okItem("a")}, nil), nil},
+		{"unknown top-level member",
+			manifest(topOK+`,"extra":1`, []string{okItem("a")}, nil),
+			[]found{{"unknown_field", "extra", ""}}},
+		{"unknown item member",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","standing":true`)}, nil),
+			[]found{{"unknown_field", "items[0].standing", "a"}}},
+		{"unknown edge member",
+			manifest(topOK, []string{okItem("a"), okItem("b")}, []string{`{"from":"a","to":"b","type":"blocks","reason":"x"}`}),
+			[]found{{"unknown_field", "edges[0].reason", "a"}}},
+		{"unknown member of root",
+			manifest(topOK+`,"root":{"parentId":"demo-1","projectId":"x"}`, []string{okItem("a")}, nil),
+			[]found{{"unknown_field", "root.projectId", ""}}},
+		{"duplicate top-level member",
+			manifest(`"importId":"imp-1","project":"demo","project":"other"`, []string{okItem("a")}, nil),
+			[]found{{"duplicate_json_field", "project", ""}}},
+		{"duplicate member of an item",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","title":"U"`)}, nil),
+			[]found{{"duplicate_json_field", "items[0].title", ""}}},
+		{"duplicate member nested in root",
+			manifest(topOK+`,"root":{"parentId":"demo-1","parentId":"demo-2"}`, []string{okItem("a")}, nil),
+			[]found{{"duplicate_json_field", "root.parentId", ""}}},
+		{"duplicate member of an edge",
+			manifest(topOK, []string{okItem("a"), okItem("b")}, []string{`{"from":"a","to":"b","type":"blocks","type":"related"}`}),
+			[]found{{"duplicate_json_field", "edges[0].type", ""}}},
+		{"schema missing: only schema_unsupported, items not checked",
+			`{"importId":"imp-1","project":"demo","items":[{"key":"a","bogus":1}]}`,
+			[]found{{"schema_unsupported", "schema", ""}}},
+		{"schema unknown: only schema_unsupported, items not checked",
+			`{"schema":"skein-import/v2","importId":"","items":[{"key":"a","bogus":1}]}`,
+			[]found{{"schema_unsupported", "schema", ""}}},
+		{"schema null counts as absent",
+			`{"schema":null,"importId":"imp-1","project":"demo","items":[]}`,
+			[]found{{"schema_unsupported", "schema", ""}}},
+		{"null members count as absent",
+			manifest(topOK+`,"root":null`, []string{item(`"key":"a","type":"task","title":"T","parent":null,"id":null,"description":null,"labels":null,"priority":null,"status":null,"closeTarget":null,"componentIds":null,"kind":null`)}, nil),
+			nil},
+		{"edges null counts as absent",
+			`{"schema":"skein-import/v1",` + topOK + `,"items":[` + okItem("a") + `],"edges":null}`,
+			nil},
+		{"required member null counts as absent",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":null`)}, nil),
+			[]found{{"validation_error", "items[0].title", "a"}}},
+		{"importId empty",
+			manifest(`"importId":"","project":"demo"`, []string{okItem("a")}, nil),
+			[]found{{"validation_error", "importId", ""}}},
+		{"importId of 64 characters", manifest(`"importId":"`+id64+`","project":"demo"`, []string{okItem("a")}, nil), nil},
+		{"importId of 65 characters",
+			manifest(`"importId":"`+id65+`","project":"demo"`, []string{okItem("a")}, nil),
+			[]found{{"validation_error", "importId", ""}}},
+		{"importId not ASCII",
+			manifest(`"importId":"импорт","project":"demo"`, []string{okItem("a")}, nil),
+			[]found{{"validation_error", "importId", ""}}},
+		{"importId with a character outside the set",
+			manifest(`"importId":"a/b","project":"demo"`, []string{okItem("a")}, nil),
+			[]found{{"validation_error", "importId", ""}}},
+		{"key of 100 characters", manifest(topOK, []string{okItem(key100)}, nil), nil},
+		{"key of 101 characters",
+			manifest(topOK, []string{okItem(key101)}, nil),
+			[]found{{"validation_error", "items[0].key", ""}}},
+		{"key with a control character",
+			manifest(topOK, []string{okItem("a\u0001b")}, nil),
+			[]found{{"validation_error", "items[0].key", ""}}},
+		{"key with leading whitespace",
+			manifest(topOK, []string{okItem(" a")}, nil),
+			[]found{{"validation_error", "items[0].key", ""}}},
+		{"key with trailing no-break space",
+			manifest(topOK, []string{okItem("a ")}, nil),
+			[]found{{"validation_error", "items[0].key", ""}}},
+		{"keys equal in NFC are one key",
+			manifest(topOK, []string{okItem(composed), okItem(decomposed)}, nil),
+			[]found{{"duplicate_key", "items[1].key", composed}}},
+		{"duplicate key",
+			manifest(topOK, []string{okItem("a"), okItem("b"), okItem("a")}, nil),
+			[]found{{"duplicate_key", "items[2].key", "a"}}},
+		{"items empty",
+			manifest(topOK, []string{}, nil),
+			[]found{{"validation_error", "items", ""}}},
+		{"items missing",
+			manifest(topOK, nil, nil),
+			[]found{{"validation_error", "items", ""}}},
+		{"required top-level members missing",
+			manifest("", []string{okItem("a")}, nil),
+			[]found{{"validation_error", "importId", ""}, {"validation_error", "project", ""}}},
+		{"edge with neither to nor toId",
+			manifest(topOK, []string{okItem("a")}, []string{`{"from":"a","type":"blocks"}`}),
+			[]found{{"validation_error", "edges[0]", "a"}}},
+		{"edge with both to and toId",
+			manifest(topOK, []string{okItem("a"), okItem("b")}, []string{`{"from":"a","to":"b","toId":"demo-1","type":"blocks"}`}),
+			[]found{{"validation_error", "edges[0]", "a"}}},
+		{"edge of type parent-child",
+			manifest(topOK, []string{okItem("a"), okItem("b")}, []string{`{"from":"a","to":"b","type":"parent-child"}`}),
+			[]found{{"validation_error", "edges[0].type", "a"}}},
+		{"item of an unknown type",
+			manifest(topOK, []string{item(`"key":"a","type":"story","title":"T"`)}, nil),
+			[]found{{"validation_error", "items[0].type", "a"}}},
+		{"status blocked is not writable",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","status":"blocked"`)}, nil),
+			[]found{{"validation_error", "items[0].status", "a"}}},
+		{"priority out of range and not an integer",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","priority":5`), item(`"key":"b","type":"task","title":"T","priority":1.5`)}, nil),
+			[]found{{"validation_error", "items[0].priority", "a"}, {"validation_error", "items[1].priority", "b"}}},
+		{"title of whitespace only",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"   "`)}, nil),
+			[]found{{"validation_error", "items[0].title", "a"}}},
+		{"component id not a UUID",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","componentIds":["x"]`)}, nil),
+			[]found{{"validation_error", "items[0].componentIds[0]", "a"}}},
+		{"member of the wrong type",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","unassigned":"yes"`)}, nil),
+			[]found{{"validation_error", "items[0].unassigned", "a"}}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, got := Parse([]byte(tc.in))
+			sameFound(t, got, tc.want)
+		})
+	}
+}
+
+// TestParse_NullManifestMembers — FR-002: null equals absence, so the
+// manifest read from a file with null members equals the one read without
+// them.
+func TestParse_NullManifestMembers(t *testing.T) {
+	withNull := `{"schema":"skein-import/v1",` + topOK + `,"root":{"parentId":null},"items":[{"key":"a","type":"task","title":"T","parent":null,"status":null,"labels":null,"reviewRequired":null}],"edges":null}`
+	m, d := Parse([]byte(withNull))
+	sameFound(t, d, nil)
+	if m.RootParentID != "" || len(m.Edges) != 0 {
+		t.Errorf("root.parentId %q, edges %d: want both absent", m.RootParentID, len(m.Edges))
+	}
+	it := m.Items[0]
+	if it.Parent != "" || it.Status != "" || it.Labels != nil || it.ReviewRequired != nil {
+		t.Errorf("item %+v: null members must read as absent", it)
+	}
+}
+
+// TestParse_InvalidJSON — FR-005: malformed JSON is one finding, invalid_json,
+// with the line and column of the byte that broke it.
+func TestParse_InvalidJSON(t *testing.T) {
+	cases := []struct {
+		name         string
+		in           string
+		line, column int
+	}{
+		{"bad value", "{\n  \"schema\": \"skein-import/v1\",\n  \"importId\": x\n}", 3, 15},
+		{"trailing comma", `{"schema":"skein-import/v1",}`, 1, 29},
+		{"truncated", `{"schema": "skein-import/v1"`, 1, 29},
+		{"data after the value", "{}\n x", 2, 2},
+		{"empty file", "", 1, 1},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			m, d := Parse([]byte(tc.in))
+			if m != nil {
+				t.Error("a manifest was returned for malformed JSON")
+			}
+			if len(d) != 1 {
+				t.Fatalf("got %d findings %+v, want exactly one", len(d), foundOf(d))
+			}
+			if d[0].Code != "invalid_json" || d[0].Line != tc.line || d[0].Column != tc.column {
+				t.Errorf("got %s at %d:%d, want invalid_json at %d:%d", d[0].Code, d[0].Line, d[0].Column, tc.line, tc.column)
+			}
+		})
+	}
+}
+
+// scrambled is a file whose defects appear in the file in another order
+// than INV-22 lists them: edges first, then items, then a top-level member.
+func scrambled() string {
+	return `{"schema":"skein-import/v1",
+"edges":[{"from":"a","to":"b","type":"nope"},{"from":"a","type":"blocks"}],
+"items":[{"key":"a","type":"task","title":"T","x":1},{"key":"b","type":"bad","title":"T","y":2,"z":3},{"key":"a","type":"task","title":"T"}],
+"importId":"bad id","project":"demo","extra":true}`
+}
+
+// TestParse_OrderAndRepeat — matrix row 9 (INV-22): the same file twice
+// gives byte for byte the same report, ordered top level, then items by
+// index, then edges by index, whatever the order in the file.
+func TestParse_OrderAndRepeat(t *testing.T) {
+	in := []byte(scrambled())
+	_, first := Parse(in)
+	want := []found{
+		{"validation_error", "importId", ""},
+		{"unknown_field", "extra", ""},
+		{"unknown_field", "items[0].x", "a"},
+		{"validation_error", "items[1].type", "b"},
+		{"unknown_field", "items[1].y", "b"},
+		{"unknown_field", "items[1].z", "b"},
+		{"duplicate_key", "items[2].key", "a"},
+		{"validation_error", "edges[0].type", "a"},
+		{"validation_error", "edges[1]", "a"},
+	}
+	sameFound(t, first, want)
+
+	firstErrs, _ := ReportErrors(first)
+	wantBytes, err := json.Marshal(firstErrs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 20; i++ {
+		_, again := Parse(in)
+		errs, _ := ReportErrors(again)
+		raw, _ := json.Marshal(errs)
+		if string(raw) != string(wantBytes) {
+			t.Fatalf("parse %d differs:\n%s\nwant\n%s", i+2, raw, wantBytes)
+		}
+	}
+}
+
+// TestDiagnostic_BriefFitsWithMarker — matrix row 9 (INV-22): in the MCP
+// form a finding with a key of 100 four-byte characters is at most 200
+// bytes, its key cut at a character boundary and marked, the report form
+// keeps the key whole.
+func TestDiagnostic_BriefFitsWithMarker(t *testing.T) {
+	long := strings.Repeat("𝔸", 100)
+	_, d := Parse([]byte(manifest(topOK, []string{okItem(long), okItem(long)}, nil)))
+	sameFound(t, d, []found{{"duplicate_key", "items[1].key", long}})
+
+	b := d[0].Brief()
+	raw, err := json.Marshal(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(raw) > 200 {
+		t.Errorf("brief form is %d bytes, want at most 200: %s", len(raw), raw)
+	}
+	if !b.Truncated {
+		t.Error("brief form of a cut key has no truncation marker")
+	}
+	if !utf8.ValidString(b.Key) || !strings.HasSuffix(b.Key, "…") {
+		t.Errorf("brief key %q: want valid UTF-8 ending with …", b.Key)
+	}
+	if !strings.HasPrefix(long, strings.TrimSuffix(b.Key, "…")) || b.Key == "…" {
+		t.Errorf("brief key %q is not a non-empty prefix of the key", b.Key)
+	}
+	if b.Code != "duplicate_key" || b.Path != "items[1].key" {
+		t.Errorf("brief form lost code or path: %+v", b)
+	}
+	if r := d[0].Report(); r.Key != long {
+		t.Error("report form must keep the whole key")
+	}
+
+	short := Diagnostic{Code: "duplicate_key", Path: "items[1].key", Key: "a", Reason: "another item has the same key"}
+	if sb := short.Brief(); sb.Truncated || sb.Key != "a" {
+		t.Errorf("a finding that fits is cut: %+v", sb)
+	}
+}
+
+// TestDiagnostic_CycleForms — matrix row 9 (INV-22): a cycle of 15 keys shows
+// at most 10 with "N more" in the report, keys whole; the MCP form stays
+// within 200 bytes with a marker and counts what it does not show.
+func TestDiagnostic_CycleForms(t *testing.T) {
+	var cycle []string
+	for i := 1; i <= 15; i++ {
+		cycle = append(cycle, fmt.Sprintf("node-with-a-long-key-%02d", i))
+	}
+	d := Diagnostic{Code: "parent_cycle", Path: "items[0].parent", Key: cycle[0], Reason: "the parents form a cycle", Cycle: cycle}
+
+	r := d.Report()
+	if len(r.Cycle) != 10 || r.CycleMore != 5 {
+		t.Fatalf("report cycle shows %d keys and %d more, want 10 and 5", len(r.Cycle), r.CycleMore)
+	}
+	for i, k := range r.Cycle {
+		if k != cycle[i] {
+			t.Errorf("report cycle key %d = %q, want %q whole", i, k, cycle[i])
+		}
+	}
+
+	b := d.Brief()
+	raw, _ := json.Marshal(b)
+	if len(raw) > 200 {
+		t.Errorf("brief cycle is %d bytes, want at most 200: %s", len(raw), raw)
+	}
+	if !b.Truncated || len(b.Cycle)+b.CycleMore != 15 {
+		t.Errorf("brief cycle shows %d keys and %d more (truncated %t), want a marker and 15 in all", len(b.Cycle), b.CycleMore, b.Truncated)
+	}
+	for _, k := range b.Cycle {
+		if !utf8.ValidString(k) {
+			t.Errorf("brief cycle key %q is not valid UTF-8", k)
+		}
+	}
+}
+
+// TestParse_SizeLimits — matrix row 9 (INV-14): items, edges and depth past
+// their limits are import_too_large before any check of the elements; at
+// the limit the file passes.
+func TestParse_SizeLimits(t *testing.T) {
+	bad := item(`"key":"x","type":"bad","title":"T","bogus":1`)
+
+	items := func(n int, el func(i int) string) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = el(i)
+		}
+		return out
+	}
+	keyed := func(i int) string { return okItem(fmt.Sprintf("k%d", i)) }
+
+	t.Run("items past the limit", func(t *testing.T) {
+		in := manifest(topOK, append(items(MaxItems, keyed), bad), nil)
+		m, d := Parse([]byte(in))
+		if m != nil {
+			t.Error("a manifest was returned past the limit")
+		}
+		sameFound(t, d, []found{{"import_too_large", "items", ""}})
+	})
+	t.Run("items at the limit", func(t *testing.T) {
+		_, d := Parse([]byte(manifest(topOK, items(MaxItems, keyed), nil)))
+		sameFound(t, d, nil)
+	})
+	t.Run("edges past the limit", func(t *testing.T) {
+		edge := func(int) string { return `{"from":"a","to":"b","type":"nope"}` }
+		in := manifest(topOK, []string{okItem("a"), okItem("b")}, items(MaxEdges+1, edge))
+		_, d := Parse([]byte(in))
+		sameFound(t, d, []found{{"import_too_large", "edges", ""}})
+	})
+	chain := func(n int) []string {
+		return items(n, func(i int) string {
+			if i == 0 {
+				return okItem("k0")
+			}
+			return item(fmt.Sprintf(`"key":"k%d","parent":"k%d","type":"task","title":"T"`, i, i-1))
+		})
+	}
+	t.Run("depth at the limit", func(t *testing.T) {
+		_, d := Parse([]byte(manifest(topOK, chain(MaxDepth), nil)))
+		sameFound(t, d, nil)
+	})
+	t.Run("depth past the limit", func(t *testing.T) {
+		_, d := Parse([]byte(manifest(topOK, chain(MaxDepth+1), nil)))
+		sameFound(t, d, []found{{"import_too_large", fmt.Sprintf("items[%d].parent", MaxDepth), fmt.Sprintf("k%d", MaxDepth)}})
+	})
+	t.Run("file past the limit", func(t *testing.T) {
+		in := manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","description":"` + strings.Repeat("x", MaxManifestBytes) + `"`)}, nil)
+		m, d := Parse([]byte(in))
+		if m != nil {
+			t.Error("a manifest was returned past the file limit")
+		}
+		sameFound(t, d, []found{{"import_too_large", "", ""}})
+	})
+}
+
+// TestReportErrors_Cap — matrix row 10 (FR-011, INV-4): a file with 250
+// defects reports the first 200 findings whole and errorCount 250; the MCP
+// response carries the first 5.
+func TestReportErrors_Cap(t *testing.T) {
+	its := make([]string, 250)
+	for i := range its {
+		its[i] = item(fmt.Sprintf(`"key":"k%d","type":"task","title":"T","bogus":1`, i))
+	}
+	_, d := Parse([]byte(manifest(topOK, its, nil)))
+	if len(d) != 250 {
+		t.Fatalf("got %d findings, want 250", len(d))
+	}
+	errs, count := ReportErrors(d)
+	if count != 250 || len(errs) != 200 {
+		t.Fatalf("report carries %d findings and errorCount %d, want 200 and 250", len(errs), count)
+	}
+	for i, e := range errs {
+		wantPath := fmt.Sprintf("items[%d].bogus", i)
+		if e.Code != "unknown_field" || e.Path != wantPath || e.Key != fmt.Sprintf("k%d", i) || e.Reason == "" {
+			t.Errorf("report finding %d = %+v, want unknown_field at %s with key and reason", i, e, wantPath)
+		}
+	}
+	if brief := BriefErrors(d); len(brief) != 5 || brief[4].Path != "items[4].bogus" {
+		t.Errorf("MCP response carries %d findings, want the first 5", len(brief))
+	}
+}

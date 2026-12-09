@@ -31,9 +31,11 @@
     {"code": "schema_unsupported", "class": "format", "retryable": false, "action": "Set schema to a supported version, skein-import/v1."},
     {"code": "unknown_field", "class": "format", "retryable": false, "action": "Remove the field the path names; the format has a closed set of fields."},
     {"code": "duplicate_json_field", "class": "format", "retryable": false, "action": "Keep one member with the name the path points to."},
+    {"code": "invalid_json", "class": "format", "retryable": false, "action": "Fix the JSON syntax at the line and column the finding gives."},
     {"code": "validation_error", "class": "format", "retryable": false, "action": "Fix the value the path names, following the manifest schema."},
 
     {"code": "import_rejected", "class": "semantic", "retryable": false, "action": "Fix every error the response lists and import again."},
+    {"code": "duplicate_key", "class": "semantic", "retryable": false, "action": "Give each item its own key; keys are compared in NFC."},
     {"code": "parent_cycle", "class": "semantic", "retryable": false, "action": "Break the cycle of parent keys the path lists."},
     {"code": "unit_order_cycle", "class": "semantic", "retryable": false, "action": "Break the cycle between units (parents and close targets by key), or import with atomic=all."},
     {"code": "gate_not_allowed", "class": "semantic", "retryable": false, "action": "Remove gate, or set the edge type to waits-for."},

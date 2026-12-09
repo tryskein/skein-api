@@ -200,8 +200,14 @@ var (
 	SchemaUnsupported  = define("schema_unsupported", ClassFormat, Permanent)
 	UnknownField       = define("unknown_field", ClassFormat, Permanent)
 	DuplicateJSONField = define("duplicate_json_field", ClassFormat, Permanent)
+	// InvalidJSON — the manifest is not one valid JSON value; the finding
+	// gives the line and the column.
+	InvalidJSON = define("invalid_json", ClassFormat, Permanent)
 
 	// Semantics of the manifest.
+	//
+	// DuplicateKey — two items of the manifest have the same key in NFC.
+	DuplicateKey            = define("duplicate_key", ClassBusiness, Permanent)
 	ParentCycle             = define("parent_cycle", ClassBusiness, Permanent)
 	UnitOrderCycle          = define("unit_order_cycle", ClassBusiness, Permanent)
 	GateNotAllowed          = define("gate_not_allowed", ClassBusiness, Permanent)
