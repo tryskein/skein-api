@@ -751,11 +751,14 @@ func Children(m *Manifest) (top []int, byParent map[string][]int) {
 // parentID.(s+1) … parentID.(s+n), where s is the larger of occupied (the
 // highest suffix already taken under the parent, as nextChildID counts it)
 // and the highest suffix k of an explicit id parentID.k in the manifest.
+// An explicit id is compared in the canonical form its insert gives it
+// (issues.ValidateCustomID: trimmed, lower case), so " DEMO-P.1 " takes
+// demo-p.1.
 func ChildIDs(m *Manifest, parentID string, n, occupied int) []string {
 	s := occupied
 	prefix := parentID + "."
 	for _, it := range m.Items {
-		rest, ok := strings.CutPrefix(it.ID, prefix)
+		rest, ok := strings.CutPrefix(strings.TrimSpace(strings.ToLower(it.ID)), prefix)
 		if !ok || rest == "" || strings.ContainsFunc(rest, func(r rune) bool { return r < '0' || r > '9' }) {
 			continue
 		}

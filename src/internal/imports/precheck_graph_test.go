@@ -286,4 +286,11 @@ func TestChildIDs_Plan(t *testing.T) {
 	if got := ChildIDs(explicit, "demo-p", 1, 5); !reflect.DeepEqual(got, []string{"demo-p.6"}) {
 		t.Errorf("ids %v, want [demo-p.6]: the occupied .5 is higher than the explicit .1", got)
 	}
+
+	// The insert stores an explicit id trimmed and in lower case, so
+	// " DEMO-P.4 " takes demo-p.4 and the children start after it.
+	upper := parsed(t, manifest(topOK, []string{it("x", `"id":" DEMO-P.4 "`), it("c", "")}, nil))
+	if got := ChildIDs(upper, "demo-p", 1, 0); !reflect.DeepEqual(got, []string{"demo-p.5"}) {
+		t.Errorf("ids %v, want [demo-p.5]: the explicit DEMO-P.4 is demo-p.4 once inserted", got)
+	}
 }
