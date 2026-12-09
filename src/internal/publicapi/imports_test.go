@@ -659,6 +659,9 @@ func TestImportREST_BodyKinds(t *testing.T) {
 			"no boundary":            {"multipart/form-data", []byte("whatever")},
 			"no part":                {"multipart/form-data; boundary=zzzz", []byte("not a multipart body")},
 			"the file before params": {"", nil},
+			// The type is multipart/form-data; its parameter is malformed.
+			"a parameter without a value":   {"multipart/form-data; boundary", []byte("whatever")},
+			"an unterminated quoted string": {`Multipart/Form-Data; boundary="zzzz`, []byte("whatever")},
 		} {
 			if name == "the file before params" {
 				var b bytes.Buffer

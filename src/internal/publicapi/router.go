@@ -400,12 +400,14 @@ func hasBody(r *http.Request) bool {
 	return r.ContentLength > 0 || (r.ContentLength < 0 && r.Body != nil && r.Body != http.NoBody)
 }
 
-// isMultipart reports whether contentType is multipart/form-data. A body
-// of that type without a boundary is a malformed multipart body, which the
-// operation refuses as such (400), not a type it does not take (415).
+// isMultipart reports whether the media type of contentType, read before
+// its parameters, is multipart/form-data. A body of that type without a
+// boundary, or with a malformed parameter, is a malformed multipart body,
+// which the operation refuses as such (400), not a type it does not take
+// (415).
 func isMultipart(contentType string) bool {
-	mediaType, _, err := mime.ParseMediaType(contentType)
-	return err == nil && strings.EqualFold(mediaType, multipartMediaType)
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	return strings.EqualFold(strings.TrimSpace(mediaType), multipartMediaType)
 }
 
 // isJSON reports whether contentType is application/json (parameters such as
