@@ -438,3 +438,19 @@ SELECT query FROM pg_stat_activity
 		}
 	})
 }
+
+// TestPrecheckDB_UsesTheProjectOfTheCall: the check works on the project
+// the call resolved the handle to and does not resolve the handle again,
+// so a handle that now names another project does not move the import
+// there (the record, its upload and the check name one project).
+func TestPrecheckDB_UsesTheProjectOfTheCall(t *testing.T) {
+	e := newDBEnv(t)
+	m := parsed(t, manifest(`"importId":"imp-once","project":"`+e.far.String()+`"`, []string{it("a", "")}, nil))
+	p, f := e.checker.Check(context.Background(), m, CheckOptions{UserID: e.alice, ProjectID: e.p})
+	if f != nil {
+		t.Fatalf("the check refused the call: %s %s", f.Code, f.Message)
+	}
+	if p.ProjectID != e.p {
+		t.Errorf("the check worked on project %s, want the project of the call %s", p.ProjectID, e.p)
+	}
+}

@@ -45,6 +45,11 @@ type DBChecker struct {
 type CheckOptions struct {
 	// UserID is the caller.
 	UserID uuid.UUID
+	// ProjectID is the project the call resolved the handle of the
+	// manifest to: the check uses it and does not resolve the handle
+	// again, so the record, the upload and the check name one project.
+	// uuid.Nil resolves the handle.
+	ProjectID uuid.UUID
 	// PerNode is atomic=per-node.
 	PerNode bool
 	// DupCheck is dupCheck=warn: each item is compared with the issues of
@@ -88,9 +93,13 @@ func (c DBChecker) Check(ctx context.Context, m *Manifest, opt CheckOptions) (Pr
 }
 
 func (c DBChecker) check(ctx context.Context, m *Manifest, opt CheckOptions) (Precheck, *issueops.Failure) {
-	projectID, perr := issueops.ResolveProjectHandle(ctx, c.Pool, c.Projects, m.Project, opt.UserID)
-	if perr != nil {
-		return Precheck{}, issueops.ProjectFailure(perr)
+	projectID := opt.ProjectID
+	if projectID == uuid.Nil {
+		resolved, perr := issueops.ResolveProjectHandle(ctx, c.Pool, c.Projects, m.Project, opt.UserID)
+		if perr != nil {
+			return Precheck{}, issueops.ProjectFailure(perr)
+		}
+		projectID = resolved
 	}
 	actions := []authz.Action{authz.ActionWrite}
 	for _, it := range m.Items {

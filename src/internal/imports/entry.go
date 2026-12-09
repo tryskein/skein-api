@@ -321,7 +321,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	if precheckSeam != nil {
 		precheckSeam(window)
 	}
-	pre, f := e.Checker.Check(window, m, CheckOptions{UserID: call.UserID,
+	pre, f := e.Checker.Check(window, m, CheckOptions{UserID: call.UserID, ProjectID: project,
 		PerNode: call.Options.Atomic == "per-node", DupCheck: call.Options.DupCheck == "warn"})
 	if f != nil {
 		if f.Code == errcode.ImportPrecheckTimeout.String() {
@@ -492,7 +492,8 @@ RETURNING id`, pre.ProjectID, m.ImportID, sum[:], call.Options.Atomic, call.Opti
 		}
 		if up != nil {
 			tag, err := tx.Exec(ctx, `
-UPDATE import_uploads SET state = 'used', import_record_id = $2 WHERE id = $1 AND state = 'pinned'`, up.ID, out.RecordID)
+UPDATE import_uploads SET state = 'used', import_record_id = $2
+ WHERE id = $1 AND state = 'pinned' AND project_id = $3`, up.ID, out.RecordID, pre.ProjectID)
 			if err != nil {
 				return fmt.Errorf("marking the upload used: %w", err)
 			}
