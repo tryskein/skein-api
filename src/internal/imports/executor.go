@@ -500,6 +500,11 @@ func (x *Executor) writeAll(ctx context.Context, tx pgx.Tx, l *lease, out Outcom
 	role, _ := auth.UserRoleFrom(ctx)
 	caller := issues.DependenciesCaller{UserID: a.UserID, Role: role}
 
+	// The first statement, so an attempt repeated after a serialization
+	// failure stops at once when the record was ended meanwhile.
+	if err := l.running(ctx, tx); err != nil {
+		return ExecutionResult{}, err
+	}
 	diags, err := recheckInTx(ctx, tx, m, t.ID, t.Prefix, out.Precheck.Custom, caller)
 	if err != nil {
 		return ExecutionResult{}, err
@@ -655,7 +660,12 @@ UPDATE import_items i SET planned_issue_id = u.id, state = 'applied'
 	if err != nil {
 		return ExecutionResult{}, err
 	}
-	rec, err := scanPassRecord(tx.QueryRow(ctx, `SELECT `+passRecordColumns+` FROM imports WHERE id = $1`, out.RecordID))
+	// The row of the record is locked before the snapshot is recorded and
+	// charged, in the order Terminalize takes them: the record, then the
+	// storage of the space. A terminalization that ended the record
+	// meanwhile fails this attempt, and the next one stops at its first
+	// statement.
+	rec, err := scanPassRecord(tx.QueryRow(ctx, `SELECT `+passRecordColumns+` FROM imports WHERE id = $1 FOR UPDATE`, out.RecordID))
 	if err != nil {
 		return ExecutionResult{}, fmt.Errorf("reading the import record: %w", err)
 	}

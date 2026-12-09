@@ -163,6 +163,21 @@ UPDATE imports SET state = $3, finished_at = now()
 	return nil
 }
 
+// running fails with errFenced unless the record still runs under the
+// token of the lease, as tx sees it.
+func (l *lease) running(ctx context.Context, tx pgx.Tx) error {
+	var ok bool
+	if err := tx.QueryRow(ctx, `
+SELECT EXISTS (SELECT 1 FROM imports WHERE id = $1 AND executor_token = $2 AND state = 'running')`,
+		l.recordID, l.token).Scan(&ok); err != nil {
+		return fmt.Errorf("reading the state of the import: %w", err)
+	}
+	if !ok {
+		return errFenced
+	}
+	return nil
+}
+
 // attempt opens a new attempt of the write transaction: a fence of an
 // attempt that did not commit no longer shields the pass from a lost lease.
 func (l *lease) attempt() {
