@@ -6381,6 +6381,710 @@
       "run": "api-mutation-20261210-094221-1c4d-p5"
     },
     {
+      "date": "2026-12-10T13:34:06Z",
+      "digest": "sha256:5b3864996839c136f5c9dae8507fd1f5209acfdc1ddf147cfa81bc2ce32d0407",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 26,
+            "line": 43,
+            "start": 25
+          },
+          "replacement": "6",
+          "scope": null,
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5b3864996839c136f5c9dae8507fd1f5209acfdc1ddf147cfa81bc2ce32d0407",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 44,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "6",
+        "source": "5"
+      },
+      "reason": "The renewal cap and allowed janitor delay both use this interval, preserving the overall deadline.",
+      "run": "api-mutation-20261210-130513-50a1"
+    },
+    {
+      "date": "2026-12-10T13:34:06Z",
+      "digest": "sha256:97d776bafda09a99afd857618cbbbf0799f55340ae0a425ae9b765cf8418ed99",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 26,
+            "line": 43,
+            "start": 25
+          },
+          "replacement": "4",
+          "scope": null,
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r97d776bafda09a99afd857618cbbbf0799f55340ae0a425ae9b765cf8418ed99",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 44,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "4",
+        "source": "5"
+      },
+      "reason": "The renewal cap and allowed janitor delay both use this interval, preserving the overall deadline.",
+      "run": "api-mutation-20261210-130513-50a1"
+    },
+    {
+      "date": "2026-12-10T13:34:07Z",
+      "digest": "sha256:33b368ac493763c962fc6c110dad06a91e9921897acad51691c958e87ba24ec9",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "16",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 24,
+            "line": 46,
+            "start": 22
+          },
+          "replacement": "17",
+          "scope": null,
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r33b368ac493763c962fc6c110dad06a91e9921897acad51691c958e87ba24ec9",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 47,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "17",
+        "source": "16"
+      },
+      "reason": "The batch query and continuation use the same size, so the complete pass still considers every eligible record.",
+      "run": "api-mutation-20261210-130513-50a1"
+    },
+    {
+      "date": "2026-12-10T13:34:08Z",
+      "digest": "sha256:c40d750503e21e036a9ab18b327313f900c910e14f40eaf9ee38612eb2ad6e68",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "cancel()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 12,
+            "line": 77,
+            "start": 4
+          },
+          "replacement": "_ = 0",
+          "scope": "RunJanitor",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc40d750503e21e036a9ab18b327313f900c910e14f40eaf9ee38612eb2ad6e68",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 78,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "cancel()"
+      },
+      "reason": "The connection is still closed. Only the cleanup context lives until its short deadline.",
+      "run": "api-mutation-20261210-130513-50a1"
+    },
+    {
+      "date": "2026-12-10T13:34:09Z",
+      "digest": "sha256:5675327399c01a08c271a1128859d858a9b86218b06cfa6ae475240941b341ec",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ctx.Err() == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 70,
+            "line": 98,
+            "start": 54
+          },
+          "replacement": "true",
+          "scope": "RunJanitor",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5675327399c01a08c271a1128859d858a9b86218b06cfa6ae475240941b341ec",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 99,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ctx.Err() == nil"
+      },
+      "reason": "The pass is still run. The altered condition controls only diagnostic logging.",
+      "run": "api-mutation-20261210-130513-50a1"
+    },
+    {
+      "date": "2026-12-10T13:34:09Z",
+      "digest": "sha256:8025f8fb7572fd52f73d1862302e769007f37b8a95a460dd59a76f6b3d19eba3",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "==",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 66,
+            "line": 98,
+            "start": 64
+          },
+          "replacement": "!=",
+          "scope": "RunJanitor",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8025f8fb7572fd52f73d1862302e769007f37b8a95a460dd59a76f6b3d19eba3",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 99,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": "!=",
+        "source": "=="
+      },
+      "reason": "The pass is still run. The altered condition controls only diagnostic logging.",
+      "run": "api-mutation-20261210-130513-50a1"
+    },
+    {
+      "date": "2026-12-10T13:34:09Z",
+      "digest": "sha256:da4cc2ab222a580efd62ab965b56e7cdb11b334c95f85452bb41874eba684d0b",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tslog.ErrorContext(ctx, \"import janitor pass failed\", \"error\", err.Error())\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 98,
+            "start": 71
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "RunJanitor",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rda4cc2ab222a580efd62ab965b56e7cdb11b334c95f85452bb41874eba684d0b",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 99,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tslog.ErrorContext(ctx, \"import janitor pass failed\", \"error\", err.Error())\n\t\t}"
+      },
+      "reason": "The pass is still run. The altered condition controls only diagnostic logging.",
+      "run": "api-mutation-20261210-130513-50a1"
+    },
+    {
+      "date": "2026-12-10T13:34:10Z",
+      "digest": "sha256:2850c6c169c07001777752a95e100349b0b22be070ea603208e317af0efb8374",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 42,
+            "line": 210,
+            "start": 41
+          },
+          "replacement": ">=",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2850c6c169c07001777752a95e100349b0b22be070ea603208e317af0efb8374",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 211,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "The condition only governs an unset test hook and leaves all processing unchanged.",
+      "run": "api-mutation-20261210-130647-f3e4"
+    },
+    {
+      "date": "2026-12-10T13:34:10Z",
+      "digest": "sha256:8a86ea8574b7ec9b6c224fac1398e67b9338f8ce78110b080d18d24d297491c8",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tids := make([]uuid.UUID, len(list))\n\t\t\tfor i, x := range list {\n\t\t\t\tids[i] = x.rec.ID\n\t\t\t}\n\t\t\tjanitorSetSeam(ids)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 210,
+            "start": 45
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8a86ea8574b7ec9b6c224fac1398e67b9338f8ce78110b080d18d24d297491c8",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 211,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tids := make([]uuid.UUID, len(list))\n\t\t\tfor i, x := range list {\n\t\t\t\tids[i] = x.rec.ID\n\t\t\t}\n\t\t\tjanitorSetSeam(ids)\n\t\t}"
+      },
+      "reason": "The condition only governs an unset test hook and leaves all processing unchanged.",
+      "run": "api-mutation-20261210-130647-f3e4"
+    },
+    {
+      "date": "2026-12-10T13:34:10Z",
+      "digest": "sha256:a31dfcb6e825b6a62bd7a30ab424dc390dd0d2e4be308edf0bc12258675325ad",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 42,
+            "line": 210,
+            "start": 41
+          },
+          "replacement": "<=",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra31dfcb6e825b6a62bd7a30ab424dc390dd0d2e4be308edf0bc12258675325ad",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 211,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": "<=",
+        "source": ">"
+      },
+      "reason": "The condition only governs an unset test hook and leaves all processing unchanged.",
+      "run": "api-mutation-20261210-130647-f3e4"
+    },
+    {
+      "date": "2026-12-10T13:34:10Z",
+      "digest": "sha256:c14d65735bbd013d89aab40fa422516e6ff3f31481a5378e11f70f2d0e7e280d",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 44,
+            "line": 210,
+            "start": 43
+          },
+          "replacement": "-1",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc14d65735bbd013d89aab40fa422516e6ff3f31481a5378e11f70f2d0e7e280d",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 211,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The condition only governs an unset test hook and leaves all processing unchanged.",
+      "run": "api-mutation-20261210-130647-f3e4"
+    },
+    {
+      "date": "2026-12-10T13:34:10Z",
+      "digest": "sha256:cd19a3f5e3a0d4a93f2b88f99abb5d80b611767527a2c417052c5e8f790a155c",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "len(list) > 0",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 44,
+            "line": 210,
+            "start": 31
+          },
+          "replacement": "true",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcd19a3f5e3a0d4a93f2b88f99abb5d80b611767527a2c417052c5e8f790a155c",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 211,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "len(list) > 0"
+      },
+      "reason": "The condition only governs an unset test hook and leaves all processing unchanged.",
+      "run": "api-mutation-20261210-130647-f3e4"
+    },
+    {
+      "date": "2026-12-10T13:34:10Z",
+      "digest": "sha256:e23fb86628df2ed6a17644409de6f8040c71ac13d93b9bde7fc907345f81b95e",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 44,
+            "line": 210,
+            "start": 43
+          },
+          "replacement": "1",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re23fb86628df2ed6a17644409de6f8040c71ac13d93b9bde7fc907345f81b95e",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 211,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "The condition only governs an unset test hook and leaves all processing unchanged.",
+      "run": "api-mutation-20261210-130647-f3e4"
+    },
+    {
+      "date": "2026-12-10T13:34:12Z",
+      "digest": "sha256:c9a7ec84843f452a9ea3fa60c452c9730c0f75b559e585c434fa21f598b763bb",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"encoding the cause of the end of the import: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 289,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "encodeEndErrors",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc9a7ec84843f452a9ea3fa60c452c9730c0f75b559e585c434fa21f598b763bb",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 290,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"encoding the cause of the end of the import: %w\", err)\n\t}"
+      },
+      "reason": "The stored diagnostics contain only JSON-encodable fields, so encoding cannot take this branch.",
+      "run": "api-mutation-20261210-130857-6e99"
+    },
+    {
+      "date": "2026-12-10T13:41:48Z",
+      "digest": "sha256:da6db99a8974b59c1409a3352a97d98ab0abaeb59cbe86015e6e2a406b6d38a3",
+      "fingerprint": {
+        "file": "internal/imports/lease.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7779badfebc893545ac27866be4b8007edd8f6ce1f37837cff3e1c4dba235229",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "t.Stop()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 12,
+            "line": 147,
+            "start": 4
+          },
+          "replacement": "_ = 0",
+          "scope": "(*lease).pulse",
+          "tree": "src/internal/imports/lease.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/lease.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rda6db99a8974b59c1409a3352a97d98ab0abaeb59cbe86015e6e2a406b6d38a3",
+      "readable": {
+        "file": "internal/imports/lease.go",
+        "line": 148,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "t.Stop()"
+      },
+      "reason": "The Go runtime can reclaim the unreferenced timer immediately on return, and no goroutine can consume its channel.",
+      "run": "api-mutation-20261210-131133-af60"
+    },
+    {
+      "date": "2026-12-10T13:41:54Z",
+      "digest": "sha256:6f42cde7c31545ac74fa8abf8aa60e7dd58930532f458e91f99185b255aa736c",
+      "fingerprint": {
+        "file": "internal/imports/lease.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7779badfebc893545ac27866be4b8007edd8f6ce1f37837cff3e1c4dba235229",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "done()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 9,
+            "line": 156,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "(*lease).pulse",
+          "tree": "src/internal/imports/lease.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/lease.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6f42cde7c31545ac74fa8abf8aa60e7dd58930532f458e91f99185b255aa736c",
+      "readable": {
+        "file": "internal/imports/lease.go",
+        "line": 157,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "done()"
+      },
+      "reason": "The renewal context is still canceled by the parent or by its short deadline. The return value, subsequent beats, and lease state are unchanged.",
+      "run": "api-mutation-20261210-131915-bf3e"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
