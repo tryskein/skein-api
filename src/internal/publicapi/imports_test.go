@@ -682,8 +682,8 @@ func TestImportREST_BodyKinds(t *testing.T) {
 			if a.status != http.StatusBadRequest || a.code() != "validation_error" {
 				t.Errorf("%s: %d %s, want 400 validation_error", name, a.status, a.body)
 			}
-			if name == "no boundary" && a.header.Get("Connection") != "close" {
-				t.Errorf("a malformed multipart with an unread body has Connection %q, want close", a.header.Get("Connection"))
+			if name == "no part" && a.header.Get("Connection") != "close" {
+				t.Errorf("a malformed multipart containing no parts has Connection %q, want close", a.header.Get("Connection"))
 			}
 		}
 	})
@@ -859,8 +859,10 @@ func TestImportREST_Answers(t *testing.T) {
 		if c.status != http.StatusAccepted || a.State != imports.RecordRunning || a.ImportID != "answers-running" {
 			t.Fatalf("%d %s, want 202 running answers-running", c.status, c.body)
 		}
-		if a.RetryAfter < 1 || a.RetryAfter > 30 || c.header.Get("Retry-After") != strconv.Itoa(a.RetryAfter) {
-			t.Errorf("Retry-After %q, retryAfter %d: want the same whole seconds between 1 and 30", c.header.Get("Retry-After"), a.RetryAfter)
+		// The running import was just accepted, so the remaining lease
+		// and execution budget exceed the retry interval cap of 30 seconds.
+		if a.RetryAfter != 30 || c.header.Get("Retry-After") != "30" {
+			t.Errorf("Retry-After %q, retryAfter %d: want 30 for a freshly accepted import", c.header.Get("Retry-After"), a.RetryAfter)
 		}
 		release()
 		done := sameAsFile(t, rg.retry(rg.key, "answers-running"))
