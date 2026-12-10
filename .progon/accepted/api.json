@@ -5677,6 +5677,94 @@
       "run": "api-mutation-20261210-124839-d2a6"
     },
     {
+      "date": "2026-12-10T13:22:42Z",
+      "digest": "sha256:258c97e0c9b50bf4e244eb7697cec119e8ab94267a67e9016aab0535f7839774",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 45,
+            "line": 753,
+            "start": 44
+          },
+          "replacement": "-1",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r258c97e0c9b50bf4e244eb7697cec119e8ab94267a67e9016aab0535f7839774",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 754,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The added work may initialize an empty child counter, without consuming a suffix or changing any issue id.",
+      "run": "api-mutation-20261210-125152-e803"
+    },
+    {
+      "date": "2026-12-10T13:22:42Z",
+      "digest": "sha256:9244c8878306afc20ad92b7fbf140820db77910622104a7000c02913d2d46e20",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 43,
+            "line": 753,
+            "start": 42
+          },
+          "replacement": ">=",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9244c8878306afc20ad92b7fbf140820db77910622104a7000c02913d2d46e20",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 754,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "The added work may initialize an empty child counter, without consuming a suffix or changing any issue id.",
+      "run": "api-mutation-20261210-125152-e803"
+    },
+    {
       "date": "2026-12-10T13:10:15Z",
       "digest": "sha256:0fce9cc68dddefc7e5149dc3b5ab49cff8d2f1c06f8dcbcb40f9f75493268c1a",
       "fingerprint": {
@@ -5807,6 +5895,226 @@
       },
       "reason": "Precheck requires a target exactly for duplicate or superseded outcomes and forbids a target for other outcomes.",
       "run": "api-mutation-20261210-125352-0e3f"
+    },
+    {
+      "date": "2026-12-10T13:22:36Z",
+      "digest": "sha256:874a6518c1f160fc9bb6c2afbd3bf202482dcb0618a5d82bedc9513a21e46ca3",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\trows.Close()\n\t\t\treturn nil, fmt.Errorf(\"reading an issue the import created: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 883,
+            "start": 64
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r874a6518c1f160fc9bb6c2afbd3bf202482dcb0618a5d82bedc9513a21e46ca3",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 884,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\trows.Close()\n\t\t\treturn nil, fmt.Errorf(\"reading an issue the import created: %w\", err)\n\t\t}"
+      },
+      "reason": "The query returns only text columns and a nullable UUID, which match the scan destinations in the migrated schema.",
+      "run": "api-mutation-20261210-125634-ad96"
+    },
+    {
+      "date": "2026-12-10T13:22:37Z",
+      "digest": "sha256:3eaa17ce98d340ad579e4f07c5aca621a6021ad807810a77271ce4b90995e2b0",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rows.Close()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 889,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3eaa17ce98d340ad579e4f07c5aca621a6021ad807810a77271ce4b90995e2b0",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 890,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "rows.Close()"
+      },
+      "reason": "The pgx iterator already closes the rows after the final Next call.",
+      "run": "api-mutation-20261210-125634-ad96"
+    },
+    {
+      "date": "2026-12-10T13:22:38Z",
+      "digest": "sha256:279609bce7e6e0af6fdc9fa55feea6035706f23d75fb2351a35f4529593cea6a",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 31,
+            "line": 893,
+            "start": 30
+          },
+          "replacement": "1",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r279609bce7e6e0af6fdc9fa55feea6035706f23d75fb2351a35f4529593cea6a",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 894,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "Only the initial slice capacity changes. Every issue is still appended in the same order.",
+      "run": "api-mutation-20261210-125634-ad96"
+    },
+    {
+      "date": "2026-12-10T13:22:40Z",
+      "digest": "sha256:aaa83d8454d9582b372bfc0a70f6f669caa0f4b72cca9345ca71b0015e77a11b",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn nil, fmt.Errorf(\"the issue %s the import created is not found\", id)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 896,
+            "start": 10
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raaa83d8454d9582b372bfc0a70f6f669caa0f4b72cca9345ca71b0015e77a11b",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 897,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn nil, fmt.Errorf(\"the issue %s the import created is not found\", id)\n\t\t}"
+      },
+      "reason": "This transaction selects the issue ids it just inserted and has not deleted.",
+      "run": "api-mutation-20261210-125634-ad96"
+    },
+    {
+      "date": "2026-12-10T13:22:41Z",
+      "digest": "sha256:e9aad501e45b2a1a9e6a13d135cfd3852086cc0e321750749a0ffae159cbca6e",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn foreign, nil\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 914,
+            "start": 31
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "foreignAncestors",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re9aad501e45b2a1a9e6a13d135cfd3852086cc0e321750749a0ffae159cbca6e",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 915,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn foreign, nil\n\t}"
+      },
+      "reason": "Without a default assignee the caller does not use any of the computed ancestor flags.",
+      "run": "api-mutation-20261210-125634-ad96"
     },
     {
       "date": "2026-12-10T12:25:55Z",
@@ -10235,6 +10543,50 @@
       },
       "reason": "Shifting or repeating the decision does not change the header for the final status and body.",
       "run": "api-mutation-20261210-122432-2c51"
+    },
+    {
+      "date": "2026-12-10T13:19:04Z",
+      "digest": "sha256:d76b25f6ea879578dfa9aa15b15959b2c327ff5aa0e69288afc3e7b5dc94e073",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rt.Body == BodyImport",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 26,
+            "line": 393,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": "importDeadlines",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd76b25f6ea879578dfa9aa15b15959b2c327ff5aa0e69288afc3e7b5dc94e073",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 394,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "rt.Body == BodyImport"
+      },
+      "reason": "The extra multipart deadline applies only when multipart is unsupported by the route, which rejects the request before reading the body.",
+      "run": "api-mutation-20261210-120644-ee85"
     },
     {
       "date": "2026-12-10T12:29:59Z",
