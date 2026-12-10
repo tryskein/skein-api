@@ -19845,6 +19845,358 @@
       "run": "api-mutation-20261210-195200-fd26"
     },
     {
+      "date": "2026-12-10T20:17:27Z",
+      "digest": "sha256:74ac762786312da72a1c66cb00c16d4a0566374b5638b5fb7c09979e73ce0061",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "100",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 31,
+            "line": 42,
+            "start": 28
+          },
+          "replacement": "99",
+          "scope": null,
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r74ac762786312da72a1c66cb00c16d4a0566374b5638b5fb7c09979e73ce0061",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 43,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "99",
+        "source": "100"
+      },
+      "reason": "The exported filename length constant has no production readers. Runtime filename validation uses the separate regular expression with the same original upper bound, which this mutant leaves unchanged.",
+      "run": "api-mutation-20261210-195313-531b"
+    },
+    {
+      "date": "2026-12-10T20:17:27Z",
+      "digest": "sha256:80fe208c3f3729a2e310dd5f30a115aa37f72567e3d6a20f3b83990cba05d764",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "100",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 31,
+            "line": 42,
+            "start": 28
+          },
+          "replacement": "101",
+          "scope": null,
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r80fe208c3f3729a2e310dd5f30a115aa37f72567e3d6a20f3b83990cba05d764",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 43,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "101",
+        "source": "100"
+      },
+      "reason": "The exported filename length constant has no production readers. Runtime filename validation uses the separate regular expression with the same original upper bound, which this mutant leaves unchanged.",
+      "run": "api-mutation-20261210-195313-531b"
+    },
+    {
+      "date": "2026-12-10T20:17:30Z",
+      "digest": "sha256:4f593956ee5fb8bb8be4f594ca1fea19de5d9b874f911e7f44be7c15536f3915",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 83,
+            "line": 50,
+            "start": 82
+          },
+          "replacement": "6",
+          "scope": null,
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4f593956ee5fb8bb8be4f594ca1fea19de5d9b874f911e7f44be7c15536f3915",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 51,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "6",
+        "source": "5"
+      },
+      "reason": "For the fixed 32-byte token, dividing 260, 261, or 262 by six gives the same integer length of 43 encoded characters. The tag and token validation are unchanged.",
+      "run": "api-mutation-20261210-195313-531b"
+    },
+    {
+      "date": "2026-12-10T20:17:30Z",
+      "digest": "sha256:9addded27821744375a8621e2bfbd3392c74fab45683aa7614e985aba36539f4",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 83,
+            "line": 50,
+            "start": 82
+          },
+          "replacement": "4",
+          "scope": null,
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9addded27821744375a8621e2bfbd3392c74fab45683aa7614e985aba36539f4",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 51,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "4",
+        "source": "5"
+      },
+      "reason": "For the fixed 32-byte token, dividing 260, 261, or 262 by six gives the same integer length of 43 encoded characters. The tag and token validation are unchanged.",
+      "run": "api-mutation-20261210-195313-531b"
+    },
+    {
+      "date": "2026-12-10T20:14:41Z",
+      "digest": "sha256:087da7a715fcb1c042ade88e6e0c32cee5b0f754915cb25de619e563ce4f3503",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "none",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 14,
+            "line": 184,
+            "start": 10
+          },
+          "replacement": "*new(Permit)",
+          "scope": "(*Uploads).Permit",
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r087da7a715fcb1c042ade88e6e0c32cee5b0f754915cb25de619e563ce4f3503",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 185,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(Permit)",
+        "source": "none"
+      },
+      "reason": "The local none is always the zero Permit. Both replacements return the identical zero Permit and leave the error unchanged.",
+      "run": "api-mutation-20261210-195453-4924"
+    },
+    {
+      "date": "2026-12-10T20:14:41Z",
+      "digest": "sha256:061dda558f6da42ccb84fd79d4e9223d5a45b54f8e9681c976fcaef808ea3c88",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "none",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 14,
+            "line": 190,
+            "start": 10
+          },
+          "replacement": "*new(Permit)",
+          "scope": "(*Uploads).Permit",
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r061dda558f6da42ccb84fd79d4e9223d5a45b54f8e9681c976fcaef808ea3c88",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 191,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(Permit)",
+        "source": "none"
+      },
+      "reason": "The local none is always the zero Permit. Both replacements return the identical zero Permit and leave the error unchanged.",
+      "run": "api-mutation-20261210-195453-4924"
+    },
+    {
+      "date": "2026-12-10T20:14:43Z",
+      "digest": "sha256:e7b5fb9b96e6093e6777499ac7705cd9eb0e2616a3507ad6d50a2be87028f6d8",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn none, fmt.Errorf(\"encoding the upload form: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 210,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Uploads).Permit",
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re7b5fb9b96e6093e6777499ac7705cd9eb0e2616a3507ad6d50a2be87028f6d8",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 211,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn none, fmt.Errorf(\"encoding the upload form: %w\", err)\n\t}"
+      },
+      "reason": "The form stores a URL string and a map of string fields only. These values always marshal as JSON, so the error branch cannot affect a signed form.",
+      "run": "api-mutation-20261210-195453-4924"
+    },
+    {
+      "date": "2026-12-10T20:14:44Z",
+      "digest": "sha256:dd0b58f7c39e30f073afc40850fe17b9edb394c009abfba8e8211b899c76d812",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn none, err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 214,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Uploads).Permit",
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdd0b58f7c39e30f073afc40850fe17b9edb394c009abfba8e8211b899c76d812",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 215,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn none, err\n\t}"
+      },
+      "reason": "newDescriptorToken can only return an error from crypto/rand.Read. The configured Go runtime fills the bytes or terminates the process, so this caller never gets a non-nil error from that helper.",
+      "run": "api-mutation-20261210-195453-4924"
+    },
+    {
       "date": "2026-12-10T20:11:28Z",
       "digest": "sha256:e5816954e70e68c940bdfd522fe906498eb905b574837600ff209e978b5a7847",
       "fingerprint": {
@@ -19931,6 +20283,94 @@
       },
       "reason": "With the project Go runtime, crypto/rand.Read fills the buffer or terminates the process on an entropy error. This explicit error branch cannot run.",
       "run": "api-mutation-20261210-195737-5554"
+    },
+    {
+      "date": "2026-12-10T20:20:32Z",
+      "digest": "sha256:67dd4c40519b66de107b391cd6ded29abf66c105096e7a51b1da88fcafa45c2a",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "up.FormExpires = up.FormExpires.UTC()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 39,
+            "line": 377,
+            "start": 2
+          },
+          "replacement": "_ = up.FormExpires.UTC()",
+          "scope": "FindUpload",
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r67dd4c40519b66de107b391cd6ded29abf66c105096e7a51b1da88fcafa45c2a",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 378,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = up.FormExpires.UTC()",
+        "source": "up.FormExpires = up.FormExpires.UTC()"
+      },
+      "reason": "No production consumer reads Upload.FormExpires after FindUpload. The SQL retry check and the instant represented by the value are unchanged.",
+      "run": "api-mutation-20261210-200233-9f35"
+    },
+    {
+      "date": "2026-12-10T20:20:33Z",
+      "digest": "sha256:33925f324b89be99f33b43ae11845da9f40ae15a709d25e79556e2d943dfe7be",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "len(snapSHA) == len(up.SnapshotSHA256)",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 61,
+            "line": 378,
+            "start": 23
+          },
+          "replacement": "true",
+          "scope": "FindUpload",
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r33925f324b89be99f33b43ae11845da9f40ae15a709d25e79556e2d943dfe7be",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 379,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "len(snapSHA) == len(up.SnapshotSHA256)"
+      },
+      "reason": "Every pinned or used row requires a non-null key and a 32-byte digest under the database constraints. Only those states consume the snapshot. Normal waiting rows are inserted without a key or digest.",
+      "run": "api-mutation-20261210-200233-9f35"
     },
     {
       "date": "2026-12-10T12:47:22Z",
