@@ -247,6 +247,9 @@ func TestPinTx_RechecksTheWriteRight(t *testing.T) {
 	if r := e.row(permit.UploadID); r.state != "waiting" || r.won != 0 || r.attStatus != attachments.StatusPending {
 		t.Errorf("after the refusal: %+v; want waiting, pending, no winner", r)
 	}
+	if lost := countOf(t, e.pool, `SELECT count(*) FROM import_pin_attempts WHERE upload_id = $1 AND state = 'lost'`, permit.UploadID); lost != 1 {
+		t.Errorf("the refused pin left %d lost attempts, want 1", lost)
+	}
 }
 
 // TestPinTx_LockCycleWithDelete — the delete of the attachment locks the
