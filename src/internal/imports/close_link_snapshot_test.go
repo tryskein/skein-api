@@ -122,3 +122,44 @@ func TestDryRun_CountsCloseLinks(t *testing.T) {
 		t.Errorf("the dry run answers state %s with the edges %v, want valid with %v", pr.Doc.State, pr.Doc.Summary.Edges, wantEdges)
 	}
 }
+
+// TestRefusal_ListsOnlyTheRowsOfTheFile — sk-1199: the report of a refused
+// file lists the rows of its edges, not the close links its items would
+// draw, and its summary counts those rows.
+func TestRefusal_ListsOnlyTheRowsOfTheFile(t *testing.T) {
+	e := newXEnv(t)
+	data := tree("x6-refused", e.p, "", []string{
+		it("td", ""), it("da", `"status":"closed","closeOutcome":"duplicate","closeTarget":"td"`),
+		it("td2", ""), it("db", `"status":"closed","closeOutcome":"duplicate","closeTarget":"td2"`),
+	}, []string{
+		edge(`"from":"da","to":"td","type":"duplicates"`),
+		edge(`"from":"td","to":"zz","type":"related"`),
+	})
+	c := e.byBytes(data)
+	c.Options = xOptions()
+	c.DryRun = true
+	out, err := e.run(c)
+	if err != nil || out.Kind != OutcomeRejected {
+		t.Fatalf("the dry run of the defective file ended %+v, %v; want rejected", out, err)
+	}
+	var raw []byte
+	if err := e.pool.QueryRow(e.ctx, `SELECT report FROM import_attempts WHERE id = $1`, out.AttemptID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var s Snapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, se := range s.Edges {
+		paths = append(paths, se.Path)
+	}
+	if want := []string{"edges[0]", "edges[1]"}; !slices.Equal(paths, want) {
+		t.Errorf("the refusal lists the edges %v, want the rows of the file %v", paths, want)
+	}
+	pr := e.present(out)
+	if wantEdges := map[string]int{"duplicates": 1, "related": 1}; pr.Doc.Summary.Items != 4 ||
+		!maps.Equal(pr.Doc.Summary.Edges, wantEdges) {
+		t.Errorf("the refusal answers the summary %+v, want 4 items and the edges %v", pr.Doc.Summary, wantEdges)
+	}
+}

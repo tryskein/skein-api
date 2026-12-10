@@ -417,7 +417,7 @@
                         "additionalProperties": {
                             "type": "integer"
                         },
-                        "description": "Edges counts the edges by their type, close links included: of a\npartial result, the edges written.",
+                        "description": "Edges counts the edges by their type: of a partial result, the\nedges written; of a refusal, the edge rows of the file; otherwise\nthe edges of the import, close links included.",
                         "type": "object"
                     },
                     "items": {
