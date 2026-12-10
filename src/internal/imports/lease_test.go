@@ -295,12 +295,22 @@ func TestLease_ThreeWindows(t *testing.T) {
 		if ids := e.imported("x67-1"); len(ids) != 0 {
 			t.Errorf("the fenced pass wrote %v", ids)
 		}
+		const failedSeries = "skein_import_outcomes_total{outcome=failed}"
+		before, _ := scrapeImports(t)
 		ended, err := JanitorPass(ctx, e.pool)
 		if err != nil || !slices.Contains(ended, record) {
 			t.Fatalf("the janitor ended %v (%v)", ended, err)
 		}
+		after, _ := scrapeImports(t)
+		if got := after[failedSeries] - before[failedSeries]; got != 1 {
+			t.Errorf("the janitor moved the failed pass counter by %v, want 1", got)
+		}
 		if s := e.state(record); s != RecordFailed {
 			t.Errorf("the record is %s after the janitor", s)
+		}
+		findings := e.lastSnapshot(record).Errors
+		if len(findings) != 1 || findings[0].Code != errcode.ImportFailed.String() || findings[0].Reason == "" {
+			t.Errorf("the janitor's report has findings %+v, want the failure of the lost executor", findings)
 		}
 	})
 
