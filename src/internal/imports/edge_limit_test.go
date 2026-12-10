@@ -12,6 +12,7 @@ package imports
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -67,15 +68,63 @@ func TestExecutor_EdgeLimit(t *testing.T) {
 	}
 }
 
+// TestExecutor_AllLimitsAtOnce — an atomic import of a valid manifest at
+// every published limit together: MaxItems items, MaxEdges edges and a file
+// of nearly MaxManifestBytes, its bulk in the descriptions, is written whole.
+func TestExecutor_AllLimitsAtOnce(t *testing.T) {
+	e := newXEnv(t)
+	importID := "x1207max"
+	edges := denseEdges(MaxItems, MaxEdges)
+	bare := len(tree(importID, e.p, "", denseItems(MaxItems), edges))
+	// Each item gets a description of pad bytes; the members around it
+	// take 17 more.
+	pad := (MaxManifestBytes - bare - 4096) / MaxItems
+	pad -= len(`,"description":""`)
+	items := make([]string, MaxItems)
+	for i := range items {
+		parent := ""
+		if i >= 4 {
+			parent = fmt.Sprintf(`"parent":"k%03d",`, i%4)
+		}
+		items[i] = it(fmt.Sprintf("k%03d", i), parent+`"description":"`+strings.Repeat("d", pad)+`"`)
+	}
+	data := tree(importID, e.p, "", items, edges)
+	if len(data) > MaxManifestBytes || len(data) < MaxManifestBytes-8192 {
+		t.Fatalf("the fixture is %d bytes, want just under %d", len(data), MaxManifestBytes)
+	}
+	_, res := e.execute(data)
+	if res.State != ResultSucceeded {
+		t.Fatalf("the import at every limit ended %+v, want succeeded", res)
+	}
+	ids := e.imported(importID)
+	if len(ids) != MaxItems {
+		t.Fatalf("the import created %d issues, want %d", len(ids), MaxItems)
+	}
+	if n := e.edgesFrom(ids); n != MaxEdges {
+		t.Errorf("the import wrote %d edges, want %d", n, MaxEdges)
+	}
+}
+
 // failEdgeInserts makes the inserts of edges from the issues of project fail
 // with SQLSTATE 40001 while the count of the inserts tried stays within
 // bound.
 func (e *xEnv) failEdgeInserts(project uuid.UUID, bound int) {
 	e.t.Helper()
+	e.failEdgeInsertsOf(project, "", bound)
+}
+
+// failEdgeInsertsOf is failEdgeInserts for the edges of type edgeType only
+// (every type when it is empty).
+func (e *xEnv) failEdgeInsertsOf(project uuid.UUID, edgeType string, bound int) {
+	e.t.Helper()
 	var prefix string
 	if err := e.pool.QueryRow(context.Background(), `SELECT id_prefix FROM projects WHERE id = $1`, project).
 		Scan(&prefix); err != nil {
 		e.t.Fatal(err)
+	}
+	typeFilter := ""
+	if edgeType != "" {
+		typeFilter = fmt.Sprintf(" AND NEW.type = '%s'", edgeType)
 	}
 	tag := "imp_edge_race_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
 	for _, ddl := range []string{
@@ -88,8 +137,8 @@ BEGIN
   RETURN NEW;
 END $$`, tag, tag, bound),
 		fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON dependencies FOR EACH ROW
-WHEN (NEW.from_id LIKE '%s-%%')
-EXECUTE FUNCTION %s()`, tag, prefix, tag),
+WHEN (NEW.from_id LIKE '%s-%%'%s)
+EXECUTE FUNCTION %s()`, tag, prefix, typeFilter, tag),
 	} {
 		if _, err := e.pool.Exec(context.Background(), ddl); err != nil {
 			e.t.Fatalf("staging the race: %v", err)
@@ -162,25 +211,85 @@ func TestExecutor_EdgeLostRaceIsRetried(t *testing.T) {
 }
 
 // TestExecutor_EdgeRacesExhaustedAreRetryable — sk-1207: when every attempt
-// of an atomic import loses its edge race, the import fails as import_failed
-// with no finding of the edge, so the failure is retryable, and nothing of
-// it is left.
+// loses its edge race and nothing of the import was committed — an atomic
+// import, or a per-node import whose one unit holds the edge — the import
+// fails as import_failed with no finding of the edge, the answer says it
+// is retryable, and nothing of it is left.
 func TestExecutor_EdgeRacesExhaustedAreRetryable(t *testing.T) {
+	for _, mode := range []string{AtomicAll, AtomicPerNode} {
+		t.Run(mode, func(t *testing.T) {
+			e := newXEnv(t)
+			e.failEdgeInserts(e.p, 1<<30)
+			importID := "x1207x-" + mode
+			c := e.byBytes(tree(importID, e.p, "", []string{it("a", ""), it("b", "")},
+				[]string{edge(`"from":"b","to":"a","type":"blocks"`)}))
+			c.Options = xOptions()
+			c.Options.Atomic = mode
+			out, err := e.run(c)
+			if err != nil || out.Kind != OutcomeAccepted {
+				t.Fatalf("the import call: %+v, %v", out, err)
+			}
+			// The per-node executor ends failed with the finding of its unit
+			// and no code of its own; the answer below names the code.
+			if res := e.wait(e.x.Start(e.ctx, out)); res.State != ResultFailed {
+				t.Fatalf("every edge race lost: the execution ended %+v, want failed", res)
+			}
+			codes := errorCodesOf(e.lastSnapshot(out.RecordID))
+			if len(codes) == 0 || slices.ContainsFunc(codes, func(c string) bool { return c != errcode.ImportFailed.String() }) {
+				t.Errorf("the failure has findings %v, want only %s", codes, errcode.ImportFailed)
+			}
+			again, err := e.intake.Again(e.ctx, Repeat{UserID: e.alice, Project: e.p.String(), ImportID: importID, Window: ResponseWindow})
+			if err != nil {
+				t.Fatalf("the repeat of the failed import: %v", err)
+			}
+			pr := e.present(again)
+			if !pr.Refused || pr.Code != errcode.ImportFailed || pr.Retryable == nil || !*pr.Retryable {
+				t.Errorf("the answer: refused %v, code %s, retryable %v; want import_failed, retryable true",
+					pr.Refused, pr.Code, pr.Retryable)
+			}
+			if ids := e.imported(importID); len(ids) != 0 {
+				t.Errorf("the failed import left %v", ids)
+			}
+		})
+	}
+}
+
+// TestExecutor_EdgeRacesExhaustedAfterACommittedUnit — sk-1207: a per-node
+// import whose later unit keeps losing its edge race after an earlier unit
+// committed ends partial: the committed unit stays, the lost unit is
+// refused with import_failed, and the summary counts what was written.
+func TestExecutor_EdgeRacesExhaustedAfterACommittedUnit(t *testing.T) {
 	e := newXEnv(t)
-	p, _ := e.project("")
-	e.failEdgeInserts(p, 1<<30)
-	data := tree("x1207x", p, "", []string{it("a", ""), it("b", "")},
-		[]string{edge(`"from":"b","to":"a","type":"blocks"`)})
-	out, res := e.execute(data)
-	wantFailed(t, "every edge race lost", res, errcode.ImportFailed.String())
-	codes := errorCodesOf(e.lastSnapshot(out.RecordID))
-	if len(codes) != 1 || codes[0] != errcode.ImportFailed.String() {
-		t.Errorf("the failure has findings %v, want only %s", codes, errcode.ImportFailed)
+	// Only the related edge, which lies in the unit of the children of n,
+	// loses its races; the root unit (a and n) has no edge.
+	e.failEdgeInsertsOf(e.p, "related", 1<<30)
+	importID := "x1207p"
+	c := e.byBytes(tree(importID, e.p, "",
+		[]string{it("a", ""), it("n", ""), it("c1", `"parent":"n"`), it("c2", `"parent":"n"`)},
+		[]string{edge(`"from":"c2","to":"c1","type":"related"`)}))
+	c.Options = xOptions()
+	c.Options.Atomic = AtomicPerNode
+	out, err := e.run(c)
+	if err != nil || out.Kind != OutcomeAccepted {
+		t.Fatalf("the import call: %+v, %v", out, err)
 	}
-	if !FailureRetryable(codes) {
-		t.Errorf("the failure with findings %v is not retryable", codes)
+	res := e.wait(e.x.Start(e.ctx, out))
+	if res.State != ResultPartial {
+		t.Fatalf("the import ended %+v, want partial", res)
 	}
-	if ids := e.imported("x1207x"); len(ids) != 0 {
-		t.Errorf("the failed import left %v", ids)
+	s := e.lastSnapshot(out.RecordID)
+	if s.Partial == nil || len(s.Partial.Failed) == 0 || s.Partial.Failed[0].Code != errcode.ImportFailed.String() {
+		t.Errorf("the partial details %+v, want the lost unit failed with %s", s.Partial, errcode.ImportFailed)
+	}
+	if ids := e.imported(importID); len(ids) != 2 {
+		t.Errorf("the import created %v, want the 2 items of the root unit", ids)
+	}
+	again, err := e.intake.Again(e.ctx, Repeat{UserID: e.alice, Project: e.p.String(), ImportID: importID, Window: ResponseWindow})
+	if err != nil {
+		t.Fatalf("the repeat: %v", err)
+	}
+	pr := e.present(again)
+	if pr.Refused || pr.Doc.State != ResultPartial || pr.Doc.Summary.Items != 2 || len(pr.Doc.Summary.Edges) != 0 {
+		t.Errorf("the answer: state %s, summary %+v; want partial with the 2 items written and no edge", pr.Doc.State, pr.Doc.Summary)
 	}
 }

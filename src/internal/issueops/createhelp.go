@@ -41,6 +41,9 @@ func MapDuplicateOfEdgeError(ctx context.Context, err error, dupEdgeIndex int, d
 		// INV-3 (sk-674.18 T033): an invisible target answers as a nonexistent one.
 		errors.Is(depFail.Err, dependencies.ErrDependencyTargetNotVisible):
 		return Fail(ErrCodeValidationError, "duplicateOf target issue does not exist", details)
+	case errors.Is(depFail.Err, dependencies.ErrSerializationRetry):
+		return Fail(ErrCodeSerializationRetry,
+			"the duplicates edge kept losing serialization races and nothing was created — retry the call", details)
 	}
 	slog.ErrorContext(ctx, logMessage(ctx, "error"),
 		"tool", "skein_create",

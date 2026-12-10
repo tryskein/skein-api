@@ -522,6 +522,15 @@ func (s *Store) CreateIssue(
 		// INSERT, so there is no row yet whose version a re-read could
 		// quote, and a caller told "version stale, re-read" would re-read
 		// an issue that was never created.
+		// An inline edge whose insert kept losing its races stays a
+		// failure of that edge: its index, target and type remain the
+		// detail of the retryable answer (MapInlineDepError).
+		var depFail *ErrInlineDepFailed
+		if errors.As(err, &depFail) && isRetryableTxError(err) {
+			slog.WarnContext(ctx, "createIssue exhausted serialization retries",
+				"op", "createIssue", "attempts", createMaxAttempts, "dependencyIndex", depFail.Index, "error", err.Error())
+			return nil, err
+		}
 		return nil, s.mapSerializationExhausted(ctx, err, "createIssue", createMaxAttempts)
 	}
 	afterCommit(ctx, "create", newID)
