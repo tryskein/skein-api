@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"sort"
 	"strings"
 	"testing"
 	"unicode/utf8"
@@ -32,6 +33,9 @@ const (
 	budgetHelperPathLen   = 40
 	budgetManifestPathLen = 60
 	budgetResultPathLen   = 60
+	// budgetPartial is the budget of the answer partial (FR-016); the
+	// answer succeeded keeps 650.
+	budgetPartial = 900
 )
 
 // importBudgetRow is one measured object: its label, its text at the
@@ -153,13 +157,20 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 	pnID := budgetImportID("budget-pn")
 	target := testsupport.SeedIssue(t, s.pool, s.project, s.user, fmt.Sprintf("%s-%d", s.prefix, 7300), "target", "open", 2)
 	budgetHook(t, s, "Root "+pnID, target)
+	// Every edge type of the summary: the closed items k(4) and k(5) add
+	// the supersedes and duplicates links of their close targets.
 	pnUpload := s.upload(s.manifest(pnID, []string{
 		fmt.Sprintf(`{"key":%q,"type":"task","title":%q}`, k(0), "Root "+pnID),
 		fmt.Sprintf(`{"key":%q,"type":"task","title":"Other"}`, k(1)),
 		fmt.Sprintf(`{"key":%q,"parent":%q,"type":"task","title":"Child"}`, k(2), k(0)),
+		fmt.Sprintf(`{"key":%q,"type":"task","title":"Extra"}`, k(3)),
+		fmt.Sprintf(`{"key":%q,"type":"task","title":"Old","status":"closed","closeOutcome":"superseded","closedReason":"replaced","closeTarget":%q}`, k(4), k(3)),
+		fmt.Sprintf(`{"key":%q,"type":"task","title":"Twin","status":"closed","closeOutcome":"duplicate","closedReason":"same","closeTarget":%q}`, k(5), k(3)),
 	}, []string{
 		fmt.Sprintf(`{"from":%q,"to":%q,"type":"related"}`, k(1), k(0)),
 		fmt.Sprintf(`{"from":%q,"toId":%q,"type":"waits-for"}`, k(2), target),
+		fmt.Sprintf(`{"from":%q,"to":%q,"type":"blocks"}`, k(3), k(1)),
+		fmt.Sprintf(`{"from":%q,"to":%q,"type":"discovered-from"}`, k(3), k(1)),
 	}))
 	pnArgs := s.importArgs(pnUpload, map[string]any{"atomic": imports.AtomicPerNode, "kind": "autonomous"})
 	first := decodeAnswer(t, answer("per-node first pass", pnArgs, imports.ResultPartial))
@@ -178,7 +189,38 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 	if a := decodeAnswer(t, pnRes); a.ErrorCodes["link_changed_after_import"] != 1 {
 		t.Fatalf("the continuation answered %s, want link_changed_after_import", pnRes.text)
 	}
-	add("partial_link_changed", pnRes.text, 650, false)
+	add("partial_link_changed", pnRes.text, budgetPartial, false)
+
+	// The worst partial: the findings of the last pass extended to the ten
+	// longest codes of the catalogue plus one more (summed under other),
+	// each code more frequent than the findings the pass itself made, so
+	// that the answer names exactly those ten. The answer is the one a
+	// repeat renders from the stored snapshot, on the wire.
+	worst := longestCodes(imports.MaxErrorCodes + 1)
+	var extra []imports.SnapshotDiagnostic
+	for i, code := range worst {
+		for range 2 {
+			extra = append(extra, imports.SnapshotDiagnostic{ReportDiagnostic: imports.ReportDiagnostic{
+				Code: code, Path: fmt.Sprintf("items[%d]", i%6), Key: k(i % 6), Reason: "budget"}})
+		}
+	}
+	extraJSON, err := json.Marshal(extra)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tag, err := s.pool.Exec(context.Background(), `
+UPDATE import_result_snapshots r
+   SET document = jsonb_set(r.document, '{errors}', r.document->'errors' || $3::jsonb)
+  FROM imports i
+ WHERE i.id = r.import_record_id AND i.project_id = $1 AND i.import_id = $2
+   AND r.pass_no = (SELECT max(pass_no) FROM import_result_snapshots WHERE import_record_id = i.id)`,
+		s.project, pnID, string(extraJSON)); err != nil || tag.RowsAffected() != 1 {
+		t.Fatalf("extending the findings of the last snapshot: %v (%d rows)", err, tag.RowsAffected())
+	}
+	worstRes := answer("the worst partial", map[string]any{"action": "import", "project": s.project.String(),
+		"importId": pnID}, imports.ResultPartial)
+	assertWorstPartial(t, worstRes.text, worst)
+	add("partial_worst", worstRes.text, budgetPartial, false)
 
 	// Refusals with 1 and with 200 findings, each finding on a key of the
 	// largest size.
@@ -249,6 +291,76 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 	}
 	add("print.us1_total", sum.String(), 990, true)
 	return rows
+}
+
+// longestCodes is the n longest codes of the catalogue of the import, a
+// tie going to the code that sorts first.
+func longestCodes(n int) []string {
+	var all []string
+	for _, c := range imports.Codes() {
+		all = append(all, c.String())
+	}
+	sort.Slice(all, func(i, j int) bool {
+		if len(all[i]) != len(all[j]) {
+			return len(all[i]) > len(all[j])
+		}
+		return all[i] < all[j]
+	})
+	return all[:n]
+}
+
+// assertWorstPartial checks on the wire that the answer partial carries
+// every field of its form, in order, every edge type in its summary, and
+// errorCodes naming the first ten of worst plus other.
+func assertWorstPartial(t *testing.T, text string, worst []string) {
+	t.Helper()
+	dec := json.NewDecoder(strings.NewReader(text))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		t.Fatalf("the worst partial is not an object: %s", text)
+	}
+	var keys []string
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatalf("reading the worst partial: %v", err)
+		}
+		keys = append(keys, tok.(string))
+		var skip json.RawMessage
+		if err := dec.Decode(&skip); err != nil {
+			t.Fatalf("reading the worst partial: %v", err)
+		}
+	}
+	want := []string{"state", "importId", "summary", "sha256", "warnings", "errorCodes",
+		"resultUrl", "resultToken", "resultExpiresAt"}
+	if strings.Join(keys, ",") != strings.Join(want, ",") {
+		t.Errorf("the worst partial has the fields %v, want %v", keys, want)
+	}
+	var a struct {
+		Summary struct {
+			Edges map[string]int `json:"edges"`
+		} `json:"summary"`
+		ErrorCodes map[string]int `json:"errorCodes"`
+	}
+	if err := json.Unmarshal([]byte(text), &a); err != nil {
+		t.Fatal(err)
+	}
+	for _, typ := range []string{"blocks", "waits-for", "related", "discovered-from", "supersedes", "duplicates"} {
+		if a.Summary.Edges[typ] == 0 {
+			t.Errorf("the summary of the worst partial has no %s edge: %s", typ, text)
+		}
+	}
+	if len(a.ErrorCodes) != imports.MaxErrorCodes+1 || a.ErrorCodes[imports.ErrorCodesOther] == 0 {
+		t.Errorf("errorCodes of the worst partial = %v, want %d codes and %s", a.ErrorCodes,
+			imports.MaxErrorCodes, imports.ErrorCodesOther)
+	}
+	for _, code := range worst[:imports.MaxErrorCodes] {
+		if a.ErrorCodes[code] == 0 {
+			t.Errorf("errorCodes of the worst partial does not name %s: %v", code, a.ErrorCodes)
+		}
+	}
+	if a.ErrorCodes["link_changed_after_import"] == 0 {
+		t.Errorf("errorCodes of the worst partial lost link_changed_after_import: %v", a.ErrorCodes)
+	}
 }
 
 // budgetHook makes the insert of an issue titled title turn target
