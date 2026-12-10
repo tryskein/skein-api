@@ -5193,6 +5193,138 @@
       "run": "api-mutation-20261210-120603-ac01"
     },
     {
+      "date": "2026-12-10T12:32:00Z",
+      "digest": "sha256:95409277911ec68c0be3a8af60ad2708f666a3a41ab8675d814596995f4e00f0",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6e32e2a45fff63a68ae9a437e3bc0b14331c8ffe4d533039ff8be834218257cb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "+",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 43,
+            "line": 434,
+            "start": 42
+          },
+          "replacement": "-",
+          "scope": "importRefusalSize",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r95409277911ec68c0be3a8af60ad2708f666a3a41ab8675d814596995f4e00f0",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 435,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "-",
+        "source": "+"
+      },
+      "reason": "The capacity hint does not change the keys and values used to measure the encoded refusal.",
+      "run": "api-mutation-20261210-120646-9bec"
+    },
+    {
+      "date": "2026-12-10T12:32:00Z",
+      "digest": "sha256:a76f6be41e9184058835127a6208ecc70e99fc5d68fcad53dcffb180b8ad0729",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6e32e2a45fff63a68ae9a437e3bc0b14331c8ffe4d533039ff8be834218257cb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "2",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 44,
+            "line": 434,
+            "start": 43
+          },
+          "replacement": "1",
+          "scope": "importRefusalSize",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra76f6be41e9184058835127a6208ecc70e99fc5d68fcad53dcffb180b8ad0729",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 435,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "1",
+        "source": "2"
+      },
+      "reason": "The capacity hint does not change the keys and values used to measure the encoded refusal.",
+      "run": "api-mutation-20261210-120646-9bec"
+    },
+    {
+      "date": "2026-12-10T12:32:00Z",
+      "digest": "sha256:f311e901278ab14ff152d547379d51eb05c2f7767b3826845193e1a14cb8cca2",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6e32e2a45fff63a68ae9a437e3bc0b14331c8ffe4d533039ff8be834218257cb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "2",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 44,
+            "line": 434,
+            "start": 43
+          },
+          "replacement": "3",
+          "scope": "importRefusalSize",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf311e901278ab14ff152d547379d51eb05c2f7767b3826845193e1a14cb8cca2",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 435,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "3",
+        "source": "2"
+      },
+      "reason": "The capacity hint does not change the keys and values used to measure the encoded refusal.",
+      "run": "api-mutation-20261210-120646-9bec"
+    },
+    {
       "date": "2026-12-10T12:26:02Z",
       "digest": "sha256:4d8f4dfb1cbdb9fd3b336ad4739f1c164679a627c83a187e1d843a95a5d3fe76",
       "fingerprint": {
@@ -8169,6 +8301,182 @@
       "run": "api-mutation-20261210-094221-1c4d-p1"
     },
     {
+      "date": "2026-12-10T12:33:41Z",
+      "digest": "sha256:bc1e94e8710647a72a400ebb9597791e4d506d3ccc6b041b39b9bfaa19e1d138",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e7b7a5f7d210c360400ce18c4192403a147c28180facb77215244e8e995cf17e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"the part %q is missing\", ImportFilePart)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 428,
+            "start": 28
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "readFilePart",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbc1e94e8710647a72a400ebb9597791e4d506d3ccc6b041b39b9bfaa19e1d138",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 429,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"the part %q is missing\", ImportFilePart)\n\t}"
+      },
+      "reason": "The missing multipart file still answers validation_error with status 400. Only the diagnostic detail changes.",
+      "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
+      "date": "2026-12-10T12:33:44Z",
+      "digest": "sha256:3f7a64a8cf462b1825630410bccf706643b03bf696a71e5442fa76e0bbf70632",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e7b7a5f7d210c360400ce18c4192403a147c28180facb77215244e8e995cf17e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 67,
+            "line": 488,
+            "start": 66
+          },
+          "replacement": "4",
+          "scope": "releaseAdmission",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3f7a64a8cf462b1825630410bccf706643b03bf696a71e5442fa76e0bbf70632",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 489,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "4",
+        "source": "5"
+      },
+      "reason": "The failed-call release remains bounded and the sweep still frees expired admissions.",
+      "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
+      "date": "2026-12-10T12:33:44Z",
+      "digest": "sha256:ea0ae7726bfc5eccaa2bbd7990599a59eea4ce0544f1663410f4f1e76246f5d5",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e7b7a5f7d210c360400ce18c4192403a147c28180facb77215244e8e995cf17e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 67,
+            "line": 488,
+            "start": 66
+          },
+          "replacement": "6",
+          "scope": "releaseAdmission",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rea0ae7726bfc5eccaa2bbd7990599a59eea4ce0544f1663410f4f1e76246f5d5",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 489,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "6",
+        "source": "5"
+      },
+      "reason": "The failed-call release remains bounded and the sweep still frees expired admissions.",
+      "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
+      "date": "2026-12-10T12:33:45Z",
+      "digest": "sha256:6e29f19080f4868fb748ac5dfdfee5f121d944bc24ed6cc44db74b729ab21e73",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e7b7a5f7d210c360400ce18c4192403a147c28180facb77215244e8e995cf17e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tslog.WarnContext(ctx, \"import call left its report slot to the sweep\", \"error\", err.Error())\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 490,
+            "start": 48
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "releaseAdmission",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6e29f19080f4868fb748ac5dfdfee5f121d944bc24ed6cc44db74b729ab21e73",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 491,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tslog.WarnContext(ctx, \"import call left its report slot to the sweep\", \"error\", err.Error())\n\t}"
+      },
+      "reason": "The release is still attempted. The branch only logs a release error.",
+      "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
       "date": "2026-12-10T11:39:59Z",
       "digest": "sha256:a20847934f6b7e422138c10043770ba5c53ec4ebbee80aa1c3878306eec15813",
       "fingerprint": {
@@ -8211,6 +8519,534 @@
       },
       "reason": "All running outcomes given to this REST handler pass through await and use RunningRetryAfter, which returns at least one whole second. The lower clamp has no effect on those inputs.",
       "run": "api-mutation-20261210-112902-cf8a"
+    },
+    {
+      "date": "2026-12-10T12:33:46Z",
+      "digest": "sha256:b03b95942fa323b5af831036f8b55f15bd8aa8add16656003bd985d1c89c6882",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e7b7a5f7d210c360400ce18c4192403a147c28180facb77215244e8e995cf17e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\ta.writeError(w, r, err, false)\n\t\t\treturn\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 632,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*importsAPI).answer",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb03b95942fa323b5af831036f8b55f15bd8aa8add16656003bd985d1c89c6882",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 633,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\ta.writeError(w, r, err, false)\n\t\t\treturn\n\t\t}"
+      },
+      "reason": "Presentation has already decoded the result document. Link fields and the merged JSON values are encodable.",
+      "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
+      "date": "2026-12-10T12:33:46Z",
+      "digest": "sha256:99c042f85b9a2877c42fbf72d21b404d34974517c53f50c1d376a937b822b0b7",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e7b7a5f7d210c360400ce18c4192403a147c28180facb77215244e8e995cf17e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"decoding the import result: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 661,
+            "start": 54
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "withMembers",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r99c042f85b9a2877c42fbf72d21b404d34974517c53f50c1d376a937b822b0b7",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 662,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"decoding the import result: %w\", err)\n\t}"
+      },
+      "reason": "Presentation has already decoded the result document. Link fields and the merged JSON values are encodable.",
+      "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
+      "date": "2026-12-10T12:33:46Z",
+      "digest": "sha256:20aecc34032e93f323026858a7eaa8de20f62b0c52c3a1684e5ac983001c90a0",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e7b7a5f7d210c360400ce18c4192403a147c28180facb77215244e8e995cf17e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn nil, fmt.Errorf(\"encoding the link of the import result: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 666,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "withMembers",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r20aecc34032e93f323026858a7eaa8de20f62b0c52c3a1684e5ac983001c90a0",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 667,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn nil, fmt.Errorf(\"encoding the link of the import result: %w\", err)\n\t\t}"
+      },
+      "reason": "Presentation has already decoded the result document. Link fields and the merged JSON values are encodable.",
+      "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
+      "date": "2026-12-10T12:33:46Z",
+      "digest": "sha256:35b4a8fd75ef746906a5a69316f2223853a1c74311510e3e5f10393a8db739b3",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e7b7a5f7d210c360400ce18c4192403a147c28180facb77215244e8e995cf17e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"encoding the import result: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 672,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "withMembers",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r35b4a8fd75ef746906a5a69316f2223853a1c74311510e3e5f10393a8db739b3",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 673,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"encoding the import result: %w\", err)\n\t}"
+      },
+      "reason": "Presentation has already decoded the result document. Link fields and the merged JSON values are encodable.",
+      "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
+      "date": "2026-12-10T12:33:47Z",
+      "digest": "sha256:5d00b29574567f854af562bd1a75a06bfdbf89ffc3fd8ff30a201c0af577909e",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\tslog.ErrorContext(r.Context(), \"public API: full duplex could not be enabled on an import\",\n\t\t\t\t\t\"operationId\", rt.OperationID, \"error\", err.Error())\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 237,
+            "start": 116
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "routeHandler",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5d00b29574567f854af562bd1a75a06bfdbf89ffc3fd8ff30a201c0af577909e",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 238,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\tslog.ErrorContext(r.Context(), \"public API: full duplex could not be enabled on an import\",\n\t\t\t\t\t\"operationId\", rt.OperationID, \"error\", err.Error())\n\t\t\t}"
+      },
+      "reason": "Full duplex is still attempted. Only diagnostic logging of an unsupported controller or other error changes.",
+      "run": "api-mutation-20261210-122432-2c51"
+    },
+    {
+      "date": "2026-12-10T12:33:47Z",
+      "digest": "sha256:fab2be6dd7241fb19110e9579d2f033d3306fda4798f3f3c588f1d1029c280e8",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!errors.Is(err, http.ErrNotSupported)",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 115,
+            "line": 237,
+            "start": 78
+          },
+          "replacement": "true",
+          "scope": "routeHandler",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfab2be6dd7241fb19110e9579d2f033d3306fda4798f3f3c588f1d1029c280e8",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 238,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "!errors.Is(err, http.ErrNotSupported)"
+      },
+      "reason": "Full duplex is still attempted. Only diagnostic logging of an unsupported controller or other error changes.",
+      "run": "api-mutation-20261210-122432-2c51"
+    },
+    {
+      "date": "2026-12-10T12:33:49Z",
+      "digest": "sha256:d532b183eaea2582eba598f33e89690ff1e737de49e6b8837f88203fbc1ee84c",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">=",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 14,
+            "line": 345,
+            "start": 12
+          },
+          "replacement": ">",
+          "scope": "(*unreadRefusalWriter).WriteHeader",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd532b183eaea2582eba598f33e89690ff1e737de49e6b8837f88203fbc1ee84c",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 346,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">",
+        "source": ">="
+      },
+      "reason": "Status 200 never closes the connection as a refusal and writing its body also runs the decision.",
+      "run": "api-mutation-20261210-122432-2c51"
+    },
+    {
+      "date": "2026-12-10T12:33:52Z",
+      "digest": "sha256:3ea95e83ba0cc1e3a778bf4a866056a554697e4b207fba3b09e9c3919c593842",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "u.decide(http.StatusOK)",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 25,
+            "line": 352,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "(*unreadRefusalWriter).Write",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3ea95e83ba0cc1e3a778bf4a866056a554697e4b207fba3b09e9c3919c593842",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 353,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "u.decide(http.StatusOK)"
+      },
+      "reason": "Shifting or repeating the decision does not change the header for the final status and body.",
+      "run": "api-mutation-20261210-122432-2c51"
+    },
+    {
+      "date": "2026-12-10T12:33:52Z",
+      "digest": "sha256:262fe7778bbcb32e82c87d3bf68f5adc1433b1e3f23c625d26a6f35d4e4593b8",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 368,
+            "start": 15
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*unreadRefusalWriter).decide",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r262fe7778bbcb32e82c87d3bf68f5adc1433b1e3f23c625d26a6f35d4e4593b8",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 369,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn\n\t}"
+      },
+      "reason": "Shifting or repeating the decision does not change the header for the final status and body.",
+      "run": "api-mutation-20261210-122432-2c51"
+    },
+    {
+      "date": "2026-12-10T12:33:52Z",
+      "digest": "sha256:b0a9fb968131f98c4054cb3ff29040ceba81c753649e825406a2394bfa245504",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "u.decided = true",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 18,
+            "line": 371,
+            "start": 2
+          },
+          "replacement": "_ = true",
+          "scope": "(*unreadRefusalWriter).decide",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb0a9fb968131f98c4054cb3ff29040ceba81c753649e825406a2394bfa245504",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 372,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = true",
+        "source": "u.decided = true"
+      },
+      "reason": "Shifting or repeating the decision does not change the header for the final status and body.",
+      "run": "api-mutation-20261210-122432-2c51"
+    },
+    {
+      "date": "2026-12-10T12:29:59Z",
+      "digest": "sha256:51828744067174fc2d9394e983eac378b0cdacff38c42612a95b0d2940fb69f4",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tslog.ErrorContext(r.Context(), \"public API: the read deadline of an import could not be set\",\n\t\t\t\t\"operationId\", rt.OperationID, \"error\", err.Error())\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 395,
+            "start": 102
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "importDeadlines",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r51828744067174fc2d9394e983eac378b0cdacff38c42612a95b0d2940fb69f4",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 396,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tslog.ErrorContext(r.Context(), \"public API: the read deadline of an import could not be set\",\n\t\t\t\t\"operationId\", rt.OperationID, \"error\", err.Error())\n\t\t}"
+      },
+      "reason": "The read deadline is still attempted. Only diagnostic logging of an error from the controller changes.",
+      "run": "api-mutation-20261210-120644-ee85"
+    },
+    {
+      "date": "2026-12-10T12:29:59Z",
+      "digest": "sha256:f66f39158227ec0433058ca146f6ab1d2fddc1b54de662600213f75d7ee8f7bb",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!errors.Is(err, http.ErrNotSupported)",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 101,
+            "line": 395,
+            "start": 64
+          },
+          "replacement": "true",
+          "scope": "importDeadlines",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf66f39158227ec0433058ca146f6ab1d2fddc1b54de662600213f75d7ee8f7bb",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 396,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "!errors.Is(err, http.ErrNotSupported)"
+      },
+      "reason": "The read deadline is still attempted. Only diagnostic logging of an error from the controller changes.",
+      "run": "api-mutation-20261210-120644-ee85"
     },
     {
       "date": "2026-12-10T12:26:14Z",
