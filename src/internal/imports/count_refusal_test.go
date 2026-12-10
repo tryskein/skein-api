@@ -2,9 +2,12 @@ package imports
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"testing"
+	"time"
 
+	"skein-api/internal/authz"
 	"skein-api/internal/errcode"
 )
 
@@ -56,9 +59,38 @@ SELECT report->>'importId', jsonb_array_length(report->'items'), jsonb_array_len
 			if items != 0 || reportEdges != 0 {
 				t.Errorf("the report lists %d items and %d edges of a file refused unread, want none", items, reportEdges)
 			}
+			// The answer and the document the result link reads name it.
+			pr := e.present(out)
+			if pr.ImportID != tc.importID || pr.Doc.ImportID != tc.importID {
+				t.Errorf("the answer names importId %q, its document %q; want %s", pr.ImportID, pr.Doc.ImportID, tc.importID)
+			}
+			doc, err := e.intake.Results.Read(context.Background(), pr.Link.Token)
+			if err != nil {
+				t.Fatalf("reading the result link: %v", err)
+			}
+			var served struct {
+				ImportID string `json:"importId"`
+			}
+			if err := json.Unmarshal(doc, &served); err != nil || served.ImportID != tc.importID {
+				t.Errorf("the result file names importId %q (%v), want %s", served.ImportID, err, tc.importID)
+			}
 			if out.ErrorCount != 1 || out.ErrorCodes[errcode.ImportTooLarge.String()] != 1 {
 				t.Errorf("the refusal has %d findings %v, want one %s", out.ErrorCount, out.ErrorCodes, errcode.ImportTooLarge)
 			}
 		})
 	}
+}
+
+// present is the answer of out to alice, through results issued by the
+// intake of the test.
+func (e *tEnv) present(out Outcome) Presentation {
+	e.t.Helper()
+	if e.intake.Results == nil {
+		e.intake.Results = &Results{Pool: e.pool, LinkTTL: 10 * time.Minute}
+	}
+	pr, err := e.intake.Present(e.ctx, out, Reader{UserID: e.alice, Scope: authz.ForUser(e.alice)})
+	if err != nil {
+		e.t.Fatalf("Present: %v", err)
+	}
+	return pr
 }
