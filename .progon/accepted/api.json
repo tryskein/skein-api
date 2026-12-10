@@ -14433,6 +14433,182 @@
       "run": "api-mutation-20261210-172326-c7bd"
     },
     {
+      "date": "2026-12-10T17:47:22Z",
+      "digest": "sha256:19b5beff9945f686a551e940acf8e10eeb85bdad6c27ca439040dec01fa44756",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "e.To == e.From",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 54,
+            "line": 419,
+            "start": 40
+          },
+          "replacement": "false",
+          "scope": "(*graph).checkDependencyCycles",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r19b5beff9945f686a551e940acf8e10eeb85bdad6c27ca439040dec01fa44756",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 420,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "e.To == e.From"
+      },
+      "reason": "Adding a self-loop to the adjacency list cannot change strongly connected components or a shortest path between different endpoints. The reporting loop independently excludes self-loops.",
+      "run": "api-mutation-20261210-172726-78f5"
+    },
+    {
+      "date": "2026-12-10T17:48:27Z",
+      "digest": "sha256:2215f9ccb8b6d0e080df3bf4e5156885d54819429c1c75627c975c626cc51190",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 27,
+            "line": 465,
+            "start": 26
+          },
+          "replacement": "2",
+          "scope": "(*graph).shortestPath",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2215f9ccb8b6d0e080df3bf4e5156885d54819429c1c75627c975c626cc51190",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 466,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "The start vertex entry is tested only for membership. Reconstructing the path stops at that vertex before reading its sentinel value, so changing the value leaves every path unchanged.",
+      "run": "api-mutation-20261210-173042-5f4d"
+    },
+    {
+      "date": "2026-12-10T17:48:27Z",
+      "digest": "sha256:4274c9cb51fc97c5df488073c11d57724a36126ce2cae88cc860279f48099bf4",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 27,
+            "line": 465,
+            "start": 26
+          },
+          "replacement": "0",
+          "scope": "(*graph).shortestPath",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4274c9cb51fc97c5df488073c11d57724a36126ce2cae88cc860279f48099bf4",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 466,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "The start vertex entry is tested only for membership. Reconstructing the path stops at that vertex before reading its sentinel value, so changing the value leaves every path unchanged.",
+      "run": "api-mutation-20261210-173042-5f4d"
+    },
+    {
+      "date": "2026-12-10T17:48:27Z",
+      "digest": "sha256:b07c4f27c9c835ae0ca2b3a4bb93f6c9a589039e8ded02dde72ebfc8732157ba",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "-",
+          "gaps": [],
+          "mutator": "INVERT_NEGATIVES",
+          "position": {
+            "end": 26,
+            "line": 465,
+            "start": 25
+          },
+          "replacement": "+",
+          "scope": "(*graph).shortestPath",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb07c4f27c9c835ae0ca2b3a4bb93f6c9a589039e8ded02dde72ebfc8732157ba",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 466,
+        "mutator": "INVERT_NEGATIVES",
+        "replacement": "+",
+        "source": "-"
+      },
+      "reason": "The start vertex entry is tested only for membership. Reconstructing the path stops at that vertex before reading its sentinel value, so changing the value leaves every path unchanged.",
+      "run": "api-mutation-20261210-173042-5f4d"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
