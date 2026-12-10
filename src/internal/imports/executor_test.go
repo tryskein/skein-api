@@ -715,9 +715,12 @@ ON CONFLICT (user_id) DO UPDATE SET review_required_default = false`, e.alice)
 		prio                                           int
 		review                                         bool
 	)
+	var labels []string
 	if err := e.pool.QueryRow(ctx, `SELECT title, description, acceptance_criteria, design, notes, source, status,
-       source_context, external_ref, assignee, priority, review_required FROM issues WHERE id = $1`, id("e")).
-		Scan(&title, &desc, &ac, &design, &notes, &source, &status, &srcCtx, &extRef, &assignee, &prio, &review); err != nil {
+       source_context, external_ref, assignee, priority, review_required,
+       ARRAY(SELECT label FROM issue_labels WHERE issue_id = i.id ORDER BY label)
+  FROM issues i WHERE i.id = $1`, id("e")).
+		Scan(&title, &desc, &ac, &design, &notes, &source, &status, &srcCtx, &extRef, &assignee, &prio, &review, &labels); err != nil {
 		t.Fatal(err)
 	}
 	if title != "Epic" || desc != "D" || ac != "AC" || design != "DS" || notes != "N" || prio != 1 ||
@@ -725,6 +728,16 @@ ON CONFLICT (user_id) DO UPDATE SET review_required_default = false`, e.alice)
 		extRef == nil || *extRef != "ext-72" || assignee == nil || *assignee != bobName || !review {
 		t.Errorf("the fields of e: %q %q %q %q %q %d %s %s %v %v %v %v", title, desc, ac, design, notes, prio, source, status,
 			srcCtx, extRef, assignee, review)
+	}
+	if want := []string{"x", "y"}; !slices.Equal(labels, want) {
+		t.Errorf("the epic has labels %v, want %v", labels, want)
+	}
+	var closedReason string
+	if err := e.pool.QueryRow(ctx, `SELECT closed_reason FROM issues WHERE id = $1`, id("c")).Scan(&closedReason); err != nil {
+		t.Fatal(err)
+	}
+	if closedReason != "finished" {
+		t.Errorf("the closed issue has reason %q, want finished", closedReason)
 	}
 	for k, want := range map[string]string{"f": "in_progress", "t1": "open", "t2": "deferred", "s": "standing", "c": "closed",
 		"co": "open", "d1": "closed", "d2": "closed", "sp": "closed"} {
