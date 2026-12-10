@@ -42,6 +42,7 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 		want  []found
 		warn  []found
 		cycle []string
+		units []unitView
 	}{
 		{name: "dangling parent",
 			items: []string{it("a", `"parent":"zz"`)},
@@ -52,11 +53,14 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 		{name: "dangling edge ends",
 			items: []string{it("a", "")},
 			edges: []string{edge(`"from":"a","to":"zz","type":"blocks"`), edge(`"from":"zz","to":"a","type":"related"`)},
-			want:  []found{{"unknown_key", "edges[0].to", "a"}, {"unknown_key", "edges[1].from", "zz"}}},
+			want:  []found{{"unknown_key", "edges[0].to", "a"}, {"unknown_key", "edges[1].from", "zz"}},
+			units: []unitView{{"", "a", nil}}},
 		{name: "cycle of parents, by keys",
-			items: []string{it("a", `"parent":"c"`), it("b", `"parent":"a"`), it("c", `"parent":"b"`)},
-			want:  []found{{"parent_cycle", "items[0].parent", "a"}},
-			cycle: []string{"a", "c", "b"}},
+			items: []string{it("child", `"parent":"c"`), it("a", `"parent":"c"`),
+				it("b", `"parent":"a"`), it("c", `"parent":"b"`), it("root", "")},
+			want:  []found{{"parent_cycle", "items[1].parent", "a"}},
+			cycle: []string{"a", "c", "b"},
+			units: []unitView{}},
 		{name: "cycle of blocks and waits-for",
 			items: []string{it("a", ""), it("b", ""), it("c", "")},
 			edges: []string{edge(`"from":"a","to":"b","type":"blocks"`), edge(`"from":"b","to":"c","type":"waits-for"`),
@@ -174,6 +178,11 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 			}
 			if tc.cycle != nil && !reflect.DeepEqual(r.Diagnostics[0].Cycle, tc.cycle) {
 				t.Errorf("cycle %v, want %v", r.Diagnostics[0].Cycle, tc.cycle)
+			}
+			if tc.units != nil {
+				if got := viewUnits(m, r.Units); !reflect.DeepEqual(got, normalize(tc.units)) {
+					t.Errorf("units %+v, want %+v", got, tc.units)
+				}
 			}
 		})
 	}
