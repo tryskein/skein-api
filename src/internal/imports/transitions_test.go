@@ -9,6 +9,7 @@ package imports
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -273,6 +274,14 @@ func TestTransitions_ByUpload(t *testing.T) {
 		c.ExpectedSha256 = &other
 		out, err := e.run(c)
 		wantRejected(t, "expectedSha256", out, err, errcode.Sha256Mismatch.String())
+		var reportSHA string
+		if err := e.pool.QueryRow(ctx, `SELECT report->>'sha256' FROM import_attempts WHERE id = $1`, out.AttemptID).
+			Scan(&reportSHA); err != nil {
+			t.Fatal(err)
+		}
+		if reportSHA != "" {
+			t.Errorf("the refusal without a pinned file reports SHA-256 %q, want empty", reportSHA)
+		}
 		if out.ErrorCodes[errcode.InvalidJSON.String()] != 0 || out.ErrorCount != 1 {
 			t.Errorf("the refusal parsed the file: %v", out.ErrorCodes)
 		}
@@ -620,6 +629,14 @@ func TestTransitions_AllDefects(t *testing.T) {
 		{"dependency_cycle", "edges[1]", "c"},
 		{"issue_not_found", "edges[3].toId", "d"},
 	}
+	digest := sha256.Sum256(bad)
+	wantSHA := hex.EncodeToString(digest[:])
+	wantEdges := []SnapshotEdge{
+		{Path: "edges[0]", From: "b", Type: "blocks"},
+		{Path: "edges[1]", From: "c", Type: "blocks"},
+		{Path: "edges[2]", From: "d", Type: "blocks"},
+		{Path: "edges[3]", From: "d", Type: "blocks"},
+	}
 	report := func(out Outcome) []SnapshotDiagnostic {
 		t.Helper()
 		var raw []byte
@@ -629,6 +646,18 @@ func TestTransitions_AllDefects(t *testing.T) {
 		var s Snapshot
 		if err := json.Unmarshal(raw, &s); err != nil {
 			t.Fatal(err)
+		}
+		if s.State != ResultRejected || s.Project != e.p || s.ImportID != "t56" || s.Sha256 != wantSHA {
+			t.Errorf("the rejected report has state %q, project %s, importId %q, SHA-256 %q; want rejected, %s, t56, %s",
+				s.State, s.Project, s.ImportID, s.Sha256, e.p, wantSHA)
+		}
+		if len(s.Edges) != len(wantEdges) {
+			t.Errorf("the rejected report has %d edges, want %d", len(s.Edges), len(wantEdges))
+		}
+		for i, edge := range s.Edges[:min(len(s.Edges), len(wantEdges))] {
+			if edge != wantEdges[i] {
+				t.Errorf("edge %d: %+v, want %+v", i, edge, wantEdges[i])
+			}
 		}
 		return s.Errors
 	}
