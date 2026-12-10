@@ -14433,6 +14433,226 @@
       "run": "api-mutation-20261210-171639-17c0"
     },
     {
+      "date": "2026-12-10T17:59:53Z",
+      "digest": "sha256:82421d1c78f932e08e733bec855e0b650d8bbfc44f6aafb6be655922e8355ad5",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "it.Key == \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 53,
+            "line": 321,
+            "start": 41
+          },
+          "replacement": "false",
+          "scope": "(*graph).closeLink",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r82421d1c78f932e08e733bec855e0b650d8bbfc44f6aafb6be655922e8355ad5",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 322,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "it.Key == \"\""
+      },
+      "reason": "The added close link has an empty endpoint that no usable graph edge can reference. The opposite close-link direction for the same dependency type would require that empty endpoint to pass the unchanged guard on the other item or target.",
+      "run": "api-mutation-20261210-172130-2f41"
+    },
+    {
+      "date": "2026-12-10T17:59:46Z",
+      "digest": "sha256:9b0574fb8d02c00db72d026cb9c649e4f1784c1ff150641483ae405ee1bc6ac8",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "g.closeOK[it.Index]",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 50,
+            "line": 326,
+            "start": 31
+          },
+          "replacement": "true",
+          "scope": "(*graph).closeLink",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9b0574fb8d02c00db72d026cb9c649e4f1784c1ff150641483ae405ee1bc6ac8",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 327,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "g.closeOK[it.Index]"
+      },
+      "reason": "An unknown local target key has no item, so no reverse close link can start from it or end at it from a valid source. Graph edges with unknown references are skipped before close-link comparison.",
+      "run": "api-mutation-20261210-172130-2f41"
+    },
+    {
+      "date": "2026-12-10T17:59:46Z",
+      "digest": "sha256:d3e3c6eebd7a5a2fbec3a435f87fd6c97279398ac528aa618edab772d0e303f5",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "&&",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 30,
+            "line": 326,
+            "start": 28
+          },
+          "replacement": "||",
+          "scope": "(*graph).closeLink",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd3e3c6eebd7a5a2fbec3a435f87fd6c97279398ac528aa618edab772d0e303f5",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 327,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "||",
+        "source": "&&"
+      },
+      "reason": "An unknown local target key has no item, so no reverse close link can start from it or end at it from a valid source. Graph edges with unknown references are skipped before close-link comparison.",
+      "run": "api-mutation-20261210-172130-2f41"
+    },
+    {
+      "date": "2026-12-10T17:59:40Z",
+      "digest": "sha256:d4ca00f79e4b370e7fec39864e35c217641afe95d2d0485e07fdefd03f57df11",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "it.CloseTarget != \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 27,
+            "line": 326,
+            "start": 7
+          },
+          "replacement": "true",
+          "scope": "(*graph).closeLink",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd4ca00f79e4b370e7fec39864e35c217641afe95d2d0485e07fdefd03f57df11",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 327,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "it.CloseTarget != \"\""
+      },
+      "reason": "The closeOK flag is set only for a nonempty local target key, so testing nonemptiness again in the same conjunction cannot change target selection.",
+      "run": "api-mutation-20261210-172130-2f41"
+    },
+    {
+      "date": "2026-12-10T17:59:53Z",
+      "digest": "sha256:2efbc3527b34cdf0d8745e114a5a447fc2c3acd8f6f49de95e770c683e34f671",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "return endpoint{}, endpoint{}, \"\", false",
+          "gaps": [],
+          "mutator": "BRANCH_CASE",
+          "position": {
+            "end": 43,
+            "line": 331,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "(*graph).closeLink",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2efbc3527b34cdf0d8745e114a5a447fc2c3acd8f6f49de95e770c683e34f671",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 332,
+        "mutator": "BRANCH_CASE",
+        "replacement": "_ = 0",
+        "source": "return endpoint{}, endpoint{}, \"\", false"
+      },
+      "reason": "The added close link has an empty endpoint that no usable graph edge can reference. The opposite close-link direction for the same dependency type would require that empty endpoint to pass the unchanged guard on the other item or target.",
+      "run": "api-mutation-20261210-172130-2f41"
+    },
+    {
       "date": "2026-12-10T17:41:27Z",
       "digest": "sha256:e729028e6b7120a954d80ae03919fb02f13735e908d4cdbe47b5929c7295d57b",
       "fingerprint": {
