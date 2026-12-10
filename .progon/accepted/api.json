@@ -9549,6 +9549,1590 @@
       "run": "api-mutation-20261210-142525-7cb0"
     },
     {
+      "date": "2026-12-10T15:07:32Z",
+      "digest": "sha256:d2d6424261c9b47a9f03c21ec6ce2f0f274106853bb24279f2de6b306c03a689",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "cur != \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 34,
+            "line": 1045,
+            "start": 25
+          },
+          "replacement": "true",
+          "scope": "(*parser).checkDepth",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd2d6424261c9b47a9f03c21ec6ce2f0f274106853bb24279f2de6b306c03a689",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1046,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "cur != \"\""
+      },
+      "reason": "Empty item keys are excluded from the parent map. The added iteration reaches the missing-parent break and does not increase depth.",
+      "run": "api-mutation-20261210-142552-3bfe"
+    },
+    {
+      "date": "2026-12-10T14:57:29Z",
+      "digest": "sha256:9e4322794c0a97259ee64fac182b5d612b3f9a557d362a90130a9c22238a523c",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "break",
+          "gaps": [],
+          "mutator": "INVERT_LOOP_CTRL",
+          "position": {
+            "end": 10,
+            "line": 1047,
+            "start": 5
+          },
+          "replacement": "continue",
+          "scope": "(*parser).checkDepth",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9e4322794c0a97259ee64fac182b5d612b3f9a557d362a90130a9c22238a523c",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1048,
+        "mutator": "INVERT_LOOP_CTRL",
+        "replacement": "continue",
+        "source": "break"
+      },
+      "reason": "At this branch the parent key was absent from the map. Continue runs the post-clause with the zero map value, then exits without adding depth, just as break does.",
+      "run": "api-mutation-20261210-143055-5d53"
+    },
+    {
+      "date": "2026-12-10T14:57:35Z",
+      "digest": "sha256:931ac7de5aedfa32186a40ff341e94967ab79dcd07fabf581e8b054101fae368",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 21,
+            "line": 1125,
+            "start": 20
+          },
+          "replacement": "-1",
+          "scope": "(Diagnostic).Report",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r931ac7de5aedfa32186a40ff341e94967ab79dcd07fabf581e8b054101fae368",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1126,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "Running the branch for an empty cycle copies zero keys into a nil slice and computes zero omitted keys. Both report fields keep their original zero values.",
+      "run": "api-mutation-20261210-143055-5d53"
+    },
+    {
+      "date": "2026-12-10T14:57:35Z",
+      "digest": "sha256:aee97f049a9a6e5b86bdce9579ab69fa5d0ca9f3404e4a9b9333a3d55a359d93",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 19,
+            "line": 1125,
+            "start": 18
+          },
+          "replacement": ">=",
+          "scope": "(Diagnostic).Report",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raee97f049a9a6e5b86bdce9579ab69fa5d0ca9f3404e4a9b9333a3d55a359d93",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1126,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "Running the branch for an empty cycle copies zero keys into a nil slice and computes zero omitted keys. Both report fields keep their original zero values.",
+      "run": "api-mutation-20261210-143055-5d53"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:0418f62428dab7d4438a56edfddd9c20bd67ad5ebb0bfd6f4b3b25b6f80c6e0a",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "3",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 54,
+            "line": 1167,
+            "start": 53
+          },
+          "replacement": "2",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0418f62428dab7d4438a56edfddd9c20bd67ad5ebb0bfd6f4b3b25b6f80c6e0a",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "2",
+        "source": "3"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:7730b623a80bfab20c771c3056af955c2fb6ac5706fbe0f3b26613c66404957f",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "48",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 40,
+            "line": 1167,
+            "start": 38
+          },
+          "replacement": "49",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7730b623a80bfab20c771c3056af955c2fb6ac5706fbe0f3b26613c66404957f",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "49",
+        "source": "48"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:7e016cec3a1abb47921de349e59a5664385a61a2d3b426e71557d80e0aa542df",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "48",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 40,
+            "line": 1167,
+            "start": 38
+          },
+          "replacement": "47",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7e016cec3a1abb47921de349e59a5664385a61a2d3b426e71557d80e0aa542df",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "47",
+        "source": "48"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:80cfecaebb4793dcee650fa757c71c81d29b428873c9ac906683f9244da69331",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "24",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 44,
+            "line": 1167,
+            "start": 42
+          },
+          "replacement": "25",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r80cfecaebb4793dcee650fa757c71c81d29b428873c9ac906683f9244da69331",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "25",
+        "source": "24"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:8b0c78f82e4a0c46b9e8e93f8ab28a9a125e5c3eb6748c0f8fc6ca92a0457896",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "12",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 48,
+            "line": 1167,
+            "start": 46
+          },
+          "replacement": "11",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8b0c78f82e4a0c46b9e8e93f8ab28a9a125e5c3eb6748c0f8fc6ca92a0457896",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "11",
+        "source": "12"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:915b8ea3547514bb73489cf82842b8e9e701905190b02aa98cb51315d971d03a",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "24",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 44,
+            "line": 1167,
+            "start": 42
+          },
+          "replacement": "23",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r915b8ea3547514bb73489cf82842b8e9e701905190b02aa98cb51315d971d03a",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "23",
+        "source": "24"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:917efe08a2391b50c769044b02b2c1deacadc65928d7cbbda34f39aae990fdce",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 57,
+            "line": 1167,
+            "start": 56
+          },
+          "replacement": "2",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r917efe08a2391b50c769044b02b2c1deacadc65928d7cbbda34f39aae990fdce",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:95ff3c09a3876122c193a5fef7cc2cb732e1ca82bce39cefcaa27f1c262fa9f2",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "3",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 54,
+            "line": 1167,
+            "start": 53
+          },
+          "replacement": "4",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r95ff3c09a3876122c193a5fef7cc2cb732e1ca82bce39cefcaa27f1c262fa9f2",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "4",
+        "source": "3"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:bc11ef85f42af8cf7127ea08c84b42e7690c7ea7faec79a06bb7e718c01e5fe9",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 57,
+            "line": 1167,
+            "start": 56
+          },
+          "replacement": "0",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbc11ef85f42af8cf7127ea08c84b42e7690c7ea7faec79a06bb7e718c01e5fe9",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:c8a7025e4d6fc0fa8c8145befd484a7a769dc5d731fddffccbbf472528b5a916",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "12",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 48,
+            "line": 1167,
+            "start": 46
+          },
+          "replacement": "13",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc8a7025e4d6fc0fa8c8145befd484a7a769dc5d731fddffccbbf472528b5a916",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "13",
+        "source": "12"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:cbb593307feca9926ff8cc5911b65f3a70dff4113be08fdd2c347973040fa33a",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "6",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 51,
+            "line": 1167,
+            "start": 50
+          },
+          "replacement": "7",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcbb593307feca9926ff8cc5911b65f3a70dff4113be08fdd2c347973040fa33a",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "7",
+        "source": "6"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:fe46f58147cc1e4b2f868c9ee7c7f59a88f75052c95292c594823d9afb959b86",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "6",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 51,
+            "line": 1167,
+            "start": 50
+          },
+          "replacement": "5",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfe46f58147cc1e4b2f868c9ee7c7f59a88f75052c95292c594823d9afb959b86",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1168,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "5",
+        "source": "6"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:04d6cb6bd4fe64474c37fa45506cfa520e107ac8b17ace41a7ed2524fc2f7199",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "96",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 34,
+            "line": 1173,
+            "start": 32
+          },
+          "replacement": "97",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r04d6cb6bd4fe64474c37fa45506cfa520e107ac8b17ace41a7ed2524fc2f7199",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "97",
+        "source": "96"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:08d1b023fce818842c183fa121a260d2ca155692c04d64a241e643e93fb8f0c7",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "24",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 46,
+            "line": 1173,
+            "start": 44
+          },
+          "replacement": "23",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r08d1b023fce818842c183fa121a260d2ca155692c04d64a241e643e93fb8f0c7",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "23",
+        "source": "24"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:479c5b9f35d9be597c42b0958fdc58d2e6e276cf0a2c23eee0cac58c232ffe04",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "96",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 34,
+            "line": 1173,
+            "start": 32
+          },
+          "replacement": "95",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r479c5b9f35d9be597c42b0958fdc58d2e6e276cf0a2c23eee0cac58c232ffe04",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "95",
+        "source": "96"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:4d38bf04eb7c554c94b2b0df14e2462b3f8f73661652e0e9f417383b25533580",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "64",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 38,
+            "line": 1173,
+            "start": 36
+          },
+          "replacement": "65",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4d38bf04eb7c554c94b2b0df14e2462b3f8f73661652e0e9f417383b25533580",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "65",
+        "source": "64"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:6592aa1d680811e8edae25508cc034cdb917ef1c99623db084faa3fbcbd9a6cb",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "40",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 42,
+            "line": 1173,
+            "start": 40
+          },
+          "replacement": "39",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6592aa1d680811e8edae25508cc034cdb917ef1c99623db084faa3fbcbd9a6cb",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "39",
+        "source": "40"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:6b7a774ee019e40fa608a352e20b41eee3eb9afce39c3b61d20c5ed04b127d37",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "40",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 42,
+            "line": 1173,
+            "start": 40
+          },
+          "replacement": "41",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6b7a774ee019e40fa608a352e20b41eee3eb9afce39c3b61d20c5ed04b127d37",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "41",
+        "source": "40"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:6c9c004b3df95de7bcc09efff14266913b7b5119216dabb8d77b899c2d51d704",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "24",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 46,
+            "line": 1173,
+            "start": 44
+          },
+          "replacement": "25",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6c9c004b3df95de7bcc09efff14266913b7b5119216dabb8d77b899c2d51d704",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "25",
+        "source": "24"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:85febc542c6b454e758992f8ad2c854558492d1679e49f2271fb54723b0c49f5",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "12",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 50,
+            "line": 1173,
+            "start": 48
+          },
+          "replacement": "11",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r85febc542c6b454e758992f8ad2c854558492d1679e49f2271fb54723b0c49f5",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "11",
+        "source": "12"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:cb2b8d91c1f4206fd179aa70af033c32fdc2af589a6115cb75d6ab4eaa615e4e",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "12",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 50,
+            "line": 1173,
+            "start": 48
+          },
+          "replacement": "13",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcb2b8d91c1f4206fd179aa70af033c32fdc2af589a6115cb75d6ab4eaa615e4e",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "13",
+        "source": "12"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:57Z",
+      "digest": "sha256:f04a6700ca51ec1094e162cc858cac58658f3ac775de2404c30287ab9b26e95c",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 30,
+            "line": 1173,
+            "start": 29
+          },
+          "replacement": "2",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf04a6700ca51ec1094e162cc858cac58658f3ac775de2404c30287ab9b26e95c",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "The first signed path limit remains negative. Both minus one and minus two select the full original path at that step.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:08:52Z",
+      "digest": "sha256:fb6fc7eac730f8903c7a7f0ed6b3bf6d6c124f69dd7ac06ddacab54c2b6bd2fa",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "64",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 38,
+            "line": 1173,
+            "start": 36
+          },
+          "replacement": "63",
+          "scope": null,
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfb6fc7eac730f8903c7a7f0ed6b3bf6d6c124f69dd7ac06ddacab54c2b6bd2fa",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1174,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "63",
+        "source": "64"
+      },
+      "reason": "These one-rune shifts tune intermediate prefix lengths. The user contract fixes the byte cap, valid UTF-8 and truncation markers, while the intermediate lengths can vary.",
+      "run": "api-mutation-20261210-143649-f1ae"
+    },
+    {
+      "date": "2026-12-10T15:02:23Z",
+      "digest": "sha256:8de4ce234dd971227bca28e9bd9625dc93e4df3fa997e3cdc6603bd387f2e7c2",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 19,
+            "line": 1203,
+            "start": 18
+          },
+          "replacement": "-1",
+          "scope": "(Diagnostic).brief",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8de4ce234dd971227bca28e9bd9625dc93e4df3fa997e3cdc6603bd387f2e7c2",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1204,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The extra path length is minus one. The rune cutter never finds a negative index and thus returns the original path without a truncation flag.",
+      "run": "api-mutation-20261210-143839-756d"
+    },
+    {
+      "date": "2026-12-10T15:02:29Z",
+      "digest": "sha256:907bfd18106d8f958a494e95b98b24159b95d28393d2694ebc55c7a180bcbb37",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 19,
+            "line": 1211,
+            "start": 18
+          },
+          "replacement": ">=",
+          "scope": "(Diagnostic).brief",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r907bfd18106d8f958a494e95b98b24159b95d28393d2694ebc55c7a180bcbb37",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1212,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "Slice allocation does not change the order or content of cycle keys. The empty cycle remains omitted in the JSON reply whether its slice was initialized or left nil.",
+      "run": "api-mutation-20261210-143839-756d"
+    },
+    {
+      "date": "2026-12-10T15:02:29Z",
+      "digest": "sha256:ce50125420a00fe3072249c33bb9869e458770050b826062a1244006fba9f6e4",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 21,
+            "line": 1211,
+            "start": 20
+          },
+          "replacement": "-1",
+          "scope": "(Diagnostic).brief",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rce50125420a00fe3072249c33bb9869e458770050b826062a1244006fba9f6e4",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1212,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "Slice allocation does not change the order or content of cycle keys. The empty cycle remains omitted in the JSON reply whether its slice was initialized or left nil.",
+      "run": "api-mutation-20261210-143839-756d"
+    },
+    {
+      "date": "2026-12-10T15:02:29Z",
+      "digest": "sha256:93bb515a06c0dcc0da811c1b415f7ea959a7d99dbec91914a9a521da1488a7e7",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "b.Cycle = make([]string, 0, links)",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 37,
+            "line": 1212,
+            "start": 3
+          },
+          "replacement": "_ = make([]string, 0, links)",
+          "scope": "(Diagnostic).brief",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r93bb515a06c0dcc0da811c1b415f7ea959a7d99dbec91914a9a521da1488a7e7",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1213,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = make([]string, 0, links)",
+        "source": "b.Cycle = make([]string, 0, links)"
+      },
+      "reason": "Slice allocation does not change the order or content of cycle keys. The empty cycle remains omitted in the JSON reply whether its slice was initialized or left nil.",
+      "run": "api-mutation-20261210-143839-756d"
+    },
+    {
+      "date": "2026-12-10T15:02:35Z",
+      "digest": "sha256:bed76ae8b6a2c4231003236b497680dca28e5b823bc63049052a47aa94a91e6f",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "s",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 10,
+            "line": 1244,
+            "start": 9
+          },
+          "replacement": "\"\"",
+          "scope": "cutRunes",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbed76ae8b6a2c4231003236b497680dca28e5b823bc63049052a47aa94a91e6f",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1245,
+        "mutator": "RETURN_ZERO",
+        "replacement": "\"\"",
+        "source": "s"
+      },
+      "reason": "When no cut was made, cutKey returns the original input independently of the helper result. The reason-shortening loop always requests fewer runes than the original and uses the earlier return.",
+      "run": "api-mutation-20261210-143904-1f73"
+    },
+    {
+      "date": "2026-12-10T14:50:23Z",
+      "digest": "sha256:82c2f78519eb36ef47a8e5cfdda6f6f9d8396f7a8f86e148281be12bb6bfdcd0",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn MaxBriefBytes + 1\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 1249,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "briefSize",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r82c2f78519eb36ef47a8e5cfdda6f6f9d8396f7a8f86e148281be12bb6bfdcd0",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1250,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn MaxBriefBytes + 1\n\t}"
+      },
+      "reason": "BriefDiagnostic consists only of strings, integers, booleans and string slices. It has no custom marshaler or unsupported field type that can cause Marshal to fail.",
+      "run": "api-mutation-20261210-143904-1f73"
+    },
+    {
+      "date": "2026-12-10T15:02:12Z",
+      "digest": "sha256:93d40a177b5b084c56ca58e5c178d3fac13a746c02fed4df17c683e545cfbfa4",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rows.Close()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 117,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r93d40a177b5b084c56ca58e5c178d3fac13a746c02fed4df17c683e545cfbfa4",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 118,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "rows.Close()"
+      },
+      "reason": "pgx closes the rows when Next returns false. Both early exits in the loop still close the rows explicitly, so removing this second Close is inert.",
+      "run": "api-mutation-20261210-144052-e236"
+    },
+    {
+      "date": "2026-12-10T15:02:17Z",
+      "digest": "sha256:aedae10db94995d765736e138aba1eb9853c62fcd518bd7f8a9284070992895d",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "p.Closes[pos] = state",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 25,
+            "line": 136,
+            "start": 4
+          },
+          "replacement": "_ = state",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raedae10db94995d765736e138aba1eb9853c62fcd518bd7f8a9284070992895d",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 137,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = state",
+        "source": "p.Closes[pos] = state"
+      },
+      "reason": "The current execution and continuation paths read the persisted item and manifest-edge progress. The close-target map is written and cloned but no caller uses its entries to decide behavior.",
+      "run": "api-mutation-20261210-144052-e236"
+    },
+    {
+      "date": "2026-12-10T15:07:37Z",
+      "digest": "sha256:64f95a49443f6d462e24f904c57ff4a459aa259cc233aebc02e793e643bfe43a",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 20,
+            "line": 243,
+            "start": 19
+          },
+          "replacement": "2",
+          "scope": "(*passView).unitEdges",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r64f95a49443f6d462e24f904c57ff4a459aa259cc233aebc02e793e643bfe43a",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 244,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "The placeholder for an external target stays negative. For internal targets the unit overwrites it before using it, so neither branch of edge selection changes.",
+      "run": "api-mutation-20261210-144745-5bc4"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
