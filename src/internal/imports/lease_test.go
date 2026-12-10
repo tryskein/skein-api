@@ -435,13 +435,13 @@ func TestLease_AdmissionClosed(t *testing.T) {
 	e := newXEnv(t)
 	ctx := context.Background()
 	e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, e.alice)
-	call := func(importID string) (Outcome, error) {
+	call := func(importID string, enter func(context.Context, Call) (Outcome, error)) (Outcome, error) {
 		up, _ := e.pinnedUpload(tree(importID, e.p, "", []string{it("a", "")}, nil))
 		c := e.byUpload(up)
 		c.Window, c.Options = ResponseWindow, xOptions()
-		return e.intake.Run(e.ctx, c)
+		return enter(e.ctx, c)
 	}
-	out, err := call("x75a-before")
+	out, err := call("x75a-before", e.intake.Run)
 	if err != nil || out.Kind != OutcomeAccepted {
 		t.Fatalf("the control call before the stop: %v %+v", err, out)
 	}
@@ -455,7 +455,7 @@ func TestLease_AdmissionClosed(t *testing.T) {
 	if err := e.x.Stop(sctx); err != nil {
 		t.Fatal(err)
 	}
-	_, err = call("x75a-after")
+	_, err = call("x75a-after", e.intake.Answer)
 	if !errors.Is(err, ErrAdmissionClosed) {
 		t.Fatalf("the call after the stop answered %v, want ErrAdmissionClosed", err)
 	}
