@@ -17689,6 +17689,50 @@
       "run": "api-mutation-20261210-185313-971a"
     },
     {
+      "date": "2026-12-10T19:22:59Z",
+      "digest": "sha256:feac6ab6da06c7f0c2bb82c8891a27bd016fa36e19005d86f958ce16311c2871",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn false\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 349,
+            "start": 21
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "sameAsManifestEdge",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfeac6ab6da06c7f0c2bb82c8891a27bd016fa36e19005d86f958ce16311c2871",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 350,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn false\n\t}"
+      },
+      "reason": "An edge declared in a valid manifest always starts at a nonempty item key. A close link starting at an existing issue has an empty FromKey, so no declared edge can match even without the early return.",
+      "run": "api-mutation-20261210-185917-b2d4"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
