@@ -18,11 +18,12 @@ func TestCheckGraph_UnknownKeyReasons(t *testing.T) {
 		[]string{it("a", `"parent":`+quote(long)), it("b", `"status":"closed","closeOutcome":"duplicate","closeTarget":"t-gone"`)},
 		[]string{edge(`"from":"f-gone","to":"a","type":"related"`), edge(`"from":"a","to":` + quote(long) + `,"type":"related"`)}))
 	type keyReason struct{ key, reason string }
+	// The reasons are written out, not taken from the code under test.
 	want := map[string]keyReason{
-		"items[0].parent":      {"a", reasonUnknownParent},
-		"items[1].closeTarget": {"b", reasonUnknownCloseTarget},
-		"edges[0].from":        {"f-gone", reasonUnknownFrom},
-		"edges[1].to":          {"a", reasonUnknownTo},
+		"items[0].parent":      {"a", "parent is not the key of any item; key is the item that names it"},
+		"items[1].closeTarget": {"b", "closeTarget is not the key of any item; key is the item that names it"},
+		"edges[0].from":        {"f-gone", "from is not the key of any item; key is that from"},
+		"edges[1].to":          {"a", "to is not the key of any item; key is the from of the edge"},
 	}
 	got := map[string]keyReason{}
 	for _, d := range CheckGraph(m, GraphOptions{}).Diagnostics {
