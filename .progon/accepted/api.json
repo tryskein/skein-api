@@ -12937,6 +12937,94 @@
       "run": "api-mutation-20261210-161342-e64f"
     },
     {
+      "date": "2026-12-10T16:41:23Z",
+      "digest": "sha256:16c06385c58d1ad8d5b1eca87675eacf55c14f7bd2aac5ff5157d6126534be8c",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "len(sha) == 32",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 33,
+            "line": 439,
+            "start": 19
+          },
+          "replacement": "true",
+          "scope": "(*Pinner).state",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r16c06385c58d1ad8d5b1eca87675eacf55c14f7bd2aac5ff5157d6126534be8c",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 440,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "len(sha) == 32"
+      },
+      "reason": "Pinned and used upload rows have a nonnull 32-byte snapshot digest by the schema. Callers ignore the snapshot reference for waiting and expired uploads.",
+      "run": "api-mutation-20261210-162505-6063"
+    },
+    {
+      "date": "2026-12-10T16:41:25Z",
+      "digest": "sha256:196939566d8464ec3eb402633b0a16fa0d0575259ca6a420bb01d1698a5c1cf5",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t// The attempt keeps writing/written; the sweeper settles it when its\n\t\t// deadline passes.\n\t\tslog.Warn(\"import pin: settling an attempt failed\", \"attemptId\", attemptID.String(), \"to\", to,\n\t\t\t\"error\", err.Error())\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 457,
+            "start": 81
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Pinner).settle",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r196939566d8464ec3eb402633b0a16fa0d0575259ca6a420bb01d1698a5c1cf5",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 458,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t// The attempt keeps writing/written; the sweeper settles it when its\n\t\t// deadline passes.\n\t\tslog.Warn(\"import pin: settling an attempt failed\", \"attemptId\", attemptID.String(), \"to\", to,\n\t\t\t\"error\", err.Error())\n\t}"
+      },
+      "reason": "The branch only writes a warning after the settlement update fails. The attempt remains for the sweeper and the returned outcome is the same.",
+      "run": "api-mutation-20261210-162505-6063"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
