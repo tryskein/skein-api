@@ -95,18 +95,19 @@ func edge(m map[string]any, i int) map[string]any { return m["edges"].([]any)[i]
 func TestManifestSchema_Rejects(t *testing.T) {
 	schema := compileManifestSchema(t)
 
-	validate := func(t *testing.T, m map[string]any) error {
+	validate := func(t *testing.T, m map[string]any) ([]byte, error) {
 		t.Helper()
 		raw, err := json.Marshal(m)
 		if err != nil {
 			t.Fatalf("marshal: %v", err)
 		}
-		return schema.Validate(decodeInstance(t, raw))
+		return raw, schema.Validate(decodeInstance(t, raw))
 	}
-	if err := validate(t, validManifest()); err != nil {
+	if _, err := validate(t, validManifest()); err != nil {
 		t.Fatalf("the base manifest of the table is refused: %v", err)
 	}
 
+	const invalidComponentCase = "component id that is not a UUID"
 	refused := []struct {
 		name   string
 		mutate func(m map[string]any)
@@ -139,7 +140,7 @@ func TestManifestSchema_Rejects(t *testing.T) {
 		{"key with a no-break space at the end", func(m map[string]any) { item(m, 0)["key"] = "a\u00a0" }},
 		{"title of spaces only", func(m map[string]any) { item(m, 0)["title"] = "   " }},
 		{"title of Unicode whitespace only", func(m map[string]any) { item(m, 0)["title"] = "\u00a0\u3000\t" }},
-		{"component id that is not a UUID", func(m map[string]any) {
+		{invalidComponentCase, func(m map[string]any) {
 			item(m, 0)["componentIds"] = []any{"z62f5f87-83ea-4bf2-ae05-d0c9956f77b1"}
 		}},
 		{"gate on a blocks edge", func(m map[string]any) { edge(m, 1)["gate"] = "all-children" }},
@@ -149,8 +150,15 @@ func TestManifestSchema_Rejects(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			m := validManifest()
 			c.mutate(m)
-			if err := validate(t, m); err == nil {
+			raw, err := validate(t, m)
+			if err == nil {
 				t.Error("the schema accepts it")
+			}
+			if c.name == invalidComponentCase {
+				_, diagnostics := imports.Parse(raw)
+				if len(diagnostics) != 1 || diagnostics[0].Code != "validation_error" || diagnostics[0].Path != "items[0].componentIds[0]" {
+					t.Errorf("the parser reported %+v, want the invalid component ID", diagnostics)
+				}
 			}
 		})
 	}
@@ -191,7 +199,7 @@ func TestManifestSchema_Rejects(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			m := validManifest()
 			c.mutate(m)
-			if err := validate(t, m); err != nil {
+			if _, err := validate(t, m); err != nil {
 				t.Errorf("the schema refuses it: %v", err)
 			}
 		})
