@@ -15489,6 +15489,94 @@
       "run": "api-mutation-20261210-173719-306b"
     },
     {
+      "date": "2026-12-10T18:20:32Z",
+      "digest": "sha256:523493fbd38718fc45a8ce936a4eb33d07255cd9117882245c32586be326f25c",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 69,
+            "line": 621,
+            "start": 68
+          },
+          "replacement": "<=",
+          "scope": "(*graph).units",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r523493fbd38718fc45a8ce936a4eb33d07255cd9117882245c32586be326f25c",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 622,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": "<=",
+        "source": "<"
+      },
+      "reason": "Within one unit, its parent dependency belongs to the node outside that unit and each close dependency belongs to a distinct member, so the compared item indexes are unique. Unit dependencies always connect distinct units, so a failed ordering leaves at least two units in a cycle.",
+      "run": "api-mutation-20261210-174613-edf5"
+    },
+    {
+      "date": "2026-12-10T18:20:32Z",
+      "digest": "sha256:cb5ec9f8b534de6f4386ba3b0f1f7ee15aa6482a99b9944c1176379d110a33d6",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 18,
+            "line": 625,
+            "start": 17
+          },
+          "replacement": "1",
+          "scope": "(*graph).units",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcb5ec9f8b534de6f4386ba3b0f1f7ee15aa6482a99b9944c1176379d110a33d6",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 626,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "Within one unit, its parent dependency belongs to the node outside that unit and each close dependency belongs to a distinct member, so the compared item indexes are unique. Unit dependencies always connect distinct units, so a failed ordering leaves at least two units in a cycle.",
+      "run": "api-mutation-20261210-174613-edf5"
+    },
+    {
       "date": "2026-12-10T18:11:47Z",
       "digest": "sha256:1590d390423c46ed2c387ffc79eb56d420ea127fd95dcbb8b712e957cc301f0b",
       "fingerprint": {
@@ -15619,6 +15707,314 @@
       },
       "reason": "Each ordered unit has a unique position. Equal positions therefore identify the same unit, and assigning it to itself leaves edge placement unchanged.",
       "run": "api-mutation-20261210-174756-e881"
+    },
+    {
+      "date": "2026-12-10T18:20:38Z",
+      "digest": "sha256:e601847c5f0184b89d0019148ef83cc1368536c1c6a67e0f05d1954a8006c519",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "u == 0",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 12,
+            "line": 648,
+            "start": 6
+          },
+          "replacement": "true",
+          "scope": "(*graph).units",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re601847c5f0184b89d0019148ef83cc1368536c1c6a67e0f05d1954a8006c519",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 649,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "u == 0"
+      },
+      "reason": "Every nonroot unit has children. If the root is empty, the traversal builds no other unit and skipping or breaking at the root yields the same result. Once every unit is ordered, the extra loop iteration finds no next unit and breaks. Either negative next sentinel preserves that break.",
+      "run": "api-mutation-20261210-175127-2666"
+    },
+    {
+      "date": "2026-12-10T18:20:38Z",
+      "digest": "sha256:38edbed83fa2591e457ee6e3505e92a7452737b1ca56dedd4f4c13c0b76b2b92",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "continue",
+          "gaps": [],
+          "mutator": "INVERT_LOOP_CTRL",
+          "position": {
+            "end": 12,
+            "line": 649,
+            "start": 4
+          },
+          "replacement": "break",
+          "scope": "(*graph).units",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r38edbed83fa2591e457ee6e3505e92a7452737b1ca56dedd4f4c13c0b76b2b92",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 650,
+        "mutator": "INVERT_LOOP_CTRL",
+        "replacement": "break",
+        "source": "continue"
+      },
+      "reason": "Every nonroot unit has children. If the root is empty, the traversal builds no other unit and skipping or breaking at the root yields the same result. Once every unit is ordered, the extra loop iteration finds no next unit and breaks. Either negative next sentinel preserves that break.",
+      "run": "api-mutation-20261210-175127-2666"
+    },
+    {
+      "date": "2026-12-10T18:20:38Z",
+      "digest": "sha256:0f65bc488342939333e94ab437289e9ecfef872254665f5c41bda4a8391f1784",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 18,
+            "line": 670,
+            "start": 17
+          },
+          "replacement": "<=",
+          "scope": "topoOrder",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0f65bc488342939333e94ab437289e9ecfef872254665f5c41bda4a8391f1784",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 671,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": "<=",
+        "source": "<"
+      },
+      "reason": "Every nonroot unit has children. If the root is empty, the traversal builds no other unit and skipping or breaking at the root yields the same result. Once every unit is ordered, the extra loop iteration finds no next unit and breaks. Either negative next sentinel preserves that break.",
+      "run": "api-mutation-20261210-175127-2666"
+    },
+    {
+      "date": "2026-12-10T18:20:38Z",
+      "digest": "sha256:2f8692e0aa467891b3270441a80ffe0b41cc61b7e45a879900b478b5f7316439",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 13,
+            "line": 671,
+            "start": 12
+          },
+          "replacement": "2",
+          "scope": "topoOrder",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2f8692e0aa467891b3270441a80ffe0b41cc61b7e45a879900b478b5f7316439",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 672,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "Every nonroot unit has children. If the root is empty, the traversal builds no other unit and skipping or breaking at the root yields the same result. Once every unit is ordered, the extra loop iteration finds no next unit and breaks. Either negative next sentinel preserves that break.",
+      "run": "api-mutation-20261210-175127-2666"
+    },
+    {
+      "date": "2026-12-10T18:22:42Z",
+      "digest": "sha256:b6690a50bfa3b3fd9d3ca55d9eede85437d78f79c4294eeeb843cc6e6c4d1885",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 13,
+            "line": 726,
+            "start": 12
+          },
+          "replacement": "2",
+          "scope": "(*graph).unitCycle",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb6690a50bfa3b3fd9d3ca55d9eede85437d78f79c4294eeeb843cc6e6c4d1885",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 727,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "Both negative first-index sentinels select the first close link before reading an index. Comparing close links with less-than or less-than-or-equal is equivalent because each close dependency belongs to a distinct item in the unit cycle.",
+      "run": "api-mutation-20261210-180145-1655"
+    },
+    {
+      "date": "2026-12-10T18:22:42Z",
+      "digest": "sha256:7ff97dbda56c32eec3945db0e41fdd04e1031921b1f65d5cb31fd8fd90df4a6b",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 39,
+            "line": 728,
+            "start": 38
+          },
+          "replacement": "<=",
+          "scope": "(*graph).unitCycle",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7ff97dbda56c32eec3945db0e41fdd04e1031921b1f65d5cb31fd8fd90df4a6b",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 729,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": "<=",
+        "source": "<"
+      },
+      "reason": "Both negative first-index sentinels select the first close link before reading an index. Comparing close links with less-than or less-than-or-equal is equivalent because each close dependency belongs to a distinct item in the unit cycle.",
+      "run": "api-mutation-20261210-180145-1655"
+    },
+    {
+      "date": "2026-12-10T18:22:59Z",
+      "digest": "sha256:a20f4ceba7ea3ae61c0c414515ca22de3b63fbc0db332b9e8aa226785ca67bdb",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tcontinue\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 751,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "Children",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra20f4ceba7ea3ae61c0c414515ca22de3b63fbc0db332b9e8aa226785ca67bdb",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 752,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tcontinue\n\t\t}"
+      },
+      "reason": "Children has no service callers. Its existing test supplies valid parsed items with nonempty keys, and missing keys are diagnosed before imports can be written.",
+      "run": "api-mutation-20261210-180145-1655"
     },
     {
       "date": "2026-12-10T12:47:22Z",
