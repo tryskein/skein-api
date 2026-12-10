@@ -1247,8 +1247,8 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 	})
 
 	t.Run("each item of a refused unit fails by its own finding", func(t *testing.T) {
-		data := tree("pn117i", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("c", `"parent":"a"`),
-			it("d", `"parent":"a"`)}, nil)
+		data := tree("pn117i", e.p, "", []string{it("b", `"parent":"a"`), it("c", `"parent":"a"`),
+			it("d", `"parent":"a"`), it("a", "")}, nil)
 		setSeam(t, &unitWritesSeam, func(_ context.Context, _ uuid.UUID, _ int, u Unit) error {
 			if u.Parent != "a" {
 				return nil
@@ -1262,14 +1262,20 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 		s := e.snap(e.file(data).SnapshotID)
 		unitWritesSeam = nil
 		got := map[string]string{}
+		origins := map[string]string{}
 		if s.Partial != nil {
 			for _, f := range s.Partial.Failed {
 				got[f.Key] = f.Code
+				origins[f.Key] = f.Origin
 			}
 		}
 		want := map[string]string{"b": errcode.IDTaken.String(), "c": errcode.IDTaken.String(), "d": errcode.AssigneeNotAllowed.String()}
 		if !maps.Equal(got, want) {
 			t.Errorf("partial.failed %v, want %v (b by the first finding of the unit)", got, want)
+		}
+		wantOrigins := map[string]string{"b": "items[1].id", "c": "items[1].id", "d": "items[2].assignee"}
+		if !maps.Equal(origins, wantOrigins) {
+			t.Errorf("the failure origins are %v, want %v", origins, wantOrigins)
 		}
 	})
 
