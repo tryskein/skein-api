@@ -320,7 +320,8 @@ class HelperContract(object):
     def test_a_bad_token_file_sends_nothing(self):
         listener = self.fake([form(self.fake([stored]))])
         for name, content in (("short", "sku_abc"), ("api key", "ska_" + "A" * 43), ("binary", "sku_\xff"),
-                              ("large", TOKEN + " " * 5000)):
+                              ("large", TOKEN + " " * 5000),
+                              ("one byte over the limit", TOKEN + " " * (4097 - len(TOKEN)))):
             with open(self.token_file, "w", encoding="latin-1") as fh:
                 fh.write(content)
             code, out = self.upload(listener)
@@ -329,6 +330,23 @@ class HelperContract(object):
         code, out = self.upload(listener)
         self.assertEqual((code, out), (1, "error: token_file_unreadable\n"))
         self.assertEqual(listener.seen, [])
+
+    def test_a_token_file_at_the_limit_is_read(self):
+        with open(self.token_file, "w") as fh:
+            fh.write(TOKEN + " " * (4096 - len(TOKEN)))
+        code, out = self.upload(self.fake([form(self.fake([stored]))]))
+        self.assertEqual(code, 0, out)
+        self.assert_one_line(out, "uploaded %d bytes" % len(MANIFEST))
+
+    def test_an_https_storage_url_is_posted_to(self):
+        closed = self.fake([stored])
+        closed.close()
+        self.fakes.remove(closed)
+        body = json.dumps({"url": closed.base.replace("http://", "https://") + STORAGE_PATH,
+                           "fields": FIELDS}).encode("utf-8")
+        listener = self.fake([lambda fake, req: (200, [], body)])
+        code, out = self.upload(listener)
+        self.assertEqual((code, out), (1, "error: storage_unreachable\n"))
 
     def test_an_unreadable_manifest_sends_nothing(self):
         listener = self.fake([form(self.fake([stored]))])
