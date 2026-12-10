@@ -529,8 +529,6 @@ func isBudgetKey(key string) bool {
 	return len(key) == len(budgetKey(0)) && strings.HasPrefix(key, strings.Repeat("ключ", 24))
 }
 
-func min(a, b int) int { return min(a, b) }
-
 // jsonKeys is the top-level keys of the JSON object text, in order.
 func jsonKeys(t *testing.T, text string) []string {
 	t.Helper()
