@@ -483,7 +483,7 @@ the import itself runs on to its outcome either way, within 120 s.
 | file | 10 MiB (`import_too_large`) |
 | items, edges, depth of the tree | 1000, 3000, 16 |
 | multipart body | the file limit plus 64 KiB for the part `params` and the envelope (`payload_too_large`) |
-| reading a multipart body | 60 s from the start of the request (`request_body_timeout`) |
+| reading a multipart body | 60 s to read the body once the headers are read (`request_body_timeout`) |
 | a JSON body of these operations | 1 MiB, read within the server's read timeout of 30 s (`request_body_timeout`), on `POST /api/v1/imports` as well |
 | window of one call, W | 20 s, or less as above |
 | execution of one import, E | 120 s; an `all` import past it fails with `import_timeout`, a `per-node` import keeps the units it committed |
