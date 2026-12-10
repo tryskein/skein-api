@@ -12321,6 +12321,182 @@
       "run": "api-mutation-20261210-155024-c5ff"
     },
     {
+      "date": "2026-12-10T16:24:15Z",
+      "digest": "sha256:1827584ceff1eb68652a8070f52833b36e310777dbb07d5cf0f32c838dcb8b87",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 31,
+            "line": 1268,
+            "start": 30
+          },
+          "replacement": "1",
+          "scope": "closesCycle",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1827584ceff1eb68652a8070f52833b36e310777dbb07d5cf0f32c838dcb8b87",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1269,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "The extra empty ID cannot be the source of a stored dependency created through the supported writers. The traversal obtains the same live neighbors.",
+      "run": "api-mutation-20261210-155220-4c73"
+    },
+    {
+      "date": "2026-12-10T16:27:15Z",
+      "digest": "sha256:7fc20cd5de1f42cefd28780027df50fe1a798e0a0a533e6da0b4a5ce0a8970d3",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tcontinuedSeam(rec.ID, out.PassNo)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 1326,
+            "start": 27
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Intake).acceptContinuation",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7fc20cd5de1f42cefd28780027df50fe1a798e0a0a533e6da0b4a5ce0a8970d3",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1327,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tcontinuedSeam(rec.ID, out.PassNo)\n\t\t}"
+      },
+      "reason": "The optional continuation hook is unset in production. Removing it does not change the transaction.",
+      "run": "api-mutation-20261210-155353-b994"
+    },
+    {
+      "date": "2026-12-10T16:27:16Z",
+      "digest": "sha256:75630ca3ccf6b1af88a6a08635116d7012d81ad4039d6f53c6aeefe0502dd7d4",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 89,
+            "line": 1339,
+            "start": 88
+          },
+          "replacement": "2",
+          "scope": "(*Intake).acceptContinuation",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r75630ca3ccf6b1af88a6a08635116d7012d81ad4039d6f53c6aeefe0502dd7d4",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1340,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "A continuation has parsed and validated a complete manifest with a schema and at least one item. Its byte size already exceeds two, so all three minimum sizes reserve the actual byte count.",
+      "run": "api-mutation-20261210-155353-b994"
+    },
+    {
+      "date": "2026-12-10T16:27:16Z",
+      "digest": "sha256:bc5b92bb1dcca2b918c1e49f3542f9ac788930aa9b39dba2369c285f934cdaec",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 89,
+            "line": 1339,
+            "start": 88
+          },
+          "replacement": "0",
+          "scope": "(*Intake).acceptContinuation",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbc5b92bb1dcca2b918c1e49f3542f9ac788930aa9b39dba2369c285f934cdaec",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1340,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "A continuation has parsed and validated a complete manifest with a schema and at least one item. Its byte size already exceeds two, so all three minimum sizes reserve the actual byte count.",
+      "run": "api-mutation-20261210-155353-b994"
+    },
+    {
       "date": "2026-12-10T16:19:44Z",
       "digest": "sha256:609adeef0015ab5deaca1215e9d1a2836551f63ae637733a975cd4d3ff2d5b42",
       "fingerprint": {
