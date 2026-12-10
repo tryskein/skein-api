@@ -10,6 +10,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -25,19 +26,18 @@ import (
 )
 
 // rangeStub serves one object. HEAD reports statSize — a stale size, when
-// the object changed since — and GET answers the current body: the bytes
-// the Range asks for, as S3 does, or the whole body when ignoreRange is
-// set; missing answers GET with NoSuchKey. partial, when positive, cuts a
-// partial answer to that many bytes, as a server may (RFC 9110 §15.3.7),
-// its Content-Range still naming the whole size; whole answers 200 with
-// the whole body and no Content-Range, as a server that ignores Range.
+// the object changed since — and GET serves the requested range of the
+// current body. missing answers GET with NoSuchKey. partial, when positive,
+// cuts a partial answer to that many bytes (RFC 9110 §15.3.7), with the
+// total size in Content-Range. whole ignores Range and returns 200 with
+// the whole body and no Content-Range.
 type rangeStub struct {
-	statSize    int64
-	body        []byte
-	ignoreRange bool
-	missing     bool
-	partial     int
-	whole       bool
+	statSize  int64
+	body      []byte
+	missing   bool
+	partial   int
+	whole     bool
+	bytesRead int
 
 	mu      sync.Mutex
 	ranges  []string
@@ -75,11 +75,9 @@ func (s *rangeStub) handler(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		served := s.body
-		if !s.ignoreRange {
-			var last int
-			if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=0-%d", &last); err == nil && last+1 < len(served) {
-				served = served[:last+1]
-			}
+		var last int
+		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=0-%d", &last); err == nil && last+1 < len(served) {
+			served = served[:last+1]
 		}
 		if s.partial > 0 && s.partial < len(served) {
 			served = served[:s.partial]
@@ -106,13 +104,38 @@ func (s *rangeStub) requests() []string {
 	return append([]string(nil), s.methods...)
 }
 
+type rangeReadTransport struct {
+	http.RoundTripper
+	bytesRead *int
+}
+
+func (tr rangeReadTransport) RoundTrip(r *http.Request) (*http.Response, error) {
+	resp, err := tr.RoundTripper.RoundTrip(r)
+	if err == nil && resp.StatusCode == http.StatusOK && r.Method == http.MethodGet {
+		resp.Body = &rangeReadBody{ReadCloser: resp.Body, bytesRead: tr.bytesRead}
+	}
+	return resp, err
+}
+
+type rangeReadBody struct {
+	io.ReadCloser
+	bytesRead *int
+}
+
+func (b *rangeReadBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	*b.bytesRead += n
+	return n, err
+}
+
 func stubAdapter(t *testing.T, stub *rangeStub) *S3ClientAdapter {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(stub.handler))
 	t.Cleanup(srv.Close)
 	cl, err := minio.New(strings.TrimPrefix(srv.URL, "http://"), &minio.Options{
-		Creds:  credentials.NewStaticV4("key", "secret", ""),
-		Region: "us-east-1",
+		Creds:     credentials.NewStaticV4("key", "secret", ""),
+		Region:    "us-east-1",
+		Transport: rangeReadTransport{RoundTripper: srv.Client().Transport, bytesRead: &stub.bytesRead},
 	})
 	if err != nil {
 		t.Fatalf("minio.New: %v", err)
@@ -164,13 +187,13 @@ func TestGetObjectExact_ReadsExactlyTheDeclaredSize(t *testing.T) {
 
 	t.Run("more served than asked: refused, never more than n+1 read", func(t *testing.T) {
 		over := append(append([]byte(nil), payload...), bytes.Repeat([]byte("y"), 4*n)...)
-		stub := &rangeStub{statSize: n, body: over, ignoreRange: true}
+		stub := &rangeStub{statSize: n, body: over, whole: true}
 		got, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", n)
-		if err == nil {
-			t.Fatalf("an answer longer than asked passed: %d bytes", len(got))
+		if !errors.Is(err, ErrObjectSizeMismatch) || len(got) != 0 {
+			t.Errorf("an oversized answer returned %d bytes and %v, want no bytes and size mismatch", len(got), err)
 		}
-		if len(got) > n+1 {
-			t.Errorf("returned %d bytes, want none past n+1", len(got))
+		if stub.bytesRead != n+1 {
+			t.Errorf("read %d bytes of the oversized answer, want %d", stub.bytesRead, n+1)
 		}
 	})
 }

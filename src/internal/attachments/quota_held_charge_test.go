@@ -47,8 +47,9 @@ RETURNING id`, project, owner).Scan(&record); err != nil {
 			t.Errorf("removing the import record: %v", err)
 		}
 	})
+	// The held charge brings usage exactly to the quota before the upload.
 	exec(`INSERT INTO import_storage_reservations (space_id, import_record_id, pass_no, bytes, charged)
-VALUES ($1, $2, 1, 20, true)`, space, record)
+VALUES ($1, $2, 1, 10, true)`, space, record)
 
 	pending := testsupport.SeedAttachment(t, pool, issue, owner, "pending")
 	exec(`UPDATE attachments SET size_bytes = 5 WHERE id = $1`, pending)
@@ -57,7 +58,7 @@ VALUES ($1, $2, 1, 20, true)`, space, record)
 	if !errors.As(err, &over) {
 		t.Fatalf("the upload past the quota with a held charge: %v, want the storage quota refusal", err)
 	}
-	if over.StorageUsedBytes != 1010 {
-		t.Errorf("the refusal shows %d bytes used, want 1010 (the counter and the held charge)", over.StorageUsedBytes)
+	if over.StorageUsedBytes != quota {
+		t.Errorf("the refusal shows %d bytes used, want %d (the counter and the held charge)", over.StorageUsedBytes, quota)
 	}
 }
