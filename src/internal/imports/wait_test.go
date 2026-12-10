@@ -2,6 +2,7 @@ package imports
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"sync"
@@ -171,7 +172,13 @@ func TestWait_InProgressWithinWindow(t *testing.T) {
 	e.untilHeld(held)
 	e.untilWaiting()
 	e.w.fire()
-	wantRunning(t, "the first call at ω", e.got(first), "w76")
+	running := e.got(first)
+	wantRunning(t, "the first call at ω", running, "w76")
+	presented, err := e.intake.Present(e.ctx, running.out, Reader{UserID: e.alice, Scope: authz.FromContext(e.ctx)})
+	if err != nil || !presented.Running || presented.ImportID != "w76" || presented.RetryAfter != running.out.RetryAfter ||
+		presented.Link.Token != "" || len(presented.Document) != 0 {
+		t.Errorf("the presentation: %+v, %v; want the running response and no report", presented, err)
+	}
 	record := e.recordOf("w76")
 
 	repeat := e.againAsync("w76")
@@ -412,8 +419,19 @@ func TestWait_ReportChoice(t *testing.T) {
 	}
 	out, err = e.again(e.ctx, e.alice, "w79")
 	if err != nil || out.Kind != OutcomeReport || out.AttemptID != rejected.AttemptID {
-		t.Errorf("the author got %+v, %v; want the newer own attempt", out, err)
+		t.Fatalf("the author got %+v, %v; want the newer own attempt", out, err)
 	}
+	var created time.Time
+	if err := e.pool.QueryRow(e.ctx, `SELECT created_at FROM import_attempts WHERE id = $1`, out.AttemptID).Scan(&created); err != nil {
+		t.Fatal(err)
+	}
+	expires := created.Add(ReportAvailable)
+	e.intake.Results.now = func() time.Time { return expires.Add(-2 * time.Minute) }
+	tok, err := e.intake.Link(e.ctx, out, Reader{UserID: e.alice, Scope: authz.FromContext(e.ctx)})
+	if err != nil || !tok.ExpiresAt.Equal(expires) {
+		t.Errorf("the author's attempt link expires at %s (%v), want %s", tok.ExpiresAt, err, expires)
+	}
+	e.intake.Results.now = nil
 
 	g := projectsGrant(e.p)
 	bob := callCtx(e.bob, seedKey(t, e.pool, e.bob, g), g, "mcp-session-bob")
@@ -421,9 +439,9 @@ func TestWait_ReportChoice(t *testing.T) {
 	if err != nil || out.Kind != OutcomeReport || out.SnapshotID != failed.SnapshotID || out.AttemptID != uuid.Nil {
 		t.Errorf("another user who may create issues got %+v, %v; want the report of the failed record only", out, err)
 	}
-	if _, err := e.intake.Link(context.Background(), Outcome{AttemptID: rejected.AttemptID},
+	if _, err := e.intake.Present(context.Background(), Outcome{AttemptID: rejected.AttemptID},
 		Reader{UserID: e.bob, Scope: authz.FromContext(bob)}); !errors.Is(err, ErrResultSourceNotFound) {
-		t.Errorf("the attempt of another was linked for bob: %v", err)
+		t.Errorf("presenting another user's attempt for bob: %v, want result source not found", err)
 	}
 
 	og := projectsGrant(e.far)
@@ -465,7 +483,14 @@ func TestWait_EarlyTerminalization(t *testing.T) {
 	if s := e.state(record); s != RecordFailed {
 		t.Errorf("the record is %s, want failed", s)
 	}
-	if codes := errorCodesOf(e.lastSnapshot(record)); len(codes) != 1 || codes[0] != DiagExecutorLost().Code {
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_leases WHERE import_record_id = $1`, record); n != 0 {
+		t.Errorf("the repeat left %d expired leases after ending the pass, want none", n)
+	}
+	snapshot := e.lastSnapshot(record)
+	if want := hex.EncodeToString(out.Sha256[:]); snapshot.Sha256 != want {
+		t.Errorf("the repeat stored digest %q, want %q", snapshot.Sha256, want)
+	}
+	if codes := errorCodesOf(snapshot); len(codes) != 1 || codes[0] != DiagExecutorLost().Code {
 		t.Errorf("the report names %v, want the code of a lost executor as the janitor gives it", codes)
 	}
 	release()
@@ -512,8 +537,12 @@ func TestWait_OutcomeNeedsTheRightToCreate(t *testing.T) {
 	t.Run("a reader of the project with the same file", func(t *testing.T) {
 		key := seedKey(t, e.pool, e.bob, read)
 		bob := callCtx(e.bob, key, read, "mcp-session-reader")
+		before := slotsOf(t, e.pool, e.bob)
 		out, err := e.answer(bob, Call{UserID: e.bob, Bytes: data})
 		notFound(t, "the same file", out, err)
+		if n := slotsOf(t, e.pool, e.bob); n != before {
+			t.Errorf("the refused reader holds %d slots, want %d", n, before)
+		}
 		out, err = e.again(bob, e.bob, "w30")
 		notFound(t, "the repeat without a file", out, err)
 	})
@@ -521,8 +550,12 @@ func TestWait_OutcomeNeedsTheRightToCreate(t *testing.T) {
 	t.Run("the owner of the upload whose key no longer writes", func(t *testing.T) {
 		key := seedKey(t, e.pool, e.alice, read)
 		alice := callCtx(e.alice, key, read, "mcp-session-narrowed")
+		before := slotsOf(t, e.pool, e.alice)
 		out, err := e.answer(alice, e.byUpload(up))
 		notFound(t, "the used upload", out, err)
+		if got := slotsOf(t, e.pool, e.alice); got != before {
+			t.Errorf("the refused call by the used upload holds %d slots, want %d", got, before)
+		}
 		out, err = e.answer(alice, e.byBytes(data))
 		notFound(t, "the same file", out, err)
 		out, err = e.again(alice, e.alice, "w30")
@@ -782,6 +815,9 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 		if !errors.Is(err, ErrPrecheckTimeout) {
 			t.Errorf("the call answered %+v, %v; want import_precheck_timeout", out, err)
 		}
+		eventually(t, "release of the timed-out call's slot", func() bool {
+			return countOf(t, e.pool, `SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`, e.alice) == 0
+		})
 	}
 
 	for _, read := range []string{"upload in scope", "used by", "project", "pair"} {
@@ -1025,20 +1061,20 @@ SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted
 // file that meets the record of its importId running, and whose window
 // ends in the first read of its wait, answers «in progress» with the
 // retryAfter of the age of that record, read when the call met it: an
-// import accepted E + T_lease − 10s ago is answered at most about 10s, not
-// the 30s of a record accepted now. Red when the age is lost.
+// import accepted E + T_lease − 10s ago is answered with 10s.
 func TestWait_WindowEndsAtTheFirstReadOfARecordMetRunning(t *testing.T) {
 	e := newWEnv(t)
 	data := tree("w10-old", e.p, "", []string{it("a", "")}, nil)
 	accepted := e.accept(data)
-	e.exec(`UPDATE imports SET accepted_at = now() - make_interval(secs => $2) WHERE id = $1`, accepted.RecordID,
-		(ExecutionLimit + LeaseTerm - 10*time.Second).Seconds())
+	e.w.fixedNow = time.Now().UTC().Truncate(time.Microsecond)
+	e.exec(`UPDATE imports SET accepted_at = $2 WHERE id = $1`, accepted.RecordID,
+		e.w.fixedNow.Add(-(ExecutionLimit + LeaseTerm - 10*time.Second)))
 	out, err := e.cutInRead(t, "await record", func() (Outcome, error) { return e.answer(e.ctx, e.byBytes(data)) })
 	if err != nil || out.Kind != OutcomeRunning || out.RecordID != accepted.RecordID || out.ImportID != "w10-old" {
 		t.Fatalf("the call answered %+v, %v; want «in progress» by the record it met", out, err)
 	}
-	if out.RetryAfter < MinRetryAfter || out.RetryAfter > 11*time.Second {
-		t.Errorf("retryAfter %s, want the rest of the record's term, about 10s", out.RetryAfter)
+	if out.RetryAfter != 10*time.Second {
+		t.Errorf("retryAfter %s, want the rest of the record's term, 10s", out.RetryAfter)
 	}
 }
 

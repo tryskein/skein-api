@@ -295,8 +295,11 @@ func TestExecutor_DeadlineE(t *testing.T) {
 	if s := e.state(out.RecordID); s != RecordFailed {
 		t.Errorf("the record is %s, want failed", s)
 	}
-	if !slices.Contains(errorCodesOf(e.lastSnapshot(out.RecordID)), errcode.ImportTimeout.String()) {
-		t.Errorf("the snapshot names %v, want import_timeout", errorCodesOf(e.lastSnapshot(out.RecordID)))
+	findings := e.lastSnapshot(out.RecordID).Errors
+	if !slices.ContainsFunc(findings, func(d SnapshotDiagnostic) bool {
+		return d.Code == errcode.ImportTimeout.String() && strings.Contains(d.Reason, "nothing was written")
+	}) {
+		t.Errorf("the timeout snapshot has findings %+v, want a timeout that reports a full rollback", findings)
 	}
 	if !sameTables(before, tablesOf(t, e.pool)) {
 		t.Errorf("the timed out import left writes")
@@ -339,7 +342,7 @@ func TestExecutor_LiveStateChanged(t *testing.T) {
 			}
 		})
 	}
-	refused := func(t *testing.T, importID string, data []byte, code string) {
+	refused := func(t *testing.T, importID string, data []byte, code string) Outcome {
 		t.Helper()
 		out, res := e.execute(data)
 		wantFailed(t, importID, res, code)
@@ -349,13 +352,17 @@ func TestExecutor_LiveStateChanged(t *testing.T) {
 		if n := e.holding(out.Precheck.ProjectID, importID); n != 0 {
 			t.Errorf("%s: %d records hold the importId", importID, n)
 		}
+		return out
 	}
 
 	t.Run("the existing parent closed", func(t *testing.T) {
 		root := e.issue(e.p, e.pPrefix, "69r", "open")
 		change(t, func() { e.closeIssue(root) })
-		refused(t, "x69-root", tree("x69-root", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", "")}, nil),
+		out := refused(t, "x69-root", tree("x69-root", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", "")}, nil),
 			errcode.ParentClosed.String())
+		if findings := e.lastSnapshot(out.RecordID).Errors; len(findings) != 1 || findings[0].Path != rootParentPath {
+			t.Errorf("the refusal names %+v, want one finding at %s", findings, rootParentPath)
+		}
 	})
 	t.Run("the existing parent deleted before its range is reserved", func(t *testing.T) {
 		root := e.issue(e.p, e.pPrefix, "69g", "open")
@@ -399,8 +406,12 @@ func TestExecutor_LiveStateChanged(t *testing.T) {
 	t.Run("the target became standing", func(t *testing.T) {
 		target := e.issue(e.p, e.pPrefix, "69s", "open")
 		change(t, func() { e.exec(`UPDATE issues SET status = 'standing' WHERE id = $1`, target) })
-		refused(t, "x69-std", tree("x69-std", e.p, "", []string{it("a", "")},
+		out := refused(t, "x69-std", tree("x69-std", e.p, "", []string{it("a", "")},
 			[]string{edge(`"from":"a","toId":` + quote(target) + `,"type":"blocks"`)}), errcode.BlockerTargetStanding.String())
+		projects, err := visibleExternalProjects(e.ctx, e.pool, out.Manifest, e.alice)
+		if want := []uuid.UUID{e.p}; err != nil || !slices.Equal(projects, want) {
+			t.Errorf("the existing edge target gave authority projects %v (%v), want %v", projects, err, want)
+		}
 		_, res := e.execute(tree("x69-std-rel", e.p, "", []string{it("a", "")},
 			[]string{edge(`"from":"a","toId":` + quote(target) + `,"type":"related"`)}))
 		if res.State != ResultSucceeded {
@@ -666,10 +677,13 @@ func TestExecutor_FullFormat(t *testing.T) {
 	if err := e.pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1`, e.bob).Scan(&bobName); err != nil {
 		t.Fatal(err)
 	}
+	e.exec(`
+INSERT INTO user_notification_prefs (user_id, review_required_default, updated_at) VALUES ($1, false, now())
+ON CONFLICT (user_id) DO UPDATE SET review_required_default = false`, e.alice)
 
 	items := []string{
 		item(`"key":"e","type":"epic","title":"Epic","description":"D","acceptanceCriteria":"AC","design":"DS","notes":"N",` +
-			`"labels":["x","y"],"priority":1,"assignee":` + quote(bobName) + `,"kind":"autonomous","sourceContext":"SC",` +
+			`"labels":["x","y"],"priority":1.0,"assignee":` + quote(bobName) + `,"kind":"autonomous","sourceContext":"SC",` +
 			`"reviewRequired":true,"externalRef":"ext-72"`),
 		item(`"key":"f","parent":"e","type":"feature","title":"T","status":"in_progress"`),
 		it("t1", `"parent":"f"`),
@@ -701,9 +715,12 @@ func TestExecutor_FullFormat(t *testing.T) {
 		prio                                           int
 		review                                         bool
 	)
+	var labels []string
 	if err := e.pool.QueryRow(ctx, `SELECT title, description, acceptance_criteria, design, notes, source, status,
-       source_context, external_ref, assignee, priority, review_required FROM issues WHERE id = $1`, id("e")).
-		Scan(&title, &desc, &ac, &design, &notes, &source, &status, &srcCtx, &extRef, &assignee, &prio, &review); err != nil {
+       source_context, external_ref, assignee, priority, review_required,
+       ARRAY(SELECT label FROM issue_labels WHERE issue_id = i.id ORDER BY label)
+  FROM issues i WHERE i.id = $1`, id("e")).
+		Scan(&title, &desc, &ac, &design, &notes, &source, &status, &srcCtx, &extRef, &assignee, &prio, &review, &labels); err != nil {
 		t.Fatal(err)
 	}
 	if title != "Epic" || desc != "D" || ac != "AC" || design != "DS" || notes != "N" || prio != 1 ||
@@ -712,14 +729,32 @@ func TestExecutor_FullFormat(t *testing.T) {
 		t.Errorf("the fields of e: %q %q %q %q %q %d %s %s %v %v %v %v", title, desc, ac, design, notes, prio, source, status,
 			srcCtx, extRef, assignee, review)
 	}
+	if want := []string{"x", "y"}; !slices.Equal(labels, want) {
+		t.Errorf("the epic has labels %v, want %v", labels, want)
+	}
+	var closedReason string
+	if err := e.pool.QueryRow(ctx, `SELECT closed_reason FROM issues WHERE id = $1`, id("c")).Scan(&closedReason); err != nil {
+		t.Fatal(err)
+	}
+	if closedReason != "finished" {
+		t.Errorf("the closed issue has reason %q, want finished", closedReason)
+	}
 	for k, want := range map[string]string{"f": "in_progress", "t1": "open", "t2": "deferred", "s": "standing", "c": "closed",
 		"co": "open", "d1": "closed", "d2": "closed", "sp": "closed"} {
-		var got string
-		if err := e.pool.QueryRow(ctx, `SELECT status FROM issues WHERE id = $1`, id(k)).Scan(&got); err != nil {
+		var (
+			got      string
+			priority int
+			assignee *string
+		)
+		if err := e.pool.QueryRow(ctx, `SELECT status, priority, assignee FROM issues WHERE id = $1`, id(k)).
+			Scan(&got, &priority, &assignee); err != nil {
 			t.Fatal(err)
 		}
 		if got != want {
 			t.Errorf("%s is %s, want %s", k, got, want)
+		}
+		if priority != 3 || assignee != nil {
+			t.Errorf("%s has priority %d and assignee %v, want priority 3 and no assignee", k, priority, assignee)
 		}
 	}
 	for i, k := range []string{"t1", "t2", "t3"} {
@@ -739,6 +774,21 @@ func TestExecutor_FullFormat(t *testing.T) {
 	if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND metadata->>'gate' = 'all-children'`,
 		id("co"), id("t2")); n != 1 {
 		t.Errorf("the waits-for edge lost its gate")
+	}
+	var edgeCounts map[string]int
+	if err := e.pool.QueryRow(ctx, `SELECT new_data->'counters'->'edges' FROM events
+ WHERE type = 'import.completed' AND project_id = $1 AND new_data->>'recordId' = $2`, e.p, out.RecordID.String()).
+		Scan(&edgeCounts); err != nil {
+		t.Fatal(err)
+	}
+	wantEdges := map[string]int{"blocks": 2, "related": 1, "waits-for": 1, "duplicates": 2, "supersedes": 1}
+	if len(edgeCounts) != len(wantEdges) {
+		t.Errorf("import.completed reports edge counts %v, want %v", edgeCounts, wantEdges)
+	}
+	for kind, want := range wantEdges {
+		if got := edgeCounts[kind]; got != want {
+			t.Errorf("import.completed reports %d %s edges, want %d", got, kind, want)
+		}
 	}
 
 	t.Run("the default assignee under the ancestors of the manifest", func(t *testing.T) {
@@ -908,6 +958,22 @@ func TestExecutor_ForeignRootAndExhaustion(t *testing.T) {
 	if res.State != ResultSucceeded {
 		t.Fatalf("the import under a parent of another project ended %+v", res)
 	}
+	projects, err := visibleExternalProjects(e.ctx, e.pool, out.Manifest, e.alice)
+	if want := []uuid.UUID{q}; err != nil || !slices.Equal(projects, want) {
+		t.Errorf("the existing root parent gave authority projects %v (%v), want %v", projects, err, want)
+	}
+	if err := pgx.BeginFunc(e.ctx, e.pool, func(tx pgx.Tx) error {
+		plan, err := loadPlan(e.ctx, tx, out.RecordID, out.ImportID)
+		if err != nil {
+			return err
+		}
+		if plan.Manifest.RootParentID != root {
+			t.Errorf("the reloaded import plan has root parent %q, want %q", plan.Manifest.RootParentID, root)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	s := e.lastSnapshot(out.RecordID)
 	for i, k := range []string{"a", "b"} {
 		id := idOf(t, s, k)
@@ -929,6 +995,13 @@ func TestExecutor_ForeignRootAndExhaustion(t *testing.T) {
 		if s := e.state(out.RecordID); s != RecordFailed {
 			t.Errorf("the record is %s", s)
 		}
+		findings := e.lastSnapshot(out.RecordID).Errors
+		if !slices.ContainsFunc(findings, func(d SnapshotDiagnostic) bool {
+			return d.Code == errcode.ImportFailed.String() && strings.Contains(d.Reason, "serialization races") &&
+				strings.Contains(d.Reason, "nothing was written") && strings.Contains(d.Reason, "the same file may be imported again")
+		}) {
+			t.Errorf("the snapshot has findings %+v, want the serialization conflict, full rollback and retry advice", findings)
+		}
 		if entry := servedCatalogue(t)[errcode.ImportFailed.String()]; !entry.Retryable {
 			t.Errorf("import_failed is not retryable in the catalogue")
 		}
@@ -945,14 +1018,28 @@ func TestExecutor_Identity(t *testing.T) {
 	}
 	data := tree("x74", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, []string{edge(`"from":"b","to":"a","type":"related"`)})
 	out := e.accept(data)
+	var writeContext context.Context
+	setSeam(t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
+		writeContext = ctx
+		return nil
+	})
 	call, endCall := context.WithCancel(e.ctx)
 	ex := e.x.Start(call, out)
 	endCall()
 	if res := e.wait(ex); res.State != ResultSucceeded {
 		t.Fatalf("the import ended %+v", res)
 	}
+	if writeContext == nil || !errors.Is(writeContext.Err(), context.Canceled) {
+		t.Error("the write context was not canceled after the execution finished")
+	}
+	e.x.mu.Lock()
+	_, registered := e.x.live[ex]
+	e.x.mu.Unlock()
+	if registered {
+		t.Error("the finished execution is still registered as live")
+	}
 	actors := func() (int, []string) {
-		rows, err := e.pool.Query(ctx, `SELECT DISTINCT coalesce(actor_user_id::text, '') || '|' || coalesce(actor_session_id, '')
+		rows, err := e.pool.Query(ctx, `SELECT DISTINCT coalesce(actor_user_id::text, '') || '|' || coalesce(actor_session_id, '') || '|' || actor_type
   FROM events WHERE id > $1 AND project_id = $2`, maxBefore, e.p)
 		if err != nil {
 			t.Fatal(err)
@@ -964,13 +1051,12 @@ func TestExecutor_Identity(t *testing.T) {
 		return countOf(t, e.pool, `SELECT count(*) FROM events WHERE id > $1 AND project_id = $2`, maxBefore, e.p), got
 	}
 	n, got := actors()
-	if want := []string{e.alice.String() + "|mcp-session-transitions"}; !slices.Equal(got, want) {
+	if want := []string{e.alice.String() + "|mcp-session-transitions|agent"}; !slices.Equal(got, want) {
 		t.Errorf("the events of the import carry %v, want %v", got, want)
 	}
 	if n < 4 {
 		t.Errorf("%d events, want the creates, the edge and import.completed", n)
 	}
-
 	bobKey := seedKey(t, e.pool, e.bob, projectsGrant(e.p))
 	bob := callCtx(e.bob, bobKey, projectsGrant(e.p), "mcp-session-bob")
 	e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, e.bob)
@@ -994,6 +1080,9 @@ func TestExecutor_SnapshotOnePath(t *testing.T) {
 		[]string{edge(`"from":"b","to":"a","type":"related"`)}))
 	if res.State != ResultSucceeded {
 		t.Fatalf("the import ended %+v", res)
+	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_report_slots WHERE import_record_id = $1`, out.RecordID); n != 0 {
+		t.Errorf("the successful import left %d report slots, want none", n)
 	}
 	stored := e.lastSnapshot(out.RecordID)
 	tx, err := e.pool.Begin(ctx)
@@ -1083,11 +1172,20 @@ func eventually(t *testing.T, what string, cond func() bool) {
 // pool stays free for ordinary work.
 func TestExecutor_BoundedReservations(t *testing.T) {
 	e := newXEnv(t)
+	if RecommendedPoolConnections != 4 {
+		t.Fatalf("recommended connection count = %d, want 4", RecommendedPoolConnections)
+	}
 	small := boundedPool(t, RecommendedPoolConnections)
 	if got := PassConnections(RecommendedPoolConnections); got != 1 {
 		t.Fatalf("PassConnections(%d) = %d, want 1", RecommendedPoolConnections, got)
 	}
 	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
+	if cap(x.pulses) != 1 {
+		t.Errorf("the four-connection executor has %d lease slots, want 1", cap(x.pulses))
+	}
+	if below, at := PulseConnections(15), PulseConnections(16); below != 1 || at != 2 {
+		t.Errorf("lease slots at pool sizes 15 and 16 = %d and %d, want 1 and 2", below, at)
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
@@ -1349,6 +1447,7 @@ func closeOnce(ch chan struct{}) {
 func TestExecutor_ExecutionLimitFromTheAcceptance(t *testing.T) {
 	e := newXEnv(t)
 	intakeClock := &wallBackClock{}
+	intakeClock.advance(time.Minute)
 	e.intake.Clock = intakeClock
 	const held = 7 * time.Second
 	var once sync.Once
@@ -1369,8 +1468,8 @@ func TestExecutor_ExecutionLimitFromTheAcceptance(t *testing.T) {
 	ex := e.x.Start(e.ctx, out)
 	select {
 	case d := <-limits:
-		if d > ExecutionLimit-held {
-			t.Errorf("the execution was given %s of E after an acceptance that took %s, want at most %s",
+		if d != ExecutionLimit-held {
+			t.Errorf("the execution was given %s of E after an acceptance that took %s, want %s",
 				d, held, ExecutionLimit-held)
 		}
 	case <-time.After(30 * time.Second):

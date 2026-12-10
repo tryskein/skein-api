@@ -83,6 +83,14 @@ func TestImportTool_DescriptionNamesThePublicAddresses(t *testing.T) {
 	if want := []string{"all", "per-node"}; !slices.Equal(atomic, want) {
 		t.Errorf("atomic enum = %v, want %v", atomic, want)
 	}
+	size, ok := st.Tool.InputSchema.Properties["sizeBytes"].(map[string]any)
+	if !ok {
+		t.Fatal("skein_import has no parameter sizeBytes")
+	}
+	minSize, err := json.Marshal(size["minimum"])
+	if err != nil || string(minSize) != "1" {
+		t.Errorf("sizeBytes minimum = %s (%v), want 1", minSize, err)
+	}
 }
 
 // refusalBody decodes the text of a refusal without a report.
@@ -126,6 +134,9 @@ func TestImportRefusal_RetryableByTheCatalogue(t *testing.T) {
 		if c.r.RetryAfter > 0 && body["retryAfter"] != float64(c.r.RetryAfter) {
 			t.Errorf("%s: %s, want retryAfter %d", c.r.Code, text, c.r.RetryAfter)
 		}
+		if _, present := body["retryAfter"]; c.r.RetryAfter == 0 && present {
+			t.Errorf("%s: %s, want no retryAfter", c.r.Code, text)
+		}
 	}
 }
 
@@ -147,6 +158,9 @@ func TestImportRefusal_BoundedEcho(t *testing.T) {
 		if body["messageTruncated"] != true || body["error"] != errcode.ProjectNotFound.String() {
 			t.Errorf("the refusal %s, want project_not_found with messageTruncated", text)
 		}
+		if message, _ := body["message"].(string); len([]rune(message)) != 160 {
+			t.Errorf("message has %d runes, want 160", len([]rune(message)))
+		}
 	})
 	t.Run("many long candidates", func(t *testing.T) {
 		var candidates []spaces.AmbiguousProjectCandidate
@@ -166,7 +180,7 @@ func TestImportRefusal_BoundedEcho(t *testing.T) {
 			t.Fatalf("the refusal %s, want some of the candidates with candidatesTruncated", text)
 		}
 		first, _ := got[0].(map[string]any)
-		if first["idPrefix"] != "pa" || len([]rune(first["name"].(string))) > 40 {
+		if name, _ := first["name"].(string); first["idPrefix"] != "pa" || len([]rune(name)) != 40 {
 			t.Errorf("the first candidate %v, want pa with its name cut to 40 runes", first)
 		}
 	})

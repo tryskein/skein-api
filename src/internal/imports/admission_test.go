@@ -50,12 +50,13 @@ func intakeCall(user, upload uuid.UUID) Call {
 // file in a sliding hour per user, across keys; the refusal comes before
 // any read of the file; a call without a file spends nothing.
 func TestAdmission_HourlyLimit(t *testing.T) {
+	const fileCallsPerHour = 60 // Public API import limit.
 	e := newPinEnv(t)
 	ctx := context.Background()
-	for i := range HourlyFileCalls {
+	for i := range fileCallsPerHour {
 		adm, err := Admit(ctx, e.pool, e.alice)
 		if err != nil {
-			t.Fatalf("call %d of %d: %v", i+1, HourlyFileCalls, err)
+			t.Fatalf("call %d of %d: %v", i+1, fileCallsPerHour, err)
 		}
 		// Each call ends without a report: the slot is freed, only the
 		// hourly log counts.
@@ -64,11 +65,19 @@ func TestAdmission_HourlyLimit(t *testing.T) {
 		}
 	}
 	var limited *ErrRateLimited
-	if _, err := Admit(ctx, e.pool, e.alice); !errors.As(err, &limited) {
-		t.Fatalf("call %d: %v, want import_rate_limited", HourlyFileCalls+1, err)
+	moved := movedBy(t, func() {
+		if _, err := Admit(ctx, e.pool, e.alice); !errors.As(err, &limited) {
+			t.Fatalf("call %d: %v, want import_rate_limited", fileCallsPerHour+1, err)
+		}
+	})
+	wantMoved(t, "an hourly refusal", moved, importSeries{"skein_import_report_slot_events_total{event=refused}": 1})
+	var remainingSeconds float64
+	if err := e.pool.QueryRow(ctx, `SELECT extract(epoch FROM min(called_at) + interval '1 hour' - now())::float8
+ FROM import_file_calls WHERE user_id = $1`, e.alice).Scan(&remainingSeconds); err != nil {
+		t.Fatal(err)
 	}
-	if limited.RetryAfter < time.Second || limited.RetryAfter > time.Hour {
-		t.Errorf("retryAfter %s, want 1 s … 1 h", limited.RetryAfter)
+	if limited.RetryAfter.Seconds() < remainingSeconds || limited.RetryAfter > time.Hour || limited.RetryAfter%time.Second != 0 {
+		t.Errorf("retryAfter %s, want whole seconds between %.3f s and 1 h", limited.RetryAfter, remainingSeconds)
 	}
 
 	t.Run("the refusal reads no byte of the file", func(t *testing.T) {
@@ -235,6 +244,9 @@ SELECT $1, 'admitted', `+deadline+` FROM generate_series(1, $2)`, user, n)
 				admitted++
 			case errors.As(err, &rl):
 				limited++
+				if rl.RetryAfter < time.Second || rl.RetryAfter >= time.Hour {
+					t.Errorf("retry after %s, want the earlier admitted slot deadline", rl.RetryAfter)
+				}
 			default:
 				t.Errorf("admission: %v", err)
 			}
@@ -258,14 +270,20 @@ SELECT $1, 'admitted', `+deadline+` FROM generate_series(1, $2)`, user, n)
 	})
 
 	t.Run("the admitted slots of a dead replica free after D", func(t *testing.T) {
+		const expired = "skein_import_report_slot_events_total{event=expired}"
 		user, _ := testsupport.SeedUser(t, e.pool, "user")
 		fill(user, reportSlotCeiling, "now() - interval '1 second'")
+		before, _ := scrapeImports(t)
 		adm, err := Admit(ctx, e.pool, user)
 		if err != nil {
 			t.Fatalf("an admission past the deadline of the full slots: %v", err)
 		}
 		if n := slotsOf(t, e.pool, user); n != 1 {
 			t.Errorf("%d slots held after the expired ones were freed, want the new one", n)
+		}
+		after, _ := scrapeImports(t)
+		if got := after[expired] - before[expired]; got != float64(reportSlotCeiling) {
+			t.Errorf("expired slot counter increased by %v, want %d", got, reportSlotCeiling)
 		}
 		if err := adm.Release(ctx, e.pool); err != nil {
 			t.Fatal(err)

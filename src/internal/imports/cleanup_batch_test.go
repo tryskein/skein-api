@@ -34,15 +34,21 @@ func TestCleanup_BacklogDrainsInOnePass(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = e.pool.Exec(context.Background(), `DELETE FROM import_object_sweep WHERE object_key = $1`, stuck)
 	})
+	refused := errors.New("the storage refuses this key")
+	attempts := 0
 	setSeam(t, &removeSeam, func(k string) error {
 		if k == stuck {
-			return errors.New("the storage refuses this key")
+			attempts++
+			return refused
 		}
 		return nil
 	})
 
-	if err := e.sweeper.Pass(ctx); err == nil {
-		t.Error("the pass hid the failed removal of the stuck key")
+	if err := e.sweeper.Pass(ctx); !errors.Is(err, refused) {
+		t.Errorf("the pass returned %v, want the storage refusal as its cause", err)
+	}
+	if attempts != 1 {
+		t.Errorf("the pass tried to remove the stuck key %d times, want one", attempts)
 	}
 	for _, k := range keys[1:] {
 		if e.mem.has(k) {

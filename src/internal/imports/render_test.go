@@ -83,29 +83,39 @@ func TestRender_ReaderHorizon(t *testing.T) {
 	root := e.imported("root", issues.StatusOpen, parent)
 	child := e.imported("child", issues.StatusOpen, root)
 	other := e.imported("other", issues.StatusOpen, root)
+	testsupport.SeedDep(t, e.pool, child, closedTarget, dependencies.DepRelated, e.alice)
 	testsupport.SeedDep(t, e.pool, child, target, dependencies.DepBlocks, e.alice)
 
 	m := &Manifest{ImportID: "res-import", RootParentID: parent,
-		Items: []Item{{Key: "root"}, {Key: "child", Parent: "root"}, {Key: "other", Parent: "root"}},
+		Items: []Item{{Key: "root"}, {Key: "child", Parent: "root"}, {Key: "other", Parent: "root"},
+			{Key: "pending", Parent: "root", Status: issues.StatusClosed,
+				CloseOutcome: issues.CloseOutcomeDuplicate, CloseTarget: "root"}},
 		Edges: []Edge{
-			{From: "child", ToID: target, Type: dependencies.DepBlocks},
+			{From: "child", ToID: closedTarget, Type: dependencies.DepRelated},
 			{From: "other", ToID: closedTarget, Type: dependencies.DepBlocks},
+			{From: "child", ToID: target, Type: dependencies.DepBlocks},
 		}}
 	standing := Diagnostic{Code: errcode.BlockerTargetStanding.String(), Path: "edges[1].toId", Key: "other",
 		Reason: "a blocks edge cannot point at a closed issue"}
 	parentClosed := Diagnostic{Code: errcode.ParentClosed.String(), Path: rootParentPath,
 		Reason: "root.parentId is closed and takes no children"}
 	s := e.snapshot(SnapshotInput{ImportID: "res-import", Project: e.p, State: ResultPartial, Manifest: m,
-		IssueIDs: []string{root, child, other}, EdgeStates: []string{EdgeWritten, EdgeRefused},
+		IssueIDs: []string{root, child, other, ""}, EdgeStates: []string{EdgeWritten, EdgeRefused, EdgeWritten},
 		Errors: []Diagnostic{parentClosed, standing},
 		// A failed item whose finding is at root.parentId: the reader gets
 		// for it the code the finding itself gets.
-		Partial: &SnapshotPartial{Committed: []string{"root", "child", "other"}, NotStarted: []string{},
+		Partial: &SnapshotPartial{Committed: []string{"root", "child", "other"}, NotStarted: []string{"pending"},
 			Failed:       []PartialFinding{{Key: "other", Code: parentClosed.Code, Origin: rootParentPath}},
 			WaitingEdges: []string{}, RefusedEdges: []PartialFinding{{Path: "edges[1]", Code: standing.Code, TargetProject: &q}}}})
+	if len(s.Edges) != 3 || s.Edges[0].Target != nil || s.Edges[1].Target != nil || s.Edges[2].Target == nil {
+		t.Errorf("snapshot edges %+v, want target metadata only on the written block", s.Edges)
+	}
 
 	full := e.render(s, authz.ForUser(e.alice))
 	narrow := e.render(s, authz.ForUser(bob))
+	if got := full.Summary.Edges[dependencies.DepDuplicates]; got != 0 {
+		t.Errorf("the pending child's close target contributed %d edges, want none", got)
+	}
 
 	if want := e.nodeByListing(root, "root", e.alice, e.aName); len(full.Nodes) != 1 || full.Nodes[0] != want || want.Blocked != 1 {
 		t.Errorf("full horizon: nodes %+v, the listing gives %+v (one blocked child)", full.Nodes, want)
@@ -151,8 +161,9 @@ func TestRender_ReaderHorizon(t *testing.T) {
 				t.Errorf("%s: the file names %q outside the target project: %s", name, v, raw)
 			}
 		}
-		if len(d.Items) != 3 || d.Items[0].ID != root || d.Items[1].ID != child || d.Items[2].ID != other {
-			t.Errorf("%s: items %+v, want the created ids under the parent's prefix", name, d.Items)
+		if len(d.Items) != 4 || d.Items[0].ID != root || d.Items[1].ID != child || d.Items[2].ID != other ||
+			d.Items[3].Key != "pending" || d.Items[3].ID != "" {
+			t.Errorf("%s: items %+v, want the created IDs under the parent's prefix and no ID for the pending child", name, d.Items)
 		}
 	}
 	if narrow.Items[0].ID[:len(qPrefix)] != qPrefix {
@@ -350,6 +361,15 @@ func TestRender_FirstIssuesRace(t *testing.T) {
 		}
 		if toks[0].RenderingID != toks[1].RenderingID {
 			t.Errorf("the tokens point at %s and %s, want one rendering", toks[0].RenderingID, toks[1].RenderingID)
+		}
+		for i, tok := range toks {
+			stored, err := e.results.Read(ctx, tok.Token)
+			if err != nil {
+				t.Fatalf("read result for token %d: %v", i, err)
+			}
+			if len(tok.Document) == 0 || string(tok.Document) != string(stored) {
+				t.Errorf("token %d returned %d document bytes, want the same %d bytes served by the token", i, len(tok.Document), len(stored))
+			}
 		}
 		if n := e.renderings(snapshot); n != 1 {
 			t.Errorf("%d rendering rows, want 1", n)

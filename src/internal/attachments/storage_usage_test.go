@@ -94,6 +94,16 @@ SELECT COALESCE((SELECT bytes FROM space_storage_usage WHERE space_id = $1), 0),
 		t.Fatalf("delete: %v", err)
 	}
 	check("Delete of a confirmed file", space, 140)
+	var events int
+	if err := pool.QueryRow(ctx, `
+SELECT count(*) FROM events
+ WHERE type = 'attachment.removed' AND entity_type = 'issue' AND payload->>'id' = $1`,
+		b.String()).Scan(&events); err != nil {
+		t.Fatalf("count attachment removal events: %v", err)
+	}
+	if events != 1 {
+		t.Errorf("deletion of a confirmed attachment emitted %d removal events, want 1", events)
+	}
 	if err := store.DeleteByID(ctx, pending); err != nil {
 		t.Fatalf("delete by id (pending): %v", err)
 	}

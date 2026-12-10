@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"skein-api/internal/attachments"
 	"skein-api/internal/testsupport"
@@ -235,6 +236,7 @@ func TestPin_TwoConcurrentPins(t *testing.T) {
 		var (
 			mu      sync.Mutex
 			arrived int
+			copied  int
 		)
 		both := make(chan struct{})
 		pinReadSeam = func(id uuid.UUID) {
@@ -256,6 +258,24 @@ func TestPin_TwoConcurrentPins(t *testing.T) {
 			}
 		}
 		t.Cleanup(func() { pinReadSeam = nil })
+		bothCopied := make(chan struct{})
+		setSeam(t, &pinTxSeam, func(ctx context.Context, _ pgx.Tx, try int) error {
+			if try != 1 {
+				return nil
+			}
+			mu.Lock()
+			copied++
+			if copied == 2 {
+				close(bothCopied)
+			}
+			mu.Unlock()
+			select {
+			case <-bothCopied:
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		})
 
 		type res struct {
 			p   Pinned
@@ -276,6 +296,9 @@ func TestPin_TwoConcurrentPins(t *testing.T) {
 		r := e.row(uploadID)
 		if r.won != 1 || r.state != "pinned" {
 			t.Fatalf("won attempts %d, state %s; want exactly one won, pinned", r.won, r.state)
+		}
+		if lost := countOf(t, e.pool, `SELECT count(*) FROM import_pin_attempts WHERE upload_id = $1 AND state = 'lost'`, uploadID); lost != 1 {
+			t.Errorf("the two copies left %d lost attempts, want 1", lost)
 		}
 		if a.p.Won == b.p.Won {
 			t.Errorf("Won flags %v %v: want exactly one winner", a.p.Won, b.p.Won)
@@ -341,8 +364,8 @@ func TestPin_Sha256MismatchWritesNothing(t *testing.T) {
 	// A read that refuses — the size or the file — writes no attempt either.
 	short := e.projectUpload(x)
 	e.mem.set(UploadKeyPrefix+short.String(), x[:len(x)-1])
-	if _, err := e.call(short, nil); !errors.Is(err, attachments.ErrObjectSizeMismatch) {
-		t.Errorf("an upload of the wrong size: %v, want upload_size_mismatch", err)
+	if _, err := e.call(short, nil); !errors.Is(err, attachments.ErrObjectSizeMismatch) || errors.Is(err, ErrPinStorage) {
+		t.Errorf("an upload of the wrong size: %v, want the size mismatch itself", err)
 	}
 	gone := e.projectUpload(x)
 	e.mem.mu.Lock()
@@ -381,9 +404,13 @@ func TestPin_PostAfterPinChangesNothing(t *testing.T) {
 	// The form is still valid: a new POST overwrites the form object.
 	e.mem.set(UploadKeyPrefix+uploadID.String(), z)
 
+	reads := e.mem.readCount()
 	again, err := e.call(uploadID, nil)
 	if err != nil || !bytes.Equal(again.Bytes, x) || again.SHA256 != first.SHA256 {
 		t.Errorf("after a new POST: %v, %q; want the pinned bytes", err, again.Bytes)
+	}
+	if got := e.mem.readCount() - reads; got != 1 {
+		t.Errorf("the repeat made %d object reads, want only the pinned snapshot", got)
 	}
 	r := e.row(uploadID)
 	if r.attKey == UploadKeyPrefix+uploadID.String() || r.attKey != first.Key {
@@ -600,8 +627,8 @@ func TestPin_WindowEnds(t *testing.T) {
 		e.mem.setWait(t)
 		reads, puts := e.mem.readCount(), e.mem.putCount()
 		err := callIn(uploadID)
-		if !errors.Is(err, ErrPinTimeout) || errors.Is(err, ErrPinStorage) {
-			t.Errorf("window ended on the read: %v, want import_precheck_timeout, not a storage failure", err)
+		if !errors.Is(err, ErrPinTimeout) || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPinStorage) {
+			t.Errorf("window ended on the read: %v, want import_precheck_timeout wrapping the deadline", err)
 		}
 		if got := e.mem.readCount() - reads; got != 1 || e.mem.putCount() != puts {
 			t.Errorf("%d reads and %d writes of the storage; want the one read the window cut, nothing after it",
@@ -626,8 +653,8 @@ func TestPin_WindowEnds(t *testing.T) {
 		wctx, cancel := context.WithTimeout(ctx, window)
 		defer cancel()
 		_, err = e.pin.ReadPinned(wctx, used)
-		if !errors.Is(err, ErrPinTimeout) || errors.Is(err, ErrPinStorage) {
-			t.Errorf("window ended on the read of the snapshot: %v, want import_precheck_timeout, not a storage failure", err)
+		if !errors.Is(err, ErrPinTimeout) || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPinStorage) {
+			t.Errorf("window ended on the read of the snapshot: %v, want import_precheck_timeout wrapping the deadline", err)
 		}
 	})
 
@@ -647,8 +674,8 @@ func TestPin_WindowEnds(t *testing.T) {
 		}
 		reads, puts := e.mem.readCount(), e.mem.putCount()
 		err = callIn(uploadID)
-		if !errors.Is(err, ErrPinTimeout) {
-			t.Errorf("window ended in the transaction: %v, want import_precheck_timeout", err)
+		if !errors.Is(err, ErrPinTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("window ended in the transaction: %v, want import_precheck_timeout wrapping the deadline", err)
 		}
 		_ = tx.Rollback(ctx)
 		if e.mem.readCount()-reads != 1 || e.mem.putCount()-puts != 1 {

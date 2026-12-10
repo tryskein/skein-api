@@ -416,7 +416,10 @@ func TestJSONRPCSessionErrors_JSONNotFoundPassesThroughUnchanged(t *testing.T) {
 	next := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(body))
+		if _, err := w.Write([]byte(body)); err != nil {
+			t.Fatalf("writing JSON response: %v", err)
+		}
+		w.(http.Flusher).Flush()
 	})
 
 	rec := httptest.NewRecorder()
@@ -432,6 +435,9 @@ func TestJSONRPCSessionErrors_JSONNotFoundPassesThroughUnchanged(t *testing.T) {
 	}
 	if rec.Body.String() != body {
 		t.Fatalf("body = %q, want %q (untouched — not a known dead-session message)", rec.Body.String(), body)
+	}
+	if !rec.Flushed {
+		t.Error("the JSON response was buffered instead of passing through Flush")
 	}
 }
 

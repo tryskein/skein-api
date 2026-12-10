@@ -171,7 +171,7 @@ func TestResult_NodeCountersMatchTheListing(t *testing.T) {
 	testsupport.SeedDep(t, e.pool, d, a, dependencies.DepBlocks, e.alice)
 
 	m := &Manifest{ImportID: "res-import", Items: []Item{
-		{Key: "root"}, {Key: "a", Parent: "root"}, {Key: "b", Parent: "root"}, {Key: "c", Parent: "root"}, {Key: "d", Parent: "root"},
+		{Key: "a", Parent: "root"}, {Key: "root"}, {Key: "b", Parent: "root"}, {Key: "c", Parent: "root"}, {Key: "d", Parent: "root"},
 	}, Edges: []Edge{
 		{From: "a", ToID: closed, Type: dependencies.DepBlocks},
 		{From: "b", ToID: open, Type: dependencies.DepWaitsFor},
@@ -179,9 +179,12 @@ func TestResult_NodeCountersMatchTheListing(t *testing.T) {
 		{From: "d", To: "a", Type: dependencies.DepBlocks},
 	}}
 	s := e.snapshot(SnapshotInput{ImportID: "res-import", Project: e.p, State: ResultSucceeded, Manifest: m,
-		IssueIDs:   []string{root, a, b, c, d},
+		IssueIDs:   []string{a, root, b, c, d},
 		EdgeStates: []string{EdgeWritten, EdgeWritten, EdgeWritten, EdgeWritten}})
 	doc := e.render(s, authz.ForUser(e.alice))
+	if doc.Summary.Nodes != 1 || !sameMap(doc.Summary.Edges, map[string]int{dependencies.DepBlocks: 3, dependencies.DepWaitsFor: 1}) {
+		t.Errorf("summary %+v, want one node, three blocks edges and one waits-for edge", doc.Summary)
+	}
 	if len(doc.Nodes) != 1 {
 		t.Fatalf("nodes: %+v, want one (root)", doc.Nodes)
 	}
@@ -226,6 +229,16 @@ func TestResult_NodeCountersMatchTheListing(t *testing.T) {
 func TestResult_SnapshotPerPass(t *testing.T) {
 	e := newResultEnv(t)
 	record := e.record(e.p, "running")
+	ctx := context.Background()
+	e.inTx(func(tx pgx.Tx) error {
+		if id, found, err := LastSnapshot(ctx, tx, record); err != nil || found || id != uuid.Nil {
+			t.Errorf("the last snapshot ID before the first pass: %s (%v, %v), want no snapshot", id, found, err)
+		}
+		if id, _, found, err := lastSnapshot(ctx, tx, record); err != nil || found || id != uuid.Nil {
+			t.Errorf("the last snapshot document before the first pass: %s (%v, %v), want no snapshot", id, found, err)
+		}
+		return nil
+	})
 	m := &Manifest{ImportID: "res-import", Items: []Item{{Key: "a"}, {Key: "b"}}}
 	linkChanged := []Diagnostic{diag(errcode.LinkChangedAfterImport.String(), "edges[0]", "a")}
 	snap := func(ids []string, errs []Diagnostic) Snapshot {
@@ -253,7 +266,7 @@ func TestResult_SnapshotPerPass(t *testing.T) {
 		t.Errorf("a pass without progress, a new reason: fresh %v, id %s, want a new snapshot", fresh, fourth)
 	}
 	var snapshots, reservations int
-	if err := e.pool.QueryRow(context.Background(), `
+	if err := e.pool.QueryRow(ctx, `
 SELECT (SELECT count(*) FROM import_result_snapshots WHERE import_record_id = $1),
        (SELECT count(*) FROM import_storage_reservations WHERE import_record_id = $1)`, record).Scan(&snapshots, &reservations); err != nil {
 		t.Fatal(err)
@@ -261,7 +274,7 @@ SELECT (SELECT count(*) FROM import_result_snapshots WHERE import_record_id = $1
 	if snapshots != 3 || reservations != 0 {
 		t.Errorf("%d snapshots and %d reservations left, want 3 and 0", snapshots, reservations)
 	}
-	last, found, err := LastSnapshot(context.Background(), e.pool, record)
+	last, found, err := LastSnapshot(ctx, e.pool, record)
 	if err != nil || !found || last != fourth {
 		t.Errorf("the last snapshot %s (found %v, %v), want %s", last, found, err, fourth)
 	}
@@ -271,9 +284,9 @@ SELECT (SELECT count(*) FROM import_result_snapshots WHERE import_record_id = $1
 // codes plus other, summing to errorCount, the same for a refusal and for
 // partial; link_changed_after_import counted under its own key.
 func TestResult_ErrorCodes(t *testing.T) {
-	var codes []string
-	for i := range 12 {
-		for range 12 - i {
+	codes := []string{"code_11"}
+	for i := range 11 {
+		for range max(12-i, 3) {
 			codes = append(codes, fmt.Sprintf("code_%02d", i))
 		}
 	}
@@ -288,8 +301,8 @@ func TestResult_ErrorCodes(t *testing.T) {
 	if total != len(codes) {
 		t.Errorf("the values sum to %d, want errorCount %d", total, len(codes))
 	}
-	if got[ErrorCodesOther] != 2+1 || got["code_00"] != 12 || got["code_09"] != 3 {
-		t.Errorf("errorCodes %v: want the ten most frequent named and code_10, code_11 (2 + 1) in other", got)
+	if got[ErrorCodesOther] != 3+1 || got["code_00"] != 12 || got["code_09"] != 3 {
+		t.Errorf("errorCodes %v: want the ten most frequent, keeping code_09 before the tied code_10 and counting code_10 and code_11 in other", got)
 	}
 	if ErrorCodes(nil) != nil {
 		t.Error("no findings give a map")
@@ -387,20 +400,29 @@ func TestResult_TokenTermAndForm(t *testing.T) {
 	}
 	t.Run("a permanent snapshot: the term of the link", func(t *testing.T) {
 		tok, err := issue("succeeded", 48*time.Hour)
-		if err != nil || !tok.ExpiresAt.Equal(now.Add(results.LinkTTL)) || len(tok.Token) != ResultTokenLength {
-			t.Errorf("token %+v, %v: want the term %s", tok, err, now.Add(results.LinkTTL))
+		if err != nil {
+			t.Fatalf("issue permanent result token: %v", err)
+		}
+		if !tok.ExpiresAt.Equal(now.Add(results.LinkTTL)) {
+			t.Errorf("token expires at %s, want %s", tok.ExpiresAt, now.Add(results.LinkTTL))
+		}
+		if !strings.HasPrefix(tok.Token, "skr_") || len(tok.Token) != 47 {
+			t.Errorf("result token has length %d, want the skr_ prefix and 47 characters", len(tok.Token))
 		}
 	})
 	t.Run("a failed record's report: the remaining life when shorter", func(t *testing.T) {
-		tok, err := issue("failed", ReportAvailable-5*time.Minute)
-		if err != nil || !tok.ExpiresAt.Equal(now.Add(5*time.Minute)) {
-			t.Errorf("token %+v, %v: want the end of the report %s", tok, err, now.Add(5*time.Minute))
+		tok, err := issue("failed", ReportAvailable-time.Minute)
+		if err != nil {
+			t.Fatalf("issue a report with a minute left: %v", err)
+		}
+		if !tok.ExpiresAt.Equal(now.Add(time.Minute)) {
+			t.Errorf("token expires at %s, want the end of the report %s", tok.ExpiresAt, now.Add(time.Minute))
 		}
 		doc, err := results.Read(ctx, tok.Token)
 		if err != nil || len(doc) == 0 {
 			t.Errorf("read the live token: %d bytes, %v", len(doc), err)
 		}
-		results.now = func() time.Time { return now.Add(5 * time.Minute) }
+		results.now = func() time.Time { return now.Add(time.Minute) }
 		defer func() { results.now = func() time.Time { return now } }()
 		if _, err := results.Read(ctx, tok.Token); !errors.Is(err, ErrResultTokenInvalid) {
 			t.Errorf("read at the end of the report: %v, want ErrResultTokenInvalid", err)

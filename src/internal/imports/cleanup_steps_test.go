@@ -25,12 +25,14 @@ func TestSweepSteps_BacklogLeavesTheLaterSteps(t *testing.T) {
 		return cleanupBatch, errCut
 	}}
 	var ran []string
+	var laterContexts []context.Context
 	after := func(name string) sweepStep {
 		return sweepStep{name: name, run: func(ctx context.Context) (int, error) {
 			if ctx.Err() != nil {
 				t.Errorf("%s ran in a context already ended", name)
 			}
 			ran = append(ran, name)
+			laterContexts = append(laterContexts, ctx)
 			return 0, nil
 		}}
 	}
@@ -50,7 +52,12 @@ func TestSweepSteps_BacklogLeavesTheLaterSteps(t *testing.T) {
 		t.Errorf("the pass answered %v, want the failure of the cut step", err)
 	}
 	if len(ran) != 2 || ran[0] != "second" || ran[1] != "third" {
-		t.Errorf("the steps after the backlog ran %v, want second and third", ran)
+		t.Fatalf("the steps after the backlog ran %v, want second and third", ran)
+	}
+	for i, ctx := range laterContexts {
+		if !errors.Is(ctx.Err(), context.Canceled) {
+			t.Errorf("step %s still has a live window after the pass: %v", ran[i], ctx.Err())
+		}
 	}
 	clock.mu.Lock()
 	asked := append([]time.Duration(nil), clock.asked...)

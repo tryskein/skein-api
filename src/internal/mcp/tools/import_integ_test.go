@@ -332,6 +332,14 @@ func TestImportTool_ResponseForms(t *testing.T) {
 		if out.State != imports.ResultSucceeded || out.Summary.Items != 2 || out.Summary.Edges["related"] != 1 {
 			t.Errorf("answer %s: want succeeded, 2 items, one related edge", text)
 		}
+		var atomic, dupCheck string
+		if err := f.pool.QueryRow(context.Background(), `SELECT atomic, dup_check FROM imports
+ WHERE project_id = $1 AND import_id = 'forms-success'`, f.project).Scan(&atomic, &dupCheck); err != nil {
+			t.Fatalf("read the import options: %v", err)
+		}
+		if atomic != "all" || dupCheck != "off" {
+			t.Errorf("default options are atomic=%q and dupCheck=%q, want all and off", atomic, dupCheck)
+		}
 		if out.ResultURL != "https://agents.example.test/base"+imports.ResultPath {
 			t.Errorf("resultUrl = %s, want it on the public origin with its base path", out.ResultURL)
 		}
@@ -437,8 +445,12 @@ func TestImportTool_ResponseForms(t *testing.T) {
 		if keys := topKeys(t, text); strings.Join(keys, ",") != "state,importId,retryAfter" {
 			t.Errorf("members %v, want state, importId, retryAfter: %s", keys, text)
 		}
-		if !strings.Contains(text, `"state":"running"`) {
-			t.Errorf("answer %s: want state running", text)
+		var running importRunning
+		if err := json.Unmarshal([]byte(text), &running); err != nil {
+			t.Fatalf("read the in-progress answer: %v", err)
+		}
+		if running.State != "running" || running.ImportID != "forms-running" || running.RetryAfter != 30 {
+			t.Errorf("answer %s: want running for forms-running with retryAfter 30", text)
 		}
 	})
 

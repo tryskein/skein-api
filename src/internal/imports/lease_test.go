@@ -3,6 +3,7 @@ package imports
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -295,12 +296,29 @@ func TestLease_ThreeWindows(t *testing.T) {
 		if ids := e.imported("x67-1"); len(ids) != 0 {
 			t.Errorf("the fenced pass wrote %v", ids)
 		}
+		const failedSeries = "skein_import_outcomes_total{outcome=failed}"
+		before, _ := scrapeImports(t)
 		ended, err := JanitorPass(ctx, e.pool)
 		if err != nil || !slices.Contains(ended, record) {
 			t.Fatalf("the janitor ended %v (%v)", ended, err)
 		}
+		after, _ := scrapeImports(t)
+		if got := after[failedSeries] - before[failedSeries]; got != 1 {
+			t.Errorf("the janitor moved the failed pass counter by %v, want 1", got)
+		}
 		if s := e.state(record); s != RecordFailed {
 			t.Errorf("the record is %s after the janitor", s)
+		}
+		snapshot := e.lastSnapshot(record)
+		if want := hex.EncodeToString(out.Sha256[:]); snapshot.Sha256 != want {
+			t.Errorf("the janitor's report has digest %q, want %q", snapshot.Sha256, want)
+		}
+		findings := snapshot.Errors
+		if len(findings) != 1 || findings[0].Code != errcode.ImportFailed.String() || findings[0].Reason == "" {
+			t.Errorf("the janitor's report has findings %+v, want the failure of the lost executor", findings)
+		}
+		if n := countOf(t, e.pool, `SELECT count(*) FROM import_storage_reservations WHERE import_record_id = $1 AND charged`, record); n != 0 {
+			t.Errorf("the janitor left %d settled import charges in reservations", n)
 		}
 	})
 
@@ -382,6 +400,9 @@ func TestLease_ThreeWindows(t *testing.T) {
 func TestLease_LongTransaction(t *testing.T) {
 	e := newXEnv(t)
 	shortLease(t)
+	if beat, want := pulseInterval(), 500*time.Millisecond; beat != want {
+		t.Errorf("the renewal interval is %v, want %v for the shortened term", beat, want)
+	}
 	var mu sync.Mutex
 	renewals := 0
 	setSeam(t, &pulseSeam, func(uuid.UUID) bool {
@@ -414,13 +435,13 @@ func TestLease_AdmissionClosed(t *testing.T) {
 	e := newXEnv(t)
 	ctx := context.Background()
 	e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, e.alice)
-	call := func(importID string) (Outcome, error) {
+	call := func(importID string, enter func(context.Context, Call) (Outcome, error)) (Outcome, error) {
 		up, _ := e.pinnedUpload(tree(importID, e.p, "", []string{it("a", "")}, nil))
 		c := e.byUpload(up)
 		c.Window, c.Options = ResponseWindow, xOptions()
-		return e.intake.Run(e.ctx, c)
+		return enter(e.ctx, c)
 	}
-	out, err := call("x75a-before")
+	out, err := call("x75a-before", e.intake.Run)
 	if err != nil || out.Kind != OutcomeAccepted {
 		t.Fatalf("the control call before the stop: %v %+v", err, out)
 	}
@@ -434,7 +455,7 @@ func TestLease_AdmissionClosed(t *testing.T) {
 	if err := e.x.Stop(sctx); err != nil {
 		t.Fatal(err)
 	}
-	_, err = call("x75a-after")
+	_, err = call("x75a-after", e.intake.Answer)
 	if !errors.Is(err, ErrAdmissionClosed) {
 		t.Fatalf("the call after the stop answered %v, want ErrAdmissionClosed", err)
 	}

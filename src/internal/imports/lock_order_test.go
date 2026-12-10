@@ -76,6 +76,9 @@ SELECT count(*) FROM pg_stat_activity
 	if s := e.state(out.RecordID); s != RecordFailed {
 		t.Errorf("the record is %s, want failed", s)
 	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_leases WHERE import_record_id = $1`, out.RecordID); n != 0 {
+		t.Errorf("%d leases of the failed record, want none", n)
+	}
 	if n := countOf(t, e.pool, `SELECT count(*) FROM import_result_snapshots WHERE import_record_id = $1`, out.RecordID); n != 1 {
 		t.Errorf("%d snapshots of the record, want 1", n)
 	}

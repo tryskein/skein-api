@@ -21,8 +21,8 @@ func TestProductLimits(t *testing.T) {
 	if imports.LeaseTerm <= 0 || imports.LeaseTerm > 30*time.Second {
 		t.Errorf("lease = %v, want within (0, 30s]", imports.LeaseTerm)
 	}
-	if imports.LockHold <= 0 || imports.LockHold > 5*time.Second {
-		t.Errorf("L = %v, want within (0, 5s]", imports.LockHold)
+	if imports.LockHold != 5*time.Second {
+		t.Errorf("L = %v, want the published hold of 5s", imports.LockHold)
 	}
 	if imports.LockHoldRenew <= 0 || imports.LockHoldRenew > imports.LockHold/2 {
 		t.Errorf("Lr = %v, want within (0, L/2 = %v]", imports.LockHoldRenew, imports.LockHold/2)

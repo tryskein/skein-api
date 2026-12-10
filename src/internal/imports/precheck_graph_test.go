@@ -42,26 +42,35 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 		want  []found
 		warn  []found
 		cycle []string
+		units []unitView
 	}{
 		{name: "dangling parent",
 			items: []string{it("a", `"parent":"zz"`)},
-			want:  []found{{"unknown_key", "items[0].parent", "a"}}},
+			want:  []found{{"unknown_key", "items[0].parent", "a"}},
+			units: []unitView{}},
 		{name: "dangling close target",
 			items: []string{it("a", `"status":"closed","closeOutcome":"duplicate","closeTarget":"zz"`)},
 			want:  []found{{"unknown_key", "items[0].closeTarget", "a"}}},
 		{name: "dangling edge ends",
 			items: []string{it("a", "")},
-			edges: []string{edge(`"from":"a","to":"zz","type":"blocks"`), edge(`"from":"zz","to":"a","type":"related"`)},
-			want:  []found{{"unknown_key", "edges[0].to", "a"}, {"unknown_key", "edges[1].from", "zz"}}},
+			edges: []string{edge(`"from":"a","to":"zz","type":"blocks"`), edge(`"from":"zz","to":"a","type":"related"`),
+				edge(`"from":"a","toId":"demo-9","type":"related"`)},
+			want:  []found{{"unknown_key", "edges[0].to", "a"}, {"unknown_key", "edges[1].from", "zz"}},
+			units: []unitView{{"", "a", []int{2}}}},
 		{name: "cycle of parents, by keys",
-			items: []string{it("a", `"parent":"c"`), it("b", `"parent":"a"`), it("c", `"parent":"b"`)},
-			want:  []found{{"parent_cycle", "items[0].parent", "a"}},
-			cycle: []string{"a", "c", "b"}},
+			items: []string{it("root-child", `"parent":"root"`), it("root", ""),
+				it("child", `"parent":"c"`), it("a", `"parent":"c"`),
+				it("b", `"parent":"a"`), it("c", `"parent":"b"`)},
+			want:  []found{{"parent_cycle", "items[3].parent", "a"}},
+			cycle: []string{"a", "c", "b"},
+			units: []unitView{}},
 		{name: "cycle of blocks and waits-for",
-			items: []string{it("a", ""), it("b", ""), it("c", "")},
-			edges: []string{edge(`"from":"a","to":"b","type":"blocks"`), edge(`"from":"b","to":"c","type":"waits-for"`),
-				edge(`"from":"c","to":"a","type":"blocks"`)},
-			want:  []found{{"dependency_cycle", "edges[0]", "a"}},
+			items: []string{it("a", ""), it("b", ""), it("c", ""), it("d", ""), it("e", "")},
+			edges: []string{edge(`"from":"d","to":"a","type":"blocks"`), edge(`"from":"c","to":"b","type":"related"`),
+				edge(`"from":"a","to":"b","type":"waits-for"`), edge(`"from":"b","to":"c","type":"blocks"`),
+				edge(`"from":"c","to":"a","type":"blocks"`), edge(`"from":"b","to":"e","type":"blocks"`),
+				edge(`"from":"e","to":"a","type":"blocks"`)},
+			want:  []found{{"dependency_cycle", "edges[2]", "a"}},
 			cycle: []string{"a", "b", "c"}},
 		{name: "related edges do not form a dependency cycle",
 			items: []string{it("a", ""), it("b", "")},
@@ -73,12 +82,14 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 			want: []found{{"gate_not_allowed", "edges[0].gate", "a"}}},
 		{name: "edge to itself",
 			items: []string{it("a", "")},
-			edges: []string{edge(`"from":"a","to":"a","type":"related"`)},
-			want:  []found{{"dependency_self_reference", "edges[0].to", "a"}}},
+			edges: []string{edge(`"from":"a","to":"a","type":"related"`),
+				edge(`"from":"a","to":"a","type":"blocks"`)},
+			want: []found{{"dependency_self_reference", "edges[0].to", "a"}, {"dependency_self_reference", "edges[1].to", "a"}}},
 		{name: "repeated edge",
 			items: []string{it("a", ""), it("b", "")},
-			edges: []string{edge(`"from":"a","to":"b","type":"blocks"`), edge(`"from":"a","to":"b","type":"blocks"`)},
-			want:  []found{{"duplicate_edge", "edges[1]", "a"}}},
+			edges: []string{edge(`"from":"a","to":"b","type":"blocks"`), edge(`"from":"a","to":"b","type":"blocks"`),
+				edge(`"from":"a","to":"b","type":"blocks"`)},
+			want: []found{{"duplicate_edge", "edges[1]", "a"}, {"duplicate_edge", "edges[2]", "a"}}},
 		{name: "closed without an outcome",
 			items: []string{it("a", `"status":"closed"`)},
 			want:  []found{{"validation_error", "items[0].closeOutcome", "a"}}},
@@ -98,7 +109,7 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 			items: []string{it("a", `"status":"closed","closeOutcome":"duplicate","closeTarget":"a"`)},
 			want:  []found{{"dependency_self_reference", "items[0].closeTarget", "a"}}},
 		{name: "duplicates edge against the close link",
-			items: []string{it("a", `"status":"closed","closeOutcome":"duplicate","closeTarget":"b"`), it("b", "")},
+			items: []string{it("b", ""), it("a", `"status":"closed","closeOutcome":"duplicate","closeTarget":"b"`)},
 			edges: []string{edge(`"from":"b","to":"a","type":"duplicates"`)},
 			want:  []found{{"close_target_conflict", "edges[0]", "b"}}},
 		{name: "duplicates edge equal to the close link",
@@ -121,9 +132,11 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 			want: []found{{"close_target_conflict", "items[1].closeTarget", "b"}}},
 		{name: "mutual duplicates with an edge equal to the first link",
 			items: []string{it("a", `"status":"closed","closeOutcome":"duplicate","closeTarget":"b"`),
-				it("b", `"status":"closed","closeOutcome":"duplicate","closeTarget":"a"`)},
-			edges: []string{edge(`"from":"a","to":"b","type":"duplicates"`)},
-			want:  []found{{"close_target_conflict", "items[1].closeTarget", "b"}}},
+				it("b", `"status":"closed","closeOutcome":"duplicate","closeTarget":"a"`),
+				it("c", `"status":"closed","closeOutcome":"duplicate","closeTarget":"a"`)},
+			edges: []string{edge(`"from":"a","to":"b","type":"duplicates"`),
+				edge(`"from":"a","to":"c","type":"duplicates"`)},
+			want: []found{{"close_target_conflict", "items[1].closeTarget", "b"}, {"close_target_conflict", "edges[1]", "a"}}},
 		{name: "duplicate of one item, superseded by it: two types, no conflict",
 			items: []string{it("a", `"status":"closed","closeOutcome":"duplicate","closeTarget":"b"`),
 				it("b", `"status":"closed","closeOutcome":"superseded","closeTarget":"a"`)}},
@@ -147,18 +160,22 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 			items: []string{it("a", `"id":"demo-a"`)},
 			want:  []found{{"id_not_allowed", "items[0].id", "a"}}},
 		{name: "standing child of a standing item",
-			items: []string{it("a", `"status":"standing"`), it("b", `"parent":"a","status":"standing"`), it("c", `"parent":"a"`)},
-			want:  []found{{"nested_standing_forbidden", "items[1].status", "b"}}},
+			items: []string{it("a", `"status":"standing"`), it("b", `"parent":"a","status":"standing"`),
+				it("c", `"parent":"a"`), it("d", `"parent":"c","status":"standing"`)},
+			want: []found{{"nested_standing_forbidden", "items[1].status", "b"}}},
 		{name: "blocks and waits-for at a standing item, related allowed",
 			items: []string{it("a", `"status":"standing"`), it("b", "")},
 			edges: []string{edge(`"from":"b","to":"a","type":"blocks"`), edge(`"from":"b","to":"a","type":"waits-for"`),
-				edge(`"from":"b","to":"a","type":"related"`)},
+				edge(`"from":"b","to":"a","type":"related"`), edge(`"from":"b","toId":"demo-1","type":"blocks"`)},
 			want: []found{{"blocker_target_standing", "edges[0].to", "b"}, {"blocker_target_standing", "edges[1].to", "b"}}},
 		{name: "same externalRef twice is a warning",
 			items: []string{it("a", `"externalRef":"X-1"`), it("b", `"externalRef":"X-1"`), it("c", `"externalRef":"X-2"`)},
 			warn:  []found{{"external_ref_duplicate", "items[1].externalRef", "b"}}},
 		{name: "closed parent with open children",
-			items: []string{it("a", `"status":"closed","closeOutcome":"done"`), it("b", `"parent":"a"`), it("c", `"parent":"a","status":"in_progress"`)}},
+			items: []string{it("b", `"parent":"a"`), it("a", `"status":"closed","closeOutcome":"done"`),
+				it("c", `"parent":"a","status":"in_progress"`)},
+			opt:   GraphOptions{PerNode: true},
+			units: []unitView{{"", "a", nil}, {"a", "b,c", nil}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -174,6 +191,11 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 			}
 			if tc.cycle != nil && !reflect.DeepEqual(r.Diagnostics[0].Cycle, tc.cycle) {
 				t.Errorf("cycle %v, want %v", r.Diagnostics[0].Cycle, tc.cycle)
+			}
+			if tc.units != nil {
+				if got := viewUnits(m, r.Units); !reflect.DeepEqual(got, normalize(tc.units)) {
+					t.Errorf("units %+v, want %+v", got, tc.units)
+				}
 			}
 		})
 	}
@@ -210,7 +232,7 @@ func TestCheckGraph_Units(t *testing.T) {
 			it("g1", `"parent":"c1"`), it("r1", ""), it("c2", `"parent":"r2"`), it("c1", `"parent":"r1"`), it("r2", ""),
 		}, []string{
 			edge(`"from":"g1","to":"r2","type":"blocks"`),
-			edge(`"from":"c2","to":"c1","type":"related"`),
+			edge(`"from":"c1","to":"c2","type":"related"`),
 			edge(`"from":"r1","toId":"demo-5","type":"related"`),
 			edge(`"from":"r1","to":"r2","type":"related"`),
 		}))
@@ -244,15 +266,18 @@ func TestCheckGraph_Units(t *testing.T) {
 		}
 	})
 	cyclic := manifest(topOK, []string{
-		it("a", `"status":"closed","closeOutcome":"duplicate","closeTarget":"x"`),
-		it("b", ""),
-		it("x", `"parent":"b"`),
+		it("intro", `"parent":"p","status":"closed","closeOutcome":"duplicate","closeTarget":"z"`),
+		it("p", ""), it("q", ""),
+		it("x", `"parent":"q","status":"closed","closeOutcome":"duplicate","closeTarget":"z"`),
+		it("z", `"parent":"y","status":"closed","closeOutcome":"superseded","closeTarget":"x"`),
+		it("y", `"parent":"q"`),
+		it("w", `"parent":"y","status":"closed","closeOutcome":"superseded","closeTarget":"x"`),
 	}, nil)
 	t.Run("cycle of units under per-node", func(t *testing.T) {
 		r := CheckGraph(parsed(t, cyclic), GraphOptions{PerNode: true})
-		sameFound(t, r.Diagnostics, []found{{"unit_order_cycle", "items[0].closeTarget", "a"}})
-		if !reflect.DeepEqual(r.Diagnostics[0].Cycle, []string{"a", "b"}) {
-			t.Errorf("cycle %v, want [a b]", r.Diagnostics[0].Cycle)
+		sameFound(t, r.Diagnostics, []found{{"unit_order_cycle", "items[3].closeTarget", "x"}})
+		if !reflect.DeepEqual(r.Diagnostics[0].Cycle, []string{"x", "z"}) {
+			t.Errorf("cycle %v, want [x z]", r.Diagnostics[0].Cycle)
 		}
 		if r.Units != nil {
 			t.Error("units were ordered despite the cycle")
@@ -294,13 +319,14 @@ func TestChildIDs_Plan(t *testing.T) {
 	}
 
 	explicit := parsed(t, manifest(topOK, []string{
-		it("x", `"id":"demo-p.1"`), it("y", `"id":"demo-p.1a"`), it("w", `"id":"demo-pp.7"`), it("c", ""), it("d", ""),
+		it("x", `"id":"demo-p.90"`), it("y", `"id":"demo-p.90a"`), it("w", `"id":"demo-pp.97"`),
+		it("overflow", `"id":"demo-p.999999999999999999999999"`), it("c", ""), it("d", ""),
 	}, nil))
-	if got := ChildIDs(explicit, "demo-p", 2, 0); !reflect.DeepEqual(got, []string{"demo-p.2", "demo-p.3"}) {
-		t.Errorf("ids %v, want [demo-p.2 demo-p.3]: the explicit demo-p.1 raises s", got)
+	if got := ChildIDs(explicit, "demo-p", 2, 0); !reflect.DeepEqual(got, []string{"demo-p.91", "demo-p.92"}) {
+		t.Errorf("ids %v, want [demo-p.91 demo-p.92] after the largest representable suffix .90", got)
 	}
-	if got := ChildIDs(explicit, "demo-p", 1, 5); !reflect.DeepEqual(got, []string{"demo-p.6"}) {
-		t.Errorf("ids %v, want [demo-p.6]: the occupied .5 is higher than the explicit .1", got)
+	if got := ChildIDs(explicit, "demo-p", 1, 95); !reflect.DeepEqual(got, []string{"demo-p.96"}) {
+		t.Errorf("ids %v, want [demo-p.96]: the occupied .95 is higher than the explicit .90", got)
 	}
 
 	// The insert stores an explicit id trimmed and in lower case, so

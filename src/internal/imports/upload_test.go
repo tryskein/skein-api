@@ -116,22 +116,32 @@ func TestPermit_ProjectPath(t *testing.T) {
 	})
 
 	t.Run("answer, stored digest and the signed form", func(t *testing.T) {
-		got, err := up.Permit(ctx, projectPermit(e.bob, e.p, "plan.json", 4321))
+		now := time.Date(2026, 1, 2, 3, 4, 5, 987654321, time.UTC)
+		setSeam(t, &up.now, func() time.Time { return now })
+		wantExpiry := now.Add(up.FormTTL).Truncate(time.Microsecond)
+		got, err := up.Permit(ctx, projectPermit(e.bob, e.p, "plan.json", MaxManifestBytes))
 		if err != nil {
 			t.Fatalf("Permit: %v", err)
 		}
 		if got.UploadID == uuid.Nil || got.DescriptorURL != testAgentURL+"/agent/v1/import-upload" ||
 			got.HelperURL != testAgentURL+"/agent/v1/import-helper" ||
-			!strings.HasPrefix(got.Token, DescriptorTokenTag) || len(got.Token) != DescriptorTokenLength ||
-			!got.ExpiresAt.After(time.Now()) {
-			t.Errorf("answer %+v", got)
+			!got.ExpiresAt.Equal(wantExpiry) {
+			t.Errorf("answer: upload %s, descriptor %q, helper %q, expiry %s",
+				got.UploadID, got.DescriptorURL, got.HelperURL, got.ExpiresAt)
+		}
+		if !strings.HasPrefix(got.Token, DescriptorTokenTag) || len(got.Token) != 47 {
+			t.Errorf("descriptor token length %d, want the %s prefix and 43 encoded characters", len(got.Token), DescriptorTokenTag)
 		}
 		var digest []byte
 		var row string
+		var storedExpiry time.Time
 		if err := e.pool.QueryRow(ctx, `
-SELECT descriptor_token_digest, row_to_json(u)::text FROM import_uploads u WHERE id = $1`,
-			got.UploadID).Scan(&digest, &row); err != nil {
+SELECT descriptor_token_digest, row_to_json(u)::text, form_expires_at FROM import_uploads u WHERE id = $1`,
+			got.UploadID).Scan(&digest, &row, &storedExpiry); err != nil {
 			t.Fatal(err)
+		}
+		if !storedExpiry.Equal(wantExpiry) {
+			t.Errorf("stored expiry %s, want %s", storedExpiry, wantExpiry)
 		}
 		want := sha256.Sum256([]byte(got.Token))
 		if string(digest) != string(want[:]) {
@@ -141,7 +151,7 @@ SELECT descriptor_token_digest, row_to_json(u)::text FROM import_uploads u WHERE
 			t.Error("the plaintext token is stored")
 		}
 		f := stub.last()
-		if f.key != "imports/up/"+got.UploadID.String() || f.contentType != "application/json" || f.size != 4321 {
+		if f.key != "imports/up/"+got.UploadID.String() || f.contentType != "application/json" || f.size != MaxManifestBytes {
 			t.Errorf("signed form %+v", f)
 		}
 	})
@@ -152,15 +162,16 @@ SELECT descriptor_token_digest, row_to_json(u)::text FROM import_uploads u WHERE
 		other, _ := testsupport.SeedUser(t, e.pool, "")
 		testsupport.AddProjectMember(t, e.pool, e.p, other, "member")
 		second, _ := testsupport.SeedProject(t, e.pool, u, "impsec")
-		for i := 0; i < MaxWaitingUploads; i++ {
+		const waitingLimit = 10
+		for i := 0; i < waitingLimit; i++ {
 			if _, err := up.Permit(ctx, projectPermit(u, e.p, "plan.json", 10)); err != nil {
-				t.Fatalf("permission %d of %d: %v", i+1, MaxWaitingUploads, err)
+				t.Fatalf("permission %d of %d: %v", i+1, waitingLimit, err)
 			}
 		}
 		if _, err := up.Permit(ctx, projectPermit(u, e.p, "plan.json", 10)); !errors.Is(err, ErrUploadLimit) {
-			t.Errorf("permission %d: %v, want upload_limit_exceeded", MaxWaitingUploads+1, err)
+			t.Errorf("permission %d: %v, want upload_limit_exceeded", waitingLimit+1, err)
 		}
-		if _, err := up.Permit(ctx, projectPermit(other, e.p, "plan.json", 10)); err != nil {
+		if _, err := up.Permit(ctx, projectPermit(other, e.p, "plan.json", 1)); err != nil {
 			t.Errorf("another user in the same project: %v", err)
 		}
 		if _, err := up.Permit(ctx, projectPermit(u, second, "plan.json", 10)); err != nil {

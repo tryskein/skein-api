@@ -71,7 +71,7 @@ func sameFound(t *testing.T, got []Diagnostic, want []found) {
 func TestParse_DefectClasses(t *testing.T) {
 	key100 := strings.Repeat("ж", 100)
 	key101 := strings.Repeat("ж", 101)
-	id64 := strings.Repeat("a", 64)
+	id64 := strings.Repeat("a", 59) + "AZz.:"
 	id65 := strings.Repeat("a", 65)
 	composed := "é"    // é as one code point
 	decomposed := "é" // e + combining acute accent
@@ -135,7 +135,7 @@ func TestParse_DefectClasses(t *testing.T) {
 			manifest(`"importId":"импорт","project":"demo"`, []string{okItem("a")}, nil),
 			[]found{{"validation_error", "importId", ""}}},
 		{"importId with a character outside the set",
-			manifest(`"importId":"a/b","project":"demo"`, []string{okItem("a")}, nil),
+			manifest(`"importId":"/ab","project":"demo"`, []string{okItem("a")}, nil),
 			[]found{{"validation_error", "importId", ""}}},
 		{"key of 100 characters", manifest(topOK, []string{okItem(key100)}, nil), nil},
 		{"key of 101 characters",
@@ -186,8 +186,8 @@ func TestParse_DefectClasses(t *testing.T) {
 		{"title of whitespace only",
 			manifest(topOK, []string{item(`"key":"a","type":"task","title":"   "`)}, nil),
 			[]found{{"validation_error", "items[0].title", "a"}}},
-		{"component id not a UUID",
-			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","componentIds":["x"]`)}, nil),
+		{"component id not in canonical UUID form",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","componentIds":["562f5f8783ea4bf2ae05d0c9956f77b1"]`)}, nil),
 			[]found{{"validation_error", "items[0].componentIds[0]", "a"}}},
 		{"member of the wrong type",
 			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","unassigned":"yes"`)}, nil),
@@ -203,6 +203,9 @@ func TestParse_DefectClasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, got := Parse([]byte(tc.in))
 			sameFound(t, got, tc.want)
+			if tc.name == "title of whitespace only" && !strings.Contains(got[0].Reason, "besides leading and trailing whitespace") {
+				t.Errorf("the blank title has reason %q, want the title length diagnostic", got[0].Reason)
+			}
 		})
 	}
 }
@@ -284,12 +287,13 @@ func TestParse_InvalidJSON(t *testing.T) {
 		name         string
 		in           string
 		line, column int
+		reason       string
 	}{
-		{"bad value", "{\n  \"schema\": \"skein-import/v1\",\n  \"importId\": x\n}", 3, 15},
-		{"trailing comma", `{"schema":"skein-import/v1",}`, 1, 29},
-		{"truncated", `{"schema": "skein-import/v1"`, 1, 29},
-		{"data after the value", "{}\n x", 2, 2},
-		{"empty file", "", 1, 1},
+		{"bad value", "{\n  \"schema\": \"skein-import/v1\",\n  \"importId\": x\n}", 3, 15, "not valid JSON"},
+		{"trailing comma", `{"schema":"skein-import/v1",}`, 1, 29, "not valid JSON"},
+		{"truncated", `{"schema": "skein-import/v1"`, 1, 29, "ends before its JSON value does"},
+		{"data after the value", "{}\n x", 2, 2, "data after its JSON value"},
+		{"empty file", "", 1, 1, "ends before its JSON value does"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -302,6 +306,9 @@ func TestParse_InvalidJSON(t *testing.T) {
 			}
 			if d[0].Code != "invalid_json" || d[0].Line != tc.line || d[0].Column != tc.column {
 				t.Errorf("got %s at %d:%d, want invalid_json at %d:%d", d[0].Code, d[0].Line, d[0].Column, tc.line, tc.column)
+			}
+			if !strings.Contains(d[0].Reason, tc.reason) {
+				t.Errorf("got reason %q, want it to mention %q", d[0].Reason, tc.reason)
 			}
 		})
 	}
@@ -415,6 +422,9 @@ func TestParse_OrderWithinElement(t *testing.T) {
 		{"duplicate_json_field", "items[1].key", "b"},
 		{"validation_error", "edges[0]", "b"},
 	})
+	if got := d[0].Reason; !strings.Contains(got, "must be a string") {
+		t.Errorf("the numeric title has reason %q, want a string type diagnostic", got)
+	}
 
 	m, d := Parse([]byte(manifest(topOK, []string{
 		item(`"closeTarget":"nope","closeOutcome":"duplicate","status":"closed","key":"b","type":"task","title":"T","parent":"none"`),
@@ -462,9 +472,13 @@ func TestDiagnostic_BriefFitsWithMarker(t *testing.T) {
 		t.Error("report form must keep the whole key")
 	}
 
-	short := Diagnostic{Code: "duplicate_key", Path: "items[1].key", Key: "a", Reason: "another item has the same key"}
-	if sb := short.Brief(); sb.Truncated || sb.Key != "a" {
-		t.Errorf("a finding that fits is cut: %+v", sb)
+	atLimit := Diagnostic{Code: "duplicate_key", Path: "items[1].key", Key: strings.Repeat("a", 100), Reason: strings.Repeat("x", 33)}
+	brief := atLimit.Brief()
+	if brief.Truncated || brief.Key != atLimit.Key || brief.Reason != atLimit.Reason {
+		t.Errorf("a finding that fits is cut: %+v", brief)
+	}
+	if raw, err := json.Marshal(brief); err != nil || len(raw) != 200 {
+		t.Errorf("the complete brief has %d bytes (%v), want exactly 200", len(raw), err)
 	}
 }
 
@@ -547,6 +561,13 @@ func TestDiagnostic_CycleForms(t *testing.T) {
 // their limits are import_too_large before any check of the elements; at
 // the limit the file passes.
 func TestParse_SizeLimits(t *testing.T) {
+	// The public import limits in docs/public-api.md set the test boundaries.
+	const (
+		itemLimit     = 1000
+		edgeLimit     = 3000
+		depthLimit    = 16
+		manifestLimit = 10 << 20
+	)
 	bad := item(`"key":"x","type":"bad","title":"T","bogus":1`)
 
 	items := func(n int, el func(i int) string) []string {
@@ -559,7 +580,7 @@ func TestParse_SizeLimits(t *testing.T) {
 	keyed := func(i int) string { return okItem(fmt.Sprintf("k%d", i)) }
 
 	t.Run("items past the limit", func(t *testing.T) {
-		in := manifest(topOK, append(items(MaxItems, keyed), bad), nil)
+		in := manifest(topOK, append(items(itemLimit, keyed), bad), nil)
 		m, d := Parse([]byte(in))
 		// Only the importId is read, for the report (sk-1208).
 		if m == nil || !m.Unchecked || m.ImportID != "imp-1" || m.Project != "" || len(m.Items) != 0 {
@@ -576,17 +597,20 @@ func TestParse_SizeLimits(t *testing.T) {
 		sameFound(t, d, []found{{"import_too_large", "items", ""}})
 	})
 	t.Run("items at the limit", func(t *testing.T) {
-		_, d := Parse([]byte(manifest(topOK, items(MaxItems, keyed), nil)))
+		_, d := Parse([]byte(manifest(topOK, items(itemLimit, keyed), nil)))
 		sameFound(t, d, nil)
 	})
 	t.Run("edges past the limit", func(t *testing.T) {
 		edge := func(int) string { return `{"from":"a","to":"b","type":"nope"}` }
-		in := manifest(topOK, []string{okItem("a"), okItem("b")}, items(MaxEdges+1, edge))
+		in := manifest(topOK, []string{okItem("a"), okItem("b")}, items(edgeLimit+1, edge))
 		m, d := Parse([]byte(in))
 		if m == nil || !m.Unchecked || m.ImportID != "imp-1" || len(m.Items) != 0 || len(m.Edges) != 0 {
 			t.Errorf("past the limit the manifest is %+v, want unchecked with importId imp-1 alone", m)
 		}
 		sameFound(t, d, []found{{"import_too_large", "edges", ""}})
+		if want := fmt.Sprintf("more than %d elements", edgeLimit); len(d) == 1 && !strings.Contains(d[0].Reason, want) {
+			t.Errorf("the edge limit diagnostic has reason %q, want it to mention %q", d[0].Reason, want)
+		}
 	})
 	chain := func(n int) []string {
 		return items(n, func(i int) string {
@@ -597,20 +621,24 @@ func TestParse_SizeLimits(t *testing.T) {
 		})
 	}
 	t.Run("depth at the limit", func(t *testing.T) {
-		_, d := Parse([]byte(manifest(topOK, chain(MaxDepth), nil)))
+		_, d := Parse([]byte(manifest(topOK, chain(depthLimit), nil)))
 		sameFound(t, d, nil)
 	})
 	t.Run("depth past the limit", func(t *testing.T) {
-		_, d := Parse([]byte(manifest(topOK, chain(MaxDepth+1), nil)))
-		sameFound(t, d, []found{{"import_too_large", fmt.Sprintf("items[%d].parent", MaxDepth), fmt.Sprintf("k%d", MaxDepth)}})
+		_, d := Parse([]byte(manifest(topOK, chain(depthLimit+1), nil)))
+		sameFound(t, d, []found{{"import_too_large", fmt.Sprintf("items[%d].parent", depthLimit), fmt.Sprintf("k%d", depthLimit)}})
 	})
 	t.Run("file past the limit", func(t *testing.T) {
-		in := manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","description":"` + strings.Repeat("x", MaxManifestBytes) + `"`)}, nil)
-		m, d := Parse([]byte(in))
+		in := manifest(topOK, []string{okItem("a")}, nil)
+		data := []byte(in + strings.Repeat(" ", manifestLimit+1-len(in)))
+		m, d := Parse(data)
 		if m != nil {
 			t.Error("a manifest was returned past the file limit")
 		}
 		sameFound(t, d, []found{{"import_too_large", "", ""}})
+		if want := fmt.Sprintf("%d bytes", manifestLimit); len(d) == 1 && !strings.Contains(d[0].Reason, want) {
+			t.Errorf("the file limit diagnostic has reason %q, want it to mention %q", d[0].Reason, want)
+		}
 	})
 }
 

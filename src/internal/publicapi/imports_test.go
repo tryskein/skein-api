@@ -497,6 +497,7 @@ func (rg *importRig) waitBlocked(importID string) {
 type impAnswer struct {
 	State           string                     `json:"state"`
 	ImportID        string                     `json:"importId"`
+	Options         imports.ResultOptions      `json:"options"`
 	Code            string                     `json:"code"`
 	Retryable       *bool                      `json:"retryable"`
 	RetryAfter      int                        `json:"retryAfter"`
@@ -595,8 +596,12 @@ func TestImportREST_BodyKinds(t *testing.T) {
 			if a := rg.send(rg.key, http.MethodPost, c.path, "text/plain", []byte(c.prefix+"}"), nil); a.status != http.StatusUnsupportedMediaType || a.code() != "unsupported_media_type" {
 				t.Errorf("%s as text/plain: %d %s, want 415 unsupported_media_type", c.name, a.status, a.body)
 			}
-			if a := rg.send(rg.key, http.MethodPost, c.path, "application/json", []byte(c.prefix+`,"nosuchfield":1}`), nil); a.status != http.StatusBadRequest || a.code() != "validation_error" {
+			a := rg.send(rg.key, http.MethodPost, c.path, "application/json", []byte(c.prefix+`,"nosuchfield":1}`), nil)
+			if a.status != http.StatusBadRequest || a.code() != "validation_error" {
 				t.Errorf("%s with an unknown field: %d %s, want 400 validation_error", c.name, a.status, a.body)
+			}
+			if got := a.header.Get("Connection"); got != "" {
+				t.Errorf("%s read the JSON body before refusal: Connection = %q, want no header", c.name, got)
 			}
 		}
 	})
@@ -607,6 +612,9 @@ func TestImportREST_BodyKinds(t *testing.T) {
 		a := rg.sendJSON(rg.key, "/api/v1/imports", map[string]any{"uploadId": uuid.Nil.String()})
 		if a.status != http.StatusUnprocessableEntity || a.code() != "upload_not_found" {
 			t.Errorf("the all-zero uploadId: %d %s, want 422 upload_not_found", a.status, a.body)
+		}
+		if values := a.header.Values("Retry-After"); len(values) != 0 {
+			t.Errorf("upload_not_found answered with Retry-After %v", values)
 		}
 		if n := rg.count(calls, rg.user); n != before {
 			t.Errorf("the call naming no upload was admitted (%d calls logged)", n-before)
@@ -640,11 +648,17 @@ func TestImportREST_BodyKinds(t *testing.T) {
 		if len(body) > publicapi.MaxImportBodyBytes {
 			t.Fatalf("the body of a file one byte past the limit is %d bytes, past the body limit %d", len(body), publicapi.MaxImportBodyBytes)
 		}
+		const admittedSlots = `SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`
+		before := rg.count(admittedSlots, rg.user)
 		past := rg.send(rg.key, http.MethodPost, "/api/v1/imports", ct, body, nil)
 		if past.status != http.StatusUnprocessableEntity || past.code() != "import_too_large" {
 			t.Errorf("a file one byte past the limit: %d %.300s, want 422 import_too_large", past.status, past.body)
 		}
-		ct, body = impForm(t, nil, bytes.Repeat([]byte("x"), publicapi.MaxImportBodyBytes), "")
+		if after := rg.count(admittedSlots, rg.user); after != before {
+			t.Errorf("the oversized file left %d admitted slots, want %d", after, before)
+		}
+		const documentedImportBodyLimit = (10 << 20) + (64 << 10)
+		ct, body = impForm(t, nil, bytes.Repeat([]byte("x"), documentedImportBodyLimit), "")
 		over := rg.send(rg.key, http.MethodPost, "/api/v1/imports", ct, body, nil)
 		if over.status != http.StatusRequestEntityTooLarge || over.code() != "payload_too_large" {
 			t.Errorf("a body past file plus envelope: %d %.300s, want 413 payload_too_large", over.status, over.body)
@@ -672,8 +686,12 @@ func TestImportREST_BodyKinds(t *testing.T) {
 				_ = mw.Close()
 				c.ct, c.body = mw.FormDataContentType(), b.Bytes()
 			}
-			if a := rg.send(rg.key, http.MethodPost, "/api/v1/imports", c.ct, c.body, nil); a.status != http.StatusBadRequest || a.code() != "validation_error" {
+			a := rg.send(rg.key, http.MethodPost, "/api/v1/imports", c.ct, c.body, nil)
+			if a.status != http.StatusBadRequest || a.code() != "validation_error" {
 				t.Errorf("%s: %d %s, want 400 validation_error", name, a.status, a.body)
+			}
+			if name == "no part" && a.header.Get("Connection") != "close" {
+				t.Errorf("a malformed multipart containing no parts has Connection %q, want close", a.header.Get("Connection"))
 			}
 		}
 	})
@@ -689,6 +707,12 @@ func TestImportREST_BodyKinds(t *testing.T) {
 		}
 		if imp.status != other.status || imp.code() != other.code() {
 			t.Errorf("the import route: %d %s, want the same as a route without support: %d %s", imp.status, imp.body, other.status, other.body)
+		}
+		if got := imp.header.Get("Connection"); got != "close" {
+			t.Errorf("the refused import has an unread body: Connection = %q, want close", got)
+		}
+		if got := other.header.Get("Connection"); got != "" {
+			t.Errorf("the ordinary route answered with Connection = %q, want no header", got)
 		}
 		if after := rg.rows(); after != before {
 			t.Errorf("issues, edges, events %v → %v: the refused import wrote", before, after)
@@ -754,6 +778,12 @@ func TestImportREST_Answers(t *testing.T) {
 		done := sameAsFile(t, rg.multipartImport(rg.key, nil, file))
 		if done.State != imports.ResultSucceeded || len(done.Items) != 2 || done.Items[0].ID == "" {
 			t.Errorf("import: state %s, items %+v; want succeeded with two ids", done.State, done.Items)
+		}
+		if done.Options.Atomic != "all" {
+			t.Errorf("atomic = %q in the result without an explicit mode, want all", done.Options.Atomic)
+		}
+		if done.Options.DupCheck != "off" {
+			t.Errorf("dupCheck = %q in the result without an explicit mode, want off", done.Options.DupCheck)
 		}
 	})
 
@@ -846,8 +876,10 @@ func TestImportREST_Answers(t *testing.T) {
 		if c.status != http.StatusAccepted || a.State != imports.RecordRunning || a.ImportID != "answers-running" {
 			t.Fatalf("%d %s, want 202 running answers-running", c.status, c.body)
 		}
-		if a.RetryAfter < 1 || c.header.Get("Retry-After") != strconv.Itoa(a.RetryAfter) {
-			t.Errorf("Retry-After %q, retryAfter %d: want the same whole seconds, at least 1", c.header.Get("Retry-After"), a.RetryAfter)
+		// The running import was just accepted, so the remaining lease
+		// and execution budget exceed the retry interval cap of 30 seconds.
+		if a.RetryAfter != 30 || c.header.Get("Retry-After") != "30" {
+			t.Errorf("Retry-After %q, retryAfter %d: want 30 for a freshly accepted import", c.header.Get("Retry-After"), a.RetryAfter)
 		}
 		release()
 		done := sameAsFile(t, rg.retry(rg.key, "answers-running"))
@@ -889,6 +921,9 @@ func TestImportREST_Answers(t *testing.T) {
 			}
 			if a.ErrorCount == 0 || len(a.Errors) == 0 || a.ResultToken == "" {
 				t.Errorf("%s: the failure without its findings or link: %s", name, c.body)
+			}
+			if a.ErrorCodes["import_failed"] == 0 {
+				t.Errorf("%s: the shutdown failure is missing from errorCodes %v", name, a.ErrorCodes)
 			}
 		}
 	})

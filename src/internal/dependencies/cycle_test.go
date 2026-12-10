@@ -28,19 +28,9 @@ VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`,
 	}
 }
 
-// TestCheckParentChildCycle_DirectCycle: A is child of B, then try to
-// add B is child of A. Walking forward from `to=A` along parent-child
-// edges reaches B (A→B exists already) which is the new edge's
-// `from`, so the cycle is detected.
-//
-// Note on direction semantics: parent-child has from=child, to=parent,
-// so "A→B" reads "A is a child of B". checkCycleForTypes walks forward
-// from the new edge's to-side along outgoing edges of the SAME type;
-// if it finds the new edge's from-side, the new edge would close a
-// cycle. For A→B (A child of B), adding B→A would mean "B is a child
-// of A". Forward walk from A finds B via A→B, so adding B→A would
-// close the cycle.
-func TestCheckParentChildCycle_DirectCycle(t *testing.T) {
+// TestCreate_RejectsDirectParentChildCycle verifies that adding B as a child
+// of A when A is already a child of B refuses the cycle without persisting it.
+func TestCreate_RejectsDirectParentChildCycle(t *testing.T) {
 	pool := newTestPool(t)
 	uid := seedUser(t, pool)
 	pid, prefix := seedProject(t, pool, uid)
@@ -50,12 +40,15 @@ func TestCheckParentChildCycle_DirectCycle(t *testing.T) {
 	seedOpenIssue(t, pool, pid, uid, b, "b")
 	seedParentChildDep(t, pool, a, b, uid)
 
-	err := pgx.BeginTxFunc(context.Background(), pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx) error {
-		return CheckParentChildCycle(context.Background(), tx, b, a)
-	})
+	store := NewStore(pool)
+	_, err := store.Create(readerCtx(uid), b, CreateDepInput{ToID: a, Type: DepParentChild},
+		CallerAccess{UserID: uid, Role: "user"}, HumanActor(uid, "tester"))
 	var ce *ErrDepCycle
 	if !errors.As(err, &ce) {
 		t.Fatalf("expected ErrDepCycle, got %v", err)
+	}
+	if rows, events := countEdge(t, pool, b, a, DepParentChild); rows != 0 || events != 0 {
+		t.Errorf("refused edge left %d rows and %d dependency.created events, want 0 and 0", rows, events)
 	}
 }
 

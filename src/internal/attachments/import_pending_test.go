@@ -200,6 +200,9 @@ func TestImportPending_SweepDeletesOnlyStillPending(t *testing.T) {
 	for _, k := range mio.removed {
 		removed[k] = true
 	}
+	if removed[""] {
+		t.Error("the sweep tried to delete an object without a key")
+	}
 	if got := e.status(raced); got != StatusReady {
 		t.Errorf("row confirmed after the list: %s, want ready", got)
 	}
@@ -230,5 +233,16 @@ func TestImportPending_SweepDeletesOnlyStillPending(t *testing.T) {
 	}
 	if names != 0 {
 		t.Errorf("%d uploads still name the deleted attachment, want none", names)
+	}
+	var events int
+	if err := e.pool.QueryRow(ctx, `
+SELECT count(*) FROM events
+ WHERE project_id = $1 AND entity_type = 'issue' AND entity_id = $2
+   AND type = 'attachment.added' AND payload->>'id' = $3`,
+		e.pid, e.issue, pinned.String()).Scan(&events); err != nil {
+		t.Fatalf("count attachment events: %v", err)
+	}
+	if events != 1 {
+		t.Errorf("import confirmation emitted %d attachment.added events, want 1", events)
 	}
 }

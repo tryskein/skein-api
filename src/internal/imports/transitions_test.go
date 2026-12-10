@@ -9,6 +9,7 @@ package imports
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -21,6 +22,7 @@ import (
 	"skein-api/internal/apikeys"
 	"skein-api/internal/authz"
 	"skein-api/internal/errcode"
+	"skein-api/internal/issueops"
 )
 
 // tEnv: alice calls with a key that writes to p and far.
@@ -161,6 +163,7 @@ func TestTransitions_ByUpload(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("none, another user's, past the window R: upload_not_found", func(t *testing.T) {
+		aliceSlots, bobSlots := slotsOf(t, e.pool, e.alice), slotsOf(t, e.pool, e.bob)
 		_, err := e.run(e.byUpload(uuid.Must(uuid.NewRandom())))
 		wantErr(t, "no upload", err, ErrUploadNotFound)
 		mine := e.projectUpload(e.docP("t53-other"))
@@ -170,6 +173,12 @@ func TestTransitions_ByUpload(t *testing.T) {
 		e.exec(`UPDATE import_uploads SET retry_until = now() - interval '1 second' WHERE id = $1`, late)
 		_, err = e.run(e.byUpload(late))
 		wantErr(t, "pinned past R", err, ErrUploadNotFound)
+		if n := slotsOf(t, e.pool, e.alice); n != aliceSlots {
+			t.Errorf("the refused calls left %d slots for the uploader, want %d", n, aliceSlots)
+		}
+		if n := slotsOf(t, e.pool, e.bob); n != bobSlots {
+			t.Errorf("the refused call left %d slots for another user, want %d", n, bobSlots)
+		}
 	})
 
 	t.Run("waiting without the object: upload_missing", func(t *testing.T) {
@@ -177,11 +186,15 @@ func TestTransitions_ByUpload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		before := slotsOf(t, e.pool, e.alice)
 		for _, dry := range []bool{false, true} {
 			c := e.byUpload(got.UploadID)
 			c.DryRun = dry
 			_, err := e.run(c)
 			wantErr(t, "waiting without the object", err, ErrUploadMissing)
+			if held := slotsOf(t, e.pool, e.alice); held != before {
+				t.Errorf("the refusal with dryRun=%v holds %d slots, want %d", dry, held, before)
+			}
 		}
 	})
 
@@ -203,8 +216,14 @@ func TestTransitions_ByUpload(t *testing.T) {
 		up := e.projectUpload(e.docP("t53-waiting", "a"))
 		c := e.byUpload(up)
 		c.DryRun = true
+		const pinPhase = "skein_import_phase_duration_seconds{phase=pin}"
+		before, _ := scrapeImports(t)
 		out, err := e.run(c)
 		wantKind(t, "dry run on a waiting upload", out, err, OutcomeValid)
+		after, _ := scrapeImports(t)
+		if n := after[pinPhase] - before[pinPhase]; n != 1 {
+			t.Errorf("the dry run observed the pin phase %v times, want one", n)
+		}
 		if st := e.row(up).state; st != "waiting" {
 			t.Errorf("the dry run left the upload %s, want waiting", st)
 		}
@@ -255,6 +274,19 @@ func TestTransitions_ByUpload(t *testing.T) {
 		c.ExpectedSha256 = &other
 		out, err := e.run(c)
 		wantRejected(t, "expectedSha256", out, err, errcode.Sha256Mismatch.String())
+		e.intake.Results = &Results{Pool: e.pool, LinkTTL: 10 * time.Minute}
+		presented, err := e.intake.Present(e.ctx, out, Reader{UserID: e.alice, Scope: authz.FromContext(e.ctx)})
+		if err != nil || !presented.Refused || presented.Code != errcode.Sha256Mismatch {
+			t.Errorf("the presented refusal: %s (%v), want sha256_mismatch", presented.Code, err)
+		}
+		var reportSHA string
+		if err := e.pool.QueryRow(ctx, `SELECT report->>'sha256' FROM import_attempts WHERE id = $1`, out.AttemptID).
+			Scan(&reportSHA); err != nil {
+			t.Fatal(err)
+		}
+		if reportSHA != "" {
+			t.Errorf("the refusal without a pinned file reports SHA-256 %q, want empty", reportSHA)
+		}
 		if out.ErrorCodes[errcode.InvalidJSON.String()] != 0 || out.ErrorCount != 1 {
 			t.Errorf("the refusal parsed the file: %v", out.ErrorCodes)
 		}
@@ -268,6 +300,12 @@ func TestTransitions_ByRecord(t *testing.T) {
 	perNode := CallOptions{Atomic: "per-node", DupCheck: "off", Kind: "human"}
 
 	t.Run("none or failed: a new record whatever the sha256; a dry run checks", func(t *testing.T) {
+		var priorRecordChecks int
+		setSeam(t, &windowReadSeam, func(_ context.Context, read string) {
+			if read == "may create" {
+				priorRecordChecks++
+			}
+		})
 		data := e.docP("t53-new", "a")
 		c := e.byBytes(data)
 		c.DryRun = true
@@ -285,15 +323,27 @@ func TestTransitions_ByRecord(t *testing.T) {
 		if out.RecordID == failed {
 			t.Error("the failed record was reused")
 		}
+		if priorRecordChecks != 0 {
+			t.Errorf("the calls made %d permission checks for returning an existing record, want none", priorRecordChecks)
+		}
 	})
 
 	t.Run("running", func(t *testing.T) {
 		data := e.docP("t53-running", "a")
 		running := e.seedRecord(e.p, "t53-running", RecordRunning, data)
+		var acceptedAt time.Time
+		if err := e.pool.QueryRow(e.ctx, `SELECT accepted_at FROM imports WHERE id = $1`, running).Scan(&acceptedAt); err != nil {
+			t.Fatal(err)
+		}
+		setSeam[Clock](t, &e.intake.Clock, &handClock{fixedNow: acceptedAt})
+		before := slotsOf(t, e.pool, e.alice)
 		_, err := e.run(e.byBytes(e.docP("t53-running", "a", "b")))
 		var busy *ErrInProgress
-		if !errors.As(err, &busy) || busy.RecordID != running || busy.RetryAfter < time.Second || busy.RetryAfter > 30*time.Second {
-			t.Errorf("another sha256 at a running record: %v, want import_in_progress with retryAfter 1…30 s", err)
+		if !errors.As(err, &busy) || busy.RecordID != running || busy.RetryAfter != 30*time.Second {
+			t.Errorf("another sha256 at a newly accepted record: %+v (%v), want import_in_progress with retryAfter 30 s", busy, err)
+		}
+		if n := slotsOf(t, e.pool, e.alice); n != before {
+			t.Errorf("the refused competing import holds %d slots, want %d", n, before)
 		}
 		c := e.byBytes(data)
 		c.Options = perNode
@@ -449,14 +499,20 @@ func TestTransitions_DryRun(t *testing.T) {
 
 // handClock is a Clock whose timers fire only when the test fires them.
 type handClock struct {
-	mu      sync.Mutex
-	timers  []chan time.Time
-	elapsed time.Duration
+	mu       sync.Mutex
+	timers   []chan time.Time
+	elapsed  time.Duration
+	fixedNow time.Time
 	// asked are the durations of the timers opened so far, in order.
 	asked []time.Duration
 }
 
-func (c *handClock) Now() time.Time { return time.Now().UTC() }
+func (c *handClock) Now() time.Time {
+	if !c.fixedNow.IsZero() {
+		return c.fixedNow
+	}
+	return time.Now().UTC()
+}
 
 // Elapsed is the time the test moved the clock by (advance).
 func (c *handClock) Elapsed() time.Duration {
@@ -515,6 +571,13 @@ func TestTransitions_BeforeAcceptance(t *testing.T) {
 	t.Run("a free importId stays free", func(t *testing.T) {
 		_, err := e.run(e.byBytes(e.docP("t55-free", "a")))
 		wantErr(t, "the window ends in the precheck", err, ErrPrecheckTimeout)
+		var failure *issueops.Failure
+		if !errors.As(err, &failure) || failure.Code != errcode.ImportPrecheckTimeout.String() {
+			t.Errorf("the timeout lost its precheck failure: %v", err)
+		}
+		eventually(t, "release of the slot after precheck timeout", func() bool {
+			return slotsOf(t, e.pool, e.alice) == 0
+		})
 		if n := e.records(e.p, "t55-free"); n != 0 {
 			t.Errorf("%d records after the timeout", n)
 		}
@@ -537,11 +600,21 @@ func TestTransitions_BeforeAcceptance(t *testing.T) {
 		e.intake.Quota = Quota{SpaceBytes: &zero}
 		defer func() { e.intake.Quota = Quota{} }()
 		up, issue := e.attachmentUpload(e.p, e.pPrefix, e.docP("t55-quota", "a"))
+		const refusedSeries = "skein_import_storage_reservation_events_total{event=refused}"
+		held := slotsOf(t, e.pool, e.alice)
+		before, _ := scrapeImports(t)
 		_, err := e.run(e.byUpload(up))
 		wantErr(t, "the first call", err, ErrStorageQuotaExceeded)
 		usage := e.usage(e.p)
 		_, err = e.run(e.byUpload(up))
 		wantErr(t, "the repeat", err, ErrStorageQuotaExceeded)
+		after, _ := scrapeImports(t)
+		if got := after[refusedSeries] - before[refusedSeries]; got != 2 {
+			t.Errorf("the two refusals moved the reservation counter by %v, want 2", got)
+		}
+		eventually(t, "release of the slots after the quota refusals", func() bool {
+			return slotsOf(t, e.pool, e.alice) == held
+		})
 		if n := e.records(e.p, "t55-quota"); n != 0 {
 			t.Errorf("%d records at the exhausted quota", n)
 		}
@@ -575,6 +648,14 @@ func TestTransitions_AllDefects(t *testing.T) {
 		{"dependency_cycle", "edges[1]", "c"},
 		{"issue_not_found", "edges[3].toId", "d"},
 	}
+	digest := sha256.Sum256(bad)
+	wantSHA := hex.EncodeToString(digest[:])
+	wantEdges := []SnapshotEdge{
+		{Path: "edges[0]", From: "b", Type: "blocks"},
+		{Path: "edges[1]", From: "c", Type: "blocks"},
+		{Path: "edges[2]", From: "d", Type: "blocks"},
+		{Path: "edges[3]", From: "d", Type: "blocks"},
+	}
 	report := func(out Outcome) []SnapshotDiagnostic {
 		t.Helper()
 		var raw []byte
@@ -585,23 +666,50 @@ func TestTransitions_AllDefects(t *testing.T) {
 		if err := json.Unmarshal(raw, &s); err != nil {
 			t.Fatal(err)
 		}
+		if s.State != ResultRejected || s.Project != e.p || s.ImportID != "t56" || s.Sha256 != wantSHA {
+			t.Errorf("the rejected report has state %q, project %s, importId %q, SHA-256 %q; want rejected, %s, t56, %s",
+				s.State, s.Project, s.ImportID, s.Sha256, e.p, wantSHA)
+		}
+		if len(s.Edges) != len(wantEdges) {
+			t.Errorf("the rejected report has %d edges, want %d", len(s.Edges), len(wantEdges))
+		}
+		for i, edge := range s.Edges[:min(len(s.Edges), len(wantEdges))] {
+			if edge != wantEdges[i] {
+				t.Errorf("edge %d: %+v, want %+v", i, edge, wantEdges[i])
+			}
+		}
 		return s.Errors
 	}
 
 	tables := readTables(t, e.pool)
 	out, err := e.run(e.byBytes(bad))
 	wantRejected(t, "the defective file", out, err, errcode.ImportRejected.String())
-	errs := report(out)
-	got := map[found]bool{}
-	for _, d := range errs {
-		got[found{d.Code, d.Path, d.Key}] = true
-		if d.Reason == "" {
-			t.Errorf("a finding without a reason: %+v", d)
+	wantCounts := make(map[string]int, len(want))
+	for _, w := range want {
+		wantCounts[w.code]++
+	}
+	checkCounts := func(label string, out Outcome) {
+		t.Helper()
+		if out.ErrorCount != len(want) || len(out.ErrorCodes) != len(wantCounts) {
+			t.Errorf("%s: %d errors, codes %v, want %d errors and %v", label, out.ErrorCount, out.ErrorCodes, len(want), wantCounts)
+		}
+		for code, count := range wantCounts {
+			if got := out.ErrorCodes[code]; got != count {
+				t.Errorf("%s: %d errors with code %s, want %d", label, got, code, count)
+			}
 		}
 	}
-	for _, w := range want {
-		if !got[w] {
-			t.Errorf("missing finding %+v in %+v", w, errs)
+	checkCounts("the defective file", out)
+	errs := report(out)
+	if len(errs) != len(want) {
+		t.Fatalf("the report has %d findings, want %d: %+v", len(errs), len(want), errs)
+	}
+	for i, d := range errs {
+		if got := (found{d.Code, d.Path, d.Key}); got != want[i] {
+			t.Errorf("finding %d: %+v, want %+v", i, got, want[i])
+		}
+		if d.Reason == "" {
+			t.Errorf("a finding without a reason: %+v", d)
 		}
 	}
 	if after := readTables(t, e.pool); !sameTables(tables, after) {
@@ -614,6 +722,7 @@ func TestTransitions_AllDefects(t *testing.T) {
 	if err != nil || dry.Kind != OutcomeRejected {
 		t.Fatalf("the dry run of the defective file: %+v, %v", dry, err)
 	}
+	checkCounts("the dry run", dry)
 	if a, b := mustJSON(t, errs), mustJSON(t, report(dry)); string(a) != string(b) {
 		t.Errorf("the dry run lists\n%s\nthe import lists\n%s", b, a)
 	}
@@ -655,6 +764,14 @@ func TestTransitions_AttemptWithoutKey(t *testing.T) {
 	up := e.projectUpload(broken)
 	out, err := e.run(e.byUpload(up))
 	wantRejected(t, "the unparsed file", out, err, errcode.ImportRejected.String())
+	var created, expires time.Time
+	if err := e.pool.QueryRow(ctx, `SELECT created_at, expires_at FROM import_attempts WHERE id = $1`, out.AttemptID).
+		Scan(&created, &expires); err != nil {
+		t.Fatal(err)
+	}
+	if term := expires.Sub(created); term != 25*time.Hour {
+		t.Errorf("the refused attempt is due for removal after %s, want 25 h", term)
+	}
 	results := &Results{Pool: e.pool, LinkTTL: time.Minute}
 	reader := Reader{UserID: e.alice, Scope: authz.ForUser(e.alice)}
 	if _, err := results.Issue(ctx, ResultSource{AttemptID: out.AttemptID}, reader); err != nil {
@@ -676,12 +793,16 @@ func TestTransitions_AttemptWithoutKey(t *testing.T) {
 // TestTransitions_ProjectMismatch — matrix row 60.
 func TestTransitions_ProjectMismatch(t *testing.T) {
 	e := newTEnv(t)
+	before := slotsOf(t, e.pool, e.alice)
 	up, _ := e.attachmentUpload(e.p, e.pPrefix, doc("t60-a", e.far.String(), "a"))
 	_, err := e.run(e.byUpload(up))
 	wantErr(t, "path (a), the manifest names another project", err, ErrUploadProjectMismatch)
 	up = e.projectUpload(doc("t60-b", e.far.String(), "a"))
 	_, err = e.run(e.byUpload(up))
 	wantErr(t, "path (b), the manifest names another project", err, ErrProjectMismatch)
+	if n := slotsOf(t, e.pool, e.alice); n != before {
+		t.Errorf("the mismatched imports left %d slots, want %d", n, before)
+	}
 }
 
 // TestTransitions_AttachmentDeleted — matrix row 60a: the attachment of
@@ -858,10 +979,17 @@ func TestTransitions_ContinuationCutBeforeAcceptance(t *testing.T) {
 			_, err := e.intake.Answer(ctx, c)
 			if tc.want != nil {
 				wantErr(t, "the cut continuation", err, tc.want)
+				var failure *issueops.Failure
+				if !errors.As(err, &failure) || failure.Code != errcode.ImportPrecheckTimeout.String() {
+					t.Errorf("the cut continuation returned %v, want a wrapped import_precheck_timeout failure", err)
+				}
 			} else if err == nil {
 				t.Error("the cancelled continuation answered no error")
 			}
 			precheckSeam = nil
+			eventually(t, "release of the cut continuation's report slot", func() bool {
+				return countOf(t, e.pool, `SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`, e.alice) == 0
+			})
 
 			e.unchanged("after the cut", first, importID)
 			out, err := e.answerIn(e.ctx, e.intake, e.byBytes(tree(importID, e.p, "", []string{it("z", "")}, nil)))

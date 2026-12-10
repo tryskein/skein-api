@@ -59,14 +59,30 @@ func TestPresent_FromTheIssuedRendering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Present: %v", err)
 	}
+	if p.ImportID != importID {
+		t.Errorf("the failed import is identified as %q, want %q", p.ImportID, importID)
+	}
+	if got := p.Link.FindingCodes; len(got) != len(findings) {
+		t.Fatalf("the link records %d finding codes, want %d", len(got), len(findings))
+	}
+	for i, finding := range findings {
+		if got := p.Link.FindingCodes[i]; got != finding.Code {
+			t.Fatalf("finding code %d is %q, want %q", i, got, finding.Code)
+		}
+	}
 	if _, err := e.intake.Results.Read(context.Background(), p.Link.Token); err == nil {
 		t.Fatal("the precondition: reading the token back after the issue does not fail")
 	}
 
+	renderedCodes := make([]string, 0, len(p.Doc.Errors))
 	for _, d := range p.Doc.Errors {
 		if d.Code == errcode.ParentClosed.String() {
 			t.Fatal("the precondition: the rendering carries the finding that is not retryable")
 		}
+		renderedCodes = append(renderedCodes, d.Code)
+	}
+	if len(renderedCodes) == 0 || !FailureRetryable(renderedCodes) {
+		t.Error("the rendered findings must be nonempty and contain only retryable codes")
 	}
 	if !p.Refused || p.Code != errcode.ImportFailed || p.Retryable == nil || *p.Retryable {
 		t.Errorf("the answer: refused %v, code %s, retryable %v; want import_failed, retryable false", p.Refused, p.Code, p.Retryable)

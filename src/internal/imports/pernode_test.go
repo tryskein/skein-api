@@ -166,7 +166,8 @@ func TestPerNode_UnitsAndRepeats(t *testing.T) {
 	t.Run("a failed unit, its detail and the repeat", func(t *testing.T) {
 		data := tree("pn110", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("c", `"parent":"a"`),
 			it("d", `"parent":"b"`), it("x", "")},
-			[]string{edge(`"from":"c","to":"x","type":"blocks"`), edge(`"from":"d","to":"c","type":"related"`)})
+			[]string{edge(`"from":"c","to":"x","type":"blocks"`), edge(`"from":"d","to":"c","type":"related"`),
+				edge(`"from":"a","to":"x","type":"blocks"`)})
 		failUnits(t, "b")
 		first := e.file(data)
 		s := e.snap(first.SnapshotID)
@@ -182,6 +183,15 @@ func TestPerNode_UnitsAndRepeats(t *testing.T) {
 		}
 		if !sameMap(codeMap(s), map[string]int{errcode.ImportFailed.String(): 1}) {
 			t.Errorf("the findings %v", codeMap(s))
+		}
+		var counters CompletedCounters
+		if err := e.pool.QueryRow(e.ctx, `SELECT new_data->'counters' FROM events
+ WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND new_data->>'passNo' = '1'`,
+			first.RecordID.String()).Scan(&counters); err != nil {
+			t.Fatal(err)
+		}
+		if counters.Created != 4 || !maps.Equal(counters.Edges, map[string]int{"blocks": 2}) {
+			t.Errorf("the pass reported %+v, want four issues and two blocking edges", counters)
 		}
 
 		unitWritesSeam = nil
@@ -211,13 +221,23 @@ func TestPerNode_UnitsAndRepeats(t *testing.T) {
 			out := e.file(data)
 			s := e.snap(out.SnapshotID)
 			wantState(t, fmt.Sprintf("repeat %d", i+1), s, ResultPartial)
-			if !sameMap(codeMap(s), want) {
-				t.Errorf("repeat %d: findings %v, want %v", i+1, codeMap(s), want)
+			if !sameMap(codeMap(s), want) || s.Errors[0].Reason != reasonTargetDeleted {
+				t.Errorf("repeat %d: findings %+v, want one target-deleted finding with reason %q", i+1, s.Errors, reasonTargetDeleted)
 			}
 			if s.Partial == nil || len(s.Partial.RefusedEdges) != 1 || s.Partial.RefusedEdges[0].Path != "edges[0]" ||
-				s.Partial.RefusedEdges[0].Code != errcode.TargetDeleted.String() {
+				s.Partial.RefusedEdges[0].Code != errcode.TargetDeleted.String() || s.Partial.RefusedEdges[0].Origin != "" {
 				t.Errorf("repeat %d: refused edges %+v", i+1, s.Partial)
 			}
+		}
+		var actorType string
+		var errorCount int
+		if err := e.pool.QueryRow(e.ctx, `SELECT actor_type, (new_data #>> '{counters,errors}')::int FROM events
+ WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND new_data->>'passNo' = '2'`,
+			first.RecordID.String()).Scan(&actorType, &errorCount); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "agent" || errorCount != 1 {
+			t.Errorf("the pass reported actor type %q and %d errors, want an agent and one deleted target", actorType, errorCount)
 		}
 		if ids := e.imported("pn110d"); len(ids) != 3 {
 			t.Errorf("the import created %v, want a, x and b once", ids)
@@ -234,6 +254,11 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 
 	t.Run("no unit committed: failed, the importId free", func(t *testing.T) {
 		failUnits(t, "")
+		var attempts atomic.Int32
+		setSeam(t, &writeAttemptSeam, func(uuid.UUID, int) error {
+			attempts.Add(1)
+			return nil
+		})
 		// A failed record answers its last snapshot as a report.
 		out, err := e.answerIn(e.ctx, e.intake, e.byBytes(tree("pn111a", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)))
 		if err != nil || out.Kind != OutcomeReport || out.SnapshotID == uuid.Nil {
@@ -246,6 +271,9 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 		}
 		if state != RecordFailed || e.holding(e.p, "pn111a") != 0 {
 			t.Errorf("the record is %s and %d records hold the importId", state, e.holding(e.p, "pn111a"))
+		}
+		if got := attempts.Load(); got != 1 {
+			t.Errorf("the refused unit made %d write attempts, want 1", got)
 		}
 	})
 
@@ -289,7 +317,7 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 			}
 			return nil
 		})
-		out := e.file(tree("pn111c", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil))
+		out := e.file(tree("pn111c", e.p, "", []string{it("b", `"parent":"a"`), it("a", "")}, nil))
 		s := e.snap(out.SnapshotID)
 		wantState(t, "the exhausted unit", s, ResultPartial)
 		if s.Partial == nil || len(s.Partial.Failed) != 1 || s.Partial.Failed[0].Code != errcode.ImportFailed.String() {
@@ -304,8 +332,9 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 // TestPerNode_LinkChanged — matrix row 112 (OST-2-1).
 func TestPerNode_LinkChanged(t *testing.T) {
 	e := newPNEnv(t)
-	items := []string{it("a", ""), it("b", `"parent":"a"`), it("c", ""),
-		it("d", `"status":"closed","closeOutcome":"duplicate","closeTarget":"c"`), it("g", `"parent":"c"`)}
+	// Item and edge zero refer to separate dependencies in the snapshot.
+	items := []string{it("d", `"status":"closed","closeOutcome":"duplicate","closeTarget":"c"`),
+		it("b", `"parent":"a"`), it("c", ""), it("a", ""), it("g", `"parent":"c"`)}
 	edges := []string{edge(`"from":"b","to":"c","type":"blocks"`),
 		edge(`"from":"a","to":"c","type":"waits-for","gate":"any-children"`)}
 	for _, tc := range []struct {
@@ -319,7 +348,7 @@ func TestPerNode_LinkChanged(t *testing.T) {
 			e.exec(`UPDATE issues SET parent_id = $2 WHERE id = $1`, ids("b"), ids("c"))
 			e.exec(`UPDATE dependencies SET to_id = $2 WHERE from_id = $1 AND type = 'parent-child'`, ids("b"), ids("c"))
 		}},
-		{"the edge of a close target deleted", "pn112c", "items[3].closeTarget", func(ids func(string) string) {
+		{"the edge of a close target deleted", "pn112c", "items[0].closeTarget", func(ids func(string) string) {
 			e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'duplicates'`, ids("d"), ids("c"))
 		}},
 		{"the gate of a waits-for changed", "pn112g", "edges[1]", func(ids func(string) string) {
@@ -342,6 +371,12 @@ func TestPerNode_LinkChanged(t *testing.T) {
 			if !sameMap(codeMap(s), want) || s.Errors[0].Path != tc.path {
 				t.Errorf("the findings %+v, want one %s at %s", s.Errors, errcode.LinkChangedAfterImport, tc.path)
 			}
+			if len(s.Edges) == 0 || s.Edges[0].Path != "edges[0]" {
+				t.Fatalf("the snapshot edges %+v, want the explicit blocks edge first", s.Edges)
+			}
+			if got, want := s.Edges[0].Target != nil, tc.path != "edges[0]"; got != want {
+				t.Errorf("the explicit blocks edge has target: %t, want %t", got, want)
+			}
 			repeat := e.again(tc.importID)
 			if repeat.SnapshotID != out.SnapshotID || !sameMap(codeMap(e.snap(repeat.SnapshotID)), want) {
 				t.Errorf("the repeat gave snapshot %s, want the stored %s", repeat.SnapshotID, out.SnapshotID)
@@ -357,6 +392,11 @@ func TestPerNode_LinkChanged(t *testing.T) {
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
 		wantState(t, "the import", s, ResultSucceeded)
+		if n := countOf(t, e.pool, `SELECT COALESCE((new_data #>> '{counters,edges,duplicates}')::int, 0) FROM events
+ WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND new_data->>'passNo' = '1'`,
+			out.RecordID.String()); n != 1 {
+			t.Errorf("the completed import reported %d duplicates edges, want one", n)
+		}
 		e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'blocks'`, idOf(t, s, "b"), idOf(t, s, "c"))
 		again := e.file(data)
 		if again.SnapshotID != out.SnapshotID {
@@ -418,14 +458,42 @@ func TestPerNode_ContinuationCycles(t *testing.T) {
 	t.Run("an edge the import wrote is not a duplicate", func(t *testing.T) {
 		data := tree("pn113c", e.p, "", items, edges)
 		failUnits(t, "a")
-		e.file(data)
+		first := e.file(data)
 		unitWritesSeam = nil
+		progress, err := LoadProgress(e.ctx, e.pool, first.RecordID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if progress.Waiting(2) {
+			t.Error("the written edge is still waiting in the progress of the first pass")
+		}
+		manifest := parsed(t, string(data))
+		if !progress.TopApplied(manifest) {
+			t.Error("the first pass did not record its top-level items as applied")
+		}
+		view, err := newPassView(manifest, progress)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting := view.unitEdges(Unit{Items: []int{0, 1}}); len(waiting) != 0 {
+			t.Errorf("the committed unit has edges to write %v, want none", waiting)
+		}
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
 		wantState(t, "the continuation", s, ResultSucceeded)
 		if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'related'`,
 			idOf(t, s, "a"), idOf(t, s, "b")); n != 1 {
 			t.Errorf("edges[2] is in the graph %d times", n)
+		}
+		var edgeCounts map[string]int
+		if err := e.pool.QueryRow(e.ctx, `SELECT new_data->'counters'->'edges' FROM events
+ WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND new_data->>'passNo' = '2'`,
+			out.RecordID.String()).Scan(&edgeCounts); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]int{"blocks": 2}
+		if !maps.Equal(edgeCounts, want) {
+			t.Errorf("the continuation reported %v edges, want %v", edgeCounts, want)
 		}
 	})
 }
@@ -556,6 +624,18 @@ func TestPerNode_SecondWindow(t *testing.T) {
 		// Every unit committed: the end is the one its executor would have
 		// written, without the cause of the end (INV-18, INV-31).
 		s := e.snap(e.lastSnapshot(rec))
+		var issueCount, nodeCount int
+		var nodeID *string
+		if err := e.pool.QueryRow(ctx, `SELECT s.issue_count, s.node_count, s.node_issue_id
+ FROM import_summaries s JOIN notifications n ON n.id = s.notification_id JOIN events v ON v.id = n.event_id
+ WHERE v.type = 'import.completed' AND v.new_data->>'recordId' = $1 AND n.user_id = $2`,
+			rec.String(), e.bob).Scan(&issueCount, &nodeCount, &nodeID); err != nil {
+			t.Fatal(err)
+		}
+		wantNode := idOf(t, s, "a")
+		if issueCount != 2 || nodeCount != 1 || nodeID == nil || *nodeID != wantNode {
+			t.Errorf("the summary has %d issues in %d nodes, node ID %v, want 2 issues in node %s", issueCount, nodeCount, nodeID, wantNode)
+		}
 		doc := e.render(s, authz.ForUser(e.alice))
 		if len(s.Errors) != 0 || len(doc.Errors) != 0 || len(doc.ErrorCodes) != 0 {
 			t.Errorf("the succeeded end carries findings: snapshot %v, errorCodes %v", codeMap(s), doc.ErrorCodes)
@@ -605,7 +685,9 @@ func TestPerNode_SecondWindow(t *testing.T) {
 			t.Fatalf("the janitor ended %v (%v)", ended, err)
 		}
 		close(stop)
-		e.wait(ex)
+		if result := e.wait(ex); !result.Lost {
+			t.Errorf("the execution finished with %+v after the janitor ended its pass, want lost", result)
+		}
 		if s := e.state(rec); s != RecordSucceeded {
 			t.Errorf("the record is %s, want succeeded", s)
 		}
@@ -784,6 +866,7 @@ func TestPerNode_ConcurrentContinuation(t *testing.T) {
 		}()
 		waitClosed(t, arrived, "a call did not reach the capture")
 	}
+	before, _ := scrapeImports(t)
 	free(0)
 	a0 := answerOf(0)
 	if a0.err != nil || a0.out.Kind != OutcomeResult {
@@ -800,6 +883,11 @@ func TestPerNode_ConcurrentContinuation(t *testing.T) {
 	if p := e.passNo(first.RecordID); p != 2 {
 		t.Errorf("the record is at pass %d after two calls that met pass 1, want 2", p)
 	}
+	after, _ := scrapeImports(t)
+	const reserved = "skein_import_storage_reservation_events_total{event=reserved}"
+	if got := after[reserved] - before[reserved]; got != 1 {
+		t.Errorf("the two calls recorded %v new storage reservations, want 1", got)
+	}
 }
 
 // TestPerNode_StopReachesTheContinuation — the execution of a pass that
@@ -808,6 +896,9 @@ func TestPerNode_ConcurrentContinuation(t *testing.T) {
 // (INV-20).
 func TestPerNode_StopReachesTheContinuation(t *testing.T) {
 	e := newPNEnv(t)
+	clock := &handClock{}
+	clock.advance(7 * time.Second)
+	e.intake.Clock = clock
 	data := tree("pn120s", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
 	ended, release := make(chan struct{}), make(chan struct{})
 	var once, released sync.Once
@@ -865,12 +956,21 @@ func TestPerNode_StopReachesTheContinuation(t *testing.T) {
 	if err != nil || out.Kind != OutcomeAccepted || out.PassNo != 2 {
 		t.Fatalf("the continuation answered %+v, %v", out, err)
 	}
+	if out.sinceAccepted == nil {
+		t.Fatal("the continuation has no monotonic acceptance clock")
+	}
+	clock.advance(time.Second)
+	if got := out.sinceAccepted(); got != time.Second {
+		t.Errorf("the continuation has been accepted for %v, want 1s", got)
+	}
 	ex := e.x.Start(e.ctx, out)
 	started = append(started, ex)
 	waitClosed(t, writing, "the continuation did not reach its unit")
 	// The first execution removes its registration only now.
 	free()
-	e.wait(ex1)
+	if result := e.wait(ex1); result.State != ResultPartial || result.Lost {
+		t.Errorf("the first execution finished with %+v, want partial", result)
+	}
 
 	stop, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -938,10 +1038,27 @@ func TestPerNode_ContinuationWarnings(t *testing.T) {
 	match := testsupport.SeedIssue(t, e.pool, e.p, e.alice, e.pPrefix+"-131m", "the same externalRef", "open", 2)
 	e.exec(`UPDATE issues SET external_ref = 'ref-pn131' WHERE id = $1`, match)
 
-	s := e.snap(call().SnapshotID)
+	var continued Outcome
+	moved := movedBy(t, func() { continued = call() })
+	if got := moved["skein_import_phase_duration_seconds{phase=precheck}"]; got != 1 {
+		t.Errorf("the continuation recorded %v precheck durations, want 1", got)
+	}
+	if got := moved["skein_import_storage_reservation_events_total{event=reserved}"]; got != 1 {
+		t.Errorf("the continuation recorded %v storage reservations, want 1", got)
+	}
+	s := e.snap(continued.SnapshotID)
 	wantState(t, "the continuation", s, ResultSucceeded)
 	if r := refs(s); len(r) != 1 || r[0].Path != "items[1].externalRef" {
 		t.Errorf("the warnings of the continuation %+v, want one %s at items[1].externalRef", s.Warnings, WarningExternalRefDuplicate)
+	}
+	degraded := 0
+	for _, warning := range s.Warnings {
+		if warning.Code == WarningDupCheckDegraded {
+			degraded++
+		}
+	}
+	if degraded != 1 {
+		t.Errorf("the continuation has %d degraded duplicate-check warnings, want 1", degraded)
 	}
 	if again := e.snap(first.SnapshotID); len(refs(again)) != 0 {
 		t.Errorf("the snapshot of the first pass changed: warnings %+v", again.Warnings)
@@ -1033,12 +1150,35 @@ func TestPerNode_Authority(t *testing.T) {
 		data := tree("pn117a", e.p, "", []string{it("a", ""), it("t", `"parent":"a"`), it("r", ""),
 			it("d", `"parent":"r","status":"closed","closeOutcome":"duplicate","closeTarget":"t"`)}, nil)
 		failUnits(t, "a")
+		var attempts atomic.Int32
+		setSeam(t, &writeAttemptSeam, func(uuid.UUID, int) error {
+			attempts.Add(1)
+			return nil
+		})
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
-		if s.Partial == nil || !slices.Equal(s.Partial.Committed, []string{"a", "r"}) || !slices.Contains(s.Partial.NotStarted, "d") {
-			t.Errorf("the detail %+v, want d not started", s.Partial)
+		if s.Partial == nil || !slices.Equal(s.Partial.Committed, []string{"a", "r"}) || !slices.Contains(s.Partial.NotStarted, "d") ||
+			!slices.Equal(s.Partial.WaitingEdges, []string{"items[3].closeTarget"}) {
+			t.Errorf("the detail %+v, want d not started and its close target waiting", s.Partial)
+		}
+		if len(s.Errors) != 1 || s.Errors[0].Code != errcode.ImportFailed.String() || s.Errors[0].Path != "items[1]" {
+			t.Errorf("the findings %+v, want only the failed target unit", s.Errors)
+		}
+		if got := attempts.Load(); got != 2 {
+			t.Errorf("the pass made %d write attempts, want only the root unit and the failed unit of a", got)
 		}
 		unitWritesSeam = nil
+		progress, err := LoadProgress(e.ctx, e.pool, out.RecordID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := newPassView(parsed(t, string(data)), progress)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view.ready(Unit{Parent: "r", Items: []int{3}}) {
+			t.Error("the duplicate's unit is ready with an unapplied close target")
+		}
 	})
 
 	t.Run("the continuation keeps the defaults of the original call", func(t *testing.T) {
@@ -1072,6 +1212,14 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 		}
 		if creator != e.alice || assignee == nil || *assignee != e.username(e.alice) || !review {
 			t.Errorf("b: created by %s, assignee %v, review %v; want alice's call and its defaults", creator, assignee, review)
+		}
+		var actorType string
+		if err := e.pool.QueryRow(ctx, `SELECT actor_type FROM events WHERE type = 'issue.created' AND entity_id = $1`, b).
+			Scan(&actorType); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "agent" {
+			t.Errorf("b: issue.created actor type %q, want agent", actorType)
 		}
 	})
 
@@ -1125,8 +1273,8 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 	})
 
 	t.Run("each item of a refused unit fails by its own finding", func(t *testing.T) {
-		data := tree("pn117i", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("c", `"parent":"a"`),
-			it("d", `"parent":"a"`)}, nil)
+		data := tree("pn117i", e.p, "", []string{it("b", `"parent":"a"`), it("c", `"parent":"a"`),
+			it("d", `"parent":"a"`), it("a", "")}, nil)
 		setSeam(t, &unitWritesSeam, func(_ context.Context, _ uuid.UUID, _ int, u Unit) error {
 			if u.Parent != "a" {
 				return nil
@@ -1140,14 +1288,20 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 		s := e.snap(e.file(data).SnapshotID)
 		unitWritesSeam = nil
 		got := map[string]string{}
+		origins := map[string]string{}
 		if s.Partial != nil {
 			for _, f := range s.Partial.Failed {
 				got[f.Key] = f.Code
+				origins[f.Key] = f.Origin
 			}
 		}
 		want := map[string]string{"b": errcode.IDTaken.String(), "c": errcode.IDTaken.String(), "d": errcode.AssigneeNotAllowed.String()}
 		if !maps.Equal(got, want) {
 			t.Errorf("partial.failed %v, want %v (b by the first finding of the unit)", got, want)
+		}
+		wantOrigins := map[string]string{"b": "items[1].id", "c": "items[1].id", "d": "items[2].assignee"}
+		if !maps.Equal(origins, wantOrigins) {
+			t.Errorf("the failure origins are %v, want %v", origins, wantOrigins)
 		}
 	})
 
@@ -1387,6 +1541,10 @@ func TestPerNode_CustomContinuation(t *testing.T) {
 			s.Partial.Failed[0].Code != errcode.IDTaken.String() || !slices.Contains(s.Partial.Committed, "qa") {
 			t.Errorf("the detail %+v", s.Partial)
 		}
+		if len(s.Errors) != 1 || s.Errors[0].Code != errcode.IDTaken.String() || s.Errors[0].Path != "items[1]" ||
+			s.Errors[0].Reason != "an issue already has the id planned for the item" {
+			t.Errorf("the findings %+v, want the planned ID conflict for pa", s.Errors)
+		}
 		if got := idOf(t, s, "p"); got != prefix+"-118ap" {
 			t.Errorf("p is %s, want its own id", got)
 		}
@@ -1450,7 +1608,7 @@ func TestPerNode_DryRunOfPartial(t *testing.T) {
 // live edge (FR-009, INV-32). The record is not continued.
 func TestPerNode_DryRunOfPartialMeetsTheLiveState(t *testing.T) {
 	e := newPNEnv(t)
-	dryRun := func(t *testing.T, data []byte) []SnapshotDiagnostic {
+	dryRun := func(t *testing.T, data []byte) Snapshot {
 		t.Helper()
 		c := e.byBytes(data)
 		c.Options, c.DryRun = pnOptions(), true
@@ -1466,10 +1624,11 @@ func TestPerNode_DryRunOfPartialMeetsTheLiveState(t *testing.T) {
 		if err := json.Unmarshal(raw, &s); err != nil {
 			t.Fatal(err)
 		}
-		return s.Errors
+		return s
 	}
-	wantOne := func(t *testing.T, errs []SnapshotDiagnostic, code, path string) {
+	wantOne := func(t *testing.T, snapshot Snapshot, code, path string) {
 		t.Helper()
+		errs := snapshot.Errors
 		if len(errs) != 1 || errs[0].Code != code || errs[0].Path != path {
 			t.Errorf("the findings %+v, want one %s at %s", errs, code, path)
 		}
@@ -1505,9 +1664,9 @@ SELECT i.planned_issue_id FROM import_items i JOIN imports r ON r.id = i.import_
 
 	t.Run("an edge that closes a cycle through a live edge", func(t *testing.T) {
 		// c is refused in the first pass; people add a blocks b, so the
-		// edges of c close c → a → b → c.
+		// edges of c close c → a → b → c through the waits-for edge.
 		data := tree("pn119y", e.p, "", []string{it("a", ""), it("b", ""), it("c", `"parent":"a"`)},
-			[]string{edge(`"from":"c","to":"a","type":"blocks"`), edge(`"from":"b","to":"c","type":"blocks"`)})
+			[]string{edge(`"from":"c","to":"a","type":"blocks"`), edge(`"from":"b","to":"c","type":"waits-for"`)})
 		s1 := partial(t, data)
 		testsupport.SeedDep(t, e.pool, idOf(t, s1, "a"), idOf(t, s1, "b"), dependencies.DepBlocks, e.alice)
 		wantOne(t, dryRun(t, data), errcode.DependencyCycle.String(), "edges[1]")
@@ -1535,11 +1694,31 @@ SELECT i.planned_issue_id FROM import_items i JOIN imports r ON r.id = i.import_
 			[]string{edge(`"from":"a","to":"c","type":"blocks"`), edge(`"from":"c","to":"d","type":"blocks"`),
 				edge(`"from":"d","to":"x","type":"blocks"`)})
 		failUnits(t, "p")
-		s1 := e.snap(e.file(data).SnapshotID)
+		first := e.file(data)
+		s1 := e.snap(first.SnapshotID)
 		unitWritesSeam = nil
 		wantState(t, "the first pass", s1, ResultPartial)
+		progress, err := LoadProgress(e.ctx, e.pool, first.RecordID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := newPassView(parsed(t, string(data)), progress)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view.ready(Unit{Parent: "c", Items: []int{4}}) {
+			t.Error("the unit of d is ready before its parent c has been applied")
+		}
 		testsupport.SeedDep(t, e.pool, idOf(t, s1, "x"), idOf(t, s1, "a"), dependencies.DepBlocks, e.alice)
-		wantOne(t, dryRun(t, data), errcode.DependencyCycle.String(), "edges[2]")
+		preview := dryRun(t, data)
+		wantOne(t, preview, errcode.DependencyCycle.String(), "edges[2]")
+		var paths []string
+		for _, edge := range preview.Edges {
+			paths = append(paths, edge.Path)
+		}
+		if want := []string{"edges[0]", "edges[1]", "edges[2]"}; !slices.Equal(paths, want) {
+			t.Errorf("the dry run reports edges %v, want the waiting edges %v", paths, want)
+		}
 		// The write meets the same refusal: c is written, d refused.
 		s := e.snap(e.file(data).SnapshotID)
 		if s.Partial == nil || !slices.Contains(s.Partial.Committed, "c") || len(s.Partial.Failed) != 1 ||
