@@ -166,7 +166,8 @@ func TestPerNode_UnitsAndRepeats(t *testing.T) {
 	t.Run("a failed unit, its detail and the repeat", func(t *testing.T) {
 		data := tree("pn110", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("c", `"parent":"a"`),
 			it("d", `"parent":"b"`), it("x", "")},
-			[]string{edge(`"from":"c","to":"x","type":"blocks"`), edge(`"from":"d","to":"c","type":"related"`)})
+			[]string{edge(`"from":"c","to":"x","type":"blocks"`), edge(`"from":"d","to":"c","type":"related"`),
+				edge(`"from":"a","to":"x","type":"blocks"`)})
 		failUnits(t, "b")
 		first := e.file(data)
 		s := e.snap(first.SnapshotID)
@@ -182,6 +183,15 @@ func TestPerNode_UnitsAndRepeats(t *testing.T) {
 		}
 		if !sameMap(codeMap(s), map[string]int{errcode.ImportFailed.String(): 1}) {
 			t.Errorf("the findings %v", codeMap(s))
+		}
+		var counters CompletedCounters
+		if err := e.pool.QueryRow(e.ctx, `SELECT new_data->'counters' FROM events
+ WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND new_data->>'passNo' = '1'`,
+			first.RecordID.String()).Scan(&counters); err != nil {
+			t.Fatal(err)
+		}
+		if counters.Created != 4 || !maps.Equal(counters.Edges, map[string]int{"blocks": 2}) {
+			t.Errorf("the pass reported %+v, want four issues and two blocking edges", counters)
 		}
 
 		unitWritesSeam = nil
@@ -307,7 +317,7 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 			}
 			return nil
 		})
-		out := e.file(tree("pn111c", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil))
+		out := e.file(tree("pn111c", e.p, "", []string{it("b", `"parent":"a"`), it("a", "")}, nil))
 		s := e.snap(out.SnapshotID)
 		wantState(t, "the exhausted unit", s, ResultPartial)
 		if s.Partial == nil || len(s.Partial.Failed) != 1 || s.Partial.Failed[0].Code != errcode.ImportFailed.String() {
