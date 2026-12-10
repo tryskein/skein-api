@@ -144,6 +144,7 @@ func (g *gatedIO) PutObject(ctx context.Context, key string, data []byte, ct str
 func TestCleanup_PinAttemptObjects(t *testing.T) {
 	e := newCEnv(t)
 	ctx := context.Background()
+	const quietTerm = 10 * time.Minute
 
 	t.Run("a live attempt held by a hook: untouched in its term, abandoned after it", func(t *testing.T) {
 		data := []byte(`{"schema":"skein-import/v1","held":1}`)
@@ -170,6 +171,12 @@ func TestCleanup_PinAttemptObjects(t *testing.T) {
 		for k := range held {
 			heldKey = k
 		}
+		var termSeconds int64
+		err := e.pool.QueryRow(ctx, `SELECT extract(epoch FROM deadline - created_at)::bigint
+			FROM import_pin_attempts WHERE object_key = $1`, heldKey).Scan(&termSeconds)
+		if err != nil || termSeconds != 60 {
+			t.Errorf("the held attempt has a term of %d seconds (%v), want 60 seconds", termSeconds, err)
+		}
 		e.sweep()
 		if s := e.pinAttempts(up)[heldKey]; s != "writing" {
 			t.Errorf("the sweeper moved an attempt in its term to %q", s)
@@ -192,12 +199,17 @@ func TestCleanup_PinAttemptObjects(t *testing.T) {
 		}
 		// The late write landed after the transition; the next pass of the
 		// quiet term removes it.
+		e.exec(`UPDATE import_pin_attempts SET state_changed_at = now() - make_interval(secs => $2) WHERE object_key = $1`,
+			heldKey, (quietTerm - time.Minute + time.Second).Seconds())
 		e.sweep()
 		if e.mem.has(heldKey) {
 			t.Error("the late write of an abandoned attempt survived the next pass")
 		}
 		if !e.mem.has(got.Key) {
 			t.Error("the winner's copy was removed")
+		}
+		if state := e.pinAttempts(up)[heldKey]; state != "abandoned" {
+			t.Errorf("the tombstone is %q during the quiet term, want abandoned", state)
 		}
 	})
 
@@ -218,7 +230,7 @@ func TestCleanup_PinAttemptObjects(t *testing.T) {
 		}
 		// The row is the tombstone until the quiet term ends.
 		e.exec(`UPDATE import_pin_attempts SET state_changed_at = now() - make_interval(secs => $2) WHERE object_key = $1`,
-			key, (SweepQuietTerm + time.Second).Seconds())
+			key, (quietTerm + time.Second).Seconds())
 		e.sweep()
 		if _, ok := e.pinAttempts(up)[key]; ok {
 			t.Error("the tombstone outlived its quiet term")
@@ -230,7 +242,7 @@ func TestCleanup_PinAttemptObjects(t *testing.T) {
 		key := SnapshotKeyPrefix + up.String() + "/" + uuid.NewString()
 		e.mem.set(key, []byte("copy"))
 		e.exec(`INSERT INTO import_pin_attempts (upload_id, object_key, state, deadline, state_changed_at)
-		        VALUES ($1, $2, 'lost', now(), now() - make_interval(secs => $3))`, up, key, (SweepQuietTerm + time.Second).Seconds())
+		        VALUES ($1, $2, 'lost', now(), now() - make_interval(secs => $3))`, up, key, (quietTerm + time.Second).Seconds())
 		failing := errors.New("storage down")
 		setSeam(t, &removeSeam, func(k string) error {
 			if k == key {
