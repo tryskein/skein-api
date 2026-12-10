@@ -71,7 +71,7 @@ func sameFound(t *testing.T, got []Diagnostic, want []found) {
 func TestParse_DefectClasses(t *testing.T) {
 	key100 := strings.Repeat("ж", 100)
 	key101 := strings.Repeat("ж", 101)
-	id64 := strings.Repeat("a", 62) + ".:"
+	id64 := strings.Repeat("a", 59) + "AZz.:"
 	id65 := strings.Repeat("a", 65)
 	composed := "é"    // é as one code point
 	decomposed := "é" // e + combining acute accent
@@ -135,7 +135,7 @@ func TestParse_DefectClasses(t *testing.T) {
 			manifest(`"importId":"импорт","project":"demo"`, []string{okItem("a")}, nil),
 			[]found{{"validation_error", "importId", ""}}},
 		{"importId with a character outside the set",
-			manifest(`"importId":"a/b","project":"demo"`, []string{okItem("a")}, nil),
+			manifest(`"importId":"/ab","project":"demo"`, []string{okItem("a")}, nil),
 			[]found{{"validation_error", "importId", ""}}},
 		{"key of 100 characters", manifest(topOK, []string{okItem(key100)}, nil), nil},
 		{"key of 101 characters",
