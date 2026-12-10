@@ -71,7 +71,7 @@ func sameFound(t *testing.T, got []Diagnostic, want []found) {
 func TestParse_DefectClasses(t *testing.T) {
 	key100 := strings.Repeat("ж", 100)
 	key101 := strings.Repeat("ж", 101)
-	id64 := strings.Repeat("a", 64)
+	id64 := strings.Repeat("a", 62) + ".:"
 	id65 := strings.Repeat("a", 65)
 	composed := "é"    // é as one code point
 	decomposed := "é" // e + combining acute accent
@@ -419,6 +419,9 @@ func TestParse_OrderWithinElement(t *testing.T) {
 		{"duplicate_json_field", "items[1].key", "b"},
 		{"validation_error", "edges[0]", "b"},
 	})
+	if got := d[0].Reason; !strings.Contains(got, "must be a string") {
+		t.Errorf("the numeric title has reason %q, want a string type diagnostic", got)
+	}
 
 	m, d := Parse([]byte(manifest(topOK, []string{
 		item(`"closeTarget":"nope","closeOutcome":"duplicate","status":"closed","key":"b","type":"task","title":"T","parent":"none"`),
