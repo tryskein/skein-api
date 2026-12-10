@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -34,7 +35,35 @@ import (
 //
 // Red without the fix: with plain BeginTxFunc the losers come back with
 // 40001 and the success count falls short of N.
+//
+// "attempts outlast the backoff" is the same fan-out on a slow database:
+// every attempt of a sibling stays open for slowAttempt after it took its
+// snapshot, longer than the jittered backoff of the retry loop (25ms ×
+// attempt plus up to 25ms). Siblings that start their transactions
+// together then commit one per round of retries, and the last of eight
+// runs out of createMaxAttempts — what a slow runner or a database filled
+// by other tests did to the case "as is". The creates of one counter must
+// take turns before their transactions begin, so that none is aborted by
+// a sibling, however long an attempt takes.
 func TestCreateIssue_ConcurrentChildren_NoSerializationError(t *testing.T) {
+	const slowAttempt = 150 * time.Millisecond
+	for _, tc := range []struct {
+		name string
+		slow time.Duration
+	}{
+		{"as is", 0},
+		{"attempts outlast the backoff", slowAttempt},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			concurrentChildren(t, tc.slow)
+		})
+	}
+}
+
+// concurrentChildren creates 8 children of one parent at once and checks
+// that all of them succeed with the ids parent.1 … parent.8. A positive
+// slow keeps every attempt of a child open that long after its snapshot.
+func concurrentChildren(t *testing.T, slow time.Duration) {
 	pool := newTestPool(t)
 	creator := seedUser(t, pool)
 	creatorName := readUsername(t, pool, creator)
@@ -47,6 +76,26 @@ func TestCreateIssue_ConcurrentChildren_NoSerializationError(t *testing.T) {
 	)
 	if err != nil {
 		t.Fatalf("create parent: %v", err)
+	}
+	if slow > 0 {
+		key := ChildCounterKey(parent.ID)
+		prev := counterAttemptSeam
+		counterAttemptSeam = func(ctx context.Context, tx pgx.Tx, k CounterKey, _ int) error {
+			if k != key {
+				return nil
+			}
+			// The first statement takes the snapshot of the attempt.
+			if _, err := tx.Exec(ctx, `SELECT 1`); err != nil {
+				return err
+			}
+			select {
+			case <-time.After(slow):
+				return nil
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		t.Cleanup(func() { counterAttemptSeam = prev })
 	}
 
 	// 8 is above the pool's practical concurrency for one row and well
