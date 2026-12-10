@@ -63,10 +63,15 @@ func TestPresent_FromTheIssuedRendering(t *testing.T) {
 		t.Fatal("the precondition: reading the token back after the issue does not fail")
 	}
 
+	renderedCodes := make([]string, 0, len(p.Doc.Errors))
 	for _, d := range p.Doc.Errors {
 		if d.Code == errcode.ParentClosed.String() {
 			t.Fatal("the precondition: the rendering carries the finding that is not retryable")
 		}
+		renderedCodes = append(renderedCodes, d.Code)
+	}
+	if len(renderedCodes) == 0 || !FailureRetryable(renderedCodes) {
+		t.Error("the rendered findings must be nonempty and contain only retryable codes")
 	}
 	if !p.Refused || p.Code != errcode.ImportFailed || p.Retryable == nil || *p.Retryable {
 		t.Errorf("the answer: refused %v, code %s, retryable %v; want import_failed, retryable false", p.Refused, p.Code, p.Retryable)
