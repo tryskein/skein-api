@@ -59,6 +59,17 @@ func TestPresent_FromTheIssuedRendering(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Present: %v", err)
 	}
+	if p.ImportID != importID {
+		t.Errorf("the failed import is identified as %q, want %q", p.ImportID, importID)
+	}
+	if got := p.Link.FindingCodes; len(got) != len(findings) {
+		t.Fatalf("the link records %d finding codes, want %d", len(got), len(findings))
+	}
+	for i, finding := range findings {
+		if got := p.Link.FindingCodes[i]; got != finding.Code {
+			t.Fatalf("finding code %d is %q, want %q", i, got, finding.Code)
+		}
+	}
 	if _, err := e.intake.Results.Read(context.Background(), p.Link.Token); err == nil {
 		t.Fatal("the precondition: reading the token back after the issue does not fail")
 	}
