@@ -234,6 +234,11 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 
 	t.Run("no unit committed: failed, the importId free", func(t *testing.T) {
 		failUnits(t, "")
+		var attempts atomic.Int32
+		setSeam(t, &writeAttemptSeam, func(uuid.UUID, int) error {
+			attempts.Add(1)
+			return nil
+		})
 		// A failed record answers its last snapshot as a report.
 		out, err := e.answerIn(e.ctx, e.intake, e.byBytes(tree("pn111a", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)))
 		if err != nil || out.Kind != OutcomeReport || out.SnapshotID == uuid.Nil {
@@ -246,6 +251,9 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 		}
 		if state != RecordFailed || e.holding(e.p, "pn111a") != 0 {
 			t.Errorf("the record is %s and %d records hold the importId", state, e.holding(e.p, "pn111a"))
+		}
+		if got := attempts.Load(); got != 1 {
+			t.Errorf("the refused unit made %d write attempts, want 1", got)
 		}
 	})
 
