@@ -1101,6 +1101,358 @@
       "run": "api-mutation-20261210-094758-3153"
     },
     {
+      "date": "2026-12-10T10:24:25Z",
+      "digest": "sha256:0730c24914faaea0f6bd341e79ab92530779679c3c12e0183491ee7879b91867",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn nil\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 437,
+            "start": 21
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropFailedRecords",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0730c24914faaea0f6bd341e79ab92530779679c3c12e0183491ee7879b91867",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 438,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn nil\n\t\t}"
+      },
+      "reason": "With no expired records, every following statement selects by an empty array of IDs and the refund map remains empty. The mutation does redundant database work but does not change retained records or quota.",
+      "run": "api-mutation-20261210-095937-1b0e"
+    },
+    {
+      "date": "2026-12-10T10:24:25Z",
+      "digest": "sha256:32b6272e5b2d0378201a8361998de973947ef9b2bc3da96daecf1e56e7f41747",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 20,
+            "line": 437,
+            "start": 19
+          },
+          "replacement": "-1",
+          "scope": "(*Cleaner).dropFailedRecords",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r32b6272e5b2d0378201a8361998de973947ef9b2bc3da96daecf1e56e7f41747",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 438,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "With no expired records, every following statement selects by an empty array of IDs and the refund map remains empty. The mutation does redundant database work but does not change retained records or quota.",
+      "run": "api-mutation-20261210-095937-1b0e"
+    },
+    {
+      "date": "2026-12-10T10:24:42Z",
+      "digest": "sha256:7546337be082d9a1cc5e3071e048ff689fb18f6a92ab9c12198c92c3c0d710b8",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\tcontinue\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 509,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropFailedRecords",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7546337be082d9a1cc5e3071e048ff689fb18f6a92ab9c12198c92c3c0d710b8",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 510,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\tcontinue\n\t\t\t}"
+      },
+      "reason": "Refund sums are nonnegative. Running the quota update for a zero-byte refund leaves byte usage unchanged and only adds an internal write for a zero refund.",
+      "run": "api-mutation-20261210-095937-1b0e"
+    },
+    {
+      "date": "2026-12-10T10:24:42Z",
+      "digest": "sha256:a3079a51b8b92b579f8ef2fae9b8e32339a8a392c0dc0d855ea75baa37b4c452",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 17,
+            "line": 509,
+            "start": 16
+          },
+          "replacement": "-1",
+          "scope": "(*Cleaner).dropFailedRecords",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra3079a51b8b92b579f8ef2fae9b8e32339a8a392c0dc0d855ea75baa37b4c452",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 510,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "Refund sums are nonnegative. Running the quota update for a zero-byte refund leaves byte usage unchanged and only adds an internal write for a zero refund.",
+      "run": "api-mutation-20261210-095937-1b0e"
+    },
+    {
+      "date": "2026-12-10T10:18:22Z",
+      "digest": "sha256:54b2a7a2c1c98e835bb10d72559f772cc903193c4ad56c8bfcaacd1abe1c1c7a",
+      "fingerprint": {
+        "file": "internal/imports/effects.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85a7b3d9fced6e59afdfdb4511819b4dcd2c26b5a6a2684090814794a3c180b5",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "out[i].Recipient.String() < out[j].Recipient.String()",
+          "gaps": [],
+          "mutator": "RETURN_FALSE",
+          "position": {
+            "end": 100,
+            "line": 136,
+            "start": 47
+          },
+          "replacement": "false",
+          "scope": "Summaries",
+          "tree": "src/internal/imports/effects.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/effects.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r54b2a7a2c1c98e835bb10d72559f772cc903193c4ad56c8bfcaacd1abe1c1c7a",
+      "readable": {
+        "file": "internal/imports/effects.go",
+        "line": 137,
+        "mutator": "RETURN_FALSE",
+        "replacement": "false",
+        "source": "out[i].Recipient.String() < out[j].Recipient.String()"
+      },
+      "reason": "Changes the order of the same distinct recipient summaries. The consumer writes one independently addressed row per recipient, and no recipient observes the ordering of rows for other recipients.",
+      "run": "api-mutation-20261210-095937-1188"
+    },
+    {
+      "date": "2026-12-10T10:18:02Z",
+      "digest": "sha256:7e2da3bcc6e4481f67fbd4433602e63677b3caf3b4f24dd67d25c0db8e690652",
+      "fingerprint": {
+        "file": "internal/imports/effects.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85a7b3d9fced6e59afdfdb4511819b4dcd2c26b5a6a2684090814794a3c180b5",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 74,
+            "line": 136,
+            "start": 73
+          },
+          "replacement": "<=",
+          "scope": "Summaries",
+          "tree": "src/internal/imports/effects.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/effects.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7e2da3bcc6e4481f67fbd4433602e63677b3caf3b4f24dd67d25c0db8e690652",
+      "readable": {
+        "file": "internal/imports/effects.go",
+        "line": 137,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": "<=",
+        "source": "<"
+      },
+      "reason": "The map yields each recipient ID only once, so strict and inclusive ascending comparisons select the same order of distinct recipients.",
+      "run": "api-mutation-20261210-095937-1188"
+    },
+    {
+      "date": "2026-12-10T10:18:22Z",
+      "digest": "sha256:b7960798d4583563cdcd7427b4d8a382375b4cab01746abd287c8ebf95f034d8",
+      "fingerprint": {
+        "file": "internal/imports/effects.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85a7b3d9fced6e59afdfdb4511819b4dcd2c26b5a6a2684090814794a3c180b5",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "out[i].Recipient.String() < out[j].Recipient.String()",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 100,
+            "line": 136,
+            "start": 47
+          },
+          "replacement": "true",
+          "scope": "Summaries",
+          "tree": "src/internal/imports/effects.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/effects.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb7960798d4583563cdcd7427b4d8a382375b4cab01746abd287c8ebf95f034d8",
+      "readable": {
+        "file": "internal/imports/effects.go",
+        "line": 137,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "out[i].Recipient.String() < out[j].Recipient.String()"
+      },
+      "reason": "Changes the order of the same distinct recipient summaries. The consumer writes one independently addressed row per recipient, and no recipient observes the ordering of rows for other recipients.",
+      "run": "api-mutation-20261210-095937-1188"
+    },
+    {
+      "date": "2026-12-10T10:18:22Z",
+      "digest": "sha256:f883de908741902ddb8091329473a14a984df5c33148c70312e9db05e096c57f",
+      "fingerprint": {
+        "file": "internal/imports/effects.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:85a7b3d9fced6e59afdfdb4511819b4dcd2c26b5a6a2684090814794a3c180b5",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 74,
+            "line": 136,
+            "start": 73
+          },
+          "replacement": ">=",
+          "scope": "Summaries",
+          "tree": "src/internal/imports/effects.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/effects.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf883de908741902ddb8091329473a14a984df5c33148c70312e9db05e096c57f",
+      "readable": {
+        "file": "internal/imports/effects.go",
+        "line": 137,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": ">=",
+        "source": "<"
+      },
+      "reason": "Changes the order of the same distinct recipient summaries. The consumer writes one independently addressed row per recipient, and no recipient observes the ordering of rows for other recipients.",
+      "run": "api-mutation-20261210-095937-1188"
+    },
+    {
       "date": "2026-12-10T09:59:03Z",
       "digest": "sha256:6d93d9d05af0b5ce46a8303c3112f9ec924be038f5955af60701cce88a8c9842",
       "fingerprint": {
@@ -1187,6 +1539,94 @@
       },
       "reason": "Changes the initial string slice capacity by one. The append loop returns the same IDs in the same order, and reserved capacity is an implementation detail.",
       "run": "api-mutation-20261210-093801-d273-p4"
+    },
+    {
+      "date": "2026-12-10T10:19:08Z",
+      "digest": "sha256:5a743578692ce3e4501d9ad5355912ad883217b3e853f3379390f97a319869f6",
+      "fingerprint": {
+        "file": "internal/imports/ids.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a08e4d121817052304a70480e97fc67096368725f982ed314546a8925dcb6d02",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 8,
+            "line": 53,
+            "start": 7
+          },
+          "replacement": ">=",
+          "scope": "NewParentChildIDs",
+          "tree": "src/internal/imports/ids.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/ids.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5a743578692ce3e4501d9ad5355912ad883217b3e853f3379390f97a319869f6",
+      "readable": {
+        "file": "internal/imports/ids.go",
+        "line": 54,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "Both import callers require a nonempty children list before passing its length. The changed comparison selects the same branch for every supported input.",
+      "run": "api-mutation-20261210-094221-1c4d-p5"
+    },
+    {
+      "date": "2026-12-10T10:19:08Z",
+      "digest": "sha256:b7d99e7aabdf099498e8e24aa9789f52996c634677facff3f8a1133cc8529f58",
+      "fingerprint": {
+        "file": "internal/imports/ids.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a08e4d121817052304a70480e97fc67096368725f982ed314546a8925dcb6d02",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 10,
+            "line": 53,
+            "start": 9
+          },
+          "replacement": "-1",
+          "scope": "NewParentChildIDs",
+          "tree": "src/internal/imports/ids.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/ids.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb7d99e7aabdf099498e8e24aa9789f52996c634677facff3f8a1133cc8529f58",
+      "readable": {
+        "file": "internal/imports/ids.go",
+        "line": 54,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "Both import callers require a nonempty children list before passing its length. The changed comparison selects the same branch for every supported input.",
+      "run": "api-mutation-20261210-094221-1c4d-p5"
     },
     {
       "date": "2026-12-06T11:39:20Z",
@@ -3855,6 +4295,270 @@
       },
       "reason": "equivalent: the branch runs only for a sink with a journal (JournalSink, the delivery sink), and both set env in __init__, so getattr never needs its default",
       "run": "api-pymutation-20261207-221213-7203"
+    },
+    {
+      "date": "2026-12-10T10:19:56Z",
+      "digest": "sha256:985ee674c9e75d6a27be6c3f04136d79ca83e94640c2f8e3595a0eb40c8d1fbd",
+      "fingerprint": {
+        "file": "internal/notifications/fanout.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a817c13233113f4cffd011f6bc3f8ca495d70f2d2eb0fbd3ee9752ca4639cc56",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.Reason == ReasonKeyAssignment",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 60,
+            "line": 367,
+            "start": 29
+          },
+          "replacement": "true",
+          "scope": "fanOut",
+          "tree": "src/internal/notifications/fanout.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/notifications/fanout.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r985ee674c9e75d6a27be6c3f04136d79ca83e94640c2f8e3595a0eb40c8d1fbd",
+      "readable": {
+        "file": "internal/notifications/fanout.go",
+        "line": 368,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "m.Reason == ReasonKeyAssignment"
+      },
+      "reason": "The flag is set only for imported issue.created events. Their other reason is issue_created, which has no push channel; mentions are delivered by a separate path.",
+      "run": "api-mutation-20261210-094221-1c4d-p6"
+    },
+    {
+      "date": "2026-12-10T10:19:14Z",
+      "digest": "sha256:1b2b5d1ec1ded472a38c3c7659cca4f9c08fd2537ff959ead51ba2fd8ddc2c2d",
+      "fingerprint": {
+        "file": "internal/outbox/push_import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cf3cc2c9225144d661878b29e75c402f8196a61303b1eb43f22f6299e41b9770",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "nodeTitle != nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 38,
+            "line": 63,
+            "start": 22
+          },
+          "replacement": "true",
+          "scope": "(*PushRunner).buildImportSummary",
+          "tree": "src/internal/outbox/push_import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/outbox/push_import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1b2b5d1ec1ded472a38c3c7659cca4f9c08fd2537ff959ead51ba2fd8ddc2c2d",
+      "readable": {
+        "file": "internal/outbox/push_import.go",
+        "line": 64,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "nodeTitle != nil"
+      },
+      "reason": "The ID and title are non-null columns of the same left-joined issue. They are either both present or both absent, so each changed condition selects the same rows.",
+      "run": "api-mutation-20261210-094221-1c4d-p1"
+    },
+    {
+      "date": "2026-12-10T10:19:14Z",
+      "digest": "sha256:28f5b92b74d3e8960f881f5772676a9f15a7b6c4532316243cebf260a350a150",
+      "fingerprint": {
+        "file": "internal/outbox/push_import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cf3cc2c9225144d661878b29e75c402f8196a61303b1eb43f22f6299e41b9770",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "nodeID != nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 18,
+            "line": 63,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": "(*PushRunner).buildImportSummary",
+          "tree": "src/internal/outbox/push_import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/outbox/push_import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r28f5b92b74d3e8960f881f5772676a9f15a7b6c4532316243cebf260a350a150",
+      "readable": {
+        "file": "internal/outbox/push_import.go",
+        "line": 64,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "nodeID != nil"
+      },
+      "reason": "The ID and title are non-null columns of the same left-joined issue. They are either both present or both absent, so each changed condition selects the same rows.",
+      "run": "api-mutation-20261210-094221-1c4d-p1"
+    },
+    {
+      "date": "2026-12-10T10:19:14Z",
+      "digest": "sha256:e20bbd1cc9dcb326259e2ae91ee99dc4dffd207d3707ac0b426003081f8853db",
+      "fingerprint": {
+        "file": "internal/outbox/push_import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cf3cc2c9225144d661878b29e75c402f8196a61303b1eb43f22f6299e41b9770",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "&&",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 21,
+            "line": 63,
+            "start": 19
+          },
+          "replacement": "||",
+          "scope": "(*PushRunner).buildImportSummary",
+          "tree": "src/internal/outbox/push_import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/outbox/push_import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re20bbd1cc9dcb326259e2ae91ee99dc4dffd207d3707ac0b426003081f8853db",
+      "readable": {
+        "file": "internal/outbox/push_import.go",
+        "line": 64,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "||",
+        "source": "&&"
+      },
+      "reason": "The ID and title are non-null columns of the same left-joined issue. They are either both present or both absent, so each changed condition selects the same rows.",
+      "run": "api-mutation-20261210-094221-1c4d-p1"
+    },
+    {
+      "date": "2026-12-10T10:19:19Z",
+      "digest": "sha256:502bf531b7dd4011ae1ec58e667faf0180fb982f0054f0612cbf18b7f19cdcd6",
+      "fingerprint": {
+        "file": "internal/outbox/push_import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cf3cc2c9225144d661878b29e75c402f8196a61303b1eb43f22f6299e41b9770",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tslog.ErrorContext(ctx, \"push not sent: payload marshal failed\",\n\t\t\t\"notificationId\", c.id, \"error\", err.Error())\n\t\tr.retryOrExhaust(ctx, c)\n\t\treturn nil, false\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 67,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*PushRunner).buildImportSummary",
+          "tree": "src/internal/outbox/push_import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/outbox/push_import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r502bf531b7dd4011ae1ec58e667faf0180fb982f0054f0612cbf18b7f19cdcd6",
+      "readable": {
+        "file": "internal/outbox/push_import.go",
+        "line": 68,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tslog.ErrorContext(ctx, \"push not sent: payload marshal failed\",\n\t\t\t\"notificationId\", c.id, \"error\", err.Error())\n\t\tr.retryOrExhaust(ctx, c)\n\t\treturn nil, false\n\t}"
+      },
+      "reason": "The standard JSON encoder cannot return an error for this payload, which has only string fields and no custom marshaler.",
+      "run": "api-mutation-20261210-094221-1c4d-p1"
+    },
+    {
+      "date": "2026-12-10T10:19:24Z",
+      "digest": "sha256:f9bb0ee33a822a6c4452581df17a5422ff6af550e4720270737433e9fd137cf8",
+      "fingerprint": {
+        "file": "internal/outbox/push_import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cf3cc2c9225144d661878b29e75c402f8196a61303b1eb43f22f6299e41b9770",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "f.nodes == 1",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 17,
+            "line": 99,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": "buildImportSummaryPayload",
+          "tree": "src/internal/outbox/push_import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/outbox/push_import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf9bb0ee33a822a6c4452581df17a5422ff6af550e4720270737433e9fd137cf8",
+      "readable": {
+        "file": "internal/outbox/push_import.go",
+        "line": 100,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "f.nodes == 1"
+      },
+      "reason": "The import_summaries constraint allows a node issue ID only when there is exactly one node. The join can clear the ID but cannot add it to a multi-node summary.",
+      "run": "api-mutation-20261210-094221-1c4d-p1"
     }
   ],
   "format": 1
