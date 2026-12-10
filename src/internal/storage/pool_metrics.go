@@ -75,7 +75,7 @@ var (
 		statOf(&observedCounterLockPool, func(s *pgxpool.Stat) float64 { return float64(s.AcquiredConns()) }),
 	)
 
-	// @metric description Counted creates of the skein-api process waiting for a slot, per process: every lock slot (one per connection of the pool of counter-lock connections) and every overflow slot (creates holding the lock on a connection of the main pool) is taken. A create waits here within its request deadline; non-zero values mean more counted creates are in flight than the process runs at once (DATABASE_MAX_CONNS plus the overflow slots). The wait for a lock connection to connect is not counted here: it adds to skein_db_counter_lock_pool_empty_acquire_wait_seconds_total.
+	// @metric description Counted creates of the skein-api process waiting for a slot, per process: every lock slot (one per connection of the pool of counter-lock connections) and every overflow slot (creates holding the lock on a connection of the main pool) is taken. A create waits here within its request deadline; non-zero values mean more counted creates are in flight than the process runs at once: max(2, DATABASE_MAX_CONNS) lock slots plus c = n − max(1, n/4) − 1 overflow slots, n being max(2, DATABASE_MAX_CONNS). The wait for a lock connection to connect is not counted here: it adds to skein_db_counter_lock_pool_empty_acquire_wait_seconds_total.
 	// @metric calculation Incremented when a counted create finds no free slot and decremented when it takes one or its deadline ends (storage.CountCounterLockWait, Gauge in internal/storage/pool_metrics.go); the creates of every main pool of the process are counted.
 	counterLockWaitingAcquires = promauto.NewGauge(
 		prometheus.GaugeOpts{

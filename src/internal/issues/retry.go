@@ -238,10 +238,14 @@ func (l *sessionLocks) release(ctx context.Context) {
 //   - in an overflow slot, K shared is held on a connection of the main
 //     pool and every attempt runs on that connection.
 //
-// The connection is released before the slot. An importer asking for K
-// exclusively waits for the create; a create asking while an importer holds
-// K waits one budget at most. Without a counter it is the ordinary loop on
-// the pool.
+// K is held until the retry loop is over: the work after the commit
+// (afterCommit, the read back) runs without it. The connection is released
+// before the slot. An importer asking for K exclusively waits for the
+// create. A create that has queued for K while an importer holds it waits
+// at most the importer's hold, L, on either path; what comes before the
+// queue — the slot, and on the overflow path a connection of the main
+// pool — is waited for under the caller's deadline. Without a counter it
+// is the ordinary loop on the pool.
 func (s *Store) withCounterShared(ctx context.Context, key CounterKey, op string, attempts int, fn func(tx pgx.Tx) error) error {
 	if key == "" {
 		return s.withSerializableRetry(ctx, op, attempts, fn)

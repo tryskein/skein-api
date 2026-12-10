@@ -488,7 +488,7 @@ the import itself runs on to its outcome either way, within 120 s.
 | window of one call, W | 20 s, or less as above |
 | execution of one import, E | 120 s; an `all` import past it fails with `import_timeout`, a `per-node` import keeps the units it committed |
 | lease of a running import | 30 s, renewed by the executor |
-| hold of an issue counter, L | 5 s; an ordinary issue create waits for an import's hold at most about this long |
+| hold of an issue counter, L | 5 s; an ordinary issue create already queued for the counter waits for an import's hold at most about this long, while the process runs at most its bound of concurrent counted creates and its connection pool is not saturated; past that it waits within the request deadline (`DATABASE_MAX_CONNS` in `docs/env-reference.md`) |
 | calls with a file per user | 60 in a sliding hour; then `import_rate_limited` with `Retry-After`; on a multipart call it is answered before the part `file` is read, with `Connection: close` |
 | reports held per user | 1620, 27 times the hourly calls: a call with a file holds one from its admission. A call that ends with neither a record nor a report frees it at its end; a `succeeded` import at the end of its pass; a refusal with a report and a `failed` import when the sweep removes them, which they are due for 25 h after the refusal (its report is available 24 h) and 24 h after the import ended; a `partial` import only when a continuation of it takes the slot over, never by time; a slot still admitted when the process of its call died, after D. Past the ceiling, `import_rate_limited` with `Retry-After` |
 | from admitting a call to its report, D | 230 s: reading the body, W, E and the lease |

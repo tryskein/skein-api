@@ -130,7 +130,8 @@ starts either way and logs a warning naming the variable.
   startup in `config.Load()`.
 - **Counter-lock connections:** an ordinary create that issues an id from a
   counter (a project's sequential ids, a parent's child ids) holds the shared
-  lock of that counter for the whole request. It does so in one of `n` lock
+  lock of that counter until its transaction attempts are over (the work
+  after the commit runs without it). It does so in one of `n` lock
   slots: on a connection of the pool of counter-lock connections, while its
   transaction attempts run on the main pool. The pool opens a connection
   when a counted create finds none idle and closes a connection once it has
@@ -1394,14 +1395,19 @@ migration, before the HTTP listener opens:
   window (`docs/public-api.md`, «Importing an issue tree»).
 - **Below `10s`:** an issue create that takes its id from a counter an import
   is reserving a range of may wait for the import's hold of that counter
-  before it starts. The import's whole hold of that counter — advancing it
+  before it starts. The bound below is for a create that has queued for
+  that counter: it holds while the process runs at most `n + c` counted
+  creates at once and its main pool is not saturated (`DATABASE_MAX_CONNS`,
+  «Concurrent counted creates»). Past that, a create first waits for a slot
+  or a connection within the request deadline, and this bound does not
+  apply. The import's whole hold of that counter — advancing it
   within the budget Lr (half of the hold limit L, `2.5s`), releasing it and,
   when the release fails, closing the import's connection — ends within L
   (`5s`) of taking it; the release and the closing share what is left of
   that term. When the connection is closed, the database drops the hold as
   soon as it reads the close; the import's statements end within the budget,
-  so that is not delayed by a statement in flight. The create therefore
-  waits at most L, plus that reaction of the database after a failed
+  so that is not delayed by a statement in flight. A queued create
+  therefore waits at most L, plus that reaction of the database after a failed
   release. With a value of at least twice L (so at least `10s`) that wait
   never ends the request; with a smaller value such a create can fail with
   the existing timeout answer.
