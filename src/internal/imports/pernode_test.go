@@ -1565,9 +1565,21 @@ SELECT i.planned_issue_id FROM import_items i JOIN imports r ON r.id = i.import_
 			[]string{edge(`"from":"a","to":"c","type":"blocks"`), edge(`"from":"c","to":"d","type":"blocks"`),
 				edge(`"from":"d","to":"x","type":"blocks"`)})
 		failUnits(t, "p")
-		s1 := e.snap(e.file(data).SnapshotID)
+		first := e.file(data)
+		s1 := e.snap(first.SnapshotID)
 		unitWritesSeam = nil
 		wantState(t, "the first pass", s1, ResultPartial)
+		progress, err := LoadProgress(e.ctx, e.pool, first.RecordID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := newPassView(parsed(t, string(data)), progress)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view.ready(Unit{Parent: "c", Items: []int{4}}) {
+			t.Error("the unit of d is ready before its parent c has been applied")
+		}
 		testsupport.SeedDep(t, e.pool, idOf(t, s1, "x"), idOf(t, s1, "a"), dependencies.DepBlocks, e.alice)
 		preview := dryRun(t, data)
 		wantOne(t, preview, errcode.DependencyCycle.String(), "edges[2]")
