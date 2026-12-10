@@ -295,8 +295,11 @@ func TestExecutor_DeadlineE(t *testing.T) {
 	if s := e.state(out.RecordID); s != RecordFailed {
 		t.Errorf("the record is %s, want failed", s)
 	}
-	if !slices.Contains(errorCodesOf(e.lastSnapshot(out.RecordID)), errcode.ImportTimeout.String()) {
-		t.Errorf("the snapshot names %v, want import_timeout", errorCodesOf(e.lastSnapshot(out.RecordID)))
+	findings := e.lastSnapshot(out.RecordID).Errors
+	if !slices.ContainsFunc(findings, func(d SnapshotDiagnostic) bool {
+		return d.Code == errcode.ImportTimeout.String() && strings.Contains(d.Reason, "nothing was written")
+	}) {
+		t.Errorf("the timeout snapshot has findings %+v, want a timeout that reports a full rollback", findings)
 	}
 	if !sameTables(before, tablesOf(t, e.pool)) {
 		t.Errorf("the timed out import left writes")
@@ -939,6 +942,13 @@ func TestExecutor_ForeignRootAndExhaustion(t *testing.T) {
 		wantFailed(t, "exhausted", res, errcode.ImportFailed.String())
 		if s := e.state(out.RecordID); s != RecordFailed {
 			t.Errorf("the record is %s", s)
+		}
+		findings := e.lastSnapshot(out.RecordID).Errors
+		if !slices.ContainsFunc(findings, func(d SnapshotDiagnostic) bool {
+			return d.Code == errcode.ImportFailed.String() && strings.Contains(d.Reason, "serialization races") &&
+				strings.Contains(d.Reason, "nothing was written") && strings.Contains(d.Reason, "the same file may be imported again")
+		}) {
+			t.Errorf("the snapshot has findings %+v, want the serialization conflict, full rollback and retry advice", findings)
 		}
 		if entry := servedCatalogue(t)[errcode.ImportFailed.String()]; !entry.Retryable {
 			t.Errorf("import_failed is not retryable in the catalogue")
