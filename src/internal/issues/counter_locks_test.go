@@ -3,10 +3,12 @@ package issues
 import (
 	"context"
 	"errors"
+	"net/url"
 	"os"
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/prometheus/client_golang/prometheus"
 
 	"skein-api/internal/storage"
@@ -76,6 +78,35 @@ func TestCounterLockPool_LazyForTests(t *testing.T) {
 	}
 	if CounterLockPool(e.pool) != locks {
 		t.Error("the second counted create built another lock pool")
+	}
+}
+
+// TestCounterLockPool_LazyIgnoresMinIdle — a main pool whose URL asks for
+// idle connections (pool_min_idle_conns) gets a lazy lock pool that keeps
+// none.
+func TestCounterLockPool_LazyIgnoresMinIdle(t *testing.T) {
+	e := newArbEnv(t)
+	u, err := url.Parse(os.Getenv(testDatabaseURL))
+	if err != nil || u.Scheme == "" {
+		t.Skipf("%s is not a URL, pool_min_idle_conns cannot be added: %v", testDatabaseURL, err)
+	}
+	q := u.Query()
+	q.Set("pool_min_idle_conns", "2")
+	u.RawQuery = q.Encode()
+	main, err := pgxpool.New(context.Background(), u.String())
+	if err != nil {
+		t.Fatalf("the main pool: %v", err)
+	}
+	t.Cleanup(main.Close)
+	if _, err := e.child(NewStore(main), e.parent); err != nil {
+		t.Fatalf("a counted create: %v", err)
+	}
+	locks := CounterLockPool(main)
+	if locks == nil {
+		t.Fatal("no lock pool after the counted create")
+	}
+	if got := locks.Config(); got.MinIdleConns != 0 || got.MinConns != 0 {
+		t.Errorf("lazy lock pool MinIdleConns %d, MinConns %d; want 0, 0", got.MinIdleConns, got.MinConns)
 	}
 }
 

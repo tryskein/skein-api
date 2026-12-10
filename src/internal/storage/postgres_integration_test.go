@@ -10,6 +10,7 @@ package storage_test
 
 import (
 	"context"
+	"net/url"
 	"os"
 	"testing"
 	"time"
@@ -116,5 +117,47 @@ func TestNewPool_BadURL(t *testing.T) {
 	// A scheme pgxpool.ParseConfig rejects outright.
 	if _, err := storage.NewPool(ctx, "://not-a-valid-url", testMaxConns); err == nil {
 		t.Errorf("NewPool with malformed URL returned nil error, want parse failure")
+	}
+}
+
+// TestNewCounterLockPool_IgnoresMinIdleFromURL — a DATABASE_URL that asks
+// for idle connections (pool_min_idle_conns) does not make the pool of
+// counter-lock connections keep any: it has no minimum and holds none after
+// its startup, while the main pool built from the same URL keeps the
+// minimum the URL asks.
+func TestNewCounterLockPool_IgnoresMinIdleFromURL(t *testing.T) {
+	raw := os.Getenv(testsupport.TestDatabaseURL)
+	if raw == "" {
+		t.Skipf("set %s to run DB-backed tests", testsupport.TestDatabaseURL)
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme == "" {
+		t.Skipf("%s is not a URL, pool_min_idle_conns cannot be added: %v", testsupport.TestDatabaseURL, err)
+	}
+	q := u.Query()
+	q.Set("pool_min_idle_conns", "3")
+	u.RawQuery = q.Encode()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	locks, err := storage.NewCounterLockPool(ctx, u.String(), testMaxConns)
+	if err != nil {
+		t.Fatalf("NewCounterLockPool: %v", err)
+	}
+	t.Cleanup(locks.Close)
+	if got := locks.Config(); got.MinIdleConns != 0 || got.MinConns != 0 {
+		t.Errorf("lock pool MinIdleConns %d, MinConns %d; want 0, 0", got.MinIdleConns, got.MinConns)
+	}
+	if n := locks.Stat().TotalConns(); n != 0 {
+		t.Errorf("the lock pool holds %d connections after its startup, want none", n)
+	}
+
+	main, err := storage.NewPool(ctx, u.String(), testMaxConns)
+	if err != nil {
+		t.Fatalf("NewPool: %v", err)
+	}
+	t.Cleanup(main.Close)
+	if got := main.Config().MinIdleConns; got != 3 {
+		t.Errorf("main pool MinIdleConns = %d, want the 3 the URL asks", got)
 	}
 }

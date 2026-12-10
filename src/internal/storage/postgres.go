@@ -70,8 +70,9 @@ const counterLockIdleTime = time.Minute
 // has the size of the main pool (PoolSize of maxConns, DATABASE_MAX_CONNS),
 // outside its budget, so that as many counted creates hold a lock as the
 // main pool runs attempts. It opens connections lazily and keeps none: no
-// minimum, the connection of the startup ping is closed after it, and an
-// idle connection is closed after counterLockIdleTime.
+// minimum of open or idle connections (pool_min_idle_conns of the URL is
+// not applied), the connection of the startup ping is closed after it, and
+// an idle connection is closed after counterLockIdleTime.
 func NewCounterLockPool(ctx context.Context, databaseURL string, maxConns int32) (*pgxpool.Pool, error) {
 	pool, err := newPool(ctx, databaseURL, PoolSize(maxConns), 0, counterLockIdleTime)
 	if err != nil {
@@ -81,6 +82,10 @@ func NewCounterLockPool(ctx context.Context, databaseURL string, maxConns int32)
 	return pool, nil
 }
 
+// newPool opens a pool of maxConns connections that keeps minConns open and
+// closes one idle for idle. A pool with minConns 0 is lazy: it also keeps
+// no minimum of idle connections, whatever pool_min_idle_conns the URL
+// sets, so it holds no connection it was not asked for.
 func newPool(ctx context.Context, databaseURL string, maxConns, minConns int32, idle time.Duration) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
@@ -97,6 +102,9 @@ func newPool(ctx context.Context, databaseURL string, maxConns, minConns int32, 
 
 	cfg.MaxConns = maxConns
 	cfg.MinConns = minConns
+	if minConns == 0 {
+		cfg.MinIdleConns = 0
+	}
 	cfg.MaxConnLifetime = maxConnLifetime
 	cfg.MaxConnLifetimeJitter = maxConnLifetimeJitter
 	cfg.MaxConnIdleTime = idle

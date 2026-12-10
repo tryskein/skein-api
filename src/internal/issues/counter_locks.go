@@ -99,6 +99,9 @@ func (s *Store) counterLockPool(ctx context.Context) (*pgxpool.Pool, error) {
 	}
 	cfg := s.pool.Config()
 	cfg.MinConns = 0
+	// The main pool may keep idle connections the URL asks for
+	// (pool_min_idle_conns); the lock pool keeps none.
+	cfg.MinIdleConns = 0
 	cfg.MaxConnIdleTime = lazyLockPoolIdle
 	cfg.HealthCheckPeriod = lazyLockPoolHealthCheck
 	locks, err := pgxpool.NewWithConfig(ctx, cfg)
