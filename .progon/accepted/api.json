@@ -12101,6 +12101,94 @@
       "run": "api-mutation-20261210-152713-252c"
     },
     {
+      "date": "2026-12-10T16:06:28Z",
+      "digest": "sha256:cc1f77ec10d091a35d86f674f4736e044e920373a30e97c2bc5f4c2e3bcb0706",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 13,
+            "line": 1026,
+            "start": 5
+          },
+          "replacement": "false",
+          "scope": "(*Intake).continueFile",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcc1f77ec10d091a35d86f674f4736e044e920373a30e97c2bc5f4c2e3bcb0706",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1027,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "m == nil"
+      },
+      "reason": "Parse returns a nonempty diagnostic slice whenever it returns a nil manifest. The other disjunct therefore still refuses every nil result.",
+      "run": "api-mutation-20261210-153456-23b0"
+    },
+    {
+      "date": "2026-12-10T16:06:29Z",
+      "digest": "sha256:29929144193ce9ccb538d18150b4c29d19972adfffd04bc209a15e46203570d1",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "windowRead(window, \"progress\")",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 32,
+            "line": 1029,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Intake).continueFile",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r29929144193ce9ccb538d18150b4c29d19972adfffd04bc209a15e46203570d1",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1030,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "windowRead(window, \"progress\")"
+      },
+      "reason": "windowRead only invokes the optional test seam, which is unset in production. Removing the hook does not remove or delay the progress read.",
+      "run": "api-mutation-20261210-153456-23b0"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
