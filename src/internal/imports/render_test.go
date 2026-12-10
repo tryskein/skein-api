@@ -351,6 +351,15 @@ func TestRender_FirstIssuesRace(t *testing.T) {
 		if toks[0].RenderingID != toks[1].RenderingID {
 			t.Errorf("the tokens point at %s and %s, want one rendering", toks[0].RenderingID, toks[1].RenderingID)
 		}
+		for i, tok := range toks {
+			stored, err := e.results.Read(ctx, tok.Token)
+			if err != nil {
+				t.Fatalf("read result for token %d: %v", i, err)
+			}
+			if len(tok.Document) == 0 || string(tok.Document) != string(stored) {
+				t.Errorf("token %d returned %d document bytes, want the same %d bytes served by the token", i, len(tok.Document), len(stored))
+			}
+		}
 		if n := e.renderings(snapshot); n != 1 {
 			t.Errorf("%d rendering rows, want 1", n)
 		}
