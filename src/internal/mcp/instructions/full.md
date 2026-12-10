@@ -225,6 +225,7 @@ A wrong hash is removed with `skein_commits_detach`.
   agent.
 - Do not poll `skein_notifications(action="inbox")` in a tight loop;
   minutes, not seconds.
+- Do not preflight `skein_search` before `skein_create`.
 
 ## Monitoring a task / pairing with another agent
 
@@ -279,8 +280,8 @@ tool_call_syntax_leaked`). Closed, case-sensitive set:
 | `</parameter>` | exact |
 
 A hit usually means a malformed call. If prose must quote a literal,
-break it up (for example, with a zero-width space). A tag named after the field (`</description>`) is
-not scanned and is harmless on its own.
+break it up (for example, with a zero-width space). A tag named after
+the field (`</description>`) is not scanned.
 
 ## Closing a work session
 
