@@ -57,7 +57,7 @@ func TestImportTool_DescriptionNamesThePublicAddresses(t *testing.T) {
 	// rule for the agent (sk-1198).
 	for _, want := range []string{
 		"X-Skein-Import-Token", "10 MiB", "1000 items", "3000 edges", "depth 16",
-		"60 imports with a file an hour", "10 uploads waiting",
+		"60 imports with a file an hour per user", "10 uploads without an issue waiting per user and project",
 		"never open the manifest, the result file or the error list",
 	} {
 		if !strings.Contains(desc, want) {

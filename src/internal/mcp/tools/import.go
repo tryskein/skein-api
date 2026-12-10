@@ -59,8 +59,8 @@ func RegisterImport(s *server.MCPServer, deps ImportDeps) {
 				"resultUrl: GET with header X-Skein-Import-Token: <resultToken>. "+
 				"Limits: "+strconv.Itoa(imports.MaxManifestBytes>>20)+" MiB, "+strconv.Itoa(imports.MaxItems)+" items, "+
 				strconv.Itoa(imports.MaxEdges)+" edges, depth "+strconv.Itoa(imports.MaxDepth)+"; "+
-				strconv.Itoa(imports.HourlyFileCalls)+" imports with a file an hour, "+
-				strconv.Itoa(imports.MaxWaitingUploads)+" uploads waiting. "+
+				strconv.Itoa(imports.HourlyFileCalls)+" imports with a file an hour per user, "+
+				strconv.Itoa(imports.MaxWaitingUploads)+" uploads without an issue waiting per user and project. "+
 				"Rule: you never open the manifest, the result file or the error list and never copy them; "+
 				"a script does. Read the schema before writing a manifest; on import_rejected fix every listed error."+
 				"\nSchema: "+base+imports.ManifestSchemaPath+
