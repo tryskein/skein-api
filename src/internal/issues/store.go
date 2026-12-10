@@ -522,14 +522,21 @@ func (s *Store) CreateIssue(
 		// INSERT, so there is no row yet whose version a re-read could
 		// quote, and a caller told "version stale, re-read" would re-read
 		// an issue that was never created.
-		// An inline edge whose insert kept losing its races stays a
+		// An inline edge whose write kept losing its races stays a
 		// failure of that edge: its index, target and type remain the
-		// detail of the retryable answer (MapInlineDepError).
+		// detail of the retryable answer (MapInlineDepError). Only the
+		// dependency insert itself tags its abort as a lost race; an abort
+		// elsewhere in the edge's write (its event, the cycle check) is
+		// tagged here, at the end of the retries.
 		var depFail *ErrInlineDepFailed
 		if errors.As(err, &depFail) && isRetryableTxError(err) {
 			slog.WarnContext(ctx, "createIssue exhausted serialization retries",
 				"op", "createIssue", "attempts", createMaxAttempts, "dependencyIndex", depFail.Index, "error", err.Error())
-			return nil, err
+			race := depFail.Err
+			if !errors.Is(race, dependencies.ErrSerializationRetry) {
+				race = fmt.Errorf("%w: %w", dependencies.ErrSerializationRetry, race)
+			}
+			return nil, &ErrInlineDepFailed{Index: depFail.Index, ToID: depFail.ToID, Type: depFail.Type, Err: race}
 		}
 		return nil, s.mapSerializationExhausted(ctx, err, "createIssue", createMaxAttempts)
 	}

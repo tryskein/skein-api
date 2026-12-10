@@ -31,7 +31,7 @@ func TestCreateIssue_InlineEdgeLostRace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateIssue(target): %v", err)
 	}
-	stage := func(t *testing.T, bound int) {
+	stage := func(t *testing.T, table, when string, bound int) {
 		t.Helper()
 		tag := "inline_edge_race_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
 		for _, ddl := range []string{
@@ -43,9 +43,8 @@ BEGIN
   END IF;
   RETURN NEW;
 END $$`, tag, tag, bound),
-			fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON dependencies FOR EACH ROW
-WHEN (NEW.type = 'related' AND NEW.from_id LIKE '%s-%%')
-EXECUTE FUNCTION %s()`, tag, prefix, tag),
+			fmt.Sprintf(`CREATE TRIGGER %s BEFORE INSERT ON %s FOR EACH ROW WHEN (%s) EXECUTE FUNCTION %s()`,
+				tag, table, when, tag),
 		} {
 			if _, err := pool.Exec(ctx, ddl); err != nil {
 				t.Fatalf("staging the race: %v", err)
@@ -53,7 +52,7 @@ EXECUTE FUNCTION %s()`, tag, prefix, tag),
 		}
 		t.Cleanup(func() {
 			c := context.Background()
-			_, _ = pool.Exec(c, `DROP TRIGGER IF EXISTS `+tag+` ON dependencies`)
+			_, _ = pool.Exec(c, `DROP TRIGGER IF EXISTS `+tag+` ON `+table)
 			_, _ = pool.Exec(c, `DROP FUNCTION IF EXISTS `+tag+`()`)
 			_, _ = pool.Exec(c, `DROP SEQUENCE IF EXISTS `+tag)
 		})
@@ -67,8 +66,9 @@ EXECUTE FUNCTION %s()`, tag, prefix, tag),
 			DependenciesCaller: &DependenciesCaller{UserID: owner, Role: "user"}}
 	}
 
+	relatedEdge := fmt.Sprintf("NEW.type = 'related' AND NEW.from_id LIKE '%s-%%'", prefix)
 	t.Run("one lost race is replayed", func(t *testing.T) {
-		stage(t, 1)
+		stage(t, "dependencies", relatedEdge, 1)
 		got, err := store.CreateIssue(ctx, pid, prefix, "counter", input("replayed"), owner, agent)
 		if err != nil {
 			t.Fatalf("the create with one lost race: %v, want it replayed", err)
@@ -84,7 +84,7 @@ EXECUTE FUNCTION %s()`, tag, prefix, tag),
 	})
 
 	t.Run("every race lost: the failure of the edge", func(t *testing.T) {
-		stage(t, 1<<30)
+		stage(t, "dependencies", relatedEdge, 1<<30)
 		var before int
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM issues WHERE project_id = $1`, pid).Scan(&before); err != nil {
 			t.Fatal(err)
@@ -103,6 +103,20 @@ EXECUTE FUNCTION %s()`, tag, prefix, tag),
 		}
 		if after != before {
 			t.Errorf("the failed create left %d issues, want none", after-before)
+		}
+	})
+
+	t.Run("every race lost on the event of the edge", func(t *testing.T) {
+		// An abort the dependency insert does not tag: the event of the
+		// edge, written after it.
+		stage(t, "events", fmt.Sprintf("NEW.type = 'dependency.created' AND NEW.project_id = '%s'", pid), 1<<30)
+		_, err := store.CreateIssue(ctx, pid, prefix, "counter", input("lost on the event"), owner, agent)
+		var depFail *ErrInlineDepFailed
+		if !errors.As(err, &depFail) || depFail.Index != 0 || depFail.ToID != target.ID || depFail.Type != dependencies.DepBlocks {
+			t.Fatalf("the create that lost every race on the event: %v, want the failure of dependencies[0]", err)
+		}
+		if !errors.Is(err, dependencies.ErrSerializationRetry) {
+			t.Errorf("the failure of the edge %v does not carry the retryable race", err)
 		}
 	})
 }
