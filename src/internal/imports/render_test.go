@@ -107,6 +107,9 @@ func TestRender_ReaderHorizon(t *testing.T) {
 		Partial: &SnapshotPartial{Committed: []string{"root", "child", "other"}, NotStarted: []string{"pending"},
 			Failed:       []PartialFinding{{Key: "other", Code: parentClosed.Code, Origin: rootParentPath}},
 			WaitingEdges: []string{}, RefusedEdges: []PartialFinding{{Path: "edges[1]", Code: standing.Code, TargetProject: &q}}}})
+	if len(s.Edges) != 3 || s.Edges[0].Target != nil || s.Edges[1].Target != nil || s.Edges[2].Target == nil {
+		t.Errorf("snapshot edges %+v, want target metadata only on the written block", s.Edges)
+	}
 
 	full := e.render(s, authz.ForUser(e.alice))
 	narrow := e.render(s, authz.ForUser(bob))
