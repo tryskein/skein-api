@@ -86,6 +86,9 @@ func TestQuota_ChargesAndReservations(t *testing.T) {
 			removed, err = SweepRenderings(ctx, tx, time.Now())
 			return err
 		})
+		if removed != 0 {
+			t.Errorf("the sweep with a live token removed %d renderings, want none", removed)
+		}
 		if used := spaceUsage(t, e, space); used != octets+rendering {
 			t.Errorf("a sweep with a live token: the space has %d, want %d", used, octets+rendering)
 		}
@@ -99,8 +102,8 @@ func TestQuota_ChargesAndReservations(t *testing.T) {
 		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM import_renderings WHERE id = $1`, tok.RenderingID).Scan(&left); err != nil {
 			t.Fatal(err)
 		}
-		if removed < 1 || left != 0 {
-			t.Errorf("removed %d renderings, %d left of the idle one", removed, left)
+		if removed != 1 || left != 0 {
+			t.Errorf("removed %d renderings, %d left of the idle one, want one removed and none left", removed, left)
 		}
 		if used := spaceUsage(t, e, space); used != octets {
 			t.Errorf("after the removal the space has %d, want the snapshot's %d", used, octets)

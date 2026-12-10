@@ -319,13 +319,14 @@ func TestChildIDs_Plan(t *testing.T) {
 	}
 
 	explicit := parsed(t, manifest(topOK, []string{
-		it("x", `"id":"demo-p.1"`), it("y", `"id":"demo-p.1a"`), it("w", `"id":"demo-pp.7"`), it("c", ""), it("d", ""),
+		it("x", `"id":"demo-p.90"`), it("y", `"id":"demo-p.90a"`), it("w", `"id":"demo-pp.97"`),
+		it("overflow", `"id":"demo-p.999999999999999999999999"`), it("c", ""), it("d", ""),
 	}, nil))
-	if got := ChildIDs(explicit, "demo-p", 2, 0); !reflect.DeepEqual(got, []string{"demo-p.2", "demo-p.3"}) {
-		t.Errorf("ids %v, want [demo-p.2 demo-p.3]: the explicit demo-p.1 raises s", got)
+	if got := ChildIDs(explicit, "demo-p", 2, 0); !reflect.DeepEqual(got, []string{"demo-p.91", "demo-p.92"}) {
+		t.Errorf("ids %v, want [demo-p.91 demo-p.92] after the largest representable suffix .90", got)
 	}
-	if got := ChildIDs(explicit, "demo-p", 1, 5); !reflect.DeepEqual(got, []string{"demo-p.6"}) {
-		t.Errorf("ids %v, want [demo-p.6]: the occupied .5 is higher than the explicit .1", got)
+	if got := ChildIDs(explicit, "demo-p", 1, 95); !reflect.DeepEqual(got, []string{"demo-p.96"}) {
+		t.Errorf("ids %v, want [demo-p.96]: the occupied .95 is higher than the explicit .90", got)
 	}
 
 	// The insert stores an explicit id trimmed and in lower case, so

@@ -83,20 +83,22 @@ func TestRender_ReaderHorizon(t *testing.T) {
 	root := e.imported("root", issues.StatusOpen, parent)
 	child := e.imported("child", issues.StatusOpen, root)
 	other := e.imported("other", issues.StatusOpen, root)
+	testsupport.SeedDep(t, e.pool, child, closedTarget, dependencies.DepRelated, e.alice)
 	testsupport.SeedDep(t, e.pool, child, target, dependencies.DepBlocks, e.alice)
 
 	m := &Manifest{ImportID: "res-import", RootParentID: parent,
 		Items: []Item{{Key: "root"}, {Key: "child", Parent: "root"}, {Key: "other", Parent: "root"}},
 		Edges: []Edge{
-			{From: "child", ToID: target, Type: dependencies.DepBlocks},
+			{From: "child", ToID: closedTarget, Type: dependencies.DepRelated},
 			{From: "other", ToID: closedTarget, Type: dependencies.DepBlocks},
+			{From: "child", ToID: target, Type: dependencies.DepBlocks},
 		}}
 	standing := Diagnostic{Code: errcode.BlockerTargetStanding.String(), Path: "edges[1].toId", Key: "other",
 		Reason: "a blocks edge cannot point at a closed issue"}
 	parentClosed := Diagnostic{Code: errcode.ParentClosed.String(), Path: rootParentPath,
 		Reason: "root.parentId is closed and takes no children"}
 	s := e.snapshot(SnapshotInput{ImportID: "res-import", Project: e.p, State: ResultPartial, Manifest: m,
-		IssueIDs: []string{root, child, other}, EdgeStates: []string{EdgeWritten, EdgeRefused},
+		IssueIDs: []string{root, child, other}, EdgeStates: []string{EdgeWritten, EdgeRefused, EdgeWritten},
 		Errors: []Diagnostic{parentClosed, standing},
 		// A failed item whose finding is at root.parentId: the reader gets
 		// for it the code the finding itself gets.
