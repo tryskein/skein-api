@@ -60,6 +60,14 @@ func TestImportTool_DescriptionNamesThePublicAddresses(t *testing.T) {
 	if want := []string{"all", "per-node"}; !slices.Equal(atomic, want) {
 		t.Errorf("atomic enum = %v, want %v", atomic, want)
 	}
+	size, ok := st.Tool.InputSchema.Properties["sizeBytes"].(map[string]any)
+	if !ok {
+		t.Fatal("skein_import has no parameter sizeBytes")
+	}
+	minSize, err := json.Marshal(size["minimum"])
+	if err != nil || string(minSize) != "1" {
+		t.Errorf("sizeBytes minimum = %s (%v), want 1", minSize, err)
+	}
 }
 
 // refusalBody decodes the text of a refusal without a report.
