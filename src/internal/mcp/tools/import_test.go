@@ -41,6 +41,29 @@ func TestImportTool_DescriptionNamesThePublicAddresses(t *testing.T) {
 	if strings.Contains(desc, origin+"//") {
 		t.Errorf("the description joins the origin and a path with two slashes: %s", desc)
 	}
+	// One line per address (INV-16), so an agent copies it whole (sk-1202).
+	for _, path := range []string{imports.ManifestSchemaPath, imports.ExamplePath, imports.CataloguePath} {
+		line := ""
+		for _, l := range strings.Split(desc, "\n") {
+			if strings.Contains(l, path) {
+				line = l
+			}
+		}
+		if !strings.HasSuffix(line, origin+path) || strings.Count(line, "http") != 1 {
+			t.Errorf("the address %s is not alone at the end of its line: %q", path, line)
+		}
+	}
+	// The header of the result file (sk-1197), the published limits and the
+	// rule for the agent (sk-1198).
+	for _, want := range []string{
+		"X-Skein-Import-Token", "10 MiB", "1000 items", "3000 edges", "depth 16",
+		"60 imports with a file an hour", "10 uploads waiting",
+		"never open the manifest, the result file or the error list",
+	} {
+		if !strings.Contains(desc, want) {
+			t.Errorf("the description does not say %q: %s", want, desc)
+		}
+	}
 	if st.Tool.Meta != nil {
 		if load, _ := st.Tool.Meta.AdditionalFields["anthropic/alwaysLoad"].(bool); load {
 			t.Error("skein_import is always loaded")

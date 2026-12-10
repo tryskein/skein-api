@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"strconv"
 	"strings"
 	"time"
 
@@ -55,10 +56,16 @@ func RegisterImport(s *server.MCPServer, deps ImportDeps) {
 				"1) action=\"permit\" with project and the file's filename and sizeBytes: write token to a "+
 				"file, run `python3 <helper> <descriptorUrl> <tokenFile> <manifest>` (helperUrl). "+
 				"2) action=\"import\" with uploadId. A lost answer: repeat by project+importId, no file. "+
-				"Rule: read the schema before writing a manifest; on import_rejected fix every listed error. "+
-				"Schema: "+base+imports.ManifestSchemaPath+
-				" Example: "+base+imports.ExamplePath+
-				" Codes: "+base+imports.CataloguePath,
+				"resultUrl: GET with header X-Skein-Import-Token: <resultToken>. "+
+				"Limits: "+strconv.Itoa(imports.MaxManifestBytes>>20)+" MiB, "+strconv.Itoa(imports.MaxItems)+" items, "+
+				strconv.Itoa(imports.MaxEdges)+" edges, depth "+strconv.Itoa(imports.MaxDepth)+"; "+
+				strconv.Itoa(imports.HourlyFileCalls)+" imports with a file an hour, "+
+				strconv.Itoa(imports.MaxWaitingUploads)+" uploads waiting. "+
+				"Rule: you never open the manifest, the result file or the error list and never copy them; "+
+				"a script does. Read the schema before writing a manifest; on import_rejected fix every listed error."+
+				"\nSchema: "+base+imports.ManifestSchemaPath+
+				"\nExample: "+base+imports.ExamplePath+
+				"\nCodes: "+base+imports.CataloguePath,
 		),
 		mcpgo.WithString(actionParam,
 			mcpgo.Required(),
