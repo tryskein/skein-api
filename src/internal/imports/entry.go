@@ -928,6 +928,14 @@ func (e *Intake) storeAttempt(ctx, window context.Context, adm Admission, row at
 		for _, ed := range m.Edges {
 			report.Edges = append(report.Edges, SnapshotEdge{Path: edgePath(ed.Index), From: ed.From, Type: ed.Type})
 		}
+		// The close links the items draw, as the snapshot of a pass lists
+		// them (BuildSnapshot): a dry run counts the edges the import
+		// would write (sk-1199).
+		for _, it := range m.Items {
+			if c, ok := closeLinkOf(it); ok && !sameAsManifestEdge(m, c) {
+				report.Edges = append(report.Edges, SnapshotEdge{Path: itemPath(it.Index) + ".closeTarget", From: c.from(), Type: c.Link})
+			}
+		}
 	}
 	for _, d := range row.warnings {
 		report.Warnings = append(report.Warnings, SnapshotDiagnostic{ReportDiagnostic: d.Report()})

@@ -1,6 +1,7 @@
 package imports
 
 import (
+	"encoding/json"
 	"slices"
 	"testing"
 )
@@ -70,5 +71,47 @@ func TestSnapshot_CloseLinksInTheirCanonicalDirection(t *testing.T) {
 	if n := countOf(t, e.pool, `SELECT count(*) FROM import_edges WHERE import_record_id = $1 AND origin = 'close_target'
 	        AND type = 'supersedes' AND from_id = $2 AND to_key = 'sc'`, out.RecordID, old); n != 1 {
 		t.Errorf("the supersedes link from the existing issue is kept %d times in its direction, want 1", n)
+	}
+}
+
+// TestDryRun_CountsCloseLinks — sk-1199: a dry run lists the close links of
+// its items as the snapshot of the import lists them, once for a row of
+// edges[] that draws the same link, so its summary counts the edges the
+// import writes.
+func TestDryRun_CountsCloseLinks(t *testing.T) {
+	e := newXEnv(t)
+	old := e.issue(e.p, e.pPrefix, "cl6o", "open")
+	data := tree("x6-close", e.p, "", []string{
+		it("td", ""), it("da", `"status":"closed","closeOutcome":"duplicate","closeTarget":"td"`),
+		it("td2", ""), it("db", `"status":"closed","closeOutcome":"duplicate","closeTarget":"td2"`),
+		it("sc", `"status":"closed","closeOutcome":"superseded","closeTargetId":`+quote(old)),
+	}, []string{edge(`"from":"da","to":"td","type":"duplicates"`)})
+	c := e.byBytes(data)
+	c.Options = xOptions()
+	c.DryRun = true
+	out, err := e.run(c)
+	if err != nil || out.Kind != OutcomeValid {
+		t.Fatalf("the dry run ended %+v, %v; want valid", out, err)
+	}
+	var raw []byte
+	if err := e.pool.QueryRow(e.ctx, `SELECT report FROM import_attempts WHERE id = $1`, out.AttemptID).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	var s Snapshot
+	if err := json.Unmarshal(raw, &s); err != nil {
+		t.Fatal(err)
+	}
+	type edgeRow struct{ path, from, typ string }
+	want := []edgeRow{
+		{"edges[0]", "da", "duplicates"},
+		{"items[3].closeTarget", "db", "duplicates"},
+		{"items[4].closeTarget", old, "supersedes"},
+	}
+	var got []edgeRow
+	for _, se := range s.Edges {
+		got = append(got, edgeRow{se.Path, se.From, se.Type})
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("the dry run lists the edges\n%v\nwant\n%v", got, want)
 	}
 }
