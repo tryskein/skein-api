@@ -170,7 +170,7 @@ func TestResult_NodeCountersMatchTheListing(t *testing.T) {
 	testsupport.SeedDep(t, e.pool, d, a, dependencies.DepBlocks, e.alice)
 
 	m := &Manifest{ImportID: "res-import", Items: []Item{
-		{Key: "root"}, {Key: "a", Parent: "root"}, {Key: "b", Parent: "root"}, {Key: "c", Parent: "root"}, {Key: "d", Parent: "root"},
+		{Key: "a", Parent: "root"}, {Key: "root"}, {Key: "b", Parent: "root"}, {Key: "c", Parent: "root"}, {Key: "d", Parent: "root"},
 	}, Edges: []Edge{
 		{From: "a", ToID: closed, Type: dependencies.DepBlocks},
 		{From: "b", ToID: open, Type: dependencies.DepWaitsFor},
@@ -178,9 +178,12 @@ func TestResult_NodeCountersMatchTheListing(t *testing.T) {
 		{From: "d", To: "a", Type: dependencies.DepBlocks},
 	}}
 	s := e.snapshot(SnapshotInput{ImportID: "res-import", Project: e.p, State: ResultSucceeded, Manifest: m,
-		IssueIDs:   []string{root, a, b, c, d},
+		IssueIDs:   []string{a, root, b, c, d},
 		EdgeStates: []string{EdgeWritten, EdgeWritten, EdgeWritten, EdgeWritten}})
 	doc := e.render(s, authz.ForUser(e.alice))
+	if doc.Summary.Nodes != 1 || !sameMap(doc.Summary.Edges, map[string]int{dependencies.DepBlocks: 3, dependencies.DepWaitsFor: 1}) {
+		t.Errorf("summary %+v, want one node, three blocks edges and one waits-for edge", doc.Summary)
+	}
 	if len(doc.Nodes) != 1 {
 		t.Fatalf("nodes: %+v, want one (root)", doc.Nodes)
 	}

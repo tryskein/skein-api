@@ -87,7 +87,8 @@ func TestRender_ReaderHorizon(t *testing.T) {
 	testsupport.SeedDep(t, e.pool, child, target, dependencies.DepBlocks, e.alice)
 
 	m := &Manifest{ImportID: "res-import", RootParentID: parent,
-		Items: []Item{{Key: "root"}, {Key: "child", Parent: "root"}, {Key: "other", Parent: "root"}},
+		Items: []Item{{Key: "root"}, {Key: "child", Parent: "root"}, {Key: "other", Parent: "root"},
+			{Key: "pending", Parent: "root"}},
 		Edges: []Edge{
 			{From: "child", ToID: closedTarget, Type: dependencies.DepRelated},
 			{From: "other", ToID: closedTarget, Type: dependencies.DepBlocks},
@@ -98,11 +99,11 @@ func TestRender_ReaderHorizon(t *testing.T) {
 	parentClosed := Diagnostic{Code: errcode.ParentClosed.String(), Path: rootParentPath,
 		Reason: "root.parentId is closed and takes no children"}
 	s := e.snapshot(SnapshotInput{ImportID: "res-import", Project: e.p, State: ResultPartial, Manifest: m,
-		IssueIDs: []string{root, child, other}, EdgeStates: []string{EdgeWritten, EdgeRefused, EdgeWritten},
+		IssueIDs: []string{root, child, other, ""}, EdgeStates: []string{EdgeWritten, EdgeRefused, EdgeWritten},
 		Errors: []Diagnostic{parentClosed, standing},
 		// A failed item whose finding is at root.parentId: the reader gets
 		// for it the code the finding itself gets.
-		Partial: &SnapshotPartial{Committed: []string{"root", "child", "other"}, NotStarted: []string{},
+		Partial: &SnapshotPartial{Committed: []string{"root", "child", "other"}, NotStarted: []string{"pending"},
 			Failed:       []PartialFinding{{Key: "other", Code: parentClosed.Code, Origin: rootParentPath}},
 			WaitingEdges: []string{}, RefusedEdges: []PartialFinding{{Path: "edges[1]", Code: standing.Code, TargetProject: &q}}}})
 
@@ -153,8 +154,9 @@ func TestRender_ReaderHorizon(t *testing.T) {
 				t.Errorf("%s: the file names %q outside the target project: %s", name, v, raw)
 			}
 		}
-		if len(d.Items) != 3 || d.Items[0].ID != root || d.Items[1].ID != child || d.Items[2].ID != other {
-			t.Errorf("%s: items %+v, want the created ids under the parent's prefix", name, d.Items)
+		if len(d.Items) != 4 || d.Items[0].ID != root || d.Items[1].ID != child || d.Items[2].ID != other ||
+			d.Items[3].Key != "pending" || d.Items[3].ID != "" {
+			t.Errorf("%s: items %+v, want the created IDs under the parent's prefix and no ID for the pending child", name, d.Items)
 		}
 	}
 	if narrow.Items[0].ID[:len(qPrefix)] != qPrefix {
