@@ -284,12 +284,13 @@ func TestParse_InvalidJSON(t *testing.T) {
 		name         string
 		in           string
 		line, column int
+		reason       string
 	}{
-		{"bad value", "{\n  \"schema\": \"skein-import/v1\",\n  \"importId\": x\n}", 3, 15},
-		{"trailing comma", `{"schema":"skein-import/v1",}`, 1, 29},
-		{"truncated", `{"schema": "skein-import/v1"`, 1, 29},
-		{"data after the value", "{}\n x", 2, 2},
-		{"empty file", "", 1, 1},
+		{"bad value", "{\n  \"schema\": \"skein-import/v1\",\n  \"importId\": x\n}", 3, 15, "not valid JSON"},
+		{"trailing comma", `{"schema":"skein-import/v1",}`, 1, 29, "not valid JSON"},
+		{"truncated", `{"schema": "skein-import/v1"`, 1, 29, "ends before its JSON value does"},
+		{"data after the value", "{}\n x", 2, 2, "data after its JSON value"},
+		{"empty file", "", 1, 1, "ends before its JSON value does"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -302,6 +303,9 @@ func TestParse_InvalidJSON(t *testing.T) {
 			}
 			if d[0].Code != "invalid_json" || d[0].Line != tc.line || d[0].Column != tc.column {
 				t.Errorf("got %s at %d:%d, want invalid_json at %d:%d", d[0].Code, d[0].Line, d[0].Column, tc.line, tc.column)
+			}
+			if !strings.Contains(d[0].Reason, tc.reason) {
+				t.Errorf("got reason %q, want it to mention %q", d[0].Reason, tc.reason)
 			}
 		})
 	}
