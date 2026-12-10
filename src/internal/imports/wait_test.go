@@ -525,8 +525,12 @@ func TestWait_OutcomeNeedsTheRightToCreate(t *testing.T) {
 	t.Run("the owner of the upload whose key no longer writes", func(t *testing.T) {
 		key := seedKey(t, e.pool, e.alice, read)
 		alice := callCtx(e.alice, key, read, "mcp-session-narrowed")
+		before := slotsOf(t, e.pool, e.alice)
 		out, err := e.answer(alice, e.byUpload(up))
 		notFound(t, "the used upload", out, err)
+		if got := slotsOf(t, e.pool, e.alice); got != before {
+			t.Errorf("the refused call by the used upload holds %d slots, want %d", got, before)
+		}
 		out, err = e.answer(alice, e.byBytes(data))
 		notFound(t, "the same file", out, err)
 		out, err = e.again(alice, e.alice, "w30")

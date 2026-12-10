@@ -639,7 +639,13 @@ RETURNING id`, e.alice).Scan(&attempt); err != nil {
 			t.Fatal(err)
 		}
 		before := e.usage(e.p)
+		const abandoned = "skein_import_storage_reservation_events_total{event=abandoned}"
+		beforeMetrics, _ := scrapeImports(t)
 		e.sweep()
+		afterMetrics, _ := scrapeImports(t)
+		if got := afterMetrics[abandoned] - beforeMetrics[abandoned]; got != 1 {
+			t.Errorf("the expired reservation moved the abandoned counter by %v, want 1", got)
+		}
 		if n := countOf(t, e.pool, `SELECT count(*) FROM import_file_calls WHERE user_id = $1 AND called_at <= now() - interval '1 hour'`, e.alice); n != 0 {
 			t.Error("the call log outlived its hour")
 		}

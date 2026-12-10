@@ -714,12 +714,20 @@ func TestExecutor_FullFormat(t *testing.T) {
 	}
 	for k, want := range map[string]string{"f": "in_progress", "t1": "open", "t2": "deferred", "s": "standing", "c": "closed",
 		"co": "open", "d1": "closed", "d2": "closed", "sp": "closed"} {
-		var got string
-		if err := e.pool.QueryRow(ctx, `SELECT status FROM issues WHERE id = $1`, id(k)).Scan(&got); err != nil {
+		var (
+			got      string
+			priority int
+			assignee *string
+		)
+		if err := e.pool.QueryRow(ctx, `SELECT status, priority, assignee FROM issues WHERE id = $1`, id(k)).
+			Scan(&got, &priority, &assignee); err != nil {
 			t.Fatal(err)
 		}
 		if got != want {
 			t.Errorf("%s is %s, want %s", k, got, want)
+		}
+		if priority != 3 || assignee != nil {
+			t.Errorf("%s has priority %d and assignee %v, want priority 3 and no assignee", k, priority, assignee)
 		}
 	}
 	for i, k := range []string{"t1", "t2", "t3"} {
@@ -1349,6 +1357,7 @@ func closeOnce(ch chan struct{}) {
 func TestExecutor_ExecutionLimitFromTheAcceptance(t *testing.T) {
 	e := newXEnv(t)
 	intakeClock := &wallBackClock{}
+	intakeClock.advance(time.Minute)
 	e.intake.Clock = intakeClock
 	const held = 7 * time.Second
 	var once sync.Once
@@ -1369,8 +1378,8 @@ func TestExecutor_ExecutionLimitFromTheAcceptance(t *testing.T) {
 	ex := e.x.Start(e.ctx, out)
 	select {
 	case d := <-limits:
-		if d > ExecutionLimit-held {
-			t.Errorf("the execution was given %s of E after an acceptance that took %s, want at most %s",
+		if d != ExecutionLimit-held {
+			t.Errorf("the execution was given %s of E after an acceptance that took %s, want %s",
 				d, held, ExecutionLimit-held)
 		}
 	case <-time.After(30 * time.Second):

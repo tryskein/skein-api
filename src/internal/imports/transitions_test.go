@@ -185,11 +185,15 @@ func TestTransitions_ByUpload(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		before := slotsOf(t, e.pool, e.alice)
 		for _, dry := range []bool{false, true} {
 			c := e.byUpload(got.UploadID)
 			c.DryRun = dry
 			_, err := e.run(c)
 			wantErr(t, "waiting without the object", err, ErrUploadMissing)
+			if held := slotsOf(t, e.pool, e.alice); held != before {
+				t.Errorf("the refusal with dryRun=%v holds %d slots, want %d", dry, held, before)
+			}
 		}
 	})
 
@@ -568,11 +572,21 @@ func TestTransitions_BeforeAcceptance(t *testing.T) {
 		e.intake.Quota = Quota{SpaceBytes: &zero}
 		defer func() { e.intake.Quota = Quota{} }()
 		up, issue := e.attachmentUpload(e.p, e.pPrefix, e.docP("t55-quota", "a"))
+		const refusedSeries = "skein_import_storage_reservation_events_total{event=refused}"
+		held := slotsOf(t, e.pool, e.alice)
+		before, _ := scrapeImports(t)
 		_, err := e.run(e.byUpload(up))
 		wantErr(t, "the first call", err, ErrStorageQuotaExceeded)
 		usage := e.usage(e.p)
 		_, err = e.run(e.byUpload(up))
 		wantErr(t, "the repeat", err, ErrStorageQuotaExceeded)
+		after, _ := scrapeImports(t)
+		if got := after[refusedSeries] - before[refusedSeries]; got != 2 {
+			t.Errorf("the two refusals moved the reservation counter by %v, want 2", got)
+		}
+		eventually(t, "release of the slots after the quota refusals", func() bool {
+			return slotsOf(t, e.pool, e.alice) == held
+		})
 		if n := e.records(e.p, "t55-quota"); n != 0 {
 			t.Errorf("%d records at the exhausted quota", n)
 		}
@@ -622,17 +636,32 @@ func TestTransitions_AllDefects(t *testing.T) {
 	tables := readTables(t, e.pool)
 	out, err := e.run(e.byBytes(bad))
 	wantRejected(t, "the defective file", out, err, errcode.ImportRejected.String())
-	errs := report(out)
-	got := map[found]bool{}
-	for _, d := range errs {
-		got[found{d.Code, d.Path, d.Key}] = true
-		if d.Reason == "" {
-			t.Errorf("a finding without a reason: %+v", d)
+	wantCounts := make(map[string]int, len(want))
+	for _, w := range want {
+		wantCounts[w.code]++
+	}
+	checkCounts := func(label string, out Outcome) {
+		t.Helper()
+		if out.ErrorCount != len(want) || len(out.ErrorCodes) != len(wantCounts) {
+			t.Errorf("%s: %d errors, codes %v, want %d errors and %v", label, out.ErrorCount, out.ErrorCodes, len(want), wantCounts)
+		}
+		for code, count := range wantCounts {
+			if got := out.ErrorCodes[code]; got != count {
+				t.Errorf("%s: %d errors with code %s, want %d", label, got, code, count)
+			}
 		}
 	}
-	for _, w := range want {
-		if !got[w] {
-			t.Errorf("missing finding %+v in %+v", w, errs)
+	checkCounts("the defective file", out)
+	errs := report(out)
+	if len(errs) != len(want) {
+		t.Fatalf("the report has %d findings, want %d: %+v", len(errs), len(want), errs)
+	}
+	for i, d := range errs {
+		if got := (found{d.Code, d.Path, d.Key}); got != want[i] {
+			t.Errorf("finding %d: %+v, want %+v", i, got, want[i])
+		}
+		if d.Reason == "" {
+			t.Errorf("a finding without a reason: %+v", d)
 		}
 	}
 	if after := readTables(t, e.pool); !sameTables(tables, after) {
@@ -645,6 +674,7 @@ func TestTransitions_AllDefects(t *testing.T) {
 	if err != nil || dry.Kind != OutcomeRejected {
 		t.Fatalf("the dry run of the defective file: %+v, %v", dry, err)
 	}
+	checkCounts("the dry run", dry)
 	if a, b := mustJSON(t, errs), mustJSON(t, report(dry)); string(a) != string(b) {
 		t.Errorf("the dry run lists\n%s\nthe import lists\n%s", b, a)
 	}
