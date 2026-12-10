@@ -430,7 +430,9 @@ false otherwise),
 the file names. A 422 without a report is the problem document of the refusal
 (a value missing, the upload, the file, `import_not_found`, …); on
 `import_rate_limited` and `import_in_progress` it carries `retryAfter` and the
-header `Retry-After`, the same whole seconds. The OpenAPI document declares
+header `Retry-After`, the same whole seconds. `retryImport` answers
+`import_precheck_timeout` (`retryable`) when its window ends before the import
+holding the `importId` is found. The OpenAPI document declares
 the two forms as a `oneOf` of `ImportRefusal` and `ImportProblem`; only a
 refusal with a report carries `errorCount` and `resultUrl`. Every error of the
 three import operations is `application/problem+json`, as on every operation.
