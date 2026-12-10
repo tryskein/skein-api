@@ -295,16 +295,18 @@ named it), `user` of `user_not_found`, … (`internal/publicapi/problem.go#objec
 MCP keeps its own member names. A body member of the wrong type is named in
 `field` by its path in the request.
 
-`retryable: true` is present only on a transient code: the same request may
-succeed later without any change by the client
-(`internal/errcode/codes.go`, codes defined `Transient`): `already_claimed`,
-`locked_by_other`, `concurrent_change`, `serialization_retry`,
-`dependency_target_not_visible_yet`, `request_cancelled`,
-`batch_deadline_exceeded`, `idempotency_in_progress`, `rate_limited`,
-`attachments_unavailable`, `preview_unavailable`, `database_unavailable`. Any
-other code needs a change of the request or of the state first. A refusal that
-decides it per case (`import_failed`) carries `retryable` always, `false`
-included.
+`retryable: true` says the same request may succeed later without any change
+by the client. Decide by this member of the answer, not by a list of codes:
+it is present on every code defined `Transient` in
+`internal/errcode/codes.go` (`internal/publicapi/problem.go#WriteProblem`) —
+for example `already_claimed`, `locked_by_other`, `serialization_retry`,
+`rate_limited`, `database_unavailable`, and the transient codes of an import
+(`request_body_timeout`, `upload_limit_exceeded`, `import_rate_limited`,
+`import_in_progress`, `import_precheck_timeout`, `storage_quota_exceeded`,
+`result_unavailable`, `import_admission_closed`; see "Importing an issue
+tree"). A code without it is defined `Permanent`: the same request needs a
+change of the request or of the state first. A refusal that decides it per
+case (`import_failed`) carries `retryable` always, `false` included.
 
 Statuses (`internal/publicapi/problem.go#Status`):
 
@@ -413,6 +415,13 @@ included; the codes every operation shares (`unauthenticated`,
   `application/json` `{"uploadId": …}` and the same parameters.
 - `POST /api/v1/imports/retry` with `{"project", "importId"}` answers the
   outcome of an import again, waiting for it while it runs, without a file.
+  It neither starts nor continues the writing of issues: a `partial` import
+  is continued by the same `importIssues` call again. It writes what its
+  answer needs — the rendering of the outcome for the caller, unless the same
+  one is stored, and a fresh token for its link — and, for an import whose
+  executor lost its lease, the end of that pass, as the janitor writes it:
+  the record leaves `running`, with the snapshot of the pass and the effects
+  of the issues the pass created (`internal/imports/wait.go#Again`).
 
 **Answers.** 200 is the result file whole — the same document the link it
 carries (`resultUrl` read with `resultToken` in the header
@@ -430,9 +439,16 @@ false otherwise),
 the file names. A 422 without a report is the problem document of the refusal
 (a value missing, the upload, the file, `import_not_found`, …); on
 `import_rate_limited` and `import_in_progress` it carries `retryAfter` and the
-header `Retry-After`, the same whole seconds. `retryImport` answers
-`import_precheck_timeout` (`retryable`) when its window ends before the import
-holding the `importId` is found. The OpenAPI document declares
+header `Retry-After`, the same whole seconds. A refusal with a report of
+`retryImport` is `import_failed` (the report of a failed import) or
+`import_rejected` (the report of an attempt); the refusal of the attempt
+(`import_id_conflict`, `import_options_conflict`, the findings of the
+manifest) is among its findings. Without a report, `retryImport` also
+answers `result_not_found` when the outcome it chose can no longer be given
+as its link is issued (the report removed meanwhile, or less than a minute
+of its term left), and `import_precheck_timeout` (`retryable`) when its
+window ends before it has the outcome to give, in any read before it waits
+for a running import; once it waits, the end of the window answers 202. The OpenAPI document declares
 the two forms as a `oneOf` of `ImportRefusal` and `ImportProblem`; only a
 refusal with a report carries `errorCount` and `resultUrl`. Every error of the
 three import operations is `application/problem+json`, as on every operation.
