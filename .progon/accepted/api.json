@@ -18965,6 +18965,182 @@
       "run": "api-mutation-20261210-192858-c4c2"
     },
     {
+      "date": "2026-12-10T20:11:25Z",
+      "digest": "sha256:9cd070065ba4d95c82ff7aa5817305a618bbc6c29d1d8b3c5324961fda93ac6f",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "fmt.Errorf(\"decoding a contribution of the pass: %w\", err)",
+          "gaps": [],
+          "mutator": "RETURN_ERROR_NIL",
+          "position": {
+            "end": 80,
+            "line": 365,
+            "start": 22
+          },
+          "replacement": "nil",
+          "scope": "contributedEnd",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9cd070065ba4d95c82ff7aa5817305a618bbc6c29d1d8b3c5324961fda93ac6f",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 366,
+        "mutator": "RETURN_ERROR_NIL",
+        "replacement": "nil",
+        "source": "fmt.Errorf(\"decoding a contribution of the pass: %w\", err)"
+      },
+      "reason": "The service writes contributions as JSON-encoded unitContribution values, with typed diagnostics, and reads those same values from JSONB. Stored values produced by that path cannot fail this decode; this only changes handling of raw data written outside that path.",
+      "run": "api-mutation-20261210-193448-ecb2"
+    },
+    {
+      "date": "2026-12-10T20:11:25Z",
+      "digest": "sha256:c2661d531d0f47a31d8cc3826cdd600c615403b8af9e6a14f12c1eade658bba5",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "%w",
+          "gaps": [],
+          "mutator": "ERRORF_WRAP",
+          "position": {
+            "end": 73,
+            "line": 365,
+            "start": 71
+          },
+          "replacement": "%v",
+          "scope": "contributedEnd",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc2661d531d0f47a31d8cc3826cdd600c615403b8af9e6a14f12c1eade658bba5",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 366,
+        "mutator": "ERRORF_WRAP",
+        "replacement": "%v",
+        "source": "%w"
+      },
+      "reason": "The service writes contributions as JSON-encoded unitContribution values, with typed diagnostics, and reads those same values from JSONB. Stored values produced by that path cannot fail this decode; this only changes handling of raw data written outside that path.",
+      "run": "api-mutation-20261210-193448-ecb2"
+    },
+    {
+      "date": "2026-12-10T20:11:24Z",
+      "digest": "sha256:3364b55b2e2be7109bb3df17d3d011c1464161479b0974fd4e0182bf722d0453",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rows.Close()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 378,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "contributedEnd",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3364b55b2e2be7109bb3df17d3d011c1464161479b0974fd4e0182bf722d0453",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 379,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "rows.Close()"
+      },
+      "reason": "pgx Rows.Next closes the result set when it returns false. The loop is exhausted and Rows.Err was checked, so this extra close has no effect.",
+      "run": "api-mutation-20261210-193448-ecb2"
+    },
+    {
+      "date": "2026-12-10T20:11:26Z",
+      "digest": "sha256:3ce21d43f331971213e9a68202b9bde8431d18d9e0a08781d706c59029bb8087",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn end, nil\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 379,
+            "start": 33
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "contributedEnd",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3ce21d43f331971213e9a68202b9bde8431d18d9e0a08781d706c59029bb8087",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 380,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn end, nil\n\t}"
+      },
+      "reason": "An atomic pass that reaches contributedEnd rolled back all item writes. Reading its intact plan still finds no applied items and returns the same failed end. The successful atomic path supplies its effects directly to finishPass.",
+      "run": "api-mutation-20261210-193448-ecb2"
+    },
+    {
       "date": "2026-12-10T19:58:13Z",
       "digest": "sha256:f18c57cb1c49ed3cf95e0d41ad5dab5e21865ea05beabfb870cd3398ff3b823a",
       "fingerprint": {
@@ -19183,6 +19359,578 @@
       },
       "reason": "The service stores refused states only for explicit edges. A refused close aborts the unit, leaving its close row waiting. Missing close rows also have a zero state, so these changes do not add or remove any findings produced by current writes.",
       "run": "api-mutation-20261210-193651-bd3e"
+    },
+    {
+      "date": "2026-12-10T20:03:56Z",
+      "digest": "sha256:0b95fed5c9c42fea0dc52f9ec1d206910f0b60cd91fb24786f52246033552f0a",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!draws",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 19,
+            "line": 505,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": "changedLinks",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0b95fed5c9c42fea0dc52f9ec1d206910f0b60cd91fb24786f52246033552f0a",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 506,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!draws"
+      },
+      "reason": "A missing close row has a zero state and fails the written check. Every stored close row is created from a manifest item that draws a close link. Keeping the written check therefore selects the same rows.",
+      "run": "api-mutation-20261210-193715-f083"
+    },
+    {
+      "date": "2026-12-10T20:03:56Z",
+      "digest": "sha256:607f82223db835030a1333fa46abe31c7f10a08fc5e87e94148c34eba01cc380",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "||",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 12,
+            "line": 505,
+            "start": 10
+          },
+          "replacement": "&&",
+          "scope": "changedLinks",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r607f82223db835030a1333fa46abe31c7f10a08fc5e87e94148c34eba01cc380",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 506,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "&&",
+        "source": "||"
+      },
+      "reason": "A missing close row has a zero state and fails the written check. Every stored close row is created from a manifest item that draws a close link. Keeping the written check therefore selects the same rows.",
+      "run": "api-mutation-20261210-193715-f083"
+    },
+    {
+      "date": "2026-12-10T20:03:56Z",
+      "digest": "sha256:c1e5221ac5e2c3fb22784541cbaaa1372b988f396cda7173325a8d5052fe2bf0",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!ok || !draws",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 19,
+            "line": 505,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "changedLinks",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc1e5221ac5e2c3fb22784541cbaaa1372b988f396cda7173325a8d5052fe2bf0",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 506,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!ok || !draws"
+      },
+      "reason": "A missing close row has a zero state and fails the written check. Every stored close row is created from a manifest item that draws a close link. Keeping the written check therefore selects the same rows.",
+      "run": "api-mutation-20261210-193715-f083"
+    },
+    {
+      "date": "2026-12-10T20:03:56Z",
+      "digest": "sha256:ed345d14ab6d099a247d9385a13dea32248668e395781db21b18b396bd332a90",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 9,
+            "line": 505,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "changedLinks",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "red345d14ab6d099a247d9385a13dea32248668e395781db21b18b396bd332a90",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 506,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!ok"
+      },
+      "reason": "A missing close row has a zero state and fails the written check. Every stored close row is created from a manifest item that draws a close link. Keeping the written check therefore selects the same rows.",
+      "run": "api-mutation-20261210-193715-f083"
+    },
+    {
+      "date": "2026-12-10T20:04:01Z",
+      "digest": "sha256:2a3b98a36c713992c9f46f5c004b0990aaa87c74698806daa6dd8fe32d3956e0",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 20,
+            "line": 518,
+            "start": 19
+          },
+          "replacement": "-1",
+          "scope": "changedLinks",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2a3b98a36c713992c9f46f5c004b0990aaa87c74698806daa6dd8fe32d3956e0",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 519,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The extra query uses empty input arrays and returns no rows. Callers only use the length of the findings and look up indexes in the gone map, so an empty result has the same effect as the original nil result.",
+      "run": "api-mutation-20261210-193715-f083"
+    },
+    {
+      "date": "2026-12-10T20:04:01Z",
+      "digest": "sha256:c9738114c4d53cdc7c2659134d7ab2436125b6a55f9de22d2a76ce85b00423e5",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, nil, nil\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 518,
+            "start": 21
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "changedLinks",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc9738114c4d53cdc7c2659134d7ab2436125b6a55f9de22d2a76ce85b00423e5",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 519,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, nil, nil\n\t}"
+      },
+      "reason": "The extra query uses empty input arrays and returns no rows. Callers only use the length of the findings and look up indexes in the gone map, so an empty result has the same effect as the original nil result.",
+      "run": "api-mutation-20261210-193715-f083"
+    },
+    {
+      "date": "2026-12-10T20:07:07Z",
+      "digest": "sha256:251b73bc1520564807833c3184059cf758618f4c196cd3cee9217fe779ac728b",
+      "fingerprint": {
+        "file": "internal/imports/transitions.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3a57eeded7e81c1180927bc111e8c5c5fb981367e8a4d54b97dc1bc91d29cf65",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 35,
+            "line": 70,
+            "start": 34
+          },
+          "replacement": "0",
+          "scope": null,
+          "tree": "src/internal/imports/transitions.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/transitions.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r251b73bc1520564807833c3184059cf758618f4c196cd3cee9217fe779ac728b",
+      "readable": {
+        "file": "internal/imports/transitions.go",
+        "line": 71,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "All branch values are compared to their named constants. The starting iota offset shifts the enum without changing uniqueness, and its numeric values are never stored or sent to clients.",
+      "run": "api-mutation-20261210-195027-4eb4"
+    },
+    {
+      "date": "2026-12-10T20:07:07Z",
+      "digest": "sha256:3ab1e0e902268e44c4111db2fe37b6ede6ec1a5a9a140b469c19b527c6e62053",
+      "fingerprint": {
+        "file": "internal/imports/transitions.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3a57eeded7e81c1180927bc111e8c5c5fb981367e8a4d54b97dc1bc91d29cf65",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "+",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 33,
+            "line": 70,
+            "start": 32
+          },
+          "replacement": "-",
+          "scope": null,
+          "tree": "src/internal/imports/transitions.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/transitions.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3ab1e0e902268e44c4111db2fe37b6ede6ec1a5a9a140b469c19b527c6e62053",
+      "readable": {
+        "file": "internal/imports/transitions.go",
+        "line": 71,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "-",
+        "source": "+"
+      },
+      "reason": "All branch values are compared to their named constants. The starting iota offset shifts the enum without changing uniqueness, and its numeric values are never stored or sent to clients.",
+      "run": "api-mutation-20261210-195027-4eb4"
+    },
+    {
+      "date": "2026-12-10T20:07:07Z",
+      "digest": "sha256:48454931f98aa0b3b68893a18e13a298a3d91a5228f2848c34600f7c7436373f",
+      "fingerprint": {
+        "file": "internal/imports/transitions.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3a57eeded7e81c1180927bc111e8c5c5fb981367e8a4d54b97dc1bc91d29cf65",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 35,
+            "line": 70,
+            "start": 34
+          },
+          "replacement": "2",
+          "scope": null,
+          "tree": "src/internal/imports/transitions.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/transitions.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r48454931f98aa0b3b68893a18e13a298a3d91a5228f2848c34600f7c7436373f",
+      "readable": {
+        "file": "internal/imports/transitions.go",
+        "line": 71,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "All branch values are compared to their named constants. The starting iota offset shifts the enum without changing uniqueness, and its numeric values are never stored or sent to clients.",
+      "run": "api-mutation-20261210-195027-4eb4"
+    },
+    {
+      "date": "2026-12-10T20:07:12Z",
+      "digest": "sha256:2172c69d55f1f71de8e6a013696644f43050da94c78c4d8a81e1e8fbdc1e06c5",
+      "fingerprint": {
+        "file": "internal/imports/transitions.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3a57eeded7e81c1180927bc111e8c5c5fb981367e8a4d54b97dc1bc91d29cf65",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn BranchDryRun\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 101,
+            "start": 13
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "ClassifyRecord",
+          "tree": "src/internal/imports/transitions.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/transitions.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2172c69d55f1f71de8e6a013696644f43050da94c78c4d8a81e1e8fbdc1e06c5",
+      "readable": {
+        "file": "internal/imports/transitions.go",
+        "line": 102,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn BranchDryRun\n\t\t}"
+      },
+      "reason": "For missing and failed records both named branches bypass the existing-record check and run precheck. Only a partial record can load progress, and call.DryRun still controls the early return before acceptance.",
+      "run": "api-mutation-20261210-195027-4eb4"
+    },
+    {
+      "date": "2026-12-10T20:12:52Z",
+      "digest": "sha256:2f77116ce43337e81016feb308dab1bd6a9db9ee9a1878094a5ed5cae260300c",
+      "fingerprint": {
+        "file": "internal/imports/transitions.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3a57eeded7e81c1180927bc111e8c5c5fb981367e8a4d54b97dc1bc91d29cf65",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "BranchResult",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 21,
+            "line": 138,
+            "start": 9
+          },
+          "replacement": "*new(Branch)",
+          "scope": "ClassifyUsed",
+          "tree": "src/internal/imports/transitions.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/transitions.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2f77116ce43337e81016feb308dab1bd6a9db9ee9a1878094a5ed5cae260300c",
+      "readable": {
+        "file": "internal/imports/transitions.go",
+        "line": 139,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(Branch)",
+        "source": "BranchResult"
+      },
+      "reason": "The only caller handles running, report and continuation explicitly, then returns the same saved result for all other branch values. Both zero and BranchResult take this same path.",
+      "run": "api-mutation-20261210-195200-fd26"
+    },
+    {
+      "date": "2026-12-10T20:11:28Z",
+      "digest": "sha256:e5816954e70e68c940bdfd522fe906498eb905b574837600ff209e978b5a7847",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "none",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 14,
+            "line": 279,
+            "start": 10
+          },
+          "replacement": "*new(Permit)",
+          "scope": "(*Uploads).Permit",
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re5816954e70e68c940bdfd522fe906498eb905b574837600ff209e978b5a7847",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 280,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(Permit)",
+        "source": "none"
+      },
+      "reason": "The variable none is initialized to the zero Permit and never assigned. Dereferencing a newly allocated Permit returns the same zero value beside the original error.",
+      "run": "api-mutation-20261210-195737-5554"
+    },
+    {
+      "date": "2026-12-10T20:11:29Z",
+      "digest": "sha256:715aaab722af269c88260c1d4ccbaa6573fba771ab6c20bdf19a027e29c19897",
+      "fingerprint": {
+        "file": "internal/imports/upload.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cc08bd0c02db9a4b37bd4d76e79a13e99e93632f1592ef0afe242c97360bee1d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn \"\", [32]byte{}, fmt.Errorf(\"descriptor token entropy: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 294,
+            "start": 42
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "newDescriptorToken",
+          "tree": "src/internal/imports/upload.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/upload.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r715aaab722af269c88260c1d4ccbaa6573fba771ab6c20bdf19a027e29c19897",
+      "readable": {
+        "file": "internal/imports/upload.go",
+        "line": 295,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn \"\", [32]byte{}, fmt.Errorf(\"descriptor token entropy: %w\", err)\n\t}"
+      },
+      "reason": "With the project Go runtime, crypto/rand.Read fills the buffer or terminates the process on an entropy error. This explicit error branch cannot run.",
+      "run": "api-mutation-20261210-195737-5554"
     },
     {
       "date": "2026-12-10T12:47:22Z",
