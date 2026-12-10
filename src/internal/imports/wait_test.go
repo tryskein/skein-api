@@ -171,7 +171,13 @@ func TestWait_InProgressWithinWindow(t *testing.T) {
 	e.untilHeld(held)
 	e.untilWaiting()
 	e.w.fire()
-	wantRunning(t, "the first call at ω", e.got(first), "w76")
+	running := e.got(first)
+	wantRunning(t, "the first call at ω", running, "w76")
+	presented, err := e.intake.Present(e.ctx, running.out, Reader{UserID: e.alice, Scope: authz.FromContext(e.ctx)})
+	if err != nil || !presented.Running || presented.ImportID != "w76" || presented.RetryAfter != running.out.RetryAfter ||
+		presented.Link.Token != "" || len(presented.Document) != 0 {
+		t.Errorf("the presentation: %+v, %v; want the running response and no report", presented, err)
+	}
 	record := e.recordOf("w76")
 
 	repeat := e.againAsync("w76")
@@ -432,9 +438,9 @@ func TestWait_ReportChoice(t *testing.T) {
 	if err != nil || out.Kind != OutcomeReport || out.SnapshotID != failed.SnapshotID || out.AttemptID != uuid.Nil {
 		t.Errorf("another user who may create issues got %+v, %v; want the report of the failed record only", out, err)
 	}
-	if _, err := e.intake.Link(context.Background(), Outcome{AttemptID: rejected.AttemptID},
+	if _, err := e.intake.Present(context.Background(), Outcome{AttemptID: rejected.AttemptID},
 		Reader{UserID: e.bob, Scope: authz.FromContext(bob)}); !errors.Is(err, ErrResultSourceNotFound) {
-		t.Errorf("the attempt of another was linked for bob: %v", err)
+		t.Errorf("presenting another user's attempt for bob: %v, want result source not found", err)
 	}
 
 	og := projectsGrant(e.far)

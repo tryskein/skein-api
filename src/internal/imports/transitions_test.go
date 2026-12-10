@@ -274,6 +274,11 @@ func TestTransitions_ByUpload(t *testing.T) {
 		c.ExpectedSha256 = &other
 		out, err := e.run(c)
 		wantRejected(t, "expectedSha256", out, err, errcode.Sha256Mismatch.String())
+		e.intake.Results = &Results{Pool: e.pool, LinkTTL: 10 * time.Minute}
+		presented, err := e.intake.Present(e.ctx, out, Reader{UserID: e.alice, Scope: authz.FromContext(e.ctx)})
+		if err != nil || !presented.Refused || presented.Code != errcode.Sha256Mismatch {
+			t.Errorf("the presented refusal: %s (%v), want sha256_mismatch", presented.Code, err)
+		}
 		var reportSHA string
 		if err := e.pool.QueryRow(ctx, `SELECT report->>'sha256' FROM import_attempts WHERE id = $1`, out.AttemptID).
 			Scan(&reportSHA); err != nil {
