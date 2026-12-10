@@ -596,8 +596,12 @@ func TestImportREST_BodyKinds(t *testing.T) {
 			if a := rg.send(rg.key, http.MethodPost, c.path, "text/plain", []byte(c.prefix+"}"), nil); a.status != http.StatusUnsupportedMediaType || a.code() != "unsupported_media_type" {
 				t.Errorf("%s as text/plain: %d %s, want 415 unsupported_media_type", c.name, a.status, a.body)
 			}
-			if a := rg.send(rg.key, http.MethodPost, c.path, "application/json", []byte(c.prefix+`,"nosuchfield":1}`), nil); a.status != http.StatusBadRequest || a.code() != "validation_error" {
+			a := rg.send(rg.key, http.MethodPost, c.path, "application/json", []byte(c.prefix+`,"nosuchfield":1}`), nil)
+			if a.status != http.StatusBadRequest || a.code() != "validation_error" {
 				t.Errorf("%s with an unknown field: %d %s, want 400 validation_error", c.name, a.status, a.body)
+			}
+			if got := a.header.Get("Connection"); got != "" {
+				t.Errorf("%s read the JSON body before refusal: Connection = %q, want no header", c.name, got)
 			}
 		}
 	})
@@ -703,6 +707,9 @@ func TestImportREST_BodyKinds(t *testing.T) {
 		}
 		if imp.status != other.status || imp.code() != other.code() {
 			t.Errorf("the import route: %d %s, want the same as a route without support: %d %s", imp.status, imp.body, other.status, other.body)
+		}
+		if got := imp.header.Get("Connection"); got != "close" {
+			t.Errorf("the refused import has an unread body: Connection = %q, want close", got)
 		}
 		if after := rg.rows(); after != before {
 			t.Errorf("issues, edges, events %v → %v: the refused import wrote", before, after)
