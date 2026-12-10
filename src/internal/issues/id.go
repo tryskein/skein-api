@@ -74,41 +74,23 @@ var ErrCounterNotInitialised = errors.New("project_counters row missing — proj
 //
 // Returns the full new child ID (e.g. "demo-42.5").
 //
-// # Hot row by construction — decision recorded sk-303.18
+// # Hot row by construction
 //
-// This UPDATE advances ONE child_counters row per parent, so every
-// concurrent create of a sibling under the same parent serialises through
-// it: only one committed SERIALIZABLE transaction can advance the row at a
-// time, and every loser gets SQLSTATE 40001 and replays via
-// Store.withSerializableRetry (store.go, createMaxAttempts=6, raised from
-// 3 by sk-305 after an 8-way fan-out lost a create at the old budget). That
-// is a structural property of keeping `parent.1..parent.N` contiguous
-// with no gaps or duplicates — not an accident to be tuned away — so the
-// retry is the fix, not a workaround pending a better one.
-//
-// sk-303.18 measured current behaviour rather than reasoning about it:
-// three separate live runs of TestCreateIssue_ConcurrentChildren_
-// NoSerializationError (8 concurrent creates under one parent) needed up
-// to 3, 4, and 4 retries respectively to land all 8 — comfortably inside
-// the 6-attempt budget, all three green. Considered and rejected for now:
-// swapping the SERIALIZABLE-abort-and-retry pattern for an explicit
-// pg_advisory_xact_lock(hashtext(parentID)) held for the UPDATE's
-// duration. That would turn losers into blocked waiters instead of
-// retried transactions — no wasted re-executed work, no backoff jitter —
-// but it trades a bounded, self-healing failure mode for one where a deep
-// fan-out holds pool connections in a blocked queue instead of releasing
-// them between attempts; on a small pgxpool.MaxConns in Kubernetes that
-// risks starving unrelated requests under exactly the load pattern (a
-// large epic fan-out) that would trigger it. Not worth that trade while
-// production sees zero `internal_error` on skein_create and the retry
-// count stays well under budget.
-//
-// Revisit when the margin actually erodes, not on a schedule: watch
-// `skein_mcp_tool_errors_total{tool="skein_create",code="internal_error"}`
-// staying at 0 while "serializable transaction hit a retryable abort;
-// retrying" log lines with op=createIssue climb toward attempt=6 in
-// production, or `skein_mcp_tool_errors_total{...,code="internal_error"}`
-// actually going non-zero on skein_create.
+// This UPDATE advances ONE child_counters row per parent, so two
+// SERIALIZABLE creates of siblings that overlap cannot both commit: the
+// later one gets SQLSTATE 40001. That is a structural property of keeping
+// `parent.1..parent.N` contiguous with no gaps or duplicates. The creates
+// of one parent therefore take turns before their transactions begin: the
+// caller holds the turn C of the counter (withCounterShared, retry.go) on a
+// connection of the pool of counter-lock connections, so a sibling waits
+// for the one ahead of it without holding a connection of the main pool,
+// and begins its snapshot after that one committed. The retry loop
+// (createMaxAttempts) is left to the aborts that do not come from the
+// counter. Before the turn the siblings ran at once and replayed on 40001
+// with a jittered backoff of 25ms × attempt; whether the last of them got
+// its id within the attempts depended on how long one attempt took against
+// that backoff, and on a database already filled by other tests 8
+// concurrent siblings lost one create.
 func nextChildID(ctx context.Context, tx pgx.Tx, parentID string) (string, error) {
 	// UPSERT to guarantee the row exists. ON CONFLICT DO NOTHING is enough —
 	// we don't care whether INSERT or no-op happened, only that the row exists

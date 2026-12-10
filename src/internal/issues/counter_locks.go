@@ -3,21 +3,22 @@ package issues
 // counter_locks.go — the pool of counter-lock connections of a main pool,
 // and the slots of the counted creates.
 //
-// An ordinary create holds the shared lock K of its counter for its whole
-// retry loop. On the lock path it holds K on a connection of a small pool of
-// its own while every attempt runs on a connection of the main pool
-// (withCounterShared): a create that waits for K holds no connection of the
-// main pool, and the attempts run on the main pool as they do without K.
+// An ordinary create holds the shared lock K of its counter, and the turn C
+// of the creates of that counter, for its whole retry loop. On the lock
+// path it holds them on a connection of a small pool of its own while
+// every attempt runs on a connection of the main pool (withCounterShared):
+// a create that waits for K or C holds no connection of the main pool, and
+// the attempts run on the main pool as they do without them.
 // The lock pool has the size of the main pool, outside its budget, and as
 // many lock slots: a create takes a lock connection only with a lock slot,
 // so it waits for a connection to connect, not for another create to end.
 //
 // When every lock slot is taken, a create takes an overflow slot: it holds
-// K on a connection of the main pool and runs all its attempts on that
-// connection, as before the lock pool (a tail of serialization failures
-// under contention is possible on this path only). It waits for K holding
-// that connection, so the overflow slots are bounded by what the main pool
-// can give to waiters for K and still run the holders of K: see
+// K and C, the turn of the creates of its counter (retry.go), on a
+// connection of the main pool and runs all its attempts on that
+// connection, as before the lock pool. It waits for K and C holding that
+// connection, so the overflow slots are bounded by what the main pool can
+// give to waiters for K and C and still run the holder of C: see
 // overflowCreates. Past both, a create waits for a slot, within its
 // deadline. Slots are taken without a blocking pool call, so which path a
 // create takes is decided by the slots alone.
@@ -82,17 +83,18 @@ func newCounterLocks(main, locks *pgxpool.Pool) *counterLocks {
 }
 
 // overflowCreates is how many counted creates of a main pool of mainConns
-// connections may wait for K on a connection of the main pool: c(n) =
+// connections may wait for K or C on a connection of the main pool: c(n) =
 // n − storage.ImportPassConnections(n) − 1, at least 0. Whoever waits for K
-// on the main pool holds a connection of it: these creates, and the
+// or C on the main pool holds a connection of it: these creates, and the
 // importers, whose reservation waits for K on the one connection of their
 // pass, at most ImportPassConnections(n) at a time — the bound the executor
 // of the imports keeps (imports.PassConnections is the same function). So
-// at most n − 1 connections of the main pool wait for K, and one is left
-// for the attempts of a create that holds K on a lock connection: without
-// it that create could not end, the importer waiting for K exclusively
-// behind it could not be granted, and the creates queued behind the
-// importer would hold the main pool for good.
+// at most n − 1 connections of the main pool wait for K or C, and one is
+// left for the attempts of a create that holds K and C on a lock
+// connection: without it that create could not end, the creates waiting
+// for C and the importer waiting for K exclusively behind it could not be
+// granted, and the creates queued behind them would hold the main pool for
+// good.
 func overflowCreates(mainConns int32) int {
 	return max(0, int(mainConns)-storage.ImportPassConnections(mainConns)-1)
 }

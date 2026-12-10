@@ -3,7 +3,7 @@ package issues
 // retry.go — arbitration of the id counters between ordinary creates and the
 // issue-tree import (NFR L, FR-012).
 //
-// Three advisory keys, all session-level, all on a connection pinned for
+// Four advisory keys, all session-level, all on a connection pinned for
 // the operation:
 //
 //   - K, the counter itself: project_counters of a project or child_counters
@@ -13,6 +13,15 @@ package issues
 //     connections while the attempts run on the main pool; an importer
 //     holds it EXCLUSIVE only for the one short transaction that advances
 //     the counter by a range.
+//   - C, the turn of the ordinary creates of one counter: a create takes it
+//     EXCLUSIVE on the same connection right after K and holds it for its
+//     whole retry loop. Every create advances the one counter row, so of
+//     two SERIALIZABLE transactions of one counter that overlap, one is
+//     aborted (40001); taken before the first attempt begins, C lets each
+//     create begin after the one before it has committed, so the creates
+//     of one counter wait for each other instead of aborting each other
+//     until their attempts run out. Only creates take C, always while
+//     holding K, and never wait for K holding it.
 //   - Q, the queue of importers of one counter: at most one importer stands
 //     at K, so an ordinary create that asks for K while an importer holds it
 //     is next in line, ahead of any other importer.
@@ -30,9 +39,10 @@ package issues
 // connection a lock may be left on is closed and never returns to the pool.
 // The server drops the session locks of a closed connection when it reads
 // the close: the connection is then idle or in a statement the budget ends.
-// An ordinary create therefore waits for its counter at most L, plus that
-// reaction of the server when a release fails, whatever the number of
-// imports.
+// An ordinary create therefore waits for K at most L, plus that reaction
+// of the server when a release fails, whatever the number of imports; for
+// C it waits for the creates of its counter ahead of it, as it waited for
+// their commits when it was aborted and retried behind them.
 
 import (
 	"context"
@@ -71,9 +81,10 @@ func (k CounterKey) LockName() string { return advisoryCounter + string(k) }
 // The advisory key namespaces (hashtextextended of the prefixed name, the
 // form the other advisory locks of this code base use).
 const (
-	advisoryCounter      = "skein.id_counter:"
-	advisoryCounterQueue = "skein.id_counter_queue:"
-	advisoryImportTarget = "skein.import_project:"
+	advisoryCounter       = "skein.id_counter:"
+	advisoryCounterCreate = "skein.id_counter_create:"
+	advisoryCounterQueue  = "skein.id_counter_queue:"
+	advisoryImportTarget  = "skein.import_project:"
 )
 
 // counterReleaseTimeout bounds the release of a session lock while no
@@ -238,9 +249,12 @@ func (l *sessionLocks) release(ctx context.Context) {
 //   - in an overflow slot, K shared is held on a connection of the main
 //     pool and every attempt runs on that connection.
 //
-// K is held until the retry loop is over: the work after the commit
-// (afterCommit, the read back) runs without it. The connection is released
-// before the slot. An importer asking for K exclusively waits for the
+// Holding K, the create takes C, the turn of the creates of its counter, on
+// the same connection, and holds it as long as K: the creates of one counter
+// run their retry loops one after another, waiting for C where they wait
+// for K. K and C are held until the retry loop is over: the work after the
+// commit (afterCommit, the read back) runs without them. The connection is
+// released before the slot. An importer asking for K exclusively waits for the
 // create. A create that has queued for K while an importer holds it waits
 // at most the importer's hold, L, on either path; what comes before the
 // queue — the slot, and on the overflow path a connection of the main
@@ -273,6 +287,11 @@ func (s *Store) withCounterShared(ctx context.Context, key CounterKey, op string
 		attemptsOn = conn
 	}
 	if err := locks.lock(ctx, advisoryCounter+string(key), true); err != nil {
+		return err
+	}
+	// C after K: the creates of one counter take turns, each beginning
+	// its first attempt after the one before it has ended.
+	if err := locks.lock(ctx, advisoryCounterCreate+string(key), false); err != nil {
 		return err
 	}
 	if counterHeldSeam != nil {

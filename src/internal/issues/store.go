@@ -6223,6 +6223,11 @@ const claimMaxAttempts = 3
 // backoff is 25ms x attempt plus up to 25ms of jitter, so five waits total
 // under ~0.5s before the caller gets a fast, honest error instead of an
 // unbounded retry chain.
+//
+// The creates of one counter now take turns before they begin (the turn C
+// of withCounterShared, retry.go), so the counter row no longer aborts
+// them against each other; the budget absorbs the aborts that remain
+// (read/write dependencies with other writers) and is kept as measured.
 const createMaxAttempts = 6
 
 // commentMentionMaxAttempts bounds AddComment's replay budget (sk-303.17).
