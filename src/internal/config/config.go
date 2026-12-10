@@ -65,7 +65,9 @@ type Config struct {
 	// /app/migrations (see Dockerfile). Override only for tests.
 	MigrationsPath string `env:"MIGRATIONS_PATH" envDefault:"./migrations"`
 
-	// DatabaseMaxConns caps the pgx pool size PER POD. It MUST be sized so
+	// DatabaseMaxConns caps the Postgres connections PER POD, shared by the
+	// main pool and the pool of counter-lock connections
+	// (storage.SplitConns). It MUST be sized so
 	// that (max_conns × replica_count, plus deploy surge) stays under the
 	// Postgres server's max_connections, which is shared across every
 	// replica and pooling client.
@@ -76,8 +78,10 @@ type Config struct {
 	// a large node the old "NumCPU*2+1" sizing produced ~193 conns/pod and
 	// exhausted the DB (SQLSTATE 53300). Set via DATABASE_MAX_CONNS in the
 	// deployment config; the default here is a conservative floor for local
-	// docker-compose. Must be >= 2 (the pool MinConns floor); below
-	// imports.RecommendedPoolConnections (4) the process warns at startup.
+	// docker-compose. Below 4 the process opens more than it names (the main
+	// pool keeps its MinConns floor of 2 beside 2 counter-lock connections);
+	// a main pool below imports.RecommendedPoolConnections (4) — a value
+	// below 6 — makes the process warn at startup.
 	DatabaseMaxConns int32 `env:"DATABASE_MAX_CONNS" envDefault:"10"`
 
 	// InternalSecret authenticates skein-web (BFF) calls into skein-api on

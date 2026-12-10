@@ -114,20 +114,34 @@ starts either way and logs a warning naming the variable.
 
 #### `DATABASE_MAX_CONNS`
 
-- **Purpose:** maximum size of the pgx connection pool **per process**. Must be
-  sized so that `max_conns × replica_count` (plus deploy surge) stays below the
-  Postgres server's `max_connections`.
+- **Purpose:** the number of Postgres connections **per process**, shared by
+  two pgx pools (`storage.SplitConns`): the pool of counter-lock connections
+  gets a quarter, rounded up, at least `2`; the main pool gets the rest. With
+  the default 10: 7 main, 3 counter-lock. Must be sized so that
+  `max_conns × replica_count` (plus deploy surge) stays below the Postgres
+  server's `max_connections`.
 - **Required:** no · **Default:** `10` · **Format:** integer.
 - **If unset:** 10 — a conservative floor chosen for local docker-compose;
   production deployments are expected to set it explicitly.
-- **Careful:** a value below `2` is silently raised to `2` in
-  `storage.NewPool` (pgx requires `MaxConns >= MinConns`, and `MinConns` is
-  fixed at 2). Recommended: at least `4`. The background work of the imports
-  holds a share of the pool (a quarter, at least one, for the passes of the
-  executor; an eighth, at least one, for the short statements on their
-  leases); below `4` it leaves ordinary requests fewer than two connections,
-  and the process logs a warning at startup. The import janitor opens one
-  more connection per process, outside the pool. It is deliberately not derived from CPU count — `runtime.NumCPU()`
+- **Counter-lock connections:** an ordinary create that issues an id from a
+  counter (a project's sequential ids, a parent's child ids) holds the shared
+  lock of that counter on one of these connections for the whole request,
+  while its transaction attempts run on the main pool. While an import holds
+  a segment of a counter, the creates waiting for that counter keep their
+  counter-lock connections, so counted creates in other projects of the
+  same process can wait for a free one — no longer than the segment, Lr
+  (half the published lock hold L of the import). The pool keeps no idle
+  connection open; `skein_db_pool_*` metrics describe the main pool only.
+- **Careful:** the main pool never gets fewer than `2` connections (pgx
+  requires `MaxConns >= MinConns`, and `MinConns` is fixed at 2), so a value
+  below `4` opens more connections than it names: `2` and `3` both give 2
+  main and 2 counter-lock. Recommended: at least `6`. The background work of
+  the imports holds a share of the main pool (a quarter, at least one, for
+  the passes of the executor; an eighth, at least one, for the short
+  statements on their leases); a main pool below `4` (a value below `6`)
+  leaves ordinary requests fewer than two connections, and the process logs
+  a warning at startup. The import janitor opens one more connection per
+  process, outside both pools. It is deliberately not derived from CPU count — `runtime.NumCPU()`
   reports the node's cores, not the pod's CPU limit, which previously produced
   ~193 connections per pod and exhausted the server (`SQLSTATE 53300`).
 

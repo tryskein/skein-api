@@ -502,21 +502,18 @@ func TestReserve_FailedReleaseStaysInTheHoldTerm(t *testing.T) {
 var forcedRetry = &pgconn.PgError{Code: pgSerializationFailure, Message: "forced by the test"}
 
 // sharedKAttempts drives an ordinary create through retries while an
-// importer waits for its counter: every attempt records its backend and
-// checks it is the holder of K shared and that the importer still waits.
+// importer waits for its counter. Every attempt reads from pg_locks the
+// backend that holds K shared and records it, checks that the attempt runs
+// on another backend (a connection of the main pool, not the one holding
+// K) and that the importer still waits.
 func sharedKAttempts(t *testing.T, e *arbEnv, key CounterKey, failFirst int, startImporter func()) *[]int32 {
 	t.Helper()
-	pids := &[]int32{}
+	holders := &[]int32{}
 	prev := counterAttemptSeam
 	counterAttemptSeam = func(ctx context.Context, tx pgx.Tx, k CounterKey, attempt int) error {
 		if k != key {
 			return nil
 		}
-		var pid int32
-		if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
-			return err
-		}
-		*pids = append(*pids, pid)
 		if attempt == 1 {
 			startImporter()
 			waitUntil(t, "the importer waits for K", func() bool {
@@ -524,8 +521,17 @@ func sharedKAttempts(t *testing.T, e *arbEnv, key CounterKey, failFirst int, sta
 				return w == 1
 			})
 		}
-		if holder := holderPID(t, e.pool, kName(key), "ShareLock"); holder != pid {
-			t.Errorf("attempt %d runs on backend %d, K shared is held by %d", attempt, pid, holder)
+		if g, _ := advisoryLocksOf(t, e.pool, kName(key), "ShareLock"); g != 1 {
+			t.Errorf("attempt %d: K shared is granted %d times, want once", attempt, g)
+		}
+		holder := holderPID(t, e.pool, kName(key), "ShareLock")
+		*holders = append(*holders, holder)
+		var pid int32
+		if err := tx.QueryRow(ctx, `SELECT pg_backend_pid()`).Scan(&pid); err != nil {
+			return err
+		}
+		if pid == holder {
+			t.Errorf("attempt %d runs on backend %d, the holder of K shared: attempts belong to the main pool", attempt, pid)
 		}
 		if _, w := advisoryLocksOf(t, e.pool, kName(key), "ExclusiveLock"); w != 1 {
 			t.Errorf("attempt %d: the importer no longer waits for K", attempt)
@@ -536,29 +542,31 @@ func sharedKAttempts(t *testing.T, e *arbEnv, key CounterKey, failFirst int, sta
 		return nil
 	}
 	t.Cleanup(func() { counterAttemptSeam = prev })
-	return pids
+	return holders
 }
 
-func assertOneBackend(t *testing.T, pids []int32, attempts int) {
+// assertOneHolder — K shared stayed with one backend through every attempt
+// and the rollbacks between them.
+func assertOneHolder(t *testing.T, holders []int32, attempts int) {
 	t.Helper()
-	if len(pids) != attempts {
-		t.Fatalf("%d attempts recorded, want %d", len(pids), attempts)
+	if len(holders) != attempts {
+		t.Fatalf("%d attempts recorded, want %d", len(holders), attempts)
 	}
-	for i, pid := range pids {
-		if pid != pids[0] {
-			t.Errorf("attempt %d ran on backend %d, attempt 1 on %d", i+1, pid, pids[0])
+	for i, h := range holders {
+		if h != holders[0] {
+			t.Errorf("attempt %d: K shared is held by backend %d, at attempt 1 by %d", i+1, h, holders[0])
 		}
 	}
 }
 
-// TestCreateIssue_SharedKOnOneConnection — row 31.
-func TestCreateIssue_SharedKOnOneConnection(t *testing.T) {
+// TestCreateIssue_SharedKOneHolder — row 31.
+func TestCreateIssue_SharedKOneHolder(t *testing.T) {
 	e := newArbEnv(t)
 	key := ChildCounterKey(e.parent)
 	const fail = 4 // fewer than createMaxAttempts
 	importer := make(chan rangeResult, 1)
 	importerPool := newTestPool(t)
-	pids := sharedKAttempts(t, e, key, fail, func() {
+	holders := sharedKAttempts(t, e, key, fail, func() {
 		go func() {
 			r, err := ReserveChildRange(context.Background(), importerPool, e.pid, e.parent, 3, longHold)
 			importer <- rangeResult{r, err}
@@ -569,7 +577,7 @@ func TestCreateIssue_SharedKOnOneConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the neighbour: %v", err)
 	}
-	assertOneBackend(t, *pids, fail+1)
+	assertOneHolder(t, *holders, fail+1)
 	imp := await(t, "the importer", importer)
 	if imp.err != nil {
 		t.Fatalf("the importer: %v", imp.err)
@@ -579,14 +587,14 @@ func TestCreateIssue_SharedKOnOneConnection(t *testing.T) {
 	}
 }
 
-// TestCreateEpic_SharedKOnOneConnection — row 31a.
-func TestCreateEpic_SharedKOnOneConnection(t *testing.T) {
+// TestCreateEpic_SharedKOneHolder — row 31a.
+func TestCreateEpic_SharedKOneHolder(t *testing.T) {
 	e := newArbEnv(t)
 	key := ProjectCounterKey(e.pid)
 	const fail = 4 // fewer than epicCreateMaxAttempts
 	importer := make(chan rangeResult, 1)
 	importerPool := newTestPool(t)
-	pids := sharedKAttempts(t, e, key, fail, func() {
+	holders := sharedKAttempts(t, e, key, fail, func() {
 		go func() {
 			r, err := ReserveCounterRange(context.Background(), importerPool, e.pid, 3, longHold)
 			importer <- rangeResult{r, err}
@@ -600,7 +608,7 @@ func TestCreateEpic_SharedKOnOneConnection(t *testing.T) {
 	if err != nil {
 		t.Fatalf("the epic: %v", err)
 	}
-	assertOneBackend(t, *pids, fail+1)
+	assertOneHolder(t, *holders, fail+1)
 	imp := await(t, "the importer", importer)
 	if imp.err != nil {
 		t.Fatalf("the importer: %v", imp.err)

@@ -9,7 +9,8 @@ package issues
 //   - K, the counter itself: project_counters of a project or child_counters
 //     of a parent. An ordinary create (CreateIssue, CreateEpicWithChildren)
 //     holds it SHARED for the whole operation, every attempt of its retry
-//     loop included; an importer holds it EXCLUSIVE only for the one short
+//     loop included, on a connection of the pool of counter-lock
+//     connections while the attempts run on the main pool; an importer holds it EXCLUSIVE only for the one short
 //     transaction that advances the counter by a range.
 //   - Q, the queue of importers of one counter: at most one importer stands
 //     at K, so an ordinary create that asks for K while an importer holds it
@@ -219,17 +220,24 @@ func (l *sessionLocks) release(ctx context.Context) {
 }
 
 // withCounterShared runs the retry loop of an ordinary create holding its
-// counter shared: one pinned connection, K shared on it, every attempt —
-// begin, statements, commit or rollback, the signals after the commit — on
-// that connection, K released when the loop is over. An importer asking for
-// K exclusively waits for the create; a create asking while an importer
-// holds K waits one budget at most. Without a counter it is the ordinary
-// loop on the pool.
+// counter shared: K shared on a connection pinned from the pool of
+// counter-lock connections (counter_locks.go), held until the loop is
+// over, while every attempt — begin, statements, commit or rollback, the
+// signals after the commit — runs on a connection of the main pool, as the
+// loop does without K. The create never holds a connection of the main
+// pool while it waits for one: the lock connection is taken first, under
+// the caller's deadline. An importer asking for K exclusively waits for the
+// create; a create asking while an importer holds K waits one budget at
+// most. Without a counter it is the ordinary loop on the pool.
 func (s *Store) withCounterShared(ctx context.Context, key CounterKey, op string, attempts int, fn func(tx pgx.Tx) error) error {
 	if key == "" {
 		return s.withSerializableRetry(ctx, op, attempts, fn)
 	}
-	locks, err := acquirePinned(ctx, s.pool)
+	lockPool, err := s.counterLockPool(ctx)
+	if err != nil {
+		return err
+	}
+	locks, err := acquirePinned(ctx, lockPool)
 	if err != nil {
 		return err
 	}
@@ -238,7 +246,7 @@ func (s *Store) withCounterShared(ctx context.Context, key CounterKey, op string
 		return err
 	}
 	attempt := 0
-	return retrySerializable(ctx, locks.conn, op, attempts, func(tx pgx.Tx) error {
+	return retrySerializable(ctx, s.pool, op, attempts, func(tx pgx.Tx) error {
 		attempt++
 		if counterAttemptSeam != nil {
 			if err := counterAttemptSeam(ctx, tx, key, attempt); err != nil {

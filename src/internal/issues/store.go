@@ -486,8 +486,8 @@ func (s *Store) CreateIssue(
 	// The closure only assigns to newID / inheritedComps, which a replay
 	// overwrites — no side effects escape the transaction.
 	// The id comes from a counter an import may be reserving a range of:
-	// the whole create, every attempt, holds that counter shared on one
-	// pinned connection (withCounterShared).
+	// the whole create, every attempt, holds that counter shared on a
+	// connection of the pool of counter-lock connections (withCounterShared).
 	err = s.withCounterShared(ctx, createCounterKey(projectID, defaultIDMode, &input), "createIssue", createMaxAttempts, func(tx pgx.Tx) error {
 		// sk-565 (P3): per-attempt creator projection, built afresh on
 		// every replay so an aborted attempt's reads never leak forward.
@@ -6361,8 +6361,8 @@ func (s *Store) withSerializableRetry(ctx context.Context, op string, attempts i
 }
 
 // retrySerializable is the loop of withSerializableRetry over any
-// transaction source: the pool, or one connection pinned for the whole
-// operation (withCounterShared).
+// transaction source; withCounterShared runs it on the pool too, with the
+// counter lock held on a connection of its own.
 func retrySerializable(ctx context.Context, db signals.TxBeginner, op string, attempts int, fn func(tx pgx.Tx) error) error {
 	var err error
 	for attempt := range attempts {

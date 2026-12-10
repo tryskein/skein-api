@@ -99,7 +99,7 @@ var (
 
 	// poolMaxConns is the configured pool ceiling.
 	//
-	// @metric description Configured maximum size of the skein-api Postgres pool, per process (DATABASE_MAX_CONNS, clamped up to the pool minimum). Compare with skein_db_pool_acquired_conns to see exhaustion.
+	// @metric description Configured maximum size of the skein-api main Postgres pool, per process: the share of DATABASE_MAX_CONNS left after the pool of counter-lock connections (storage.SplitConns), clamped up to the pool minimum; the counter-lock pool is not included. Compare with skein_db_pool_acquired_conns to see exhaustion.
 	// @metric calculation Read from pgxpool Stat().MaxConns() at scrape time (GaugeFunc in internal/storage/pool_metrics.go); 0 before storage.ObservePool is called.
 	poolMaxConns = promauto.NewGaugeFunc(
 		prometheus.GaugeOpts{

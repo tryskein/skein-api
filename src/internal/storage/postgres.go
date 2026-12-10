@@ -1,9 +1,10 @@
 // Package storage owns Postgres connectivity for skein-api.
 //
-// The package exposes a single constructor, NewPool, returning a configured
-// pgxpool.Pool. Repository types added in later slices (R1.x) will accept
-// *pgxpool.Pool and execute queries through it; sqlc-generated query code
-// lives under storage/generated.
+// The package exposes NewPool, returning a configured pgxpool.Pool, and
+// NewCounterLockPool with SplitConns for the small pool of counter-lock
+// connections carved from the same budget. Repository types added in later
+// slices (R1.x) will accept *pgxpool.Pool and execute queries through it;
+// sqlc-generated query code lives under storage/generated.
 package storage
 
 import (
@@ -48,6 +49,35 @@ const (
 // value below minPoolConns is clamped up to minPoolConns so the pool always
 // satisfies pgx's MaxConns >= MinConns invariant.
 func NewPool(ctx context.Context, databaseURL string, maxConns int32) (*pgxpool.Pool, error) {
+	if maxConns < minPoolConns {
+		maxConns = minPoolConns
+	}
+	return newPool(ctx, databaseURL, maxConns, minPoolConns)
+}
+
+// NewCounterLockPool builds the pool of counter-lock connections: the
+// connections on which ordinary creates hold the shared advisory lock of an
+// id counter while their attempts run on the main pool (issues.Store). It is
+// tuned like the main pool but keeps no idle connection open: a connection
+// is opened when a create needs one. maxConns is the share SplitConns gives.
+func NewCounterLockPool(ctx context.Context, databaseURL string, maxConns int32) (*pgxpool.Pool, error) {
+	return newPool(ctx, databaseURL, maxConns, 0)
+}
+
+// minCounterLockConns is the smallest pool of counter-lock connections.
+const minCounterLockConns = 2
+
+// SplitConns divides the per-process connection budget total
+// (DATABASE_MAX_CONNS) between the main pool and the pool of counter-lock
+// connections: the lock pool gets a quarter, rounded up, at least two; the
+// main pool the rest. The main pool never gets fewer than minPoolConns, so
+// a budget below four gives the process more connections than it names.
+func SplitConns(total int32) (main, locks int32) {
+	locks = max(minCounterLockConns, (total+3)/4)
+	return max(minPoolConns, total-locks), locks
+}
+
+func newPool(ctx context.Context, databaseURL string, maxConns, minConns int32) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parsing database URL: %w", err)
@@ -61,11 +91,8 @@ func NewPool(ctx context.Context, databaseURL string, maxConns int32) (*pgxpool.
 		Timeout:   dialTimeout,
 	}).DialContext
 
-	if maxConns < minPoolConns {
-		maxConns = minPoolConns
-	}
 	cfg.MaxConns = maxConns
-	cfg.MinConns = minPoolConns
+	cfg.MinConns = minConns
 	cfg.MaxConnLifetime = maxConnLifetime
 	cfg.MaxConnLifetimeJitter = maxConnLifetimeJitter
 	cfg.MaxConnIdleTime = maxConnIdleTime

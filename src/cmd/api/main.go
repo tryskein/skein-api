@@ -138,6 +138,25 @@ const shutdownTimeout = 25 * time.Second
 // error on stdout instead.
 const dbConnectTimeout = 30 * time.Second
 
+// openDatabasePools opens the two pools the process shares its connection
+// budget maxConns (DATABASE_MAX_CONNS) between (storage.SplitConns): the
+// main pool and the pool of counter-lock connections, attached to the main
+// pool for every issue store built on it.
+func openDatabasePools(ctx context.Context, databaseURL string, maxConns int32) (pool, counterLocks *pgxpool.Pool, err error) {
+	mainConns, lockConns := storage.SplitConns(maxConns)
+	pool, err = storage.NewPool(ctx, databaseURL, mainConns)
+	if err != nil {
+		return nil, nil, err
+	}
+	counterLocks, err = storage.NewCounterLockPool(ctx, databaseURL, lockConns)
+	if err != nil {
+		pool.Close()
+		return nil, nil, fmt.Errorf("counter-lock connections: %w", err)
+	}
+	issues.AttachCounterLockPool(pool, counterLocks)
+	return pool, counterLocks, nil
+}
+
 // runnerShutdownTimeout bounds the wait for a background runner to exit after
 // its context is cancelled. Same ceiling as the NATS drain below, and for the
 // same reason: a wait with no ceiling turns a runner that missed cancellation
@@ -538,13 +557,21 @@ func main() {
 	// fatal and we want to fail fast with a clear error rather than serve
 	// /healthz successfully while every business endpoint 500s.
 	connectCtx, cancelConnect := context.WithTimeout(context.Background(), dbConnectTimeout)
-	pool, err := storage.NewPool(connectCtx, cfg.DatabaseURL, cfg.DatabaseMaxConns)
+	pool, counterLocks, err := openDatabasePools(connectCtx, cfg.DatabaseURL, cfg.DatabaseMaxConns)
 	cancelConnect()
 	if err != nil {
 		slog.Error("failed to connect to database", "error", err.Error())
 		os.Exit(1)
 	}
+	defer counterLocks.Close()
 	defer pool.Close()
+	// Every counted create of the process takes its counter-lock connection
+	// from counterLocks; a database pool without one is an error, never an
+	// extra pool built on the fly.
+	if _, err := issues.RequireCounterLockPools(pool); err != nil {
+		slog.Error("failed to set up the counter-lock connections", "error", err.Error())
+		os.Exit(1)
+	}
 	// Pool metrics (skein_db_pool_*) read this pool's Stat() at scrape time.
 	storage.ObservePool(pool)
 	slog.Info("connected to database")
