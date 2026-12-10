@@ -453,6 +453,16 @@ func TestPerNode_ContinuationCycles(t *testing.T) {
 			idOf(t, s, "a"), idOf(t, s, "b")); n != 1 {
 			t.Errorf("edges[2] is in the graph %d times", n)
 		}
+		var edgeCounts map[string]int
+		if err := e.pool.QueryRow(e.ctx, `SELECT new_data->'counters'->'edges' FROM events
+ WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND new_data->>'passNo' = '2'`,
+			out.RecordID.String()).Scan(&edgeCounts); err != nil {
+			t.Fatal(err)
+		}
+		want := map[string]int{"blocks": 2}
+		if !maps.Equal(edgeCounts, want) {
+			t.Errorf("the continuation reported %v edges, want %v", edgeCounts, want)
+		}
 	})
 }
 
@@ -631,7 +641,9 @@ func TestPerNode_SecondWindow(t *testing.T) {
 			t.Fatalf("the janitor ended %v (%v)", ended, err)
 		}
 		close(stop)
-		e.wait(ex)
+		if result := e.wait(ex); !result.Lost {
+			t.Errorf("the execution finished with %+v after the janitor ended its pass, want lost", result)
+		}
 		if s := e.state(rec); s != RecordSucceeded {
 			t.Errorf("the record is %s, want succeeded", s)
 		}
@@ -896,7 +908,9 @@ func TestPerNode_StopReachesTheContinuation(t *testing.T) {
 	waitClosed(t, writing, "the continuation did not reach its unit")
 	// The first execution removes its registration only now.
 	free()
-	e.wait(ex1)
+	if result := e.wait(ex1); result.State != ResultPartial || result.Lost {
+		t.Errorf("the first execution finished with %+v, want partial", result)
+	}
 
 	stop, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -1059,10 +1073,18 @@ func TestPerNode_Authority(t *testing.T) {
 		data := tree("pn117a", e.p, "", []string{it("a", ""), it("t", `"parent":"a"`), it("r", ""),
 			it("d", `"parent":"r","status":"closed","closeOutcome":"duplicate","closeTarget":"t"`)}, nil)
 		failUnits(t, "a")
+		var attempts atomic.Int32
+		setSeam(t, &writeAttemptSeam, func(uuid.UUID, int) error {
+			attempts.Add(1)
+			return nil
+		})
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
 		if s.Partial == nil || !slices.Equal(s.Partial.Committed, []string{"a", "r"}) || !slices.Contains(s.Partial.NotStarted, "d") {
 			t.Errorf("the detail %+v, want d not started", s.Partial)
+		}
+		if got := attempts.Load(); got != 2 {
+			t.Errorf("the pass made %d write attempts, want only the root unit and the failed unit of a", got)
 		}
 		unitWritesSeam = nil
 		progress, err := LoadProgress(e.ctx, e.pool, out.RecordID)
@@ -1109,6 +1131,14 @@ VALUES ($1, true, true) ON CONFLICT (user_id) DO UPDATE SET assign_agent_issues_
 		}
 		if creator != e.alice || assignee == nil || *assignee != e.username(e.alice) || !review {
 			t.Errorf("b: created by %s, assignee %v, review %v; want alice's call and its defaults", creator, assignee, review)
+		}
+		var actorType string
+		if err := e.pool.QueryRow(ctx, `SELECT actor_type FROM events WHERE type = 'issue.created' AND entity_id = $1`, b).
+			Scan(&actorType); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "agent" {
+			t.Errorf("b: issue.created actor type %q, want agent", actorType)
 		}
 	})
 
@@ -1423,6 +1453,10 @@ func TestPerNode_CustomContinuation(t *testing.T) {
 		if s.Partial == nil || len(s.Partial.Failed) != 1 || s.Partial.Failed[0].Key != "pa" ||
 			s.Partial.Failed[0].Code != errcode.IDTaken.String() || !slices.Contains(s.Partial.Committed, "qa") {
 			t.Errorf("the detail %+v", s.Partial)
+		}
+		if len(s.Errors) != 1 || s.Errors[0].Code != errcode.IDTaken.String() || s.Errors[0].Path != "items[1]" ||
+			s.Errors[0].Reason != "an issue already has the id planned for the item" {
+			t.Errorf("the findings %+v, want the planned ID conflict for pa", s.Errors)
 		}
 		if got := idOf(t, s, "p"); got != prefix+"-118ap" {
 			t.Errorf("p is %s, want its own id", got)
