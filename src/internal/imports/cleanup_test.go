@@ -519,8 +519,16 @@ func TestCleanup_Reconcile(t *testing.T) {
 	outside := "attachments/" + uuid.NewString()
 	e.mem.set(outside, []byte("other"))
 
+	var removals []string
+	setSeam(t, &removeSeam, func(key string) error {
+		removals = append(removals, key)
+		return nil
+	})
 	if err := e.sweeper.Reconcile(ctx); err != nil {
 		t.Fatal(err)
+	}
+	if len(removals) != 1 || removals[0] != orphan {
+		t.Errorf("reconcile attempted to remove %q, want only %q", removals, orphan)
 	}
 	if e.mem.has(orphan) {
 		t.Error("an orphan key stayed")
