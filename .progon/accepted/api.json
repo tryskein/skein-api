@@ -16105,6 +16105,182 @@
       "run": "api-mutation-20261210-181151-5917"
     },
     {
+      "date": "2026-12-10T18:38:03Z",
+      "digest": "sha256:01dbe3a67abcc44185c63db09fe2ea7219bbfba78b7a59766c746de7a10e5637",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 71,
+            "line": 30,
+            "start": 70
+          },
+          "replacement": "6",
+          "scope": null,
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r01dbe3a67abcc44185c63db09fe2ea7219bbfba78b7a59766c746de7a10e5637",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 31,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "6",
+        "source": "5"
+      },
+      "reason": "For the fixed 32-byte payload, adding four, five, or six to 256 and dividing by six with integer division always yields 43 base64 characters.",
+      "run": "api-mutation-20261210-182052-c89a"
+    },
+    {
+      "date": "2026-12-10T18:38:03Z",
+      "digest": "sha256:fb07ff5bf16d103e9471a9d5e6523ec2139fede4e5a71f253570cb191b5d0f29",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 71,
+            "line": 30,
+            "start": 70
+          },
+          "replacement": "4",
+          "scope": null,
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfb07ff5bf16d103e9471a9d5e6523ec2139fede4e5a71f253570cb191b5d0f29",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 31,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "4",
+        "source": "5"
+      },
+      "reason": "For the fixed 32-byte payload, adding four, five, or six to 256 and dividing by six with integer division always yields 43 base64 characters.",
+      "run": "api-mutation-20261210-182052-c89a"
+    },
+    {
+      "date": "2026-12-10T18:39:34Z",
+      "digest": "sha256:5cef85f886e9aa247645781f37b420227c5c9991214bf23726d42b4743af5cab",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"encoding the rendering: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 146,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Results).Issue",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5cef85f886e9aa247645781f37b420227c5c9991214bf23726d42b4743af5cab",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 147,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"encoding the rendering: %w\", err)\n\t\t}"
+      },
+      "reason": "The rendering contains JSON-compatible primitive fields, slices, structs, string-keyed maps, and UUIDs. It has no unsupported values or reference cycles, so marshaling the document does not return this error.",
+      "run": "api-mutation-20261210-182437-0e01"
+    },
+    {
+      "date": "2026-12-10T18:39:49Z",
+      "digest": "sha256:6dd9f2548e7818da247bf11adceda7e7148b41b3abb3a85a1c6ccfa7420c7f32",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn err\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 159,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Results).Issue",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6dd9f2548e7818da247bf11adceda7e7148b41b3abb3a85a1c6ccfa7420c7f32",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 160,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn err\n\t\t}"
+      },
+      "reason": "On the supported Go runtime, crypto/rand.Read fills the buffer or terminates the process on an entropy failure. It does not return the error propagated by newResultToken.",
+      "run": "api-mutation-20261210-182437-0e01"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
