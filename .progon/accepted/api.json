@@ -11661,6 +11661,270 @@
       "run": "api-mutation-20261210-150216-01b5"
     },
     {
+      "date": "2026-12-10T15:35:54Z",
+      "digest": "sha256:9ca9940f2164b59d680acd5a54c88ccbd07821b557e35aa6834f28a3c39e90ea",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "err == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 19,
+            "line": 518,
+            "start": 9
+          },
+          "replacement": "true",
+          "scope": "scanPath",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9ca9940f2164b59d680acd5a54c88ccbd07821b557e35aa6834f28a3c39e90ea",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 519,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "err == nil"
+      },
+      "reason": "All production diagnostics use generated item, edge, or top-level paths. The generated item and edge indices match the format in full and the top-level paths do not scan any index, so the classification is unchanged.",
+      "run": "api-mutation-20261210-150514-99b6"
+    },
+    {
+      "date": "2026-12-10T15:35:54Z",
+      "digest": "sha256:a6d5891413d894c6ae3a9e78adc80d9ea510c2df9249a1744b9c3032d5afa213",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "n == 1",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 29,
+            "line": 518,
+            "start": 23
+          },
+          "replacement": "true",
+          "scope": "scanPath",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra6d5891413d894c6ae3a9e78adc80d9ea510c2df9249a1744b9c3032d5afa213",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 519,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "n == 1"
+      },
+      "reason": "All production diagnostics use generated item, edge, or top-level paths. The generated item and edge indices match the format in full and the top-level paths do not scan any index, so the classification is unchanged.",
+      "run": "api-mutation-20261210-150514-99b6"
+    },
+    {
+      "date": "2026-12-10T15:35:54Z",
+      "digest": "sha256:aff2ad9cf4e5b985e85521c0b31909f8b797a686a4049e7ed045f1c2dfd79f1b",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "&&",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 22,
+            "line": 518,
+            "start": 20
+          },
+          "replacement": "||",
+          "scope": "scanPath",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raff2ad9cf4e5b985e85521c0b31909f8b797a686a4049e7ed045f1c2dfd79f1b",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 519,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "||",
+        "source": "&&"
+      },
+      "reason": "All production diagnostics use generated item, edge, or top-level paths. The generated item and edge indices match the format in full and the top-level paths do not scan any index, so the classification is unchanged.",
+      "run": "api-mutation-20261210-150514-99b6"
+    },
+    {
+      "date": "2026-12-10T15:39:48Z",
+      "digest": "sha256:2e8a01b0a95f8c0374674be5aae0910d1ca420173c9337ca4bcb97cf22dc9cb7",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "c.section == sectionEdges",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 31,
+            "line": 579,
+            "start": 6
+          },
+          "replacement": "true",
+          "scope": "failedItems",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2e8a01b0a95f8c0374674be5aae0910d1ca420173c9337ca4bcb97cf22dc9cb7",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 580,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "c.section == sectionEdges"
+      },
+      "reason": "Each item finding has the matching item path and key. Each edge finding has its source key. Top-level findings do not have a key, so testing its equality without the section guard selects the same findings.",
+      "run": "api-mutation-20261210-150820-8e37"
+    },
+    {
+      "date": "2026-12-10T15:39:49Z",
+      "digest": "sha256:cf049833f0da569403a8c8ef891486c4d8fd08e2ad5b539d28a517943ead94d5",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tc.Counters.Edges = map[string]int{}\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 590,
+            "start": 29
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "insertContribution",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcf049833f0da569403a8c8ef891486c4d8fd08e2ad5b539d28a517943ead94d5",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 591,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tc.Counters.Edges = map[string]int{}\n\t}"
+      },
+      "reason": "Null and empty edge counts are internal contribution encodings. The aggregation ranges over either as zero entries and initializes the final event counters independently.",
+      "run": "api-mutation-20261210-150820-8e37"
+    },
+    {
+      "date": "2026-12-10T15:39:49Z",
+      "digest": "sha256:8238cc86e34a31bc7f1940f85d4ef90b4ba2db98ae5e71f661357ef0006bf247",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "c.Counters.Edges = map[string]int{}",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 38,
+            "line": 591,
+            "start": 3
+          },
+          "replacement": "_ = map[string]int{}",
+          "scope": "insertContribution",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8238cc86e34a31bc7f1940f85d4ef90b4ba2db98ae5e71f661357ef0006bf247",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 592,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = map[string]int{}",
+        "source": "c.Counters.Edges = map[string]int{}"
+      },
+      "reason": "Null and empty edge counts are internal contribution encodings. The aggregation ranges over either as zero entries and initializes the final event counters independently.",
+      "run": "api-mutation-20261210-150820-8e37"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
