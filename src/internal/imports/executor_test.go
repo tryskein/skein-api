@@ -1237,6 +1237,7 @@ func TestExecutor_QueueTimesOutWithinItsSlots(t *testing.T) {
 	})
 	var runs []*Execution
 	var outs []Outcome
+	slotWaitBefore, _ := scrapeImports(t)
 	for i := range n {
 		out := e.accept(tree(fmt.Sprintf("x-queue-%d", i), e.p, "", []string{it("a", "")}, nil))
 		outs = append(outs, out)
@@ -1261,6 +1262,13 @@ func TestExecutor_QueueTimesOutWithinItsSlots(t *testing.T) {
 		if res.Code != errcode.ImportTimeout.String() || (res.State != ResultFailed && !res.HandedOver) {
 			t.Errorf("execution %d ended %+v, want failed or handed over with import_timeout", i, res)
 		}
+	}
+	// The wait for a slot is observed by every execution: the one that got
+	// the slot and the n-1 whose wait E cut short.
+	slotWaitAfter, _ := scrapeImports(t)
+	const slotWaitKey = "skein_import_phase_duration_seconds{phase=slot_wait}"
+	if d := slotWaitAfter[slotWaitKey] - slotWaitBefore[slotWaitKey]; d != n {
+		t.Errorf("%s moved by %v, want %d (every wait, the cut ones too)", slotWaitKey, d, n)
 	}
 	if k, bound := mostEnds.Load(), int32(PassConnections(RecommendedPoolConnections)); k > bound {
 		t.Errorf("%d terminalizations ran at once, want at most the %d pass slots", k, bound)

@@ -265,8 +265,10 @@ func (x *Executor) run(ctx context.Context, cancel context.CancelCauseFunc, out 
 			err = fmt.Errorf("waiting for a pass slot: %w", context.Cause(ctx))
 		}
 	}
+	// The wait is observed however it ended: a slot, or E or a stop
+	// cutting it short.
+	observePhase(phaseSlotWait, waited)
 	if pass {
-		observePhase(phaseSlotWait, waited)
 		defer func() { <-x.passes }()
 		wrote := time.Now()
 		if out.Atomic == AtomicPerNode {
