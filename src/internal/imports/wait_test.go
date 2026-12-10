@@ -1061,27 +1061,49 @@ func TestWait_ReclassifiedCallTimesItsPinOnce(t *testing.T) {
 			mu.Unlock()
 		}
 	})
+	// The held call waits in the seam for the release or the end of its
+	// window; every exit of the test cancels it and takes its answer, so
+	// no call is left blocked after the seams are restored.
 	entered, release := make(chan struct{}), make(chan struct{})
-	setSeam(t, &precheckSeam, func(context.Context) {
+	var releaseOnce sync.Once
+	free := func() { releaseOnce.Do(func() { close(release) }) }
+	setSeam(t, &precheckSeam, func(window context.Context) {
 		mu.Lock()
 		first := !held
 		held = true
 		mu.Unlock()
 		if first {
 			close(entered)
-			<-release
+			select {
+			case <-release:
+			case <-window.Done():
+			}
+		}
+	})
+	ctx, cancel := context.WithCancel(e.ctx)
+	var late <-chan answered
+	t.Cleanup(func() {
+		cancel()
+		free()
+		if late != nil {
+			select {
+			case <-late:
+			case <-time.After(60 * time.Second):
+				t.Error("the call by the upload did not end after its cancellation")
+			}
 		}
 	})
 	moved := movedBy(t, func() {
-		late := e.answerAsync(e.ctx, e.byUpload(up))
+		late = e.answerAsync(ctx, e.byUpload(up))
 		waitClosed(t, entered, "the call by the upload did not come to its precheck")
 		other, err := e.answer(e.ctx, e.byBytes(tree("w3-again-pin", e.p, "", []string{it("a", ""), it("b", "")}, nil)))
 		if err != nil || other.Kind != OutcomeResult {
 			t.Fatalf("the other file of the importId: %+v, %v", other, err)
 		}
-		close(release)
+		free()
 		select {
 		case a := <-late:
+			late = nil
 			if a.err != nil {
 				t.Errorf("the call by the upload: %v", a.err)
 			}
