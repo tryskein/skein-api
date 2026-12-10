@@ -342,7 +342,7 @@ func TestExecutor_LiveStateChanged(t *testing.T) {
 			}
 		})
 	}
-	refused := func(t *testing.T, importID string, data []byte, code string) {
+	refused := func(t *testing.T, importID string, data []byte, code string) Outcome {
 		t.Helper()
 		out, res := e.execute(data)
 		wantFailed(t, importID, res, code)
@@ -352,13 +352,17 @@ func TestExecutor_LiveStateChanged(t *testing.T) {
 		if n := e.holding(out.Precheck.ProjectID, importID); n != 0 {
 			t.Errorf("%s: %d records hold the importId", importID, n)
 		}
+		return out
 	}
 
 	t.Run("the existing parent closed", func(t *testing.T) {
 		root := e.issue(e.p, e.pPrefix, "69r", "open")
 		change(t, func() { e.closeIssue(root) })
-		refused(t, "x69-root", tree("x69-root", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", "")}, nil),
+		out := refused(t, "x69-root", tree("x69-root", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", "")}, nil),
 			errcode.ParentClosed.String())
+		if findings := e.lastSnapshot(out.RecordID).Errors; len(findings) != 1 || findings[0].Path != rootParentPath {
+			t.Errorf("the refusal names %+v, want one finding at %s", findings, rootParentPath)
+		}
 	})
 	t.Run("the existing parent deleted before its range is reserved", func(t *testing.T) {
 		root := e.issue(e.p, e.pPrefix, "69g", "open")
@@ -754,6 +758,21 @@ ON CONFLICT (user_id) DO UPDATE SET review_required_default = false`, e.alice)
 		id("co"), id("t2")); n != 1 {
 		t.Errorf("the waits-for edge lost its gate")
 	}
+	var edgeCounts map[string]int
+	if err := e.pool.QueryRow(ctx, `SELECT new_data->'counters'->'edges' FROM events
+ WHERE type = 'import.completed' AND project_id = $1 AND new_data->>'recordId' = $2`, e.p, out.RecordID.String()).
+		Scan(&edgeCounts); err != nil {
+		t.Fatal(err)
+	}
+	wantEdges := map[string]int{"blocks": 2, "related": 1, "waits-for": 1, "duplicates": 2, "supersedes": 1}
+	if len(edgeCounts) != len(wantEdges) {
+		t.Errorf("import.completed reports edge counts %v, want %v", edgeCounts, wantEdges)
+	}
+	for kind, want := range wantEdges {
+		if got := edgeCounts[kind]; got != want {
+			t.Errorf("import.completed reports %d %s edges, want %d", got, kind, want)
+		}
+	}
 
 	t.Run("the default assignee under the ancestors of the manifest", func(t *testing.T) {
 		var aliceName string
@@ -966,14 +985,28 @@ func TestExecutor_Identity(t *testing.T) {
 	}
 	data := tree("x74", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, []string{edge(`"from":"b","to":"a","type":"related"`)})
 	out := e.accept(data)
+	var writeContext context.Context
+	setSeam(t, &allWritesSeam, func(ctx context.Context, _ uuid.UUID) error {
+		writeContext = ctx
+		return nil
+	})
 	call, endCall := context.WithCancel(e.ctx)
 	ex := e.x.Start(call, out)
 	endCall()
 	if res := e.wait(ex); res.State != ResultSucceeded {
 		t.Fatalf("the import ended %+v", res)
 	}
+	if writeContext == nil || !errors.Is(writeContext.Err(), context.Canceled) {
+		t.Error("the write context was not canceled after the execution finished")
+	}
+	e.x.mu.Lock()
+	_, registered := e.x.live[ex]
+	e.x.mu.Unlock()
+	if registered {
+		t.Error("the finished execution is still registered as live")
+	}
 	actors := func() (int, []string) {
-		rows, err := e.pool.Query(ctx, `SELECT DISTINCT coalesce(actor_user_id::text, '') || '|' || coalesce(actor_session_id, '')
+		rows, err := e.pool.Query(ctx, `SELECT DISTINCT coalesce(actor_user_id::text, '') || '|' || coalesce(actor_session_id, '') || '|' || actor_type
   FROM events WHERE id > $1 AND project_id = $2`, maxBefore, e.p)
 		if err != nil {
 			t.Fatal(err)
@@ -985,13 +1018,12 @@ func TestExecutor_Identity(t *testing.T) {
 		return countOf(t, e.pool, `SELECT count(*) FROM events WHERE id > $1 AND project_id = $2`, maxBefore, e.p), got
 	}
 	n, got := actors()
-	if want := []string{e.alice.String() + "|mcp-session-transitions"}; !slices.Equal(got, want) {
+	if want := []string{e.alice.String() + "|mcp-session-transitions|agent"}; !slices.Equal(got, want) {
 		t.Errorf("the events of the import carry %v, want %v", got, want)
 	}
 	if n < 4 {
 		t.Errorf("%d events, want the creates, the edge and import.completed", n)
 	}
-
 	bobKey := seedKey(t, e.pool, e.bob, projectsGrant(e.p))
 	bob := callCtx(e.bob, bobKey, projectsGrant(e.p), "mcp-session-bob")
 	e.exec(`DELETE FROM import_file_calls WHERE user_id = $1`, e.bob)
