@@ -962,6 +962,18 @@ func TestExecutor_ForeignRootAndExhaustion(t *testing.T) {
 	if want := []uuid.UUID{q}; err != nil || !slices.Equal(projects, want) {
 		t.Errorf("the existing root parent gave authority projects %v (%v), want %v", projects, err, want)
 	}
+	if err := pgx.BeginFunc(e.ctx, e.pool, func(tx pgx.Tx) error {
+		plan, err := loadPlan(e.ctx, tx, out.RecordID, out.ImportID)
+		if err != nil {
+			return err
+		}
+		if plan.Manifest.RootParentID != root {
+			t.Errorf("the reloaded import plan has root parent %q, want %q", plan.Manifest.RootParentID, root)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
 	s := e.lastSnapshot(out.RecordID)
 	for i, k := range []string{"a", "b"} {
 		id := idOf(t, s, k)
