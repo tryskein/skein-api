@@ -417,11 +417,11 @@
                         "additionalProperties": {
                             "type": "integer"
                         },
-                        "description": "Edges counts the edges of the manifest by their type.",
+                        "description": "Edges counts the edges by their type, close links included: of a\npartial result, the edges written.",
                         "type": "object"
                     },
                     "items": {
-                        "description": "Items counts the items.",
+                        "description": "Items counts the items: of a partial result, the items written.",
                         "type": "integer"
                     },
                     "nodes": {
