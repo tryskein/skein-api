@@ -5149,6 +5149,314 @@
       "run": "api-mutation-20261210-122737-ac0d"
     },
     {
+      "date": "2026-12-10T12:56:56Z",
+      "digest": "sha256:afbbf66769e87f853e2596dcd822f6916e6fb82c9577a5744a36422d26ea3818",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "stopPulse()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 282,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Executor).run",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rafbbf66769e87f853e2596dcd822f6916e6fb82c9577a5744a36422d26ea3818",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 283,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "stopPulse()"
+      },
+      "reason": "The deferred cancellation still stops the heartbeat, and an extra heartbeat cannot change the finished record.",
+      "run": "api-mutation-20261210-122923-c8c7"
+    },
+    {
+      "date": "2026-12-10T12:56:57Z",
+      "digest": "sha256:92b8f8a25d75c818fe5d1a0da822f6d7a4468311dcc76c727fb9611b0c0f02a1",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "dcancel()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 12,
+            "line": 290,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Executor).run",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r92b8f8a25d75c818fe5d1a0da822f6d7a4468311dcc76c727fb9611b0c0f02a1",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 291,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "dcancel()"
+      },
+      "reason": "The cleanup deadline still bounds the operations. Removing early cancellation only retains the timer until that deadline.",
+      "run": "api-mutation-20261210-122923-c8c7"
+    },
+    {
+      "date": "2026-12-10T12:56:59Z",
+      "digest": "sha256:09fa6ee21b76c5184b58c70974210bd4ad6559eb9bd200ccec3605e0813175cf",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tslog.WarnContext(ctx, \"import lease left for the janitor\", \"record\", out.RecordID, \"error\", derr.Error())\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 291,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).run",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r09fa6ee21b76c5184b58c70974210bd4ad6559eb9bd200ccec3605e0813175cf",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 292,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tslog.WarnContext(ctx, \"import lease left for the janitor\", \"record\", out.RecordID, \"error\", derr.Error())\n\t\t}"
+      },
+      "reason": "The cleanup or handover operation still runs. This branch only logs an already handled error.",
+      "run": "api-mutation-20261210-122923-c8c7"
+    },
+    {
+      "date": "2026-12-10T12:56:59Z",
+      "digest": "sha256:aa06c801bb67d15046f67bf71b8f4f40f730aa18c8459320f4d94a04a9814ee3",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tslog.WarnContext(ctx, \"import storage charge left for the sweep\", \"record\", out.RecordID, \"error\", serr.Error())\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 294,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).run",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raa06c801bb67d15046f67bf71b8f4f40f730aa18c8459320f4d94a04a9814ee3",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 295,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tslog.WarnContext(ctx, \"import storage charge left for the sweep\", \"record\", out.RecordID, \"error\", serr.Error())\n\t\t}"
+      },
+      "reason": "The cleanup or handover operation still runs. This branch only logs an already handled error.",
+      "run": "api-mutation-20261210-122923-c8c7"
+    },
+    {
+      "date": "2026-12-10T12:57:00Z",
+      "digest": "sha256:36b5eadfdb5299c2e231454f82ee651dabce3e487b0236ab934ad580bb1a7607",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 17,
+            "line": 368,
+            "start": 16
+          },
+          "replacement": ">=",
+          "scope": "(*Executor).endOwn",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r36b5eadfdb5299c2e231454f82ee651dabce3e487b0236ab934ad580bb1a7607",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 369,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "Each production caller that ends its own pass supplies at least one diagnostic, so the first code is selected in either case.",
+      "run": "api-mutation-20261210-122923-c8c7"
+    },
+    {
+      "date": "2026-12-10T12:57:00Z",
+      "digest": "sha256:e0d125e1a8140e555e558869be2539dfde5509f51bbe62342a07d01d57f1d5a4",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 19,
+            "line": 368,
+            "start": 18
+          },
+          "replacement": "-1",
+          "scope": "(*Executor).endOwn",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re0d125e1a8140e555e558869be2539dfde5509f51bbe62342a07d01d57f1d5a4",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 369,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "Each production caller that ends its own pass supplies at least one diagnostic, so the first code is selected in either case.",
+      "run": "api-mutation-20261210-122923-c8c7"
+    },
+    {
+      "date": "2026-12-10T12:56:59Z",
+      "digest": "sha256:6d59e6e643060bc418f33814c45732ff9f515d6d736aa53be28472be64e1fe3b",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tslog.WarnContext(ctx, \"import executor could not store the cause of its end\", \"record\", out.RecordID, \"error\", herr.Error())\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 372,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).endOwn",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6d59e6e643060bc418f33814c45732ff9f515d6d736aa53be28472be64e1fe3b",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 373,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tslog.WarnContext(ctx, \"import executor could not store the cause of its end\", \"record\", out.RecordID, \"error\", herr.Error())\n\t}"
+      },
+      "reason": "The cleanup or handover operation still runs. This branch only logs an already handled error.",
+      "run": "api-mutation-20261210-122923-c8c7"
+    },
+    {
       "date": "2026-12-10T12:50:25Z",
       "digest": "sha256:94d95296ccda4ae4efd25fcefc4d4de1408b26156c83e7d9f5a394fe72ccfd8b",
       "fingerprint": {
@@ -5235,6 +5543,270 @@
       },
       "reason": "The diagnostic document consists of JSON-encodable strings, integers, and string slices.",
       "run": "api-mutation-20261210-123056-c19e"
+    },
+    {
+      "date": "2026-12-10T12:57:01Z",
+      "digest": "sha256:929035cc1028fe02a0aa206afeb26e44a1a8be53ee69ed55b1c610c816f41ea8",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn ExecutionResult{}, collided.err\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 519,
+            "start": 22
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).runAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r929035cc1028fe02a0aa206afeb26e44a1a8be53ee69ed55b1c610c816f41ea8",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 520,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn ExecutionResult{}, collided.err\n\t\t}"
+      },
+      "reason": "The remaining error wraps the same id conflict. Only the diagnostic text for the exhausted retry differs.",
+      "run": "api-mutation-20261210-123927-67d2"
+    },
+    {
+      "date": "2026-12-10T12:57:02Z",
+      "digest": "sha256:8efe9f391021f5bba26813cac8a6f4d7272d598b89048ac7b474a75df255d2ad",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "h.err",
+          "gaps": [],
+          "mutator": "RETURN_ERROR_NIL",
+          "position": {
+            "end": 54,
+            "line": 531,
+            "start": 49
+          },
+          "replacement": "nil",
+          "scope": "(*hashCollision).Unwrap",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8efe9f391021f5bba26813cac8a6f4d7272d598b89048ac7b474a75df255d2ad",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 532,
+        "mutator": "RETURN_ERROR_NIL",
+        "replacement": "nil",
+        "source": "h.err"
+      },
+      "reason": "Callers recognize the collision by its wrapper type. The sole wrapped cause is the non-retryable issue id conflict.",
+      "run": "api-mutation-20261210-123927-67d2"
+    },
+    {
+      "date": "2026-12-10T13:10:14Z",
+      "digest": "sha256:6c7ecb45259c9ccdf600c5257e372c57755613d444b0ea830ecb011c8afc3d19",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 15,
+            "line": 725,
+            "start": 14
+          },
+          "replacement": "-1",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6c7ecb45259c9ccdf600c5257e372c57755613d444b0ea830ecb011c8afc3d19",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 726,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The insertion counter is only passed to an unset test hook while the application runs.",
+      "run": "api-mutation-20261210-124839-d2a6"
+    },
+    {
+      "date": "2026-12-10T13:10:15Z",
+      "digest": "sha256:0fce9cc68dddefc7e5149dc3b5ab49cff8d2f1c06f8dcbcb40f9f75493268c1a",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "||",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 53,
+            "line": 793,
+            "start": 51
+          },
+          "replacement": "&&",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0fce9cc68dddefc7e5149dc3b5ab49cff8d2f1c06f8dcbcb40f9f75493268c1a",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 794,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "&&",
+        "source": "||"
+      },
+      "reason": "Precheck requires a target exactly for duplicate or superseded outcomes and forbids a target for other outcomes.",
+      "run": "api-mutation-20261210-125352-0e3f"
+    },
+    {
+      "date": "2026-12-10T13:10:15Z",
+      "digest": "sha256:240ffb44bc187f1a7692f1c1914edca26ab46bc38bce3b8403c315a6aaff7840",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "(it.CloseTarget == \"\" && it.CloseTargetID == \"\")",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 102,
+            "line": 793,
+            "start": 54
+          },
+          "replacement": "false",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r240ffb44bc187f1a7692f1c1914edca26ab46bc38bce3b8403c315a6aaff7840",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 794,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "(it.CloseTarget == \"\" && it.CloseTargetID == \"\")"
+      },
+      "reason": "Precheck requires a target exactly for duplicate or superseded outcomes and forbids a target for other outcomes.",
+      "run": "api-mutation-20261210-125352-0e3f"
+    },
+    {
+      "date": "2026-12-10T13:10:15Z",
+      "digest": "sha256:f58461e8f91f6e963fcc6b1f6b0e7adac18a9437eca69035e0a88ac0b87f8708",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 50,
+            "line": 793,
+            "start": 47
+          },
+          "replacement": "false",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf58461e8f91f6e963fcc6b1f6b0e7adac18a9437eca69035e0a88ac0b87f8708",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 794,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!ok"
+      },
+      "reason": "Precheck requires a target exactly for duplicate or superseded outcomes and forbids a target for other outcomes.",
+      "run": "api-mutation-20261210-125352-0e3f"
     },
     {
       "date": "2026-12-10T12:25:55Z",
