@@ -482,6 +482,9 @@ func TestWait_EarlyTerminalization(t *testing.T) {
 	if s := e.state(record); s != RecordFailed {
 		t.Errorf("the record is %s, want failed", s)
 	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_leases WHERE import_record_id = $1`, record); n != 0 {
+		t.Errorf("the repeat left %d expired leases after ending the pass, want none", n)
+	}
 	if codes := errorCodesOf(e.lastSnapshot(record)); len(codes) != 1 || codes[0] != DiagExecutorLost().Code {
 		t.Errorf("the report names %v, want the code of a lost executor as the janitor gives it", codes)
 	}

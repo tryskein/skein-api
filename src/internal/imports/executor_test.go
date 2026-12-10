@@ -1081,6 +1081,9 @@ func TestExecutor_SnapshotOnePath(t *testing.T) {
 	if res.State != ResultSucceeded {
 		t.Fatalf("the import ended %+v", res)
 	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_report_slots WHERE import_record_id = $1`, out.RecordID); n != 0 {
+		t.Errorf("the successful import left %d report slots, want none", n)
+	}
 	stored := e.lastSnapshot(out.RecordID)
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
