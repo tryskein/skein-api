@@ -640,9 +640,14 @@ func TestImportREST_BodyKinds(t *testing.T) {
 		if len(body) > publicapi.MaxImportBodyBytes {
 			t.Fatalf("the body of a file one byte past the limit is %d bytes, past the body limit %d", len(body), publicapi.MaxImportBodyBytes)
 		}
+		const admittedSlots = `SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`
+		before := rg.count(admittedSlots, rg.user)
 		past := rg.send(rg.key, http.MethodPost, "/api/v1/imports", ct, body, nil)
 		if past.status != http.StatusUnprocessableEntity || past.code() != "import_too_large" {
 			t.Errorf("a file one byte past the limit: %d %.300s, want 422 import_too_large", past.status, past.body)
+		}
+		if after := rg.count(admittedSlots, rg.user); after != before {
+			t.Errorf("the oversized file left %d admitted slots, want %d", after, before)
 		}
 		ct, body = impForm(t, nil, bytes.Repeat([]byte("x"), publicapi.MaxImportBodyBytes), "")
 		over := rg.send(rg.key, http.MethodPost, "/api/v1/imports", ct, body, nil)
