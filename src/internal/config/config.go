@@ -4,6 +4,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"math"
 	netmail "net/mail"
 	"net/netip"
 	"net/url"
@@ -65,10 +66,13 @@ type Config struct {
 	// /app/migrations (see Dockerfile). Override only for tests.
 	MigrationsPath string `env:"MIGRATIONS_PATH" envDefault:"./migrations"`
 
-	// DatabaseMaxConns caps the Postgres connections PER POD, shared by the
-	// main pool and the pool of counter-lock connections
-	// (storage.SplitConns). It MUST be sized so
-	// that (max_conns × replica_count, plus deploy surge) stays under the
+	// DatabaseMaxConns is the size of each of the two Postgres pools of a
+	// pod: the main pool and, outside its budget, the pool of counter-lock
+	// connections, which opens its connections only for counted creates
+	// and closes them when idle (storage.NewCounterLockPool). A pod
+	// therefore holds up to 2 × DatabaseMaxConns connections, plus the one
+	// of the import janitor, outside both pools. It MUST be sized so that
+	// (2 × max_conns × replica_count, plus deploy surge) stays under the
 	// Postgres server's max_connections, which is shared across every
 	// replica and pooling client.
 	//
@@ -78,10 +82,10 @@ type Config struct {
 	// a large node the old "NumCPU*2+1" sizing produced ~193 conns/pod and
 	// exhausted the DB (SQLSTATE 53300). Set via DATABASE_MAX_CONNS in the
 	// deployment config; the default here is a conservative floor for local
-	// docker-compose. Below 4 the process opens more than it names (the main
-	// pool keeps its MinConns floor of 2 beside 2 counter-lock connections);
-	// a main pool below imports.RecommendedPoolConnections (4) — a value
-	// below 6 — makes the process warn at startup.
+	// docker-compose. It must lie in [1, MaxDatabaseMaxConns]. A value of 1
+	// gives pools of 2 (the main pool keeps its MinConns floor of 2); a
+	// main pool below imports.RecommendedPoolConnections (4) makes the
+	// process warn at startup.
 	DatabaseMaxConns int32 `env:"DATABASE_MAX_CONNS" envDefault:"10"`
 
 	// InternalSecret authenticates skein-web (BFF) calls into skein-api on
@@ -1197,6 +1201,10 @@ func validateInstanceSettings(cfg *Config) error {
 		}
 	}
 
+	if cfg.DatabaseMaxConns < 1 || cfg.DatabaseMaxConns > MaxDatabaseMaxConns {
+		return fmt.Errorf("DATABASE_MAX_CONNS must be in [1, %d]; got %d", MaxDatabaseMaxConns, cfg.DatabaseMaxConns)
+	}
+
 	if err := validateListenPorts(cfg); err != nil {
 		return err
 	}
@@ -1242,6 +1250,11 @@ type listenPort struct {
 // may name the same port. Ports are compared as numbers, so two spellings of
 // one number ("5104" and "05104") are the same port. The port of a disabled
 // server is neither parsed nor compared: that server opens nothing.
+// MaxDatabaseMaxConns is the largest DATABASE_MAX_CONNS: the peak of a pod,
+// 2 × DATABASE_MAX_CONNS + 1 connections, stays within int32, the type of
+// the pool sizes, so no sum of the two pools can overflow.
+const MaxDatabaseMaxConns = (math.MaxInt32 - 1) / 2
+
 func validateListenPorts(cfg *Config) error {
 	ports := []listenPort{{"PORT", cfg.Port}, {"SKEIN_MCP_PORT", cfg.MCPPort}}
 	if cfg.OperatorAPIEnabled {

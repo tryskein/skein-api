@@ -138,17 +138,16 @@ const shutdownTimeout = 25 * time.Second
 // error on stdout instead.
 const dbConnectTimeout = 30 * time.Second
 
-// openDatabasePools opens the two pools the process shares its connection
-// budget maxConns (DATABASE_MAX_CONNS) between (storage.SplitConns): the
-// main pool and the pool of counter-lock connections, attached to the main
-// pool for every issue store built on it.
+// openDatabasePools opens the two pools of the process, each of the size
+// maxConns (DATABASE_MAX_CONNS): the main pool and, outside its budget, the
+// pool of counter-lock connections, which opens its connections lazily. The
+// lock pool is attached to the main pool for every issue store built on it.
 func openDatabasePools(ctx context.Context, databaseURL string, maxConns int32) (pool, counterLocks *pgxpool.Pool, err error) {
-	mainConns, lockConns := storage.SplitConns(maxConns)
-	pool, err = storage.NewPool(ctx, databaseURL, mainConns)
+	pool, err = storage.NewPool(ctx, databaseURL, maxConns)
 	if err != nil {
 		return nil, nil, err
 	}
-	counterLocks, err = storage.NewCounterLockPool(ctx, databaseURL, lockConns)
+	counterLocks, err = storage.NewCounterLockPool(ctx, databaseURL, maxConns)
 	if err != nil {
 		pool.Close()
 		return nil, nil, fmt.Errorf("counter-lock connections: %w", err)
@@ -572,8 +571,10 @@ func main() {
 		slog.Error("failed to set up the counter-lock connections", "error", err.Error())
 		os.Exit(1)
 	}
-	// Pool metrics (skein_db_pool_*) read this pool's Stat() at scrape time.
+	// Pool metrics (skein_db_pool_*, skein_db_counter_lock_pool_*) read the
+	// Stat() of these pools at scrape time.
 	storage.ObservePool(pool)
+	storage.ObserveCounterLockPool(counterLocks)
 	slog.Info("connected to database")
 	// The background work of the imports takes a share of the pool; below
 	// the recommended size it leaves ordinary requests fewer connections.

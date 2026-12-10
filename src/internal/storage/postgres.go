@@ -1,10 +1,10 @@
 // Package storage owns Postgres connectivity for skein-api.
 //
 // The package exposes NewPool, returning a configured pgxpool.Pool, and
-// NewCounterLockPool with SplitConns for the small pool of counter-lock
-// connections carved from the same budget. Repository types added in later
-// slices (R1.x) will accept *pgxpool.Pool and execute queries through it;
-// sqlc-generated query code lives under storage/generated.
+// NewCounterLockPool for the pool of counter-lock connections beside it.
+// Repository types added in later slices (R1.x) will accept *pgxpool.Pool
+// and execute queries through it; sqlc-generated query code lives under
+// storage/generated.
 package storage
 
 import (
@@ -49,35 +49,39 @@ const (
 // value below minPoolConns is clamped up to minPoolConns so the pool always
 // satisfies pgx's MaxConns >= MinConns invariant.
 func NewPool(ctx context.Context, databaseURL string, maxConns int32) (*pgxpool.Pool, error) {
-	if maxConns < minPoolConns {
-		maxConns = minPoolConns
-	}
-	return newPool(ctx, databaseURL, maxConns, minPoolConns)
+	return newPool(ctx, databaseURL, PoolSize(maxConns), minPoolConns, maxConnIdleTime)
 }
+
+// PoolSize is the size of each pool of the process (NewPool,
+// NewCounterLockPool) for DATABASE_MAX_CONNS maxConns: maxConns, raised to
+// minPoolConns.
+func PoolSize(maxConns int32) int32 { return max(maxConns, minPoolConns) }
+
+// counterLockIdleTime closes an idle counter-lock connection. A counted
+// create opens one when none is idle, which costs a connect on the path of
+// the create; a minute keeps the connections of a burst of creates for the
+// next one and closes them within a minute and a health-check period of
+// quiet, so the pool holds no connection while no create runs.
+const counterLockIdleTime = time.Minute
 
 // NewCounterLockPool builds the pool of counter-lock connections: the
 // connections on which ordinary creates hold the shared advisory lock of an
-// id counter while their attempts run on the main pool (issues.Store). It is
-// tuned like the main pool but keeps no idle connection open: a connection
-// is opened when a create needs one. maxConns is the share SplitConns gives.
+// id counter while their attempts run on the main pool (issues.Store). It
+// has the size of the main pool (PoolSize of maxConns, DATABASE_MAX_CONNS),
+// outside its budget, so that as many counted creates hold a lock as the
+// main pool runs attempts. It opens connections lazily and keeps none: no
+// minimum, the connection of the startup ping is closed after it, and an
+// idle connection is closed after counterLockIdleTime.
 func NewCounterLockPool(ctx context.Context, databaseURL string, maxConns int32) (*pgxpool.Pool, error) {
-	return newPool(ctx, databaseURL, maxConns, 0)
+	pool, err := newPool(ctx, databaseURL, PoolSize(maxConns), 0, counterLockIdleTime)
+	if err != nil {
+		return nil, err
+	}
+	pool.Reset()
+	return pool, nil
 }
 
-// minCounterLockConns is the smallest pool of counter-lock connections.
-const minCounterLockConns = 2
-
-// SplitConns divides the per-process connection budget total
-// (DATABASE_MAX_CONNS) between the main pool and the pool of counter-lock
-// connections: the lock pool gets a quarter, rounded up, at least two; the
-// main pool the rest. The main pool never gets fewer than minPoolConns, so
-// a budget below four gives the process more connections than it names.
-func SplitConns(total int32) (main, locks int32) {
-	locks = max(minCounterLockConns, (total+3)/4)
-	return max(minPoolConns, total-locks), locks
-}
-
-func newPool(ctx context.Context, databaseURL string, maxConns, minConns int32) (*pgxpool.Pool, error) {
+func newPool(ctx context.Context, databaseURL string, maxConns, minConns int32, idle time.Duration) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(databaseURL)
 	if err != nil {
 		return nil, fmt.Errorf("parsing database URL: %w", err)
@@ -95,7 +99,7 @@ func newPool(ctx context.Context, databaseURL string, maxConns, minConns int32) 
 	cfg.MinConns = minConns
 	cfg.MaxConnLifetime = maxConnLifetime
 	cfg.MaxConnLifetimeJitter = maxConnLifetimeJitter
-	cfg.MaxConnIdleTime = maxConnIdleTime
+	cfg.MaxConnIdleTime = idle
 	cfg.HealthCheckPeriod = healthCheckPeriod
 	// PingTimeout caps the in-pool health-check ping; without it Acquire()
 	// can block indefinitely on a half-open backend.

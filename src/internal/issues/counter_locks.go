@@ -8,14 +8,17 @@ package issues
 // holds a connection of the main pool therefore never waits for a second
 // one, and the attempts run on the main pool as they do without K: all
 // attempts on the one connection that holds K gave a tail of serialization
-// failures under contention.
+// failures under contention. The lock pool has the size of the main pool,
+// outside its budget, so a create waits for a lock connection only when as
+// many counted creates as the main pool has connections hold one.
 //
 // The process attaches the lock pool to its main pool at startup
 // (AttachCounterLockPool) and requires it (RequireCounterLockPools): a
 // process whose main pool has none does not start, and a counted create on
-// any other main pool fails instead of building an extra pool. A main pool nobody attached one to — the pools of tests — gets one
-// lazily on its first counted create: it keeps no idle connection for long
-// and is closed when the main pool is collected.
+// any other main pool fails instead of building an extra pool. A main
+// pool nobody attached one to — the pools of tests — gets one lazily on its
+// first counted create: it keeps no idle connection for long and is closed
+// when the main pool is collected.
 
 import (
 	"context"
@@ -33,9 +36,9 @@ import (
 // counter-lock connections attached, and lazy ones are forbidden.
 var ErrNoCounterLockPool = errors.New("no pool of counter-lock connections is attached to the database pool")
 
-// Lazy lock pools (tests): a quarter of the main pool, at least two, like
-// the share the process gives (storage.SplitConns); an idle connection is
-// closed within a few seconds.
+// Lazy lock pools (tests) have the size of their main pool, as the pool the
+// process opens (storage.NewCounterLockPool); an idle connection is closed
+// within a few seconds, so that the pools of finished tests hold none.
 const (
 	lazyLockPoolIdle        = 2 * time.Second
 	lazyLockPoolHealthCheck = time.Second
@@ -95,7 +98,6 @@ func (s *Store) counterLockPool(ctx context.Context) (*pgxpool.Pool, error) {
 		return p, nil
 	}
 	cfg := s.pool.Config()
-	cfg.MaxConns = max(2, (cfg.MaxConns+3)/4)
 	cfg.MinConns = 0
 	cfg.MaxConnIdleTime = lazyLockPoolIdle
 	cfg.HealthCheckPeriod = lazyLockPoolHealthCheck

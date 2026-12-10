@@ -1,6 +1,7 @@
 package storage
 
 import (
+	"context"
 	"sync/atomic"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -19,8 +20,10 @@ import (
 // it) every metric reads 0. Package-level vars with literal opts keep the
 // declarations visible to go-metricy-extract.
 
-// observedPool is the pool the metrics read; nil until ObservePool.
-var observedPool atomic.Pointer[pgxpool.Pool]
+// observedPool is the main pool the skein_db_pool_* metrics read, and
+// observedCounterLockPool the pool of counter-lock connections the
+// skein_db_counter_lock_pool_* metrics read; nil until observed.
+var observedPool, observedCounterLockPool atomic.Pointer[pgxpool.Pool]
 
 // ObservePool makes the pool metrics read p. Call it once, right after the
 // process' pool is created (cmd/api/main.go). A later call replaces the
@@ -29,24 +32,100 @@ func ObservePool(p *pgxpool.Pool) {
 	observedPool.Store(p)
 }
 
-// poolStat returns the observed pool's snapshot, or nil when none is set.
-func poolStat() *pgxpool.Stat {
-	p := observedPool.Load()
-	if p == nil {
-		return nil
-	}
-	return p.Stat()
+// ObserveCounterLockPool makes the counter-lock pool metrics read p, the
+// pool NewCounterLockPool built; nil detaches it.
+func ObserveCounterLockPool(p *pgxpool.Pool) {
+	observedCounterLockPool.Store(p)
 }
 
 func statGauge(f func(*pgxpool.Stat) float64) func() float64 {
+	return statOf(&observedPool, f)
+}
+
+// statOf reads f of the snapshot of the pool src holds, or 0 when none.
+func statOf(src *atomic.Pointer[pgxpool.Pool], f func(*pgxpool.Stat) float64) func() float64 {
 	return func() float64 {
-		s := poolStat()
-		if s == nil {
+		p := src.Load()
+		if p == nil {
 			return 0
 		}
-		return f(s)
+		return f(p.Stat())
 	}
 }
+
+// AcquireCounterLock acquires a connection of a pool of counter-lock
+// connections, counted in skein_db_counter_lock_pool_waiting_acquires while
+// it waits. pgx keeps no count of the acquires in progress.
+func AcquireCounterLock(ctx context.Context, pool *pgxpool.Pool) (*pgxpool.Conn, error) {
+	counterLockWaitingAcquires.Inc()
+	defer counterLockWaitingAcquires.Dec()
+	return pool.Acquire(ctx)
+}
+
+// The pool of counter-lock connections has metrics of its own rather than a
+// pool label on skein_db_pool_*: the dashboards and the alerts read
+// skein_db_pool_* without a label selector, and a second series under the
+// same names would be summed into what they show as the main pool.
+var (
+	// @metric description Connections of the skein-api pool of counter-lock connections currently acquired, per process: each one is a create holding the shared advisory lock of an id counter while its attempts run on the main pool. Equal to skein_db_counter_lock_pool_max_conns means new counted creates wait for a lock connection.
+	// @metric calculation Read from pgxpool Stat().AcquiredConns() of the counter-lock pool at scrape time (GaugeFunc in internal/storage/pool_metrics.go); 0 before storage.ObserveCounterLockPool is called.
+	counterLockAcquiredConns = promauto.NewGaugeFunc(
+		prometheus.GaugeOpts{
+			Name: "skein_db_counter_lock_pool_acquired_conns",
+			Help: "Counter-lock pool connections currently acquired",
+		},
+		statOf(&observedCounterLockPool, func(s *pgxpool.Stat) float64 { return float64(s.AcquiredConns()) }),
+	)
+
+	// @metric description Acquires of a connection of the skein-api pool of counter-lock connections in progress, per process: counted creates waiting for an idle connection, for a new one to connect, or for one to be released. Sustained non-zero values with skein_db_counter_lock_pool_acquired_conns at its maximum mean the counted creates queue for lock connections.
+	// @metric calculation Incremented on entry to and decremented on return from storage.AcquireCounterLock (Gauge in internal/storage/pool_metrics.go); the creates of every pool of counter-lock connections of the process are counted.
+	counterLockWaitingAcquires = promauto.NewGauge(
+		prometheus.GaugeOpts{
+			Name: "skein_db_counter_lock_pool_waiting_acquires",
+			Help: "Acquires of a counter-lock pool connection in progress",
+		},
+	)
+
+	// @metric description Open connections of the skein-api pool of counter-lock connections that are idle, per process. The pool keeps none for long while no counted create runs: a connection idle for one minute is closed at the next health check (every 30 seconds).
+	// @metric calculation Read from pgxpool Stat().IdleConns() of the counter-lock pool at scrape time (GaugeFunc in internal/storage/pool_metrics.go); 0 before storage.ObserveCounterLockPool is called.
+	counterLockIdleConns = promauto.NewGaugeFunc(
+		prometheus.GaugeOpts{
+			Name: "skein_db_counter_lock_pool_idle_conns",
+			Help: "Counter-lock pool connections currently idle",
+		},
+		statOf(&observedCounterLockPool, func(s *pgxpool.Stat) float64 { return float64(s.IdleConns()) }),
+	)
+
+	// @metric description All connections of the skein-api pool of counter-lock connections, per process: acquired + idle + under construction. Added to skein_db_pool_total_conns, it is what the process holds against the server's max_connections, besides the one connection of the import janitor.
+	// @metric calculation Read from pgxpool Stat().TotalConns() of the counter-lock pool at scrape time (GaugeFunc in internal/storage/pool_metrics.go); 0 before storage.ObserveCounterLockPool is called.
+	counterLockTotalConns = promauto.NewGaugeFunc(
+		prometheus.GaugeOpts{
+			Name: "skein_db_counter_lock_pool_total_conns",
+			Help: "Counter-lock pool connections in total (acquired, idle, constructing)",
+		},
+		statOf(&observedCounterLockPool, func(s *pgxpool.Stat) float64 { return float64(s.TotalConns()) }),
+	)
+
+	// @metric description Configured maximum size of the skein-api pool of counter-lock connections, per process: DATABASE_MAX_CONNS, as the main pool, outside its budget.
+	// @metric calculation Read from pgxpool Stat().MaxConns() of the counter-lock pool at scrape time (GaugeFunc in internal/storage/pool_metrics.go); 0 before storage.ObserveCounterLockPool is called.
+	counterLockMaxConns = promauto.NewGaugeFunc(
+		prometheus.GaugeOpts{
+			Name: "skein_db_counter_lock_pool_max_conns",
+			Help: "Counter-lock pool maximum size",
+		},
+		statOf(&observedCounterLockPool, func(s *pgxpool.Stat) float64 { return float64(s.MaxConns()) }),
+	)
+
+	// @metric description Cumulative time successful acquires from the skein-api pool of counter-lock connections spent waiting because no idle connection was available (a connect or a release), in seconds, per process.
+	// @metric calculation Read from pgxpool Stat().EmptyAcquireWaitTime() of the counter-lock pool at scrape time (CounterFunc in internal/storage/pool_metrics.go); resets with the process; 0 before storage.ObserveCounterLockPool is called.
+	counterLockEmptyAcquireWaitSecondsTotal = promauto.NewCounterFunc(
+		prometheus.CounterOpts{
+			Name: "skein_db_counter_lock_pool_empty_acquire_wait_seconds_total",
+			Help: "Total seconds counter-lock pool acquires waited for a connection",
+		},
+		statOf(&observedCounterLockPool, func(s *pgxpool.Stat) float64 { return s.EmptyAcquireWaitTime().Seconds() }),
+	)
+)
 
 var (
 	// poolAcquiredConns is the number of connections currently checked out.
@@ -99,7 +178,7 @@ var (
 
 	// poolMaxConns is the configured pool ceiling.
 	//
-	// @metric description Configured maximum size of the skein-api main Postgres pool, per process: the share of DATABASE_MAX_CONNS left after the pool of counter-lock connections (storage.SplitConns), clamped up to the pool minimum; the counter-lock pool is not included. Compare with skein_db_pool_acquired_conns to see exhaustion.
+	// @metric description Configured maximum size of the skein-api main Postgres pool, per process: DATABASE_MAX_CONNS, clamped up to the pool minimum; the pool of counter-lock connections is not included (skein_db_counter_lock_pool_max_conns). Compare with skein_db_pool_acquired_conns to see exhaustion.
 	// @metric calculation Read from pgxpool Stat().MaxConns() at scrape time (GaugeFunc in internal/storage/pool_metrics.go); 0 before storage.ObservePool is called.
 	poolMaxConns = promauto.NewGaugeFunc(
 		prometheus.GaugeOpts{

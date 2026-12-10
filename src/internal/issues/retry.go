@@ -10,8 +10,9 @@ package issues
 //     of a parent. An ordinary create (CreateIssue, CreateEpicWithChildren)
 //     holds it SHARED for the whole operation, every attempt of its retry
 //     loop included, on a connection of the pool of counter-lock
-//     connections while the attempts run on the main pool; an importer holds it EXCLUSIVE only for the one short
-//     transaction that advances the counter by a range.
+//     connections while the attempts run on the main pool; an importer
+//     holds it EXCLUSIVE only for the one short transaction that advances
+//     the counter by a range.
 //   - Q, the queue of importers of one counter: at most one importer stands
 //     at K, so an ordinary create that asks for K while an importer holds it
 //     is next in line, ahead of any other importer.
@@ -43,6 +44,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"skein-api/internal/storage"
 )
 
 // CounterKey names one id counter: the project counter of a project or the
@@ -237,10 +240,11 @@ func (s *Store) withCounterShared(ctx context.Context, key CounterKey, op string
 	if err != nil {
 		return err
 	}
-	locks, err := acquirePinned(ctx, lockPool)
+	conn, err := storage.AcquireCounterLock(ctx, lockPool)
 	if err != nil {
-		return err
+		return fmt.Errorf("acquiring a counter-lock connection: %w", err)
 	}
+	locks := &sessionLocks{conn: conn}
 	defer locks.release(ctx)
 	if err := locks.lock(ctx, advisoryCounter+string(key), true); err != nil {
 		return err

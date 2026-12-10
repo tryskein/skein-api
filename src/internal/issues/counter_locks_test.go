@@ -3,7 +3,13 @@ package issues
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
+	"time"
+
+	"github.com/prometheus/client_golang/prometheus"
+
+	"skein-api/internal/storage"
 )
 
 // TestRequireCounterLockPools — the startup check: a main pool without a
@@ -44,8 +50,8 @@ func TestRequireCounterLockPools(t *testing.T) {
 }
 
 // TestCounterLockPool_LazyForTests — without the startup check a main pool
-// gets its lock pool on the first counted create: a quarter of the main
-// pool, at least two, no idle connection kept, the same pool afterwards.
+// gets its lock pool on the first counted create: the size of the main
+// pool, no idle connection kept, the same pool afterwards.
 func TestCounterLockPool_LazyForTests(t *testing.T) {
 	e := newArbEnv(t)
 	if CounterLockPool(e.pool) != nil {
@@ -59,7 +65,7 @@ func TestCounterLockPool_LazyForTests(t *testing.T) {
 		t.Fatal("no lock pool after the first counted create")
 	}
 	cfg := locks.Config()
-	if want := max(2, (e.pool.Config().MaxConns+3)/4); cfg.MaxConns != want {
+	if want := e.pool.Config().MaxConns; cfg.MaxConns != want {
 		t.Errorf("lazy lock pool MaxConns = %d, want %d", cfg.MaxConns, want)
 	}
 	if cfg.MinConns != 0 || cfg.MaxConnIdleTime != lazyLockPoolIdle {
@@ -71,4 +77,114 @@ func TestCounterLockPool_LazyForTests(t *testing.T) {
 	if CounterLockPool(e.pool) != locks {
 		t.Error("the second counted create built another lock pool")
 	}
+}
+
+// TestCounterLockPool_WaitsOnlyWhenMainPoolWould — the pools of the process
+// (storage.NewPool, storage.NewCounterLockPool) of size n: importer A holds
+// the parent's counter, importer B of the same project comes in a row
+// after it, n + 1 counted creates of that counter arrive. n creates get a
+// lock connection each and wait for K without a connection of the main
+// pool; only the create past n waits for a lock connection — as many
+// creates as the main pool has connections are then in flight, as many as
+// would hold all of them if K were held on the main pool. Released, every
+// create gets an id after A's range, each its own, and B its range.
+func TestCounterLockPool_WaitsOnlyWhenMainPoolWould(t *testing.T) {
+	e := newArbEnv(t)
+	const n = 4
+	url := os.Getenv(testDatabaseURL)
+	ctx := context.Background()
+	main, err := storage.NewPool(ctx, url, n)
+	if err != nil {
+		t.Fatalf("the main pool: %v", err)
+	}
+	t.Cleanup(main.Close)
+	locks, err := storage.NewCounterLockPool(ctx, url, n)
+	if err != nil {
+		t.Fatalf("the lock pool: %v", err)
+	}
+	t.Cleanup(locks.Close)
+	AttachCounterLockPool(main, locks)
+	store := NewStore(main)
+	key := ChildCounterKey(e.parent)
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	aDone, bDone := make(chan rangeResult, 1), make(chan rangeResult, 1)
+	go func() {
+		r, err := ReserveChildRange(ctx, e.pool, e.pid, e.parent, 5,
+			ReserveOptions{Budget: time.Minute, WhileHeld: heldSegment(entered, release)})
+		aDone <- rangeResult{r, err}
+	}()
+	await(t, "A to hold its segment", entered)
+	poolB := newTestPool(t)
+	go func() {
+		r, err := ReserveChildRange(ctx, poolB, e.pid, e.parent, 5, longHold)
+		bDone <- rangeResult{r, err}
+	}()
+	waitUntil(t, "B waits behind A", func() bool { _, w := advisoryLocksOf(t, e.pool, pName(e.pid), ""); return w == 1 })
+
+	type created struct {
+		id  string
+		err error
+	}
+	done := make(chan created, n+1)
+	create := func() {
+		id, err := e.child(store, e.parent)
+		done <- created{id, err}
+	}
+	for i := 1; i <= n; i++ {
+		go create()
+		waitUntil(t, "a create waits for K shared", func() bool {
+			_, w := advisoryLocksOf(t, e.pool, kName(key), "ShareLock")
+			return w == i
+		})
+		if got := locks.Stat().AcquiredConns(); got != int32(i) {
+			t.Fatalf("%d creates wait for K on %d lock connections", i, got)
+		}
+		if got := main.Stat().AcquiredConns(); got != 0 {
+			t.Fatalf("%d creates waiting for K hold %d connections of the main pool, want none", i, got)
+		}
+	}
+	go create()
+	waitUntil(t, "the create past n waits for a lock connection", func() bool {
+		return gaugeValue(t, "skein_db_counter_lock_pool_waiting_acquires") == 1
+	})
+	if _, w := advisoryLocksOf(t, e.pool, kName(key), "ShareLock"); w != n {
+		t.Fatalf("%d creates wait for K, want %d: the create past n got a lock connection", w, n)
+	}
+
+	close(release)
+	a := await(t, "A", aDone)
+	ids := map[string]bool{}
+	for i := 0; i <= n; i++ {
+		c := await(t, "a create", done)
+		if c.err != nil {
+			t.Fatalf("a create: %v", c.err)
+		}
+		if k := suffixOf(t, c.id, "."); k <= a.r.Last || ids[c.id] {
+			t.Errorf("a create got %s: want a distinct id after A's range %v", c.id, a.r)
+		}
+		ids[c.id] = true
+	}
+	if b := await(t, "B", bDone); a.err != nil || b.err != nil {
+		t.Fatalf("A %v, B %v", a.err, b.err)
+	}
+	if got := gaugeValue(t, "skein_db_counter_lock_pool_waiting_acquires"); got != 0 {
+		t.Errorf("%v acquires of a lock connection are still counted as waiting", got)
+	}
+}
+
+// gaugeValue reads the gauge name from the default registry.
+func gaugeValue(t *testing.T, name string) float64 {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	if err != nil {
+		t.Fatalf("gathering the metrics: %v", err)
+	}
+	for _, f := range families {
+		if f.GetName() == name {
+			return f.GetMetric()[0].GetGauge().GetValue()
+		}
+	}
+	t.Fatalf("no metric %s", name)
+	return 0
 }
