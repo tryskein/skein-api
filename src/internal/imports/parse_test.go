@@ -551,6 +551,13 @@ func TestDiagnostic_CycleForms(t *testing.T) {
 // their limits are import_too_large before any check of the elements; at
 // the limit the file passes.
 func TestParse_SizeLimits(t *testing.T) {
+	// The public import limits in docs/public-api.md set the test boundaries.
+	const (
+		itemLimit     = 1000
+		edgeLimit     = 3000
+		depthLimit    = 16
+		manifestLimit = 10 << 20
+	)
 	bad := item(`"key":"x","type":"bad","title":"T","bogus":1`)
 
 	items := func(n int, el func(i int) string) []string {
@@ -563,7 +570,7 @@ func TestParse_SizeLimits(t *testing.T) {
 	keyed := func(i int) string { return okItem(fmt.Sprintf("k%d", i)) }
 
 	t.Run("items past the limit", func(t *testing.T) {
-		in := manifest(topOK, append(items(MaxItems, keyed), bad), nil)
+		in := manifest(topOK, append(items(itemLimit, keyed), bad), nil)
 		m, d := Parse([]byte(in))
 		if m != nil {
 			t.Error("a manifest was returned past the limit")
@@ -571,14 +578,17 @@ func TestParse_SizeLimits(t *testing.T) {
 		sameFound(t, d, []found{{"import_too_large", "items", ""}})
 	})
 	t.Run("items at the limit", func(t *testing.T) {
-		_, d := Parse([]byte(manifest(topOK, items(MaxItems, keyed), nil)))
+		_, d := Parse([]byte(manifest(topOK, items(itemLimit, keyed), nil)))
 		sameFound(t, d, nil)
 	})
 	t.Run("edges past the limit", func(t *testing.T) {
 		edge := func(int) string { return `{"from":"a","to":"b","type":"nope"}` }
-		in := manifest(topOK, []string{okItem("a"), okItem("b")}, items(MaxEdges+1, edge))
+		in := manifest(topOK, []string{okItem("a"), okItem("b")}, items(edgeLimit+1, edge))
 		_, d := Parse([]byte(in))
 		sameFound(t, d, []found{{"import_too_large", "edges", ""}})
+		if want := fmt.Sprintf("more than %d elements", edgeLimit); len(d) == 1 && !strings.Contains(d[0].Reason, want) {
+			t.Errorf("the edge limit diagnostic has reason %q, want it to mention %q", d[0].Reason, want)
+		}
 	})
 	chain := func(n int) []string {
 		return items(n, func(i int) string {
@@ -589,20 +599,24 @@ func TestParse_SizeLimits(t *testing.T) {
 		})
 	}
 	t.Run("depth at the limit", func(t *testing.T) {
-		_, d := Parse([]byte(manifest(topOK, chain(MaxDepth), nil)))
+		_, d := Parse([]byte(manifest(topOK, chain(depthLimit), nil)))
 		sameFound(t, d, nil)
 	})
 	t.Run("depth past the limit", func(t *testing.T) {
-		_, d := Parse([]byte(manifest(topOK, chain(MaxDepth+1), nil)))
-		sameFound(t, d, []found{{"import_too_large", fmt.Sprintf("items[%d].parent", MaxDepth), fmt.Sprintf("k%d", MaxDepth)}})
+		_, d := Parse([]byte(manifest(topOK, chain(depthLimit+1), nil)))
+		sameFound(t, d, []found{{"import_too_large", fmt.Sprintf("items[%d].parent", depthLimit), fmt.Sprintf("k%d", depthLimit)}})
 	})
 	t.Run("file past the limit", func(t *testing.T) {
-		in := manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","description":"` + strings.Repeat("x", MaxManifestBytes) + `"`)}, nil)
-		m, d := Parse([]byte(in))
+		in := manifest(topOK, []string{okItem("a")}, nil)
+		data := []byte(in + strings.Repeat(" ", manifestLimit+1-len(in)))
+		m, d := Parse(data)
 		if m != nil {
 			t.Error("a manifest was returned past the file limit")
 		}
 		sameFound(t, d, []found{{"import_too_large", "", ""}})
+		if want := fmt.Sprintf("%d bytes", manifestLimit); len(d) == 1 && !strings.Contains(d[0].Reason, want) {
+			t.Errorf("the file limit diagnostic has reason %q, want it to mention %q", d[0].Reason, want)
+		}
 	})
 }
 
