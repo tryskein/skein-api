@@ -445,8 +445,12 @@ func TestImportTool_ResponseForms(t *testing.T) {
 		if keys := topKeys(t, text); strings.Join(keys, ",") != "state,importId,retryAfter" {
 			t.Errorf("members %v, want state, importId, retryAfter: %s", keys, text)
 		}
-		if !strings.Contains(text, `"state":"running"`) {
-			t.Errorf("answer %s: want state running", text)
+		var running importRunning
+		if err := json.Unmarshal([]byte(text), &running); err != nil {
+			t.Fatalf("read the in-progress answer: %v", err)
+		}
+		if running.State != "running" || running.ImportID != "forms-running" || running.RetryAfter != 30 {
+			t.Errorf("answer %s: want running for forms-running with retryAfter 30", text)
 		}
 	})
 
