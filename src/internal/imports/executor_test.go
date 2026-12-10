@@ -1169,11 +1169,20 @@ func eventually(t *testing.T, what string, cond func() bool) {
 // pool stays free for ordinary work.
 func TestExecutor_BoundedReservations(t *testing.T) {
 	e := newXEnv(t)
+	if RecommendedPoolConnections != 4 {
+		t.Fatalf("recommended connection count = %d, want 4", RecommendedPoolConnections)
+	}
 	small := boundedPool(t, RecommendedPoolConnections)
 	if got := PassConnections(RecommendedPoolConnections); got != 1 {
 		t.Fatalf("PassConnections(%d) = %d, want 1", RecommendedPoolConnections, got)
 	}
 	x := NewExecutor(small, issues.NewStore(small), apikeys.New(small), &handClock{})
+	if cap(x.pulses) != 1 {
+		t.Errorf("the four-connection executor has %d lease slots, want 1", cap(x.pulses))
+	}
+	if below, at := PulseConnections(15), PulseConnections(16); below != 1 || at != 2 {
+		t.Errorf("lease slots at pool sizes 15 and 16 = %d and %d, want 1 and 2", below, at)
+	}
 	t.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer cancel()
