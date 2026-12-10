@@ -13553,6 +13553,138 @@
       "run": "api-mutation-20261210-163314-1217"
     },
     {
+      "date": "2026-12-10T17:04:38Z",
+      "digest": "sha256:6bb5c947ff8fa0f994d36ef396bd0104d9a69a3c57ab6da9b873cdf4a0f803fc",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rows.Close()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 202,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "loadPlan",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6bb5c947ff8fa0f994d36ef396bd0104d9a69a3c57ab6da9b873cdf4a0f803fc",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 203,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "rows.Close()"
+      },
+      "reason": "pgx rows close when Next returns false. Early scan and validation returns close the rows explicitly, so the post-loop call has no effect.",
+      "run": "api-mutation-20261210-163353-f16f"
+    },
+    {
+      "date": "2026-12-10T16:59:47Z",
+      "digest": "sha256:35b5e791d0d264fd39612baddfb327b54c9ab088fded91374e8b63f2580bbff8",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rows.Close()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 232,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "loadPlan",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r35b5e791d0d264fd39612baddfb327b54c9ab088fded91374e8b63f2580bbff8",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 233,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "rows.Close()"
+      },
+      "reason": "pgx rows close when Next returns false. The early scan and validation returns close rows explicitly, so removing these post-loop calls changes neither errors nor connection use.",
+      "run": "api-mutation-20261210-163729-6e1a"
+    },
+    {
+      "date": "2026-12-10T16:59:47Z",
+      "digest": "sha256:121597ebd84a593400b518eacd5b0bfefc949235a9f2fbffc52386b146f25102",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rows.Close()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 255,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "loadPlan",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r121597ebd84a593400b518eacd5b0bfefc949235a9f2fbffc52386b146f25102",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 256,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "rows.Close()"
+      },
+      "reason": "pgx rows close when Next returns false. The early scan and validation returns close rows explicitly, so removing these post-loop calls changes neither errors nor connection use.",
+      "run": "api-mutation-20261210-163729-6e1a"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
