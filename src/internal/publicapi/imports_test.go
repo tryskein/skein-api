@@ -497,6 +497,7 @@ func (rg *importRig) waitBlocked(importID string) {
 type impAnswer struct {
 	State           string                     `json:"state"`
 	ImportID        string                     `json:"importId"`
+	Options         imports.ResultOptions      `json:"options"`
 	Code            string                     `json:"code"`
 	Retryable       *bool                      `json:"retryable"`
 	RetryAfter      int                        `json:"retryAfter"`
@@ -677,8 +678,12 @@ func TestImportREST_BodyKinds(t *testing.T) {
 				_ = mw.Close()
 				c.ct, c.body = mw.FormDataContentType(), b.Bytes()
 			}
-			if a := rg.send(rg.key, http.MethodPost, "/api/v1/imports", c.ct, c.body, nil); a.status != http.StatusBadRequest || a.code() != "validation_error" {
+			a := rg.send(rg.key, http.MethodPost, "/api/v1/imports", c.ct, c.body, nil)
+			if a.status != http.StatusBadRequest || a.code() != "validation_error" {
 				t.Errorf("%s: %d %s, want 400 validation_error", name, a.status, a.body)
+			}
+			if name == "no boundary" && a.header.Get("Connection") != "close" {
+				t.Errorf("a malformed multipart with an unread body has Connection %q, want close", a.header.Get("Connection"))
 			}
 		}
 	})
@@ -759,6 +764,9 @@ func TestImportREST_Answers(t *testing.T) {
 		done := sameAsFile(t, rg.multipartImport(rg.key, nil, file))
 		if done.State != imports.ResultSucceeded || len(done.Items) != 2 || done.Items[0].ID == "" {
 			t.Errorf("import: state %s, items %+v; want succeeded with two ids", done.State, done.Items)
+		}
+		if done.Options.Atomic != "all" {
+			t.Errorf("atomic = %q in the result without an explicit mode, want all", done.Options.Atomic)
 		}
 	})
 
@@ -851,8 +859,8 @@ func TestImportREST_Answers(t *testing.T) {
 		if c.status != http.StatusAccepted || a.State != imports.RecordRunning || a.ImportID != "answers-running" {
 			t.Fatalf("%d %s, want 202 running answers-running", c.status, c.body)
 		}
-		if a.RetryAfter < 1 || c.header.Get("Retry-After") != strconv.Itoa(a.RetryAfter) {
-			t.Errorf("Retry-After %q, retryAfter %d: want the same whole seconds, at least 1", c.header.Get("Retry-After"), a.RetryAfter)
+		if a.RetryAfter < 1 || a.RetryAfter > 30 || c.header.Get("Retry-After") != strconv.Itoa(a.RetryAfter) {
+			t.Errorf("Retry-After %q, retryAfter %d: want the same whole seconds between 1 and 30", c.header.Get("Retry-After"), a.RetryAfter)
 		}
 		release()
 		done := sameAsFile(t, rg.retry(rg.key, "answers-running"))
