@@ -6,6 +6,8 @@ package imports
 // the hand-over of an execution that ends without a pass slot). The janitor
 // takes no connection of the pool: it works on one of its own (janitor.go).
 
+import "skein-api/internal/storage"
+
 // RecommendedPoolConnections is the smallest pool on which the background
 // work of the imports — one pass and one statement on a lease at a time —
 // leaves ordinary requests at least two connections. A smaller pool still
@@ -19,9 +21,10 @@ func PoolBelowRecommended(maxConns int32) bool {
 }
 
 // PassConnections is how many executions of a pool of maxConns connections
-// work in the database at the same time: a quarter, at least one.
+// work in the database at the same time (storage.ImportPassConnections,
+// which the overflow of the counter locks is bounded by too).
 func PassConnections(maxConns int32) int {
-	return max(1, int(maxConns)/4)
+	return storage.ImportPassConnections(maxConns)
 }
 
 // PulseConnections is how many short statements on leases of a pool of

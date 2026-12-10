@@ -66,15 +66,15 @@ type Config struct {
 	// /app/migrations (see Dockerfile). Override only for tests.
 	MigrationsPath string `env:"MIGRATIONS_PATH" envDefault:"./migrations"`
 
-	// DatabaseMaxConns is the size of each of the two Postgres pools of a
-	// pod: the main pool and, outside its budget, the pool of counter-lock
-	// connections, which opens its connections only for counted creates
-	// and closes them when idle (storage.NewCounterLockPool). A pod
-	// therefore holds up to 2 × DatabaseMaxConns connections, plus the one
-	// of the import janitor, outside both pools. It MUST be sized so that
-	// (2 × max_conns × replica_count, plus deploy surge) stays under the
-	// Postgres server's max_connections, which is shared across every
-	// replica and pooling client.
+	// DatabaseMaxConns sets the size of each of the two Postgres pools of
+	// a pod, n = max(2, DatabaseMaxConns) (storage.PoolSize): the main pool
+	// and, outside its budget, the pool of counter-lock connections, which
+	// opens its connections only for counted creates and closes them when
+	// idle (storage.NewCounterLockPool). A pod therefore holds up to 2 × n
+	// connections, plus the one of the import janitor, outside both pools.
+	// It MUST be sized so that (2 × n × replica_count, plus deploy surge)
+	// stays under the Postgres server's max_connections, which is shared
+	// across every replica and pooling client.
 	//
 	// This is deliberately an explicit knob and NOT derived from the pod's
 	// CPU count: runtime.NumCPU() returns the *node's* core count (a CPU
@@ -1245,7 +1245,7 @@ type listenPort struct {
 }
 
 // MaxDatabaseMaxConns is the largest DATABASE_MAX_CONNS: the peak of a pod,
-// 2 × DATABASE_MAX_CONNS + 1 connections, stays within int32, the type of
+// 2 × max(2, DATABASE_MAX_CONNS) + 1 connections, stays within int32, the type of
 // the pool sizes, so no sum of the two pools can overflow.
 const MaxDatabaseMaxConns = (math.MaxInt32 - 1) / 2
 

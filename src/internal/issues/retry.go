@@ -45,7 +45,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"skein-api/internal/storage"
+	"skein-api/internal/signals"
 )
 
 // CounterKey names one id counter: the project counter of a project or the
@@ -98,6 +98,9 @@ var (
 	counterUnlockSeam func(ctx context.Context, name string) bool
 	// counterCloseSeam observes the context a connection is closed under.
 	counterCloseSeam func(ctx context.Context)
+	// counterHeldSeam runs when an ordinary create has been granted K
+	// shared, before its first attempt; overflow tells its path.
+	counterHeldSeam func(ctx context.Context, key CounterKey, overflow bool)
 )
 
 // createCounterKey is the counter an ordinary create takes its id from, as
@@ -223,34 +226,56 @@ func (l *sessionLocks) release(ctx context.Context) {
 }
 
 // withCounterShared runs the retry loop of an ordinary create holding its
-// counter shared: K shared on a connection pinned from the pool of
-// counter-lock connections (counter_locks.go), held until the loop is
-// over, while every attempt — begin, statements, commit or rollback, the
-// signals after the commit — runs on a connection of the main pool, as the
-// loop does without K. The create never holds a connection of the main
-// pool while it waits for one: the lock connection is taken first, under
-// the caller's deadline. An importer asking for K exclusively waits for the
-// create; a create asking while an importer holds K waits one budget at
-// most. Without a counter it is the ordinary loop on the pool.
+// counter shared, in a slot of the counted creates of the store's main pool
+// (counter_locks.go), taken under the caller's deadline before any
+// connection:
+//
+//   - in a lock slot, K shared is held on a connection of the pool of
+//     counter-lock connections until the loop is over, while every attempt
+//     — begin, statements, commit or rollback, the signals after the
+//     commit — runs on a connection of the main pool, as the loop does
+//     without K. Waiting for K holds no connection of the main pool;
+//   - in an overflow slot, K shared is held on a connection of the main
+//     pool and every attempt runs on that connection.
+//
+// The connection is released before the slot. An importer asking for K
+// exclusively waits for the create; a create asking while an importer holds
+// K waits one budget at most. Without a counter it is the ordinary loop on
+// the pool.
 func (s *Store) withCounterShared(ctx context.Context, key CounterKey, op string, attempts int, fn func(tx pgx.Tx) error) error {
 	if key == "" {
 		return s.withSerializableRetry(ctx, op, attempts, fn)
 	}
-	lockPool, err := s.counterLockPool(ctx)
+	cl, err := s.counterLocks(ctx)
 	if err != nil {
 		return err
 	}
-	conn, err := storage.AcquireCounterLock(ctx, lockPool)
+	slot, err := cl.take(ctx)
 	if err != nil {
-		return fmt.Errorf("acquiring a counter-lock connection: %w", err)
+		return err
+	}
+	defer slot.release()
+	pool, attemptsOn := cl.pool, signals.TxBeginner(s.pool)
+	if slot.overflow {
+		pool = s.pool
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return fmt.Errorf("acquiring a connection for the counter: %w", err)
 	}
 	locks := &sessionLocks{conn: conn}
 	defer locks.release(ctx)
+	if slot.overflow {
+		attemptsOn = conn
+	}
 	if err := locks.lock(ctx, advisoryCounter+string(key), true); err != nil {
 		return err
 	}
+	if counterHeldSeam != nil {
+		counterHeldSeam(ctx, key, slot.overflow)
+	}
 	attempt := 0
-	return retrySerializable(ctx, s.pool, op, attempts, func(tx pgx.Tx) error {
+	return retrySerializable(ctx, attemptsOn, op, attempts, func(tx pgx.Tx) error {
 		attempt++
 		if counterAttemptSeam != nil {
 			if err := counterAttemptSeam(ctx, tx, key, attempt); err != nil {

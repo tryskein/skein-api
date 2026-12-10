@@ -114,41 +114,53 @@ starts either way and logs a warning naming the variable.
 
 #### `DATABASE_MAX_CONNS`
 
-- **Purpose:** the size of each of the two pgx pools of a process: the main
-  pool and, outside its budget, the pool of counter-lock connections. The
-  peak number of connections of a process is up to
-  `2 × DATABASE_MAX_CONNS + 1`: both pools full and the one connection of
-  the import janitor. Plan the Postgres `max_connections` as
-  `2 × DATABASE_MAX_CONNS × replicas` plus headroom (deploy surge, the
-  janitors, other clients).
+- **Purpose:** sets the size of each of the two pgx pools of a process,
+  `max(2, DATABASE_MAX_CONNS)` (below, `n`): the main pool and, outside its
+  budget, the pool of counter-lock connections. The peak number of
+  connections of a process is up to `2 × n + 1`: both pools full and the
+  one connection of the import janitor (`5` for `DATABASE_MAX_CONNS=1`).
+  Plan the Postgres `max_connections` as `2 × n × replicas` plus headroom
+  (deploy surge, the janitors, other clients).
 - **Required:** no · **Default:** `10` · **Format:** integer in
   `[1, 1073741823]`; the upper bound keeps the peak of a process,
-  `2 × DATABASE_MAX_CONNS + 1`, within a 32-bit integer.
+  `2 × n + 1`, within a 32-bit integer.
 - **If unset:** 10 — a conservative floor chosen for local docker-compose;
   production deployments are expected to set it explicitly.
 - **If invalid:** a value outside the range, or not an integer, aborts
   startup in `config.Load()`.
 - **Counter-lock connections:** an ordinary create that issues an id from a
   counter (a project's sequential ids, a parent's child ids) holds the shared
-  lock of that counter on one of these connections for the whole request,
-  while its transaction attempts run on the main pool. The pool opens a
-  connection when a counted create finds none idle and closes a connection
-  once it has been idle for one minute (checked every 30 seconds); the
-  connection of its startup check is closed right after it. A process with
-  no counted create running therefore holds none, and a burst of creates
-  keeps its connections for the next one within that minute.
-- **Concurrent counted creates:** up to `DATABASE_MAX_CONNS` counted creates
-  of a process hold a counter-lock connection at once; a further one waits
-  for a connection, within its request deadline — that is, only when as many
-  counted creates are in flight as the main pool has connections. While an
-  import holds a segment of a counter, the creates waiting for that counter
-  keep their counter-lock connections; once `DATABASE_MAX_CONNS` of them
-  wait, counted creates in other projects of the same process wait too — no
-  longer than the segment, Lr (half the published lock hold L of the
-  import).
-- **Metrics:** `skein_db_pool_*` describe the main pool only;
-  `skein_db_counter_lock_pool_*` describe the pool of counter-lock
-  connections (acquired, idle, total, maximum, acquires waiting).
+  lock of that counter for the whole request. It does so in one of `n` lock
+  slots: on a connection of the pool of counter-lock connections, while its
+  transaction attempts run on the main pool. The pool opens a connection
+  when a counted create finds none idle and closes a connection once it has
+  been idle for one minute (checked every 30 seconds); the connection of its
+  startup check is closed right after it. A process with no counted create
+  running for that minute and the next check therefore holds none, and a
+  burst of creates keeps its connections for the next one within that
+  minute.
+- **Concurrent counted creates:** when every lock slot is taken, a counted
+  create takes one of `c = n − max(1, n / 4) − 1` overflow slots (at least
+  `0`; `n / 4` rounded down, the share of the main pool the import passes
+  hold): it holds the lock on a connection of the main pool and runs all its
+  attempts on that connection. Under heavy contention for one counter, this
+  path can still end with a serialization failure after its retries. While
+  a process runs at most `n + c` counted creates at once — `2` for
+  `DATABASE_MAX_CONNS` of `1` or `2` (`c = 0`), `4` for `3`, `17` for `10` —
+  a create waiting for a counter an import holds gets it before the next
+  segment of any import of that counter, and counted creates of other
+  counters do not wait for it. Past `n + c`, a counted create waits for a
+  slot within its request deadline, as a request waits when the main pool is
+  saturated. The slots do not change the peak above: an overflow create
+  holds a connection of the main pool, within its size.
+- **Metrics:** `skein_db_pool_*` describe the main pool only, overflow
+  creates included; `skein_db_counter_lock_pool_*` describe the pool of
+  counter-lock connections (acquired, idle, total, maximum).
+  `skein_db_counter_lock_pool_waiting_acquires` counts the counted creates
+  waiting for a slot (past `n + c`). The wait of a lock connection to
+  connect adds to `skein_db_counter_lock_pool_empty_acquire_wait_seconds_total`;
+  an overflow create's wait for a connection of the main pool adds to
+  `skein_db_pool_empty_acquire_wait_seconds_total`.
 - **Careful:** each pool has at least `2` connections (pgx requires
   `MaxConns >= MinConns`, and `MinConns` of the main pool is fixed at 2), so
   `1` gives pools of 2. Recommended: at least `4`. The background work of

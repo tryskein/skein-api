@@ -57,6 +57,15 @@ func NewPool(ctx context.Context, databaseURL string, maxConns int32) (*pgxpool.
 // minPoolConns.
 func PoolSize(maxConns int32) int32 { return max(maxConns, minPoolConns) }
 
+// ImportPassConnections is how many executions of the imports work in the
+// database at the same time on a main pool of maxConns connections: a
+// quarter, at least one. Each holds at most one connection of the pool,
+// the one its reservation of ids waits for the advisory locks of a counter
+// on; the bound of the overflow of the counter locks (issues) relies on it.
+func ImportPassConnections(maxConns int32) int {
+	return max(1, int(maxConns)/4)
+}
+
 // counterLockIdleTime closes an idle counter-lock connection. A counted
 // create opens one when none is idle, which costs a connect on the path of
 // the create; a minute keeps the connections of a burst of creates for the

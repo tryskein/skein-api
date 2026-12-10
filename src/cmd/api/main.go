@@ -138,8 +138,9 @@ const shutdownTimeout = 25 * time.Second
 // error on stdout instead.
 const dbConnectTimeout = 30 * time.Second
 
-// openDatabasePools opens the two pools of the process, each of the size
-// maxConns (DATABASE_MAX_CONNS): the main pool and, outside its budget, the
+// openDatabasePools opens the two pools of the process, each of
+// storage.PoolSize(maxConns) connections (max(2, DATABASE_MAX_CONNS)): the
+// main pool and, outside its budget, the
 // pool of counter-lock connections, which opens its connections lazily. The
 // lock pool is attached to the main pool for every issue store built on it.
 func openDatabasePools(ctx context.Context, databaseURL string, maxConns int32) (pool, counterLocks *pgxpool.Pool, err error) {

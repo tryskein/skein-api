@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net/url"
 	"os"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -110,18 +112,11 @@ func TestCounterLockPool_LazyIgnoresMinIdle(t *testing.T) {
 	}
 }
 
-// TestCounterLockPool_WaitsOnlyWhenMainPoolWould — the pools of the process
-// (storage.NewPool, storage.NewCounterLockPool) of size n: importer A holds
-// the parent's counter, importer B of the same project comes in a row
-// after it, n + 1 counted creates of that counter arrive. n creates get a
-// lock connection each and wait for K without a connection of the main
-// pool; only the create past n waits for a lock connection — as many
-// creates as the main pool has connections are then in flight, as many as
-// would hold all of them if K were held on the main pool. Released, every
-// create gets an id after A's range, each its own, and B its range.
-func TestCounterLockPool_WaitsOnlyWhenMainPoolWould(t *testing.T) {
-	e := newArbEnv(t)
-	const n = 4
+// counterPools builds the pools of the process (storage.NewPool,
+// storage.NewCounterLockPool) of size n, attached, and a store on the main
+// pool.
+func counterPools(t *testing.T, n int32) (main, locks *pgxpool.Pool, store *Store) {
+	t.Helper()
 	url := os.Getenv(testDatabaseURL)
 	ctx := context.Background()
 	main, err := storage.NewPool(ctx, url, n)
@@ -129,78 +124,282 @@ func TestCounterLockPool_WaitsOnlyWhenMainPoolWould(t *testing.T) {
 		t.Fatalf("the main pool: %v", err)
 	}
 	t.Cleanup(main.Close)
-	locks, err := storage.NewCounterLockPool(ctx, url, n)
+	locks, err = storage.NewCounterLockPool(ctx, url, n)
 	if err != nil {
 		t.Fatalf("the lock pool: %v", err)
 	}
 	t.Cleanup(locks.Close)
 	AttachCounterLockPool(main, locks)
-	store := NewStore(main)
-	key := ChildCounterKey(e.parent)
+	return main, locks, NewStore(main)
+}
 
-	entered, release := make(chan struct{}), make(chan struct{})
-	aDone, bDone := make(chan rangeResult, 1), make(chan rangeResult, 1)
+// created is the outcome of one counted create.
+type created struct {
+	id  string
+	err error
+}
+
+// segmentScene holds importer A in a segment of the parent's counter (on a
+// pool of its own) and importer B of the same project in a row behind it,
+// waiting for the import lock of the project; release ends A's segment.
+type segmentScene struct {
+	a, b    chan rangeResult
+	release chan struct{}
+}
+
+func newSegmentScene(t *testing.T, e *arbEnv) segmentScene {
+	t.Helper()
+	ctx := context.Background()
+	sc := segmentScene{a: make(chan rangeResult, 1), b: make(chan rangeResult, 1), release: make(chan struct{})}
+	entered := make(chan struct{})
 	go func() {
 		r, err := ReserveChildRange(ctx, e.pool, e.pid, e.parent, 5,
-			ReserveOptions{Budget: time.Minute, WhileHeld: heldSegment(entered, release)})
-		aDone <- rangeResult{r, err}
+			ReserveOptions{Budget: time.Minute, WhileHeld: heldSegment(entered, sc.release)})
+		sc.a <- rangeResult{r, err}
 	}()
 	await(t, "A to hold its segment", entered)
 	poolB := newTestPool(t)
 	go func() {
 		r, err := ReserveChildRange(ctx, poolB, e.pid, e.parent, 5, longHold)
-		bDone <- rangeResult{r, err}
+		sc.b <- rangeResult{r, err}
 	}()
 	waitUntil(t, "B waits behind A", func() bool { _, w := advisoryLocksOf(t, e.pool, pName(e.pid), ""); return w == 1 })
+	return sc
+}
 
-	type created struct {
-		id  string
-		err error
-	}
-	done := make(chan created, n+1)
-	create := func() {
-		id, err := e.child(store, e.parent)
-		done <- created{id, err}
-	}
-	for i := 1; i <= n; i++ {
-		go create()
+// startCreates starts count counted creates of the parent's counter one at
+// a time, each once the one before it waits for K shared (waiting more
+// waiters than before it).
+func startCreates(t *testing.T, e *arbEnv, store *Store, done chan<- created, count, waiting int) {
+	t.Helper()
+	key := ChildCounterKey(e.parent)
+	for i := 1; i <= count; i++ {
+		go func() {
+			id, err := e.child(store, e.parent)
+			done <- created{id, err}
+		}()
 		waitUntil(t, "a create waits for K shared", func() bool {
 			_, w := advisoryLocksOf(t, e.pool, kName(key), "ShareLock")
-			return w == i
+			return w == waiting+i
 		})
-		if got := locks.Stat().AcquiredConns(); got != int32(i) {
-			t.Fatalf("%d creates wait for K on %d lock connections", i, got)
-		}
-		if got := main.Stat().AcquiredConns(); got != 0 {
-			t.Fatalf("%d creates waiting for K hold %d connections of the main pool, want none", i, got)
-		}
 	}
-	go create()
-	waitUntil(t, "the create past n waits for a lock connection", func() bool {
-		return gaugeValue(t, "skein_db_counter_lock_pool_waiting_acquires") == 1
-	})
-	if _, w := advisoryLocksOf(t, e.pool, kName(key), "ShareLock"); w != n {
-		t.Fatalf("%d creates wait for K, want %d: the create past n got a lock connection", w, n)
+}
+
+// TestCounterLockPool_OverflowCreateQueuesBeforeImporter — pools of size
+// n = 4 (c(4) = 2 overflow slots): importer A holds the parent's counter,
+// importer B of the same project comes in a row after it, n + 1 counted
+// creates of that counter arrive. n creates wait for K on lock connections
+// without a connection of the main pool; the create past n takes an
+// overflow slot and waits for K on a connection of the main pool, queued
+// before B. Released, every create gets an id after A's range and before
+// B's, each its own.
+func TestCounterLockPool_OverflowCreateQueuesBeforeImporter(t *testing.T) {
+	e := newArbEnv(t)
+	const n = 4
+	main, locks, store := counterPools(t, n)
+	sc := newSegmentScene(t, e)
+
+	done := make(chan created, n+1)
+	startCreates(t, e, store, done, n, 0)
+	if got, used := locks.Stat().AcquiredConns(), main.Stat().AcquiredConns(); got != n || used != 0 {
+		t.Fatalf("%d creates wait for K on %d lock connections and %d of the main pool; want %d and none",
+			n, got, used, n)
+	}
+	startCreates(t, e, store, done, 1, n)
+	if got := main.Stat().AcquiredConns(); got != 1 {
+		t.Fatalf("the create past n holds %d connections of the main pool, want 1", got)
 	}
 
-	close(release)
-	a := await(t, "A", aDone)
+	close(sc.release)
+	a := await(t, "A", sc.a)
+	b := await(t, "B", sc.b)
+	if a.err != nil || b.err != nil {
+		t.Fatalf("A %v, B %v", a.err, b.err)
+	}
 	ids := map[string]bool{}
 	for i := 0; i <= n; i++ {
 		c := await(t, "a create", done)
 		if c.err != nil {
 			t.Fatalf("a create: %v", c.err)
 		}
-		if k := suffixOf(t, c.id, "."); k <= a.r.Last || ids[c.id] {
-			t.Errorf("a create got %s: want a distinct id after A's range %v", c.id, a.r)
+		if k := suffixOf(t, c.id, "."); k <= a.r.Last || k >= b.r.First || ids[c.id] {
+			t.Errorf("a create got %s: want a distinct id between A's range %v and B's %v", c.id, a.r, b.r)
 		}
 		ids[c.id] = true
 	}
-	if b := await(t, "B", bDone); a.err != nil || b.err != nil {
+}
+
+// TestCounterLockPool_OtherCounterRunsWhileSlotsWait — pools of size
+// n = 4: with A holding the parent's counter, n counted creates of it take
+// every lock slot and wait for K. A create of another counter (a child of
+// another parent) does not wait for them: it takes an overflow slot and
+// gets its id while A still holds its segment.
+func TestCounterLockPool_OtherCounterRunsWhileSlotsWait(t *testing.T) {
+	e := newArbEnv(t)
+	const n = 4
+	_, locks, store := counterPools(t, n)
+	other := e.prefix + "-901"
+	seedIssue(t, e.pool, e.pid, e.user, other, "other parent")
+	sc := newSegmentScene(t, e)
+
+	done := make(chan created, n)
+	startCreates(t, e, store, done, n, 0)
+	if got := locks.Stat().AcquiredConns(); got != n {
+		t.Fatalf("%d creates wait for K on %d lock connections, want %d", n, got, n)
+	}
+	otherDone := make(chan created, 1)
+	go func() {
+		id, err := e.child(store, other)
+		otherDone <- created{id, err}
+	}()
+	o := await(t, "the create of another counter", otherDone)
+	if o.err != nil {
+		t.Fatalf("the create of another counter: %v", o.err)
+	}
+	if _, w := advisoryLocksOf(t, e.pool, kName(ChildCounterKey(e.parent)), "ShareLock"); w != n {
+		t.Fatalf("%d creates wait for K of the parent after the other create, want %d still waiting", w, n)
+	}
+
+	close(sc.release)
+	a := await(t, "A", sc.a)
+	for i := 0; i < n; i++ {
+		if c := await(t, "a create", done); c.err != nil {
+			t.Fatalf("a create: %v", c.err)
+		}
+	}
+	if b := await(t, "B", sc.b); a.err != nil || b.err != nil {
+		t.Fatalf("A %v, B %v", a.err, b.err)
+	}
+}
+
+// TestCounterLockPool_PastOverflowWaitsForSlot — pools of size n = 4: with
+// A holding the parent's counter, n + c(4) counted creates take every lock
+// slot and every overflow slot; the next one waits for a slot, holding
+// neither a lock connection nor a connection of the main pool, and is
+// counted as waiting. Released, every create gets a distinct id after A's
+// range, the waiting one too.
+func TestCounterLockPool_PastOverflowWaitsForSlot(t *testing.T) {
+	e := newArbEnv(t)
+	const n = 4
+	c := overflowCreates(n)
+	if c != 2 {
+		t.Fatalf("c(%d) = %d, want 2", n, c)
+	}
+	main, locks, store := counterPools(t, n)
+	sc := newSegmentScene(t, e)
+
+	done := make(chan created, n+c+1)
+	startCreates(t, e, store, done, n+c, 0)
+	go func() {
+		id, err := e.child(store, e.parent)
+		done <- created{id, err}
+	}()
+	waitUntil(t, "the create past n + c waits for a slot", func() bool {
+		return gaugeValue(t, "skein_db_counter_lock_pool_waiting_acquires") == 1
+	})
+	if _, w := advisoryLocksOf(t, e.pool, kName(ChildCounterKey(e.parent)), "ShareLock"); w != n+c {
+		t.Fatalf("%d creates wait for K, want %d: the create past n + c got a slot", w, n+c)
+	}
+	if got, used := locks.Stat().AcquiredConns(), main.Stat().AcquiredConns(); got != n || used != int32(c) {
+		t.Fatalf("%d lock connections and %d of the main pool are held, want %d and %d", got, used, n, c)
+	}
+
+	close(sc.release)
+	a := await(t, "A", sc.a)
+	ids := map[string]bool{}
+	for i := 0; i < n+c+1; i++ {
+		cr := await(t, "a create", done)
+		if cr.err != nil {
+			t.Fatalf("a create: %v", cr.err)
+		}
+		if k := suffixOf(t, cr.id, "."); k <= a.r.Last || ids[cr.id] {
+			t.Errorf("a create got %s: want a distinct id after A's range %v", cr.id, a.r)
+		}
+		ids[cr.id] = true
+	}
+	if b := await(t, "B", sc.b); a.err != nil || b.err != nil {
 		t.Fatalf("A %v, B %v", a.err, b.err)
 	}
 	if got := gaugeValue(t, "skein_db_counter_lock_pool_waiting_acquires"); got != 0 {
-		t.Errorf("%v acquires of a lock connection are still counted as waiting", got)
+		t.Errorf("%v creates are still counted as waiting for a slot", got)
+	}
+}
+
+// TestCounterLockPool_HolderRunsWhileOverflowWaits — the layout that would
+// hold the main pool for good: pools of size n = 4 (one pass connection,
+// c(4) = 2). Create L holds K shared on a lock connection and has not yet
+// begun its attempt (counterHeldSeam); importer B, reserving on the main
+// pool, waits for K exclusively behind it on one connection of the main
+// pool; three more creates take the other lock slots and two the overflow
+// slots, all queued for K behind B, the two holding connections of the
+// main pool. One connection of the main pool is left: L runs its attempt
+// on it and ends, B gets its range, and the others their ids after it.
+func TestCounterLockPool_HolderRunsWhileOverflowWaits(t *testing.T) {
+	e := newArbEnv(t)
+	const n = 4
+	c := overflowCreates(n)
+	main, locks, store := counterPools(t, n)
+	ctx := context.Background()
+	key := ChildCounterKey(e.parent)
+
+	held, go1 := make(chan struct{}), make(chan struct{})
+	var first atomic.Bool
+	prev := counterHeldSeam
+	counterHeldSeam = func(ctx context.Context, _ CounterKey, overflow bool) {
+		if overflow || !first.CompareAndSwap(false, true) {
+			return
+		}
+		close(held)
+		select {
+		case <-go1:
+		case <-ctx.Done():
+		}
+	}
+	t.Cleanup(func() { counterHeldSeam = prev })
+	var once sync.Once
+	free := func() { once.Do(func() { close(go1) }) }
+	t.Cleanup(free)
+
+	lDone := make(chan created, 1)
+	go func() {
+		id, err := e.child(store, e.parent)
+		lDone <- created{id, err}
+	}()
+	await(t, "L to hold K", held)
+	bDone := make(chan rangeResult, 1)
+	go func() {
+		r, err := ReserveChildRange(ctx, main, e.pid, e.parent, 5, longHold)
+		bDone <- rangeResult{r, err}
+	}()
+	waitUntil(t, "B waits for K behind L", func() bool {
+		_, w := advisoryLocksOf(t, e.pool, kName(key), "ExclusiveLock")
+		return w == 1
+	})
+	done := make(chan created, n-1+c)
+	startCreates(t, e, store, done, n-1+c, 0)
+	if got, used := locks.Stat().AcquiredConns(), main.Stat().AcquiredConns(); got != n || used != int32(1+c) {
+		t.Fatalf("%d lock connections and %d of the main pool are held, want %d and %d", got, used, n, 1+c)
+	}
+
+	free()
+	l := await(t, "L", lDone)
+	b := await(t, "B", bDone)
+	if l.err != nil || b.err != nil {
+		t.Fatalf("L %v, B %v", l.err, b.err)
+	}
+	if k := suffixOf(t, l.id, "."); k >= b.r.First {
+		t.Errorf("L got %s, want an id before B's range %v", l.id, b.r)
+	}
+	ids := map[string]bool{l.id: true}
+	for i := 0; i < n-1+c; i++ {
+		cr := await(t, "a create", done)
+		if cr.err != nil {
+			t.Fatalf("a create: %v", cr.err)
+		}
+		if k := suffixOf(t, cr.id, "."); k <= b.r.Last || ids[cr.id] {
+			t.Errorf("a create got %s: want a distinct id after B's range %v", cr.id, b.r)
+		}
+		ids[cr.id] = true
 	}
 }
 
