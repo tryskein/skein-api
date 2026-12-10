@@ -255,6 +255,14 @@ class HelperContract(object):
         self.assertEqual(code, 0, out)
         self.assertEqual(len(storage.seen), 2)
 
+    def test_429_and_500_are_temporary(self):
+        storage = self.fake([refused(429, b""), refused(500, b""), stored])
+        listener = self.fake([form(storage)])
+        code, out = self.upload(listener)
+        self.assertEqual(code, 0, out)
+        self.assert_one_line(out, "uploaded %d bytes" % len(MANIFEST))
+        self.assertEqual(len(storage.seen), 3)
+
     def test_a_refusal_of_storage_is_a_short_code(self):
         storage = self.fake([refused(403, b"<?xml version=\"1.0\"?><Error><Code>AccessDenied</Code>"
                                           b"<Message>Policy expired " + b"x" * 4000 + b"</Message></Error>")])
@@ -354,6 +362,27 @@ class InProcess(HelperContract, unittest.TestCase):
         with contextlib.redirect_stdout(out):
             code = self.helper.main(["skein-import-upload.py"] + list(argv))
         return code, out.getvalue()
+
+    def test_the_pauses_between_repeats_grow_in_order(self):
+        slept = []
+        self.helper.time = types.SimpleNamespace(sleep=slept.append)
+        self.helper.RETRY_PAUSES = (1.0, 2.0)
+        storage = self.fake(["drop", "drop", stored])
+        code, out = self.upload(self.fake([form(storage)]))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(slept, [1.0, 2.0])
+
+    def test_every_request_has_the_timeout(self):
+        real, timeouts = self.helper.urlopen, []
+
+        def recording(req, *args, **kwargs):
+            timeouts.append(kwargs.get("timeout"))
+            return real(req, *args, **kwargs)
+
+        self.helper.urlopen = recording
+        code, out = self.upload(self.fake([form(self.fake([stored]))]))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(timeouts, [self.helper.TIMEOUT_SECONDS] * 2)
 
 
 @unittest.skipIf(UNDER_MUTMUT, "runs the helper in a child interpreter, which mutmut does not measure")
