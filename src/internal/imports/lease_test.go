@@ -3,6 +3,7 @@ package imports
 import (
 	"bytes"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -308,9 +309,16 @@ func TestLease_ThreeWindows(t *testing.T) {
 		if s := e.state(record); s != RecordFailed {
 			t.Errorf("the record is %s after the janitor", s)
 		}
-		findings := e.lastSnapshot(record).Errors
+		snapshot := e.lastSnapshot(record)
+		if want := hex.EncodeToString(out.Sha256[:]); snapshot.Sha256 != want {
+			t.Errorf("the janitor's report has digest %q, want %q", snapshot.Sha256, want)
+		}
+		findings := snapshot.Errors
 		if len(findings) != 1 || findings[0].Code != errcode.ImportFailed.String() || findings[0].Reason == "" {
 			t.Errorf("the janitor's report has findings %+v, want the failure of the lost executor", findings)
+		}
+		if n := countOf(t, e.pool, `SELECT count(*) FROM import_storage_reservations WHERE import_record_id = $1 AND charged`, record); n != 0 {
+			t.Errorf("the janitor left %d settled import charges in reservations", n)
 		}
 	})
 
@@ -392,6 +400,9 @@ func TestLease_ThreeWindows(t *testing.T) {
 func TestLease_LongTransaction(t *testing.T) {
 	e := newXEnv(t)
 	shortLease(t)
+	if beat, want := pulseInterval(), 500*time.Millisecond; beat != want {
+		t.Errorf("the renewal interval is %v, want %v for the shortened term", beat, want)
+	}
 	var mu sync.Mutex
 	renewals := 0
 	setSeam(t, &pulseSeam, func(uuid.UUID) bool {
