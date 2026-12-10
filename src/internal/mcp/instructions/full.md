@@ -8,8 +8,8 @@ only what you cannot learn from them.
 
 ## Session start and project resolution
 
-`skein_whoami` → print `skein init agent.sessionId: <sessionId>` (the
-anchor that joins your chat log to `events.actor_session_id`) →
+`skein_whoami` → print `skein init agent.sessionId: <sessionId>` (it
+joins your chat log to `events.actor_session_id`) →
 `skein_get_instructions` → wait for the user; do not auto-fetch tasks.
 
 Before any task tool, resolve the project: read the `SKEIN-PINS` block
@@ -199,8 +199,7 @@ A wrong hash is removed with `skein_commits_detach`.
   `descriptionTruncated`, `valuesTruncated`, the index's per-entry flag
   — only when something really was cut (`commentsTruncated` is the one
   exception: see the index cap above).
-  `skein_show` by default: card + `depsCounts` (no edges) + last 3
-  comments; `commentsLimit: 0` → index + last 3.
+  `skein_show` default: card, `depsCounts` (no edges), last 3 comments.
 - **Mentions**: New `@username` mentions in comments, `description`, `notes`,
   `acceptanceCriteria` or `design` can notify an eligible addressee without
   subscribing. `mentions` lists names resolved for display; a human's
@@ -226,7 +225,6 @@ A wrong hash is removed with `skein_commits_detach`.
   agent.
 - Do not poll `skein_notifications(action="inbox")` in a tight loop;
   minutes, not seconds.
-- Do not preflight `skein_search` before `skein_create`.
 
 ## Monitoring a task / pairing with another agent
 
@@ -280,10 +278,8 @@ tool_call_syntax_leaked`). Closed, case-sensitive set:
 | `<parameter name=` | parameterized tag only |
 | `</parameter>` | exact |
 
-A hit usually means the call is malformed (a parameter block closed
-with the wrong tag), but legitimate prose can also contain a forbidden
-literal. If the prose must quote one, break it up (for example, with a
-zero-width space). A tag named after the field (`</description>`) is
+A hit usually means a malformed call. If prose must quote a literal,
+break it up (for example, with a zero-width space). A tag named after the field (`</description>`) is
 not scanned and is harmless on its own.
 
 ## Closing a work session

@@ -358,18 +358,22 @@ func TestGetInstructions_PayloadFitsCap(t *testing.T) {
 // ceiling" is not a budget.
 func TestGetInstructions_GuideWithinBudget(t *testing.T) {
 	guideBytes := len(instructions.FullGuide)
+	// The budget bounds the ANSWER, and the largest answer carries the
+	// "Project: <name>" header of a name of the longest allowed length.
+	responseBytes := guideBytes + getInstructionsPrefixMaxBytes
 	// Printed, not only compared: this is the fixed per-session cost the
 	// guide adds to every agent that fetches it, and it is the number the
 	// comment on fullGuideBudgetBytes quotes. A quoted number nobody can
 	// see drifts from the file it describes.
-	t.Logf("MEASURE_GUIDE full.md bytes=%d budget=%d margin=%d",
-		guideBytes, fullGuideBudgetBytes, fullGuideBudgetBytes-guideBytes)
-	if guideBytes > fullGuideBudgetBytes {
-		t.Errorf("full.md is %d bytes, over the %d-byte budget by %d — "+
-			"the guide is re-sent on every request of every session that "+
-			"fetched it, so cut something before raising "+
+	t.Logf("MEASURE_GUIDE full.md bytes=%d worst response=%d budget=%d margin=%d",
+		guideBytes, responseBytes, fullGuideBudgetBytes, fullGuideBudgetBytes-responseBytes)
+	if responseBytes > fullGuideBudgetBytes {
+		t.Errorf("the largest answer is %d bytes (full.md %d + project header %d), "+
+			"over the %d-byte budget by %d — the guide is re-sent on every request "+
+			"of every session that fetched it, so cut something before raising "+
 			"fullGuideBudgetBytes (and justify the raise in the commit)",
-			guideBytes, fullGuideBudgetBytes, guideBytes-fullGuideBudgetBytes)
+			responseBytes, guideBytes, getInstructionsPrefixMaxBytes,
+			fullGuideBudgetBytes, responseBytes-fullGuideBudgetBytes)
 	}
 }
 
@@ -393,7 +397,7 @@ func TestGetInstructions_BudgetIsNotSlackDressedAsABudget(t *testing.T) {
 	if guideBytes == 0 {
 		t.Fatal("the guide is empty — every budget assertion would be vacuous")
 	}
-	slack := fullGuideBudgetBytes - guideBytes
+	slack := fullGuideBudgetBytes - guideBytes - getInstructionsPrefixMaxBytes
 	if slack < 0 {
 		return // the over-budget case is TestGetInstructions_GuideWithinBudget's
 	}
