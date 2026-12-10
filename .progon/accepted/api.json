@@ -17733,6 +17733,182 @@
       "run": "api-mutation-20261210-185917-b2d4"
     },
     {
+      "date": "2026-12-10T19:30:13Z",
+      "digest": "sha256:1811c426b55cb40649b28ae4a2e0295c660aed320969e974a4c5f46e008e7388",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn \"\"\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 378,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "concernedIssue",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1811c426b55cb40649b28ae4a2e0295c660aed320969e974a4c5f46e008e7388",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 379,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn \"\"\n\t}"
+      },
+      "reason": "The path regex captures only nonempty decimal digits. The only possible Atoi failure is positive overflow, which returns MaxInt, outside both slice index bounds. The function therefore still returns an empty issue ID.",
+      "run": "api-mutation-20261210-185920-f052"
+    },
+    {
+      "date": "2026-12-10T19:30:19Z",
+      "digest": "sha256:3ca3d70ba076c5578a2feb800a12c32447872b03ae565943202ccd0b107df56c",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn out, nil\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 401,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "readIssues",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3ca3d70ba076c5578a2feb800a12c32447872b03ae565943202ccd0b107df56c",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 402,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn out, nil\n\t}"
+      },
+      "reason": "An empty issue ID set returns no rows. The callers only look up entries and never insert them, so an empty result map or a nil map has the same behavior and the extra query only adds work.",
+      "run": "api-mutation-20261210-185920-f052"
+    },
+    {
+      "date": "2026-12-10T19:30:19Z",
+      "digest": "sha256:7b6e03846800069cd56b15e364d03d00c2b6a974649fd6fcc78483dbedbdf733",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 18,
+            "line": 401,
+            "start": 17
+          },
+          "replacement": "-1",
+          "scope": "readIssues",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7b6e03846800069cd56b15e364d03d00c2b6a974649fd6fcc78483dbedbdf733",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 402,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "An empty issue ID set returns no rows. The callers only look up entries and never insert them, so an empty result map or a nil map has the same behavior and the extra query only adds work.",
+      "run": "api-mutation-20261210-185920-f052"
+    },
+    {
+      "date": "2026-12-10T19:30:19Z",
+      "digest": "sha256:e561d6eb3f326d8b0084b2738837d3c4b928b69198a5e3b81f1b8352d001caf3",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "out",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 13,
+            "line": 402,
+            "start": 10
+          },
+          "replacement": "nil",
+          "scope": "readIssues",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re561d6eb3f326d8b0084b2738837d3c4b928b69198a5e3b81f1b8352d001caf3",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 403,
+        "mutator": "RETURN_ZERO",
+        "replacement": "nil",
+        "source": "out"
+      },
+      "reason": "An empty issue ID set returns no rows. The callers only look up entries and never insert them, so an empty result map or a nil map has the same behavior and the extra query only adds work.",
+      "run": "api-mutation-20261210-185920-f052"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
