@@ -225,17 +225,25 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 		{"print.permit_args", compact(permitArgs)},
 		{"print.import_args", compact(map[string]any{"action": "import", "uploadId": permit.UploadID, "kind": "autonomous"})},
 		{"print.upload_token_file", path(budgetTokenPathLen) + permit.Token},
-		{"print.result_token_file", path(budgetTokenPathLen) + ok.ResultToken},
+		// The result token goes into a file as the whole header line, so
+		// that curl reads it with -H @file and it never enters an argv.
+		{"print.result_header_file", path(budgetTokenPathLen) + imports.TokenHeader + ": " + ok.ResultToken},
 		// The command of the tool description: python3 <helper>
 		// <descriptorUrl> <tokenFile> <manifest>.
 		{"print.upload_command", strings.Join([]string{"python3", path(budgetHelperPathLen), permit.DescriptorURL,
 			path(budgetTokenPathLen), path(budgetManifestPathLen)}, " ")},
-		// The download of the result file with the token read from its file.
-		{"print.download_command", fmt.Sprintf(`curl -sf -H "%s: $(cat %s)" -o %s %s`, imports.TokenHeader,
+		// The download of the result file: the header line read by curl
+		// from its file, never expanded into the command line.
+		{"print.download_command", fmt.Sprintf(`curl -sf -H @%s -o %s %s`,
 			path(budgetTokenPathLen), path(budgetResultPathLen), ok.ResultURL)},
 	}
 	var sum strings.Builder
 	for _, p := range parts {
+		// Tokens go through files and headers, never an argv.
+		if strings.HasSuffix(p.label, "_command") &&
+			(strings.Contains(p.text, permit.Token) || strings.Contains(p.text, ok.ResultToken)) {
+			t.Fatalf("%s carries a token in its command line: %s", p.label, p.text)
+		}
 		add(p.label, p.text, 0, true)
 		sum.WriteString(at40(p.text))
 	}
