@@ -273,6 +273,21 @@ class HelperContract(object):
         self.assertEqual(len(storage.seen), 1, "a refusal is not repeated")
         self.assert_token_only_in_header(listener, storage)
 
+    def test_a_refusal_of_storage_without_a_readable_code_is_a_short_code(self):
+        for body, want in ((b"Forbidden", "error: storage_refused 403"),
+                           (b"\xff\xfe<Code>AccessDenied</Code>", "error: storage_refused 403 AccessDenied")):
+            storage = self.fake([refused(403, body)])
+            code, out = self.upload(self.fake([form(storage)]))
+            self.assertEqual((code, out), (1, want + "\n"), body)
+
+    def test_storage_answers_200_to_299_are_success(self):
+        for status, want in ((200, "uploaded %d bytes" % len(MANIFEST)), (299, "uploaded %d bytes" % len(MANIFEST)),
+                             (300, "error: storage_refused 300")):
+            storage = self.fake([refused(status, b"")])
+            code, out = self.upload(self.fake([form(storage)]))
+            self.assertEqual(out, want + "\n", status)
+            self.assertEqual(len(storage.seen), 1, status)
+
     def test_storage_that_never_answers_is_a_short_code(self):
         storage = self.fake(["drop"])
         listener = self.fake([form(storage)])
@@ -302,6 +317,13 @@ class HelperContract(object):
         self.assertEqual(code, 1)
         self.assert_one_line(out, "error: upload_not_found 422")
         self.assertEqual(len(listener.seen), 1)
+
+    def test_a_refusal_of_the_descriptor_without_a_code_is_a_short_code(self):
+        for body in (b"[]", b'"upload_not_found"', b'{"message": "no code"}', b'{"error": 5}',
+                     b'{"error": "Not A Code"}'):
+            listener = self.fake([refused(422, body)])
+            code, out = self.upload(listener)
+            self.assertEqual((code, out), (1, "error: descriptor_refused 422\n"), body)
 
     def test_a_descriptor_that_never_answers_is_a_short_code(self):
         listener = self.fake(["drop"])
