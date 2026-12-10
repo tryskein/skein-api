@@ -14257,6 +14257,94 @@
       "run": "api-mutation-20261210-170305-4b5e"
     },
     {
+      "date": "2026-12-10T17:33:14Z",
+      "digest": "sha256:918354598261e8e9a9ae1ec38d40c32316a6cc5178b1829f9aead0da2ef38b92",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 17,
+            "line": 199,
+            "start": 16
+          },
+          "replacement": "<=",
+          "scope": "(*graph).checkParentCycles",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r918354598261e8e9a9ae1ec38d40c32316a6cc5178b1829f9aead0da2ef38b92",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 200,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": "<=",
+        "source": "<"
+      },
+      "reason": "Each index appears once in the parent walk. Revisiting the current minimum can only reassign it to itself, so allowing equality preserves the lowest-index cycle rotation.",
+      "run": "api-mutation-20261210-171639-17c0"
+    },
+    {
+      "date": "2026-12-10T17:33:20Z",
+      "digest": "sha256:4f7982afd3365e9119bd284c2fb063ea40369dff9c5b39af04f162e9d2eb399a",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "2",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 16,
+            "line": 216,
+            "start": 15
+          },
+          "replacement": "3",
+          "scope": "(*graph).checkParentCycles",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4f7982afd3365e9119bd284c2fb063ea40369dff9c5b39af04f162e9d2eb399a",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 217,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "3",
+        "source": "2"
+      },
+      "reason": "The parent walker distinguishes unseen (zero), in-progress (one), and any other value as completed. Changing the completed value from two to three preserves every branch.",
+      "run": "api-mutation-20261210-171639-17c0"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
