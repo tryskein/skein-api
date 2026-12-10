@@ -7085,6 +7085,182 @@
       "run": "api-mutation-20261210-131915-bf3e"
     },
     {
+      "date": "2026-12-10T13:46:44Z",
+      "digest": "sha256:21bce5d132cfc9cb1de2438ac0be95d264edbe441021edd8f53d1d0f2fd7755e",
+      "fingerprint": {
+        "file": "internal/imports/lease.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7779badfebc893545ac27866be4b8007edd8f6ce1f37837cff3e1c4dba235229",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn fmt.Errorf(\"removing the lease of an ended import: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 253,
+            "start": 111
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "dropLease",
+          "tree": "src/internal/imports/lease.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/lease.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r21bce5d132cfc9cb1de2438ac0be95d264edbe441021edd8f53d1d0f2fd7755e",
+      "readable": {
+        "file": "internal/imports/lease.go",
+        "line": 254,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn fmt.Errorf(\"removing the lease of an ended import: %w\", err)\n\t}"
+      },
+      "reason": "The lease DELETE is still executed. The only caller uses the returned error only to log a warning and otherwise returns the same committed result.",
+      "run": "api-mutation-20261210-131954-a5be"
+    },
+    {
+      "date": "2026-12-10T13:46:44Z",
+      "digest": "sha256:6f9eb23853a6339c0814341431b24818e0a6a2d38bf57591622e0165c3f95445",
+      "fingerprint": {
+        "file": "internal/imports/lease.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7779badfebc893545ac27866be4b8007edd8f6ce1f37837cff3e1c4dba235229",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!=",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 106,
+            "line": 253,
+            "start": 104
+          },
+          "replacement": "==",
+          "scope": "dropLease",
+          "tree": "src/internal/imports/lease.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/lease.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6f9eb23853a6339c0814341431b24818e0a6a2d38bf57591622e0165c3f95445",
+      "readable": {
+        "file": "internal/imports/lease.go",
+        "line": 254,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": "==",
+        "source": "!="
+      },
+      "reason": "The lease DELETE is still executed. The only caller uses the returned error only to log a warning and otherwise returns the same committed result.",
+      "run": "api-mutation-20261210-131954-a5be"
+    },
+    {
+      "date": "2026-12-10T13:46:49Z",
+      "digest": "sha256:68fe39db133615cf2ba7e3bdc90c35cea1981da7b44ba789e915051ec2eb4175",
+      "fingerprint": {
+        "file": "internal/imports/limits.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:1069b7563cd031036ecb5d6f5a09a20c98c190d4318fbf9dc56a64bc314c7d0c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "s.t.Stop()",
+          "gaps": [],
+          "mutator": "RETURN_FALSE",
+          "position": {
+            "end": 62,
+            "line": 107,
+            "start": 52
+          },
+          "replacement": "false",
+          "scope": "(systemTimer).Stop",
+          "tree": "src/internal/imports/limits.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/limits.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r68fe39db133615cf2ba7e3bdc90c35cea1981da7b44ba789e915051ec2eb4175",
+      "readable": {
+        "file": "internal/imports/limits.go",
+        "line": 108,
+        "mutator": "RETURN_FALSE",
+        "replacement": "false",
+        "source": "s.t.Stop()"
+      },
+      "reason": "All production callers discard the return value and leave the timer and its channel when they call Stop. Go can reclaim the unreferenced timer immediately.",
+      "run": "api-mutation-20261210-133104-a10c"
+    },
+    {
+      "date": "2026-12-10T13:46:49Z",
+      "digest": "sha256:736531a1c62faa8946d74688a32c4503d1717e5d2cc23350529fe3fb5a461c2c",
+      "fingerprint": {
+        "file": "internal/imports/limits.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:1069b7563cd031036ecb5d6f5a09a20c98c190d4318fbf9dc56a64bc314c7d0c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "s.t.Stop()",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 62,
+            "line": 107,
+            "start": 52
+          },
+          "replacement": "true",
+          "scope": "(systemTimer).Stop",
+          "tree": "src/internal/imports/limits.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/limits.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r736531a1c62faa8946d74688a32c4503d1717e5d2cc23350529fe3fb5a461c2c",
+      "readable": {
+        "file": "internal/imports/limits.go",
+        "line": 108,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "s.t.Stop()"
+      },
+      "reason": "All production callers discard the return value and leave the timer and its channel when they call Stop. Go can reclaim the unreferenced timer immediately.",
+      "run": "api-mutation-20261210-133104-a10c"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
