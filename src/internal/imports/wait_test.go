@@ -457,6 +457,7 @@ func TestWait_EarlyTerminalization(t *testing.T) {
 	e.untilHeld(held)
 	eventually(t, "the lease expired", func() bool { return e.leaseExpired(record) })
 
+	before, _ := scrapeImports(t)
 	got, err := e.again(e.ctx, e.alice, "w80")
 	if err != nil || got.Kind != OutcomeReport || got.RecordID != record {
 		t.Fatalf("the repeat got %+v, %v; want the report of the record it ended", got, err)
@@ -470,6 +471,17 @@ func TestWait_EarlyTerminalization(t *testing.T) {
 	release()
 	if res := e.wait(ex); !res.Lost {
 		t.Errorf("the stalled executor ended %+v, want lost", res)
+	}
+	// The repeat ended the pass: its outcome and the release of its
+	// reservation are counted once, by the repeat, not by the lost executor.
+	after, _ := scrapeImports(t)
+	for _, key := range []string{
+		"skein_import_outcomes_total{outcome=failed}",
+		"skein_import_storage_reservation_events_total{event=released}",
+	} {
+		if d := after[key] - before[key]; d != 1 {
+			t.Errorf("%s moved by %v over the repeat and the lost executor, want 1", key, d)
+		}
 	}
 	if ids := e.imported("w80"); len(ids) != 0 {
 		t.Errorf("the lost pass wrote %v", ids)

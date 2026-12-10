@@ -239,9 +239,14 @@ var terminalizeSeam func(recordID uuid.UUID)
 // Terminalize ends the running pass of recordID, once. It reports whether
 // this call ended it: false when the record is no longer running, runs
 // under another executor (Token), still holds a live lease (janitor,
-// repeat), or is held by a unit about to commit (SkipLocked).
+// repeat), or is held by a unit about to commit (SkipLocked). The call
+// that ended the pass counts its outcome after the commit (countPassEnd),
+// as the executor and the janitor count theirs.
 func Terminalize(ctx context.Context, pool *pgxpool.Pool, recordID uuid.UUID, by TerminalizeBy) (bool, error) {
-	_, ended, err := terminalize(ctx, pool, recordID, by)
+	state, ended, err := terminalize(ctx, pool, recordID, by)
+	if err == nil && ended {
+		countPassEnd(state)
+	}
 	return ended, err
 }
 

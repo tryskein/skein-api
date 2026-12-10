@@ -13,8 +13,8 @@ import (
 // rolled-back attempt counts nothing. No label carries a body, a token, an
 // importId or another identifier: the label values are closed sets.
 var (
-	// @metric description Import outcomes. A terminal pass of an import record counts once by the state it ended in (succeeded, partial, failed), whoever ended it: its executor or the janitor; a per-node import that a continuation completes counts each of its passes. A call refused with a report of findings counts rejected, a dry run without findings counts valid.
-	// @metric calculation Incremented after the terminal transaction of a pass commits (imports.Executor.Start for the passes its executions end, imports.JanitorPass for the passes the janitor ends) and after the transaction that stores the rejection or dry-run report of a call commits (imports.Intake.storeAttempt).
+	// @metric description Import outcomes. A terminal pass of an import record counts once by the state it ended in (succeeded, partial, failed), whoever ended it: its executor, the janitor or a repeat that found the executor's lease lost; a per-node import that a continuation completes counts each of its passes. A call refused with a report of findings counts rejected, a dry run without findings counts valid.
+	// @metric calculation Incremented after the terminal transaction of a pass commits (imports.Executor.Start for the passes its executions end, imports.JanitorPass for the passes the janitor ends, imports.Terminalize for the passes a repeat ends) and after the transaction that stores the rejection or dry-run report of a call commits (imports.Intake.storeAttempt).
 	// @label outcome Values: "succeeded", "partial", "failed", "rejected", "valid"
 	importOutcomesTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
@@ -58,7 +58,7 @@ var (
 	)
 
 	// @metric description Events of the storage reservations of import passes. reserved — the acceptance or a continuation reserved quota for the snapshot of its pass; refused — the reservation was refused at the storage quota of the space; released — the terminal transaction of a pass released its reservation; abandoned — the term sweep removed the reservation of a pass that ended without releasing it.
-	// @metric calculation reserved after the transaction of the acceptance (imports.Intake.accept) or of the continuation (imports.Intake.acceptContinuation) commits; refused when that transaction ends with the quota refusal; released with the outcome of each terminal pass; abandoned by the rows the term sweep of imports.Cleaner removed, after its transaction commits.
+	// @metric calculation reserved after the transaction of the acceptance (imports.Intake.accept) or of the continuation (imports.Intake.acceptContinuation) commits; refused when that transaction ends with the quota refusal; released with the outcome of each terminal pass, whoever ended it (executor, janitor or repeat); abandoned by the rows the term sweep of imports.Cleaner removed, after its transaction commits.
 	// @label event Values: "reserved", "refused", "released", "abandoned"
 	importReservationEventsTotal = promauto.NewCounterVec(
 		prometheus.CounterOpts{
