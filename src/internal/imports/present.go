@@ -91,9 +91,17 @@ var errNoResults = errors.New("the import intake has no results to issue links")
 func (p Presentation) Message() string {
 	switch p.Code {
 	case errcode.ImportFailed:
-		return fmt.Sprintf("the import failed with %d errors; nothing of it is left", p.Doc.ErrorCount)
+		return fmt.Sprintf("the import failed with %s; nothing of it is left", errorsCount(p.Doc.ErrorCount))
 	case errcode.ImportRejected:
-		return fmt.Sprintf("the manifest has %d errors; nothing was written", p.Doc.ErrorCount)
+		return fmt.Sprintf("the manifest has %s; nothing was written", errorsCount(p.Doc.ErrorCount))
 	}
 	return "the call was refused; nothing was written"
+}
+
+// errorsCount is n with the word error, singular for one.
+func errorsCount(n int) string {
+	if n == 1 {
+		return "1 error"
+	}
+	return fmt.Sprintf("%d errors", n)
 }

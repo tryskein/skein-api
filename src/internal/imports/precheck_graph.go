@@ -129,6 +129,13 @@ func (g *graph) edgeDiag(i int, code errcode.Code, path, reason string) {
 		Reason: reason, section: sectionEdges, index: i})
 }
 
+// missingKey is the reason of unknown_key: it names the key no item has,
+// since the key of the finding is the key of the element the reference is
+// on (the item, or the from of the edge).
+func missingKey(key string) string {
+	return fmt.Sprintf("no item has the key %q", key)
+}
+
 // checkReferences reports a parent, close target or edge end that is not a
 // key of the manifest.
 func (g *graph) checkReferences() {
@@ -137,14 +144,14 @@ func (g *graph) checkReferences() {
 			if _, ok := g.byKey[it.Parent]; ok {
 				g.parentOK[it.Index] = true
 			} else {
-				g.itemDiag(it.Index, errcode.UnknownKey, itemPath(it.Index)+".parent", "no item has this key")
+				g.itemDiag(it.Index, errcode.UnknownKey, itemPath(it.Index)+".parent", missingKey(it.Parent))
 			}
 		}
 		if it.CloseTarget != "" {
 			if _, ok := g.byKey[it.CloseTarget]; ok {
 				g.closeOK[it.Index] = true
 			} else {
-				g.itemDiag(it.Index, errcode.UnknownKey, itemPath(it.Index)+".closeTarget", "no item has this key")
+				g.itemDiag(it.Index, errcode.UnknownKey, itemPath(it.Index)+".closeTarget", missingKey(it.CloseTarget))
 			}
 		}
 	}
@@ -152,13 +159,13 @@ func (g *graph) checkReferences() {
 		ok := e.From != "" && (e.To != "" || e.ToID != "")
 		if e.From != "" {
 			if _, known := g.byKey[e.From]; !known {
-				g.edgeDiag(e.Index, errcode.UnknownKey, edgePath(e.Index)+".from", "no item has this key")
+				g.edgeDiag(e.Index, errcode.UnknownKey, edgePath(e.Index)+".from", missingKey(e.From))
 				ok = false
 			}
 		}
 		if e.To != "" {
 			if _, known := g.byKey[e.To]; !known {
-				g.edgeDiag(e.Index, errcode.UnknownKey, edgePath(e.Index)+".to", "no item has this key")
+				g.edgeDiag(e.Index, errcode.UnknownKey, edgePath(e.Index)+".to", missingKey(e.To))
 				ok = false
 			}
 		}
