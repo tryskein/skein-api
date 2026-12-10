@@ -16061,6 +16061,534 @@
       "run": "api-mutation-20261210-180145-1655"
     },
     {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:02095adf2f2db99e8664389ba3f153b761bdf40e9ace9eaa020b9d6d3427c8f8",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rest == \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 23,
+            "line": 775,
+            "start": 13
+          },
+          "replacement": "false",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r02095adf2f2db99e8664389ba3f153b761bdf40e9ace9eaa020b9d6d3427c8f8",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "rest == \"\""
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:20499b488a70485b8668e8b26ee6b3600547f085630f8ff7d3ed86fac79e8ac4",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 9,
+            "line": 775,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r20499b488a70485b8668e8b26ee6b3600547f085630f8ff7d3ed86fac79e8ac4",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!ok"
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:21d3947dc59c3e5b159cc6629e3d73586d29c0d248baa36f1b93d002c083222a",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "r > '9'",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 99,
+            "line": 775,
+            "start": 92
+          },
+          "replacement": "false",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r21d3947dc59c3e5b159cc6629e3d73586d29c0d248baa36f1b93d002c083222a",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "r > '9'"
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:2cdb3db134e779b662d34887d7357c4387e8911b4124b617d821a6f9d0399a91",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "||",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 12,
+            "line": 775,
+            "start": 10
+          },
+          "replacement": "&&",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2cdb3db134e779b662d34887d7357c4387e8911b4124b617d821a6f9d0399a91",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "&&",
+        "source": "||"
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:2de2fabb64722f507787ba603195418e288d0dd3e40d13d079683f3dac7632a8",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "r < '0'",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 88,
+            "line": 775,
+            "start": 81
+          },
+          "replacement": "false",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2de2fabb64722f507787ba603195418e288d0dd3e40d13d079683f3dac7632a8",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "r < '0'"
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:5f7734855a249cde33717b0da410a38161dd8e2599c56afca91d86b7ae5fceed",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "||",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 26,
+            "line": 775,
+            "start": 24
+          },
+          "replacement": "&&",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5f7734855a249cde33717b0da410a38161dd8e2599c56afca91d86b7ae5fceed",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "&&",
+        "source": "||"
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:643182b8296ba11296c1088261b78190d00c70cef78be72d8c5b6a6a259c6f7d",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "||",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 91,
+            "line": 775,
+            "start": 89
+          },
+          "replacement": "&&",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r643182b8296ba11296c1088261b78190d00c70cef78be72d8c5b6a6a259c6f7d",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "&&",
+        "source": "||"
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:682859c519a9e18f5aef4eea3bfb9574e6bdda36d9101b0b32595e2e10bc19d6",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "strings.ContainsFunc(rest, func(r rune) bool { return r < '0' || r > '9' })",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 102,
+            "line": 775,
+            "start": 27
+          },
+          "replacement": "false",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r682859c519a9e18f5aef4eea3bfb9574e6bdda36d9101b0b32595e2e10bc19d6",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "strings.ContainsFunc(rest, func(r rune) bool { return r < '0' || r > '9' })"
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:7b2fc9b5287ada5e1ca88fbf9a1b3d6be3a91f160bfa1099bdc48fd24b6a2a44",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "r < '0' || r > '9'",
+          "gaps": [],
+          "mutator": "RETURN_FALSE",
+          "position": {
+            "end": 99,
+            "line": 775,
+            "start": 81
+          },
+          "replacement": "false",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7b2fc9b5287ada5e1ca88fbf9a1b3d6be3a91f160bfa1099bdc48fd24b6a2a44",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "RETURN_FALSE",
+        "replacement": "false",
+        "source": "r < '0' || r > '9'"
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:84c52111a250dcd6e55b44143c97435cf15cb3f172ecd23ffaa70c6a2c35518b",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tcontinue\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 775,
+            "start": 103
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r84c52111a250dcd6e55b44143c97435cf15cb3f172ecd23ffaa70c6a2c35518b",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tcontinue\n\t\t}"
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:03Z",
+      "digest": "sha256:f08d3156ee959b2c5445d39461fa22bfaeb4bdc831a679fc3fe38248fdf8e5ee",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!ok || rest == \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 23,
+            "line": 775,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf08d3156ee959b2c5445d39461fa22bfaeb4bdc831a679fc3fe38248fdf8e5ee",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 776,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!ok || rest == \"\""
+      },
+      "reason": "The planner receives validated issue IDs and a nonnegative occupied suffix. A nonmatching full ID contains its project prefix and cannot parse as an integer. A matching empty or nonnumeric tail cannot parse either; a permitted negative tail cannot increase the occupied suffix. These guards therefore leave the same plan.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
+      "date": "2026-12-10T18:56:08Z",
+      "digest": "sha256:bc184ba4aa2fae0bc3774da5841cd72b492e700e730d9d5a0f5d93b23741189d",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 53,
+            "line": 778,
+            "start": 52
+          },
+          "replacement": ">=",
+          "scope": "ChildIDs",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbc184ba4aa2fae0bc3774da5841cd72b492e700e730d9d5a0f5d93b23741189d",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 779,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "When the explicit suffix equals the current maximum, assigning it back leaves the maximum and every planned ID unchanged.",
+      "run": "api-mutation-20261210-180619-bc24"
+    },
+    {
       "date": "2026-12-10T18:34:02Z",
       "digest": "sha256:ce4062764e388f48ffb337952705ba5123b066cfb7d70499ed4b37c111e8aa8f",
       "fingerprint": {
@@ -16411,6 +16939,226 @@
       },
       "reason": "Snapshot and attempt writers store typed snapshot reports as JSON. A decoding error here would require stored data from outside the writer contract, such as a corrupt or separately modified report.",
       "run": "api-mutation-20261210-183224-0036"
+    },
+    {
+      "date": "2026-12-10T18:56:19Z",
+      "digest": "sha256:c4adc3a1bc6a4fcb926f3460b1c46a7dcb60a1276a3adbfae7eae6b50baf340c",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 18,
+            "line": 328,
+            "start": 17
+          },
+          "replacement": "-1",
+          "scope": "SweepRenderings",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc4adc3a1bc6a4fcb926f3460b1c46a7dcb60a1276a3adbfae7eae6b50baf340c",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 329,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "With no idle rendering IDs, the extra DELETE targets an empty array, produces no refund rows, and returns zero. The change only adds database work to an empty sweep.",
+      "run": "api-mutation-20261210-183804-0d97"
+    },
+    {
+      "date": "2026-12-10T18:56:19Z",
+      "digest": "sha256:ce0c9f7b6bcc8277292ebd19eee16f917bad04af221f9430a988f61d509aa390",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn 0, nil\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 328,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "SweepRenderings",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rce0c9f7b6bcc8277292ebd19eee16f917bad04af221f9430a988f61d509aa390",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 329,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn 0, nil\n\t}"
+      },
+      "reason": "With no idle rendering IDs, the extra DELETE targets an empty array, produces no refund rows, and returns zero. The change only adds database work to an empty sweep.",
+      "run": "api-mutation-20261210-183804-0d97"
+    },
+    {
+      "date": "2026-12-10T18:56:14Z",
+      "digest": "sha256:38783e11cb5311f83c3abbdcb633e9016cffb4689feec7420f51b874e12fbd86",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "e.State != EdgeWritten",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 30,
+            "line": 509,
+            "start": 8
+          },
+          "replacement": "false",
+          "scope": "Render",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r38783e11cb5311f83c3abbdcb633e9016cffb4689feec7420f51b874e12fbd86",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 510,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "e.State != EdgeWritten"
+      },
+      "reason": "Snapshot construction attaches a target only to written blocks and waits-for edges, so a present target already proves both edge properties. The valid dry-run branch always skips node construction, leaving the node slice nil without the explicit assignment.",
+      "run": "api-mutation-20261210-184044-9735"
+    },
+    {
+      "date": "2026-12-10T18:56:14Z",
+      "digest": "sha256:345d2e33e0dd8722148b6935b8c1bd1497bcd0c51e1bfcdd6234ac8625732fc2",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "(e.Type != dependencies.DepBlocks && e.Type != dependencies.DepWaitsFor)",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 78,
+            "line": 510,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "Render",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r345d2e33e0dd8722148b6935b8c1bd1497bcd0c51e1bfcdd6234ac8625732fc2",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 511,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "(e.Type != dependencies.DepBlocks && e.Type != dependencies.DepWaitsFor)"
+      },
+      "reason": "Snapshot construction attaches a target only to written blocks and waits-for edges, so a present target already proves both edge properties. The valid dry-run branch always skips node construction, leaving the node slice nil without the explicit assignment.",
+      "run": "api-mutation-20261210-184044-9735"
+    },
+    {
+      "date": "2026-12-10T18:56:14Z",
+      "digest": "sha256:49dafbe2265a53e436e02afcbb711bb1975ca7a96f7414a84427d1a2ffb6da8e",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\td.Nodes = nil\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_ELSE",
+          "position": {
+            "end": 3,
+            "line": 534,
+            "start": 9
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "Render",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r49dafbe2265a53e436e02afcbb711bb1975ca7a96f7414a84427d1a2ffb6da8e",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 535,
+        "mutator": "BRANCH_ELSE",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\td.Nodes = nil\n\t}"
+      },
+      "reason": "Snapshot construction attaches a target only to written blocks and waits-for edges, so a present target already proves both edge properties. The valid dry-run branch always skips node construction, leaving the node slice nil without the explicit assignment.",
+      "run": "api-mutation-20261210-184044-9735"
     },
     {
       "date": "2026-12-10T12:47:22Z",
