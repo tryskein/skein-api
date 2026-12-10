@@ -219,14 +219,33 @@ func wantReferenceMap(t *testing.T, cell string, doc imports.ResultDocument, sh 
 		t.Fatalf("%s: %d items, want %d", cell, len(doc.Items), len(sh.keys))
 	}
 	seen := map[string]bool{}
+	idOf := map[string]string{}
 	for i, it := range doc.Items {
 		if it.Key != sh.keys[i] || it.ID == "" || seen[it.ID] {
 			t.Errorf("%s: item %d is %q with id %q, want %q with a distinct id", cell, i, it.Key, it.ID, sh.keys[i])
 		}
 		seen[it.ID] = true
+		idOf[it.Key] = it.ID
 	}
 	if len(doc.Nodes) != len(sh.children) {
 		t.Errorf("%s: %d nodes, want %d", cell, len(doc.Nodes), len(sh.children))
+	}
+	// The nodes are exactly the parent keys, each once, each with the id
+	// the map of items gives its key.
+	nodeKeys := map[string]bool{}
+	for _, n := range doc.Nodes {
+		if _, parent := sh.children[n.Key]; !parent || nodeKeys[n.Key] {
+			t.Errorf("%s: node %q is not a parent key of the reference or comes twice", cell, n.Key)
+		}
+		nodeKeys[n.Key] = true
+		if n.ID != idOf[n.Key] {
+			t.Errorf("%s: node %q has id %q, the items give it %q", cell, n.Key, n.ID, idOf[n.Key])
+		}
+	}
+	for parent := range sh.children {
+		if !nodeKeys[parent] {
+			t.Errorf("%s: the parent key %q has no node", cell, parent)
+		}
 	}
 	for _, n := range doc.Nodes {
 		kids := sh.children[n.Key]
