@@ -83,6 +83,9 @@ func TestAuthority_Recheck(t *testing.T) {
 		if got, _ := auth.UserIDFrom(wctx); got != user {
 			t.Errorf("user of the write = %s, want %s", got, user)
 		}
+		if role, present := auth.UserRoleFrom(wctx); !present || role != "user" {
+			t.Errorf("role of the write = %q (present: %v), want user", role, present)
+		}
 		if got, _ := auth.APIKeyIDFrom(wctx); got != key {
 			t.Errorf("key of the write = %s, want %s", got, key)
 		}

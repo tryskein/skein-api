@@ -298,15 +298,17 @@ SELECT new_data ? 'root', COALESCE(new_data->'counters'->'edges' = '{}'::jsonb, 
 
 	t.Run("a recipient with the push off gets no intent", func(t *testing.T) {
 		e.exec(`INSERT INTO user_notification_reason_prefs (user_id, reason, feed_enabled, push_enabled)
-VALUES ($1, 'import_summary', false, false)`, e.carol)
+VALUES ($1, 'import_summary', false, false), ($2, 'import_summary', false, true)`, e.carol, e.bob)
 		t.Cleanup(func() {
-			_, _ = e.pool.Exec(ctx, `DELETE FROM user_notification_reason_prefs WHERE user_id = $1 AND reason = 'import_summary'`, e.carol)
+			_, _ = e.pool.Exec(ctx, `DELETE FROM user_notification_reason_prefs
+ WHERE user_id IN ($1, $2) AND reason = 'import_summary'`, e.carol, e.bob)
 		})
 		next := in
 		next.PassNo = 3
 		id, _ := e.passEffects(next)
-		if _, ok := e.summaries(id)[e.carol]; ok {
-			t.Error("a summary to a recipient who turned it off")
+		got := e.summaries(id)
+		if len(got) != 1 || got[e.bob].issues != 2 {
+			t.Errorf("summaries with per-recipient preferences = %v, want only bob with 2 issues", got)
 		}
 	})
 }
