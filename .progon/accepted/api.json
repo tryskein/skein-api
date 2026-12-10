@@ -15357,6 +15357,270 @@
       "run": "api-mutation-20261210-173233-4465"
     },
     {
+      "date": "2026-12-10T18:13:12Z",
+      "digest": "sha256:2ed9d9a672018c35765974c62062e9c16e9ad82b65f265bed0c01e3a1151d3dc",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 18,
+            "line": 533,
+            "start": 17
+          },
+          "replacement": "1",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2ed9d9a672018c35765974c62062e9c16e9ad82b65f265bed0c01e3a1151d3dc",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 534,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "Only the first discovered vertex has index zero. It is discovered by the first outer loop iteration and that loop never revisits its index. All further discovered indexes are positive.",
+      "run": "api-mutation-20261210-173719-306b"
+    },
+    {
+      "date": "2026-12-10T18:13:12Z",
+      "digest": "sha256:69608fe64467dbf7297dda63cf52b03795f6b2382a459860dc1bfbd2537ffcae",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 16,
+            "line": 533,
+            "start": 15
+          },
+          "replacement": "<=",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r69608fe64467dbf7297dda63cf52b03795f6b2382a459860dc1bfbd2537ffcae",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 534,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": "<=",
+        "source": "<"
+      },
+      "reason": "Only the first discovered vertex has index zero. It is discovered by the first outer loop iteration and that loop never revisits its index. All further discovered indexes are positive.",
+      "run": "api-mutation-20261210-173719-306b"
+    },
+    {
+      "date": "2026-12-10T18:13:16Z",
+      "digest": "sha256:af5b22b01ff6a6c72b9b5ed9b60778614aa135c491ce6127974474f0e0bc4770",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 21,
+            "line": 576,
+            "start": 20
+          },
+          "replacement": "2",
+          "scope": "(*graph).units",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raf5b22b01ff6a6c72b9b5ed9b60778614aa135c491ce6127974474f0e0bc4770",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 577,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "All readers check whether the unit index is negative before using it. Both negative values represent an unreachable item and preserve edge placement and unit dependencies.",
+      "run": "api-mutation-20261210-173719-306b"
+    },
+    {
+      "date": "2026-12-10T18:11:47Z",
+      "digest": "sha256:1590d390423c46ed2c387ffc79eb56d420ea127fd95dcbb8b712e957cc301f0b",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 55,
+            "line": 638,
+            "start": 54
+          },
+          "replacement": "1",
+          "scope": "(*graph).units",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1590d390423c46ed2c387ffc79eb56d420ea127fd95dcbb8b712e957cc301f0b",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 639,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "The root unit precedes all other units in an acyclic order because each unit depends on its ancestry. For a root source, any valid target is already selected by the later-position comparison or is the root itself.",
+      "run": "api-mutation-20261210-174756-e881"
+    },
+    {
+      "date": "2026-12-10T18:11:47Z",
+      "digest": "sha256:283db66775450d55fb801068fc7140c21b56a1c9927cd0d68899826d223352d8",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 53,
+            "line": 638,
+            "start": 52
+          },
+          "replacement": "<=",
+          "scope": "(*graph).units",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r283db66775450d55fb801068fc7140c21b56a1c9927cd0d68899826d223352d8",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 639,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": "<=",
+        "source": "<"
+      },
+      "reason": "The root unit precedes all other units in an acyclic order because each unit depends on its ancestry. For a root source, any valid target is already selected by the later-position comparison or is the root itself.",
+      "run": "api-mutation-20261210-174756-e881"
+    },
+    {
+      "date": "2026-12-10T18:11:54Z",
+      "digest": "sha256:aeb6dba6b75717065ba7139858251102634fd41b2d14253b5b86cf63fc262801",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 72,
+            "line": 638,
+            "start": 71
+          },
+          "replacement": ">=",
+          "scope": "(*graph).units",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raeb6dba6b75717065ba7139858251102634fd41b2d14253b5b86cf63fc262801",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 639,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "Each ordered unit has a unique position. Equal positions therefore identify the same unit, and assigning it to itself leaves edge placement unchanged.",
+      "run": "api-mutation-20261210-174756-e881"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
