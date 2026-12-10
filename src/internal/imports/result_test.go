@@ -386,20 +386,29 @@ func TestResult_TokenTermAndForm(t *testing.T) {
 	}
 	t.Run("a permanent snapshot: the term of the link", func(t *testing.T) {
 		tok, err := issue("succeeded", 48*time.Hour)
-		if err != nil || !tok.ExpiresAt.Equal(now.Add(results.LinkTTL)) || len(tok.Token) != ResultTokenLength {
-			t.Errorf("token %+v, %v: want the term %s", tok, err, now.Add(results.LinkTTL))
+		if err != nil {
+			t.Fatalf("issue permanent result token: %v", err)
+		}
+		if !tok.ExpiresAt.Equal(now.Add(results.LinkTTL)) {
+			t.Errorf("token expires at %s, want %s", tok.ExpiresAt, now.Add(results.LinkTTL))
+		}
+		if !strings.HasPrefix(tok.Token, "skr_") || len(tok.Token) != 47 {
+			t.Errorf("result token has length %d, want the skr_ prefix and 47 characters", len(tok.Token))
 		}
 	})
 	t.Run("a failed record's report: the remaining life when shorter", func(t *testing.T) {
-		tok, err := issue("failed", ReportAvailable-5*time.Minute)
-		if err != nil || !tok.ExpiresAt.Equal(now.Add(5*time.Minute)) {
-			t.Errorf("token %+v, %v: want the end of the report %s", tok, err, now.Add(5*time.Minute))
+		tok, err := issue("failed", ReportAvailable-time.Minute)
+		if err != nil {
+			t.Fatalf("issue a report with a minute left: %v", err)
+		}
+		if !tok.ExpiresAt.Equal(now.Add(time.Minute)) {
+			t.Errorf("token expires at %s, want the end of the report %s", tok.ExpiresAt, now.Add(time.Minute))
 		}
 		doc, err := results.Read(ctx, tok.Token)
 		if err != nil || len(doc) == 0 {
 			t.Errorf("read the live token: %d bytes, %v", len(doc), err)
 		}
-		results.now = func() time.Time { return now.Add(5 * time.Minute) }
+		results.now = func() time.Time { return now.Add(time.Minute) }
 		defer func() { results.now = func() time.Time { return now } }()
 		if _, err := results.Read(ctx, tok.Token); !errors.Is(err, ErrResultTokenInvalid) {
 			t.Errorf("read at the end of the report: %v, want ErrResultTokenInvalid", err)
