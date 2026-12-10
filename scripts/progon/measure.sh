@@ -81,7 +81,7 @@ done
 # counted at 40 characters) must be a row of its own.
 for point in PART:tools_list_entry RESP:permit RESP:success RESP:repeat RESP:partial_link_changed \
 	RESP:refusal_1 RESP:refusal_200 RESP:running PART:print.permit_args PART:print.import_args \
-	PART:print.upload_token_file PART:print.result_token_file PART:print.upload_command \
+	PART:print.upload_token_file PART:print.result_header_file PART:print.upload_command \
 	PART:print.download_command PART:print.us1_total; do
 	kind="MEASURE_${point%%:*}"
 	label="skein_import.${point#*:}"
