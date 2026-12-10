@@ -837,6 +837,94 @@
       "run": "api-mutation-20261210-094758-281e"
     },
     {
+      "date": "2026-12-10T11:29:18Z",
+      "digest": "sha256:76a6e8d44a51c5066c3631d86fe1beb14610461f45168cd0fd1ae4f9662a15e6",
+      "fingerprint": {
+        "file": "internal/imports/authority.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8bef104ff12d61fe3c4b5a33dbed5304ddfd9bf964f0debcdbbd1fb67036abd3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "keyID == uuid.Nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 43,
+            "line": 91,
+            "start": 26
+          },
+          "replacement": "false",
+          "scope": "CaptureAuthority",
+          "tree": "src/internal/imports/authority.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/authority.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r76a6e8d44a51c5066c3631d86fe1beb14610461f45168cd0fd1ae4f9662a15e6",
+      "readable": {
+        "file": "internal/imports/authority.go",
+        "line": 92,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "keyID == uuid.Nil"
+      },
+      "reason": "APIKeyIDFrom returns the zero UUID whenever there is no key in the context. The following comparison rejects that case independently.",
+      "run": "api-mutation-20261210-094758-5a08"
+    },
+    {
+      "date": "2026-12-10T11:29:19Z",
+      "digest": "sha256:f87e30778d4fefb5107e4d652ebd15e2cb8694e76fe13dfeb0d9932dc5ad981f",
+      "fingerprint": {
+        "file": "internal/imports/authority.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8bef104ff12d61fe3c4b5a33dbed5304ddfd9bf964f0debcdbbd1fb67036abd3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"encoding the import defaults: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 119,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(Authority).DefaultsJSON",
+          "tree": "src/internal/imports/authority.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/authority.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf87e30778d4fefb5107e4d652ebd15e2cb8694e76fe13dfeb0d9932dc5ad981f",
+      "readable": {
+        "file": "internal/imports/authority.go",
+        "line": 120,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"encoding the import defaults: %w\", err)\n\t}"
+      },
+      "reason": "Defaults contains only strings and booleans and has no custom JSON marshaler. Marshaling a Defaults value cannot reach this error return.",
+      "run": "api-mutation-20261210-094758-5a08"
+    },
+    {
       "date": "2026-12-10T11:03:20Z",
       "digest": "sha256:67d7687416dd997bf2eba76ba640e3e289619f7b0ad31954aecd9e239ddad427",
       "fingerprint": {
@@ -1231,6 +1319,226 @@
       },
       "reason": "At an exhausted budget, clamping the remaining time to one nanosecond instead of zero does not change useful cleanup behavior. The caller does not depend on a nanosecond-level timer boundary.",
       "run": "api-mutation-20261210-094758-3153"
+    },
+    {
+      "date": "2026-12-10T11:37:15Z",
+      "digest": "sha256:324f2f88bdebbe0bab8072bd9fad4ba5dc98de359802ca0a1dd1d251225e72a8",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 19,
+            "line": 228,
+            "start": 18
+          },
+          "replacement": "1",
+          "scope": "(*Cleaner).sweepAttemptObjects",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r324f2f88bdebbe0bab8072bd9fad4ba5dc98de359802ca0a1dd1d251225e72a8",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 229,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "This skips updating the cursor only for a batch containing one attempt. A one-attempt batch ends the step, so the cursor is never read again in that pass.",
+      "run": "api-mutation-20261210-094759-b026"
+    },
+    {
+      "date": "2026-12-10T11:37:16Z",
+      "digest": "sha256:3eb4f5f85eaa5fd5a958702d054ba53f9a812940dda74f6e3527a036bdb74a3e",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 8,
+            "line": 256,
+            "start": 7
+          },
+          "replacement": "1",
+          "scope": "(*Cleaner).expireUploads",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3eb4f5f85eaa5fd5a958702d054ba53f9a812940dda74f6e3527a036bdb74a3e",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 257,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "On success the transaction assigns the selected row count to n before returning. On failure the outer function returns zero with the error. The initial counter value is unused.",
+      "run": "api-mutation-20261210-095937-49e8"
+    },
+    {
+      "date": "2026-12-10T11:37:16Z",
+      "digest": "sha256:e551c58620fa7d22064eff35102f9001a40a9a35abd0e4d50e191dc0be41d3c1",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 8,
+            "line": 256,
+            "start": 7
+          },
+          "replacement": "-1",
+          "scope": "(*Cleaner).expireUploads",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re551c58620fa7d22064eff35102f9001a40a9a35abd0e4d50e191dc0be41d3c1",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 257,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "On success the transaction assigns the selected row count to n before returning. On failure the outer function returns zero with the error. The initial counter value is unused.",
+      "run": "api-mutation-20261210-095937-49e8"
+    },
+    {
+      "date": "2026-12-10T11:37:16Z",
+      "digest": "sha256:2a36bdbe41bc9e93b224f141458cb63c1da36030fd72a0f7c3d0339dd8553ae4",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 8,
+            "line": 307,
+            "start": 7
+          },
+          "replacement": "1",
+          "scope": "(*Cleaner).dropUsedBytes",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2a36bdbe41bc9e93b224f141458cb63c1da36030fd72a0f7c3d0339dd8553ae4",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 308,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "On success the transaction assigns the selected row count to n before returning. On failure the outer function returns zero with the error. The initial counter value is unused.",
+      "run": "api-mutation-20261210-095937-49e8"
+    },
+    {
+      "date": "2026-12-10T11:37:16Z",
+      "digest": "sha256:61604927bf6adb3fa3a7459b0acc3529a2e3052a07288a0d6fd04288fdeb0c38",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 8,
+            "line": 307,
+            "start": 7
+          },
+          "replacement": "-1",
+          "scope": "(*Cleaner).dropUsedBytes",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r61604927bf6adb3fa3a7459b0acc3529a2e3052a07288a0d6fd04288fdeb0c38",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 308,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "On success the transaction assigns the selected row count to n before returning. On failure the outer function returns zero with the error. The initial counter value is unused.",
+      "run": "api-mutation-20261210-095937-49e8"
     },
     {
       "date": "2026-12-10T10:51:37Z",
@@ -2947,6 +3255,226 @@
       },
       "reason": "The progress hook calls only a test seam. It does nothing in production and does not change the progress lookup.",
       "run": "api-mutation-20261210-104016-3f2a"
+    },
+    {
+      "date": "2026-12-10T11:33:52Z",
+      "digest": "sha256:51988d64e18dc6f1375a0a1599f24daabef6f954feba903c20fc3e626e60cd64",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 44,
+            "line": 632,
+            "start": 42
+          },
+          "replacement": "true",
+          "scope": "(*Intake).mayCreate",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r51988d64e18dc6f1375a0a1599f24daabef6f954feba903c20fc3e626e60cd64",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 633,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ok"
+      },
+      "reason": "With no key in the context APIKeyIDFrom returns the zero UUID. The remaining nonzero comparison selects the same path.",
+      "run": "api-mutation-20261210-105738-efc1"
+    },
+    {
+      "date": "2026-12-10T11:33:53Z",
+      "digest": "sha256:88040d45f874cd5cfa9ab3aadafaa98d32a3d448bd9da810dccf401b3d76bb90",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "keyID != uuid.Nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 65,
+            "line": 632,
+            "start": 48
+          },
+          "replacement": "true",
+          "scope": "(*Intake).mayCreate",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r88040d45f874cd5cfa9ab3aadafaa98d32a3d448bd9da810dccf401b3d76bb90",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 633,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "keyID != uuid.Nil"
+      },
+      "reason": "The authentication paths attach a nonzero ID for a key or leave the key field absent. The two conditions have the same truth value on those production inputs.",
+      "run": "api-mutation-20261210-105738-efc1"
+    },
+    {
+      "date": "2026-12-10T11:33:53Z",
+      "digest": "sha256:a74aa45f2498f8eb471f05a862a790063d9d252e418c31c23b8eb3fa460a1593",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "&&",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 47,
+            "line": 632,
+            "start": 45
+          },
+          "replacement": "||",
+          "scope": "(*Intake).mayCreate",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra74aa45f2498f8eb471f05a862a790063d9d252e418c31c23b8eb3fa460a1593",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 633,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "||",
+        "source": "&&"
+      },
+      "reason": "The authentication paths attach a nonzero ID for a key or leave the key field absent. The two conditions have the same truth value on those production inputs.",
+      "run": "api-mutation-20261210-105738-efc1"
+    },
+    {
+      "date": "2026-12-10T11:33:55Z",
+      "digest": "sha256:18bd529604f463dc9c2c0699d028bb3ac2967090f3b53ec02279ea2bb47416a0",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 9,
+            "line": 634,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "(*Intake).mayCreate",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r18bd529604f463dc9c2c0699d028bb3ac2967090f3b53ec02279ea2bb47416a0",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 635,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!ok"
+      },
+      "reason": "An absent grant is returned as the zero grant, whose level does not satisfy KeyRightWrite. The remaining right check rejects it.",
+      "run": "api-mutation-20261210-105738-efc1"
+    },
+    {
+      "date": "2026-12-10T11:33:57Z",
+      "digest": "sha256:75bc2997294b233bd3664052808bb7508ccd865f42e127edef935378b42afd3c",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 15,
+            "line": 642,
+            "start": 10
+          },
+          "replacement": "true",
+          "scope": "(*Intake).mayCreate",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r75bc2997294b233bd3664052808bb7508ccd865f42e127edef935378b42afd3c",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 643,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "Every caller checks the returned error before using the boolean. The failed permission lookup still returns the same error.",
+      "run": "api-mutation-20261210-105738-efc1"
     },
     {
       "date": "2026-12-10T09:59:03Z",
@@ -6055,6 +6583,50 @@
       },
       "reason": "The import_summaries constraint allows a node issue ID only when there is exactly one node. The join can clear the ID but cannot add it to a multi-node summary.",
       "run": "api-mutation-20261210-094221-1c4d-p1"
+    },
+    {
+      "date": "2026-12-10T11:39:59Z",
+      "digest": "sha256:a20847934f6b7e422138c10043770ba5c53ec4ebbee80aa1c3878306eec15813",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e7b7a5f7d210c360400ce18c4192403a147c28180facb77215244e8e995cf17e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 19,
+            "line": 622,
+            "start": 18
+          },
+          "replacement": "0",
+          "scope": "(*importsAPI).answer",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra20847934f6b7e422138c10043770ba5c53ec4ebbee80aa1c3878306eec15813",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 623,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "All running outcomes given to this REST handler pass through await and use RunningRetryAfter, which returns at least one whole second. The lower clamp has no effect on those inputs.",
+      "run": "api-mutation-20261210-112902-cf8a"
     }
   ],
   "format": 1
