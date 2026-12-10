@@ -24,7 +24,7 @@ var (
 		[]string{"outcome"},
 	)
 
-	// @metric description Duration of the phases of an import in seconds. pin reads or pins the file of a call, precheck checks the manifest against the database, slot_wait is an execution waiting for a pass slot, write is an execution writing its pass up to its end, render renders a result for a reader.
+	// @metric description Duration of the phases of an import in seconds. pin reads or pins the file of a call, the read of the copy of a used upload a continuation parses included, precheck checks the manifest against the database, slot_wait is an execution waiting for a pass slot, write is an execution writing its pass up to its end, render renders a result for a reader.
 	// @metric calculation Observed once per phase that ran to its end: pin and precheck in imports.Intake (acceptance and continuation), slot_wait and write in imports.Executor.run, render in imports.Results.Issue. A phase cut short by an error is observed too; a phase that did not start is not.
 	// @label phase Values: "pin", "precheck", "slot_wait", "write", "render"
 	importPhaseSeconds = promauto.NewHistogramVec(
@@ -36,8 +36,8 @@ var (
 		[]string{"phase"},
 	)
 
-	// @metric description Size in bytes of the manifest files the import calls parse: one observation per call whose file reaches the parse, whatever its outcome. A repeat without a file, a call whose upload already became a record and a call refused for its sha256 parse no file and are not observed.
-	// @metric calculation Observed in imports.Intake.enter right before the call's file is parsed; once per call even when the call is classified again.
+	// @metric description Size in bytes of the manifest files the import calls parse: one observation per call whose file reaches the parse, whatever its outcome, the copy of a used upload a continuation parses included. A repeat without a file, a call whose upload became a record it does not continue and a call refused for its sha256 parse no file and are not observed.
+	// @metric calculation Observed right before the call's file is parsed, in imports.Intake.enter or, for the copy of a used upload, in imports.Intake.continueFile; once per call even when the call is classified again.
 	importManifestBytes = promauto.NewHistogram(
 		prometheus.HistogramOpts{
 			Name:    "skein_import_manifest_bytes",

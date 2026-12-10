@@ -1022,6 +1022,7 @@ func (e *Intake) continueFile(ctx, window context.Context, adm Admission, call C
 	if sum != rec.Sha256 {
 		return Outcome{}, false, fmt.Errorf("the file of the continuation of import record %s is not its file", rec.ID)
 	}
+	call.observeSize(data)
 	m, parsed := Parse(data)
 	if m == nil || len(parsed) > 0 {
 		return Outcome{}, false, fmt.Errorf("the file of partial import record %s does not parse as it did", rec.ID)

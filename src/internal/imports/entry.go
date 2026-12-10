@@ -112,6 +112,15 @@ type Call struct {
 	sized *bool
 }
 
+// observeSize observes the size of the call's file before it is parsed,
+// once per call over its classifications and its paths.
+func (c Call) observeSize(data []byte) {
+	if c.sized != nil && !*c.sized {
+		*c.sized = true
+		importManifestBytes.Observe(float64(len(data)))
+	}
+}
+
 // seenPasses is the pass of each partial record a call met first, kept
 // over the classifications of the call.
 type seenPasses map[uuid.UUID]int
@@ -294,10 +303,12 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 				record *uuid.UUID
 			)
 			data, sum, record, out, done, err = e.pinned(ctx, window, found, call)
-			observePhase(phasePin, read)
 			if record != nil {
-				return e.used(ctx, window, adm, call, found, *record, nil)
+				// The upload is used: the pin phase goes on to the read
+				// of its copy, when the record continues.
+				return e.used(ctx, window, adm, call, found, *record, nil, read)
 			}
+			observePhase(phasePin, read)
 			if done {
 				return out, false, err
 			}
@@ -318,7 +329,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 				return Outcome{}, false, e.inWindow(ctx, window, uerr)
 			}
 			if by != nil {
-				return e.used(ctx, window, adm, call, found, *by, data)
+				return e.used(ctx, window, adm, call, found, *by, data, time.Time{})
 			}
 		}
 		switch {
@@ -332,10 +343,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		}
 	}
 
-	if call.sized != nil && !*call.sized {
-		*call.sized = true
-		importManifestBytes.Observe(float64(len(data)))
-	}
+	call.observeSize(data)
 	var uploadID, owner *uuid.UUID
 	if up != nil {
 		uploadID, owner = &up.ID, &up.ProjectID
@@ -406,7 +414,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		return Outcome{}, false, e.inWindow(ctx, window, err)
 	}
 	if boundTo != nil {
-		return e.used(ctx, window, adm, call, *up, *boundTo, data)
+		return e.used(ctx, window, adm, call, *up, *boundTo, data, time.Time{})
 	}
 	keyed := func() attemptRow {
 		row := attemptOf(&project, owner, uploadID, sum, call)
@@ -547,8 +555,20 @@ func (e *Intake) pinned(ctx, window context.Context, up Upload, call Call) ([]by
 // while the bytes of the upload are there (data, or its pinned copy) and
 // gives its stored outcome once they are gone, any other gives its stored
 // outcome.
+//
+// pinStart, when set, is the start of the pin phase of the call, not
+// observed yet: it ends after the read of the copy of the upload when the
+// record continues, and here otherwise.
 func (e *Intake) used(ctx, window context.Context, adm Admission, call Call, up Upload, recordID uuid.UUID,
-	data []byte) (Outcome, bool, error) {
+	data []byte, pinStart time.Time) (Outcome, bool, error) {
+	observePin := func() {
+		if !pinStart.IsZero() {
+			observePhase(phasePin, pinStart)
+			pinStart = time.Time{}
+		}
+	}
+	// A phase cut short by an error is observed too.
+	defer observePin()
 	windowRead(window, "by used upload")
 	rec, err := LoadRecordByID(window, e.Pool, recordID)
 	if err != nil || rec == nil {
@@ -561,7 +581,11 @@ func (e *Intake) used(ctx, window context.Context, adm Admission, call Call, up 
 	if !ok {
 		return Outcome{}, false, ErrImportNotFound
 	}
-	switch ClassifyUsed(*rec) {
+	branch := ClassifyUsed(*rec)
+	if branch != BranchContinue || data != nil {
+		observePin()
+	}
+	switch branch {
 	case BranchRunning:
 		return Outcome{Kind: OutcomeRunning, RecordID: rec.ID, Sha256: rec.Sha256, ImportID: rec.ImportID,
 			AcceptedAt: rec.AcceptedAt}, false, nil
@@ -570,6 +594,7 @@ func (e *Intake) used(ctx, window context.Context, adm Admission, call Call, up 
 	case BranchContinue:
 		if data == nil {
 			data, err = e.uploadCopy(window, up)
+			observePin()
 			if errors.Is(err, ErrUploadSnapshotGone) {
 				return e.storedIn(ctx, window, *rec, OutcomeResult)
 			}

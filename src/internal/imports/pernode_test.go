@@ -672,9 +672,20 @@ func TestPerNode_ContinuationByUpload(t *testing.T) {
 	// upload is used, its record continues with its own.
 	c2 := e.byUpload(up)
 	c2.Options = xOptions()
-	mid, err := e.answerIn(e.ctx, second, c2)
+	var (
+		mid Outcome
+		err error
+	)
+	moved := movedBy(t, func() { mid, err = e.answerIn(e.ctx, second, c2) })
 	if err != nil || mid.Kind != OutcomeResult {
 		t.Fatalf("the continuation on the second replica answered %+v, %v", mid, err)
+	}
+	// The continuation reads and parses the copy of the used upload: one
+	// pin phase over the pin and the copy, one size of the parsed file.
+	for _, key := range []string{"skein_import_phase_duration_seconds{phase=pin}", "skein_import_manifest_bytes"} {
+		if moved[key] != 1 {
+			t.Errorf("the continuation by the used upload moved %s by %v, want 1", key, moved[key])
+		}
 	}
 	if s := e.snap(mid.SnapshotID); s.Options.Atomic != AtomicPerNode || s.PassNo != 2 || s.State != ResultPartial {
 		t.Errorf("the continuation: options %+v, pass %d, state %s", s.Options, s.PassNo, s.State)
