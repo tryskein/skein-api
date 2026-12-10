@@ -929,10 +929,10 @@ func (e *Intake) storeAttempt(ctx, window context.Context, adm Admission, row at
 			report.Edges = append(report.Edges, SnapshotEdge{Path: edgePath(ed.Index), From: ed.From, Type: ed.Type})
 		}
 		// The close links the items draw, as the snapshot of a pass lists
-		// them (BuildSnapshot): a dry run counts the edges the import
-		// would write (sk-1199).
+		// them (BuildSnapshot): a valid dry run counts the edges the import
+		// would write (sk-1199). A refusal lists the rows of the file.
 		for _, it := range m.Items {
-			if c, ok := closeLinkOf(it); ok && !sameAsManifestEdge(m, c) {
+			if c, ok := closeLinkOf(it); ok && report.State == ResultValid && !sameAsManifestEdge(m, c) {
 				report.Edges = append(report.Edges, SnapshotEdge{Path: itemPath(it.Index) + ".closeTarget", From: c.from(), Type: c.Link})
 			}
 		}

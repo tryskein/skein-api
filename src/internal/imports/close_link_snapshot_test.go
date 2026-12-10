@@ -2,6 +2,7 @@ package imports
 
 import (
 	"encoding/json"
+	"maps"
 	"slices"
 	"testing"
 )
@@ -113,5 +114,11 @@ func TestDryRun_CountsCloseLinks(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("the dry run lists the edges\n%v\nwant\n%v", got, want)
+	}
+	// The answer counts them in its summary.
+	pr := e.present(out)
+	if wantEdges := map[string]int{"duplicates": 2, "supersedes": 1}; pr.Doc.State != ResultValid ||
+		!maps.Equal(pr.Doc.Summary.Edges, wantEdges) {
+		t.Errorf("the dry run answers state %s with the edges %v, want valid with %v", pr.Doc.State, pr.Doc.Summary.Edges, wantEdges)
 	}
 }
