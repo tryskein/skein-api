@@ -15357,6 +15357,50 @@
       "run": "api-mutation-20261210-173233-4465"
     },
     {
+      "date": "2026-12-10T18:34:51Z",
+      "digest": "sha256:a0a2efe623861121fa14ef21579f15b668e8fb180acd5d0341d83ec8c8cde89c",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "++",
+          "gaps": [],
+          "mutator": "INCREMENT_DECREMENT",
+          "position": {
+            "end": 11,
+            "line": 529,
+            "start": 9
+          },
+          "replacement": "--",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra0a2efe623861121fa14ef21579f15b668e8fb180acd5d0341d83ec8c8cde89c",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 530,
+        "mutator": "INCREMENT_DECREMENT",
+        "replacement": "--",
+        "source": "++"
+      },
+      "reason": "The component counter is a label, used only for equality and map keys. Decrementing it still gives each component a unique label and preserves grouping, edge selection, and shortest paths.",
+      "run": "api-mutation-20261210-173340-e5b7"
+    },
+    {
       "date": "2026-12-10T18:13:12Z",
       "digest": "sha256:2ed9d9a672018c35765974c62062e9c16e9ad82b65f265bed0c01e3a1151d3dc",
       "fingerprint": {
@@ -16015,6 +16059,50 @@
       },
       "reason": "Children has no service callers. Its existing test supplies valid parsed items with nonempty keys, and missing keys are diagnosed before imports can be written.",
       "run": "api-mutation-20261210-180145-1655"
+    },
+    {
+      "date": "2026-12-10T18:34:02Z",
+      "digest": "sha256:ce4062764e388f48ffb337952705ba5123b066cfb7d70499ed4b37c111e8aa8f",
+      "fingerprint": {
+        "file": "internal/imports/present.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:0f7aebfbf0095655f135a77e18fccacb7562dfe69b4a72d883c380f362625234",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn Presentation{}, fmt.Errorf(\"decoding the import result: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 58,
+            "start": 53
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Intake).Present",
+          "tree": "src/internal/imports/present.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/present.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rce4062764e388f48ffb337952705ba5123b066cfb7d70499ed4b37c111e8aa8f",
+      "readable": {
+        "file": "internal/imports/present.go",
+        "line": 59,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn Presentation{}, fmt.Errorf(\"decoding the import result: %w\", err)\n\t}"
+      },
+      "reason": "Issue marshals a typed ResultDocument and stores it as jsonb under the digest of that rendering. Cached reads retrieve the same rendering, so a decode failure would require corrupt or independently modified stored data.",
+      "run": "api-mutation-20261210-181151-5917"
     },
     {
       "date": "2026-12-10T12:47:22Z",
