@@ -154,7 +154,7 @@ var (
 
 	// poolTotalConns is acquired + idle + being established.
 	//
-	// @metric description All connections of the skein-api Postgres pool, per process: acquired + idle + under construction. This is what the process holds against the server's max_connections.
+	// @metric description All connections of the skein-api main Postgres pool, per process: acquired + idle + under construction. The pool of counter-lock connections is not included (skein_db_counter_lock_pool_total_conns); the two together are what the process holds against the server's max_connections.
 	// @metric calculation Read from pgxpool Stat().TotalConns() at scrape time (GaugeFunc in internal/storage/pool_metrics.go); 0 before storage.ObservePool is called.
 	poolTotalConns = promauto.NewGaugeFunc(
 		prometheus.GaugeOpts{
