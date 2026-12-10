@@ -661,6 +661,534 @@
       "run": "api-mutation-20261206-100858-8263-p3"
     },
     {
+      "date": "2026-12-10T09:58:52Z",
+      "digest": "sha256:1d40284b73991d4fbb5a5e0c93112e39a36f225492a6282949a00758882ab6e9",
+      "fingerprint": {
+        "file": "internal/config/config.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:c3ed1df226eb2625ab52bbe7303ec29672fdb5993254b5cba12078f1d7b71b5e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 47,
+            "line": 1249,
+            "start": 46
+          },
+          "replacement": "0",
+          "scope": null,
+          "tree": "src/internal/config/config.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/config/config.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1d40284b73991d4fbb5a5e0c93112e39a36f225492a6282949a00758882ab6e9",
+      "readable": {
+        "file": "internal/config/config.go",
+        "line": 1250,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "Integer division yields the same maximum when subtracting zero from the odd MaxInt32 value.",
+      "run": "api-mutation-20261210-093801-d273-p1"
+    },
+    {
+      "date": "2026-12-10T09:58:57Z",
+      "digest": "sha256:90732d0717d38f7a784463bba838d66bfff0a64024bf5d25946b7ae087fd7b8e",
+      "fingerprint": {
+        "file": "internal/dependencies/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:776f2ace47afd6e7efbda6a30bffd6d88c9596521375d22b4d06ffd6848688de",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tbreak\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 335,
+            "start": 26
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "CreateInTx",
+          "tree": "src/internal/dependencies/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/dependencies/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r90732d0717d38f7a784463bba838d66bfff0a64024bf5d25946b7ae087fd7b8e",
+      "readable": {
+        "file": "internal/dependencies/store.go",
+        "line": 336,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tbreak\n\t\t}"
+      },
+      "reason": "Repeats the cycle walk for a blocks or waits-for edge already proven acyclic by the caller. Checking the redundant walk for a valid edge would test the implementation.",
+      "run": "api-mutation-20261210-093801-d273-p3"
+    },
+    {
+      "date": "2026-12-10T10:03:52Z",
+      "digest": "sha256:4ebf287c97566bc5dbc00de4e1710425c54581b00d5caaff8ab8be5570a4e971",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "100",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 20,
+            "line": 39,
+            "start": 17
+          },
+          "replacement": "101",
+          "scope": null,
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4ebf287c97566bc5dbc00de4e1710425c54581b00d5caaff8ab8be5570a4e971",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 40,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "101",
+        "source": "100"
+      },
+      "reason": "One row fewer or more per cleanup batch leaves the same records eligible and the same loop draining a full batch. The exact internal batch size is not a behavior contract.",
+      "run": "api-mutation-20261210-094758-1be5"
+    },
+    {
+      "date": "2026-12-10T10:03:52Z",
+      "digest": "sha256:fe8df9112c10f6e987b160a32765f266f706a6a59466afa35478e6a583f74872",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "100",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 20,
+            "line": 39,
+            "start": 17
+          },
+          "replacement": "99",
+          "scope": null,
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfe8df9112c10f6e987b160a32765f266f706a6a59466afa35478e6a583f74872",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 40,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "99",
+        "source": "100"
+      },
+      "reason": "One row fewer or more per cleanup batch leaves the same records eligible and the same loop draining a full batch. The exact internal batch size is not a behavior contract.",
+      "run": "api-mutation-20261210-094758-1be5"
+    },
+    {
+      "date": "2026-12-10T10:04:10Z",
+      "digest": "sha256:427ac02ca8710eaeac91eaee102b416a449621610562bc82478cc18aaa7e8065",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "45",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 24,
+            "line": 44,
+            "start": 22
+          },
+          "replacement": "44",
+          "scope": null,
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r427ac02ca8710eaeac91eaee102b416a449621610562bc82478cc18aaa7e8065",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 45,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "44",
+        "source": "45"
+      },
+      "reason": "A one-second change to the internal cleanup pass budget does not alter eligibility, retries, or the sharing of time between steps. No exact duration is exposed to callers.",
+      "run": "api-mutation-20261210-094758-1be5"
+    },
+    {
+      "date": "2026-12-10T10:04:10Z",
+      "digest": "sha256:e59de6190a9784091d12c5e27bb538148b1264049018b05b04b7bbd8a5801f9e",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "45",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 24,
+            "line": 44,
+            "start": 22
+          },
+          "replacement": "46",
+          "scope": null,
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re59de6190a9784091d12c5e27bb538148b1264049018b05b04b7bbd8a5801f9e",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 45,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "46",
+        "source": "45"
+      },
+      "reason": "A one-second change to the internal cleanup pass budget does not alter eligibility, retries, or the sharing of time between steps. No exact duration is exposed to callers.",
+      "run": "api-mutation-20261210-094758-1be5"
+    },
+    {
+      "date": "2026-12-10T10:04:15Z",
+      "digest": "sha256:47e3d6274d7cb09ae3eda93f2482b60ee5e18bede79adb3e5b37c68f7c3c40ea",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 59,
+            "line": 111,
+            "start": 58
+          },
+          "replacement": "-1",
+          "scope": "(*Cleaner).Pass",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r47e3d6274d7cb09ae3eda93f2482b60ee5e18bede79adb3e5b37c68f7c3c40ea",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 112,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The adapter count is used only to compare with the positive batch size of 100. Counts -1, 0, and 1 all stop this step after one invocation and preserve its error.",
+      "run": "api-mutation-20261210-094758-1be5"
+    },
+    {
+      "date": "2026-12-10T10:04:15Z",
+      "digest": "sha256:b8958f9f322fb246c909f0994f8ec223f7c180f01a6d5162609aef5c7e9b6afe",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 59,
+            "line": 111,
+            "start": 58
+          },
+          "replacement": "1",
+          "scope": "(*Cleaner).Pass",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb8958f9f322fb246c909f0994f8ec223f7c180f01a6d5162609aef5c7e9b6afe",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 112,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "The adapter count is used only to compare with the positive batch size of 100. Counts -1, 0, and 1 all stop this step after one invocation and preserve its error.",
+      "run": "api-mutation-20261210-094758-1be5"
+    },
+    {
+      "date": "2026-12-10T10:12:30Z",
+      "digest": "sha256:162eb7cdfc64a97e76a9f5187551b9b821b513c04ef999912b10f87fdd179cd4",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 43,
+            "line": 150,
+            "start": 42
+          },
+          "replacement": "-1",
+          "scope": "runSweepSteps",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r162eb7cdfc64a97e76a9f5187551b9b821b513c04ef999912b10f87fdd179cd4",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 151,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "At an exhausted budget the real clock treats zero and a negative duration as an immediately expired timer. The caller only observes expiry, not a timestamp from the timer.",
+      "run": "api-mutation-20261210-094758-3153"
+    },
+    {
+      "date": "2026-12-10T10:12:36Z",
+      "digest": "sha256:c5bc403f7b7d1943a7ec71548cd7cd89b2c20e6eb1125d4b4864a1eb138e1ed9",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 43,
+            "line": 150,
+            "start": 42
+          },
+          "replacement": "1",
+          "scope": "runSweepSteps",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc5bc403f7b7d1943a7ec71548cd7cd89b2c20e6eb1125d4b4864a1eb138e1ed9",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 151,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "At an exhausted budget, clamping the remaining time to one nanosecond instead of zero does not change useful cleanup behavior. The caller does not depend on a nanosecond-level timer boundary.",
+      "run": "api-mutation-20261210-094758-3153"
+    },
+    {
+      "date": "2026-12-10T09:59:03Z",
+      "digest": "sha256:6d93d9d05af0b5ce46a8303c3112f9ec924be038f5955af60701cce88a8c9842",
+      "fingerprint": {
+        "file": "internal/imports/ids.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a08e4d121817052304a70480e97fc67096368725f982ed314546a8925dcb6d02",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 43,
+            "line": 34,
+            "start": 42
+          },
+          "replacement": "2",
+          "scope": "RangeIDs",
+          "tree": "src/internal/imports/ids.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/ids.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6d93d9d05af0b5ce46a8303c3112f9ec924be038f5955af60701cce88a8c9842",
+      "readable": {
+        "file": "internal/imports/ids.go",
+        "line": 35,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "Changes the initial string slice capacity by one. The append loop returns the same IDs in the same order, and reserved capacity is an implementation detail.",
+      "run": "api-mutation-20261210-093801-d273-p4"
+    },
+    {
+      "date": "2026-12-10T09:59:03Z",
+      "digest": "sha256:f58e3dbe14fb01581b19a032d3267bc415e8413206ebdc42863c4aad046ba2a3",
+      "fingerprint": {
+        "file": "internal/imports/ids.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a08e4d121817052304a70480e97fc67096368725f982ed314546a8925dcb6d02",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 43,
+            "line": 34,
+            "start": 42
+          },
+          "replacement": "0",
+          "scope": "RangeIDs",
+          "tree": "src/internal/imports/ids.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/ids.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf58e3dbe14fb01581b19a032d3267bc415e8413206ebdc42863c4aad046ba2a3",
+      "readable": {
+        "file": "internal/imports/ids.go",
+        "line": 35,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "Changes the initial string slice capacity by one. The append loop returns the same IDs in the same order, and reserved capacity is an implementation detail.",
+      "run": "api-mutation-20261210-093801-d273-p4"
+    },
+    {
       "date": "2026-12-06T11:39:20Z",
       "digest": "sha256:1224f076fe3abb54aab2e5cf2e4c1ba9518d32972d9e73b176d3e24e9823ea64",
       "fingerprint": {
