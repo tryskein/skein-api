@@ -512,8 +512,12 @@ func TestWait_OutcomeNeedsTheRightToCreate(t *testing.T) {
 	t.Run("a reader of the project with the same file", func(t *testing.T) {
 		key := seedKey(t, e.pool, e.bob, read)
 		bob := callCtx(e.bob, key, read, "mcp-session-reader")
+		before := slotsOf(t, e.pool, e.bob)
 		out, err := e.answer(bob, Call{UserID: e.bob, Bytes: data})
 		notFound(t, "the same file", out, err)
+		if n := slotsOf(t, e.pool, e.bob); n != before {
+			t.Errorf("the refused reader holds %d slots, want %d", n, before)
+		}
 		out, err = e.again(bob, e.bob, "w30")
 		notFound(t, "the repeat without a file", out, err)
 	})
@@ -782,6 +786,9 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 		if !errors.Is(err, ErrPrecheckTimeout) {
 			t.Errorf("the call answered %+v, %v; want import_precheck_timeout", out, err)
 		}
+		eventually(t, "release of the timed-out call's slot", func() bool {
+			return countOf(t, e.pool, `SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`, e.alice) == 0
+		})
 	}
 
 	for _, read := range []string{"upload in scope", "used by", "project", "pair"} {
@@ -794,9 +801,6 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 			if n := records(id); n != 0 {
 				t.Errorf("the call wrote %d records", n)
 			}
-			eventually(t, "release of the timed-out call's slot", func() bool {
-				return countOf(t, e.pool, `SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`, e.alice) == 0
-			})
 		})
 	}
 	for _, read := range []string{"upload record", "by used upload", "stored"} {

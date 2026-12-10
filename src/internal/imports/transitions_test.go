@@ -21,6 +21,7 @@ import (
 	"skein-api/internal/apikeys"
 	"skein-api/internal/authz"
 	"skein-api/internal/errcode"
+	"skein-api/internal/issueops"
 )
 
 // tEnv: alice calls with a key that writes to p and far.
@@ -303,10 +304,14 @@ func TestTransitions_ByRecord(t *testing.T) {
 	t.Run("running", func(t *testing.T) {
 		data := e.docP("t53-running", "a")
 		running := e.seedRecord(e.p, "t53-running", RecordRunning, data)
+		before := slotsOf(t, e.pool, e.alice)
 		_, err := e.run(e.byBytes(e.docP("t53-running", "a", "b")))
 		var busy *ErrInProgress
 		if !errors.As(err, &busy) || busy.RecordID != running || busy.RetryAfter < time.Second || busy.RetryAfter > 30*time.Second {
 			t.Errorf("another sha256 at a running record: %v, want import_in_progress with retryAfter 1…30 s", err)
+		}
+		if n := slotsOf(t, e.pool, e.alice); n != before {
+			t.Errorf("the refused competing import holds %d slots, want %d", n, before)
 		}
 		c := e.byBytes(data)
 		c.Options = perNode
@@ -534,6 +539,13 @@ func TestTransitions_BeforeAcceptance(t *testing.T) {
 	t.Run("a free importId stays free", func(t *testing.T) {
 		_, err := e.run(e.byBytes(e.docP("t55-free", "a")))
 		wantErr(t, "the window ends in the precheck", err, ErrPrecheckTimeout)
+		var failure *issueops.Failure
+		if !errors.As(err, &failure) || failure.Code != errcode.ImportPrecheckTimeout.String() {
+			t.Errorf("the timeout lost its precheck failure: %v", err)
+		}
+		eventually(t, "release of the slot after precheck timeout", func() bool {
+			return slotsOf(t, e.pool, e.alice) == 0
+		})
 		if n := e.records(e.p, "t55-free"); n != 0 {
 			t.Errorf("%d records after the timeout", n)
 		}
