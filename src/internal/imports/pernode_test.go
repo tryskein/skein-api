@@ -418,8 +418,26 @@ func TestPerNode_ContinuationCycles(t *testing.T) {
 	t.Run("an edge the import wrote is not a duplicate", func(t *testing.T) {
 		data := tree("pn113c", e.p, "", items, edges)
 		failUnits(t, "a")
-		e.file(data)
+		first := e.file(data)
 		unitWritesSeam = nil
+		progress, err := LoadProgress(e.ctx, e.pool, first.RecordID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if progress.Waiting(2) {
+			t.Error("the written edge is still waiting in the progress of the first pass")
+		}
+		manifest := parsed(t, string(data))
+		if !progress.TopApplied(manifest) {
+			t.Error("the first pass did not record its top-level items as applied")
+		}
+		view, err := newPassView(manifest, progress)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if waiting := view.unitEdges(Unit{Items: []int{0, 1}}); len(waiting) != 0 {
+			t.Errorf("the committed unit has edges to write %v, want none", waiting)
+		}
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
 		wantState(t, "the continuation", s, ResultSucceeded)
@@ -1039,6 +1057,17 @@ func TestPerNode_Authority(t *testing.T) {
 			t.Errorf("the detail %+v, want d not started", s.Partial)
 		}
 		unitWritesSeam = nil
+		progress, err := LoadProgress(e.ctx, e.pool, out.RecordID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		view, err := newPassView(parsed(t, string(data)), progress)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if view.ready(Unit{Parent: "r", Items: []int{3}}) {
+			t.Error("the duplicate's unit is ready with an unapplied close target")
+		}
 	})
 
 	t.Run("the continuation keeps the defaults of the original call", func(t *testing.T) {
@@ -1450,7 +1479,7 @@ func TestPerNode_DryRunOfPartial(t *testing.T) {
 // live edge (FR-009, INV-32). The record is not continued.
 func TestPerNode_DryRunOfPartialMeetsTheLiveState(t *testing.T) {
 	e := newPNEnv(t)
-	dryRun := func(t *testing.T, data []byte) []SnapshotDiagnostic {
+	dryRun := func(t *testing.T, data []byte) Snapshot {
 		t.Helper()
 		c := e.byBytes(data)
 		c.Options, c.DryRun = pnOptions(), true
@@ -1466,10 +1495,11 @@ func TestPerNode_DryRunOfPartialMeetsTheLiveState(t *testing.T) {
 		if err := json.Unmarshal(raw, &s); err != nil {
 			t.Fatal(err)
 		}
-		return s.Errors
+		return s
 	}
-	wantOne := func(t *testing.T, errs []SnapshotDiagnostic, code, path string) {
+	wantOne := func(t *testing.T, snapshot Snapshot, code, path string) {
 		t.Helper()
+		errs := snapshot.Errors
 		if len(errs) != 1 || errs[0].Code != code || errs[0].Path != path {
 			t.Errorf("the findings %+v, want one %s at %s", errs, code, path)
 		}
@@ -1539,7 +1569,15 @@ SELECT i.planned_issue_id FROM import_items i JOIN imports r ON r.id = i.import_
 		unitWritesSeam = nil
 		wantState(t, "the first pass", s1, ResultPartial)
 		testsupport.SeedDep(t, e.pool, idOf(t, s1, "x"), idOf(t, s1, "a"), dependencies.DepBlocks, e.alice)
-		wantOne(t, dryRun(t, data), errcode.DependencyCycle.String(), "edges[2]")
+		preview := dryRun(t, data)
+		wantOne(t, preview, errcode.DependencyCycle.String(), "edges[2]")
+		var paths []string
+		for _, edge := range preview.Edges {
+			paths = append(paths, edge.Path)
+		}
+		if want := []string{"edges[0]", "edges[1]", "edges[2]"}; !slices.Equal(paths, want) {
+			t.Errorf("the dry run reports edges %v, want the waiting edges %v", paths, want)
+		}
 		// The write meets the same refusal: c is written, d refused.
 		s := e.snap(e.file(data).SnapshotID)
 		if s.Partial == nil || !slices.Contains(s.Partial.Committed, "c") || len(s.Partial.Failed) != 1 ||
