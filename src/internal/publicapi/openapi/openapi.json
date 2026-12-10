@@ -417,7 +417,7 @@
                         "additionalProperties": {
                             "type": "integer"
                         },
-                        "description": "Edges counts the edges by their type: of a partial result, the\nedges written; of a refusal, the edge rows of the file; otherwise\nthe edges of the import, close links included.",
+                        "description": "Edges counts the edges by their type, by state: succeeded and valid\n— the edges of the import, close links included; partial — the\nedges written, close links included; rejected — the edge rows of\nthe file that reached the report, none when the check stopped\nbefore the rows (size, count, syntax, schema); failed — the rows of\nthe snapshot of the pass.",
                         "type": "object"
                     },
                     "items": {

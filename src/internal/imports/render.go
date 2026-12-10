@@ -411,9 +411,12 @@ type ResultSummary struct {
 	Nodes int `json:"nodes"`
 	// Items counts the items: of a partial result, the items written.
 	Items int `json:"items"`
-	// Edges counts the edges by their type: of a partial result, the
-	// edges written; of a refusal, the edge rows of the file; otherwise
-	// the edges of the import, close links included.
+	// Edges counts the edges by their type, by state: succeeded and valid
+	// — the edges of the import, close links included; partial — the
+	// edges written, close links included; rejected — the edge rows of
+	// the file that reached the report, none when the check stopped
+	// before the rows (size, count, syntax, schema); failed — the rows of
+	// the snapshot of the pass.
 	Edges map[string]int `json:"edges"`
 }
 

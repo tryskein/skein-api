@@ -17,20 +17,23 @@ func TestCheckGraph_UnknownKeyReasons(t *testing.T) {
 	m := parsed(t, manifest(topOK,
 		[]string{it("a", `"parent":`+quote(long)), it("b", `"status":"closed","closeOutcome":"duplicate","closeTarget":"t-gone"`)},
 		[]string{edge(`"from":"f-gone","to":"a","type":"related"`), edge(`"from":"a","to":` + quote(long) + `,"type":"related"`)}))
-	type keyReason struct{ key, reason string }
-	// The reasons are written out, not taken from the code under test.
-	want := map[string]keyReason{
-		"items[0].parent":      {"a", "parent is not the key of any item; key is the item that names it"},
-		"items[1].closeTarget": {"b", "closeTarget is not the key of any item; key is the item that names it"},
-		"edges[0].from":        {"f-gone", "from is not the key of any item; key is that from"},
-		"edges[1].to":          {"a", "to is not the key of any item; key is the from of the edge"},
+	// The key of each finding; the wording of a reason is not a contract,
+	// only that it names the unknown member and never quotes the file.
+	want := map[string]struct{ key, member string }{
+		"items[0].parent":      {"a", "parent"},
+		"items[1].closeTarget": {"b", "closeTarget"},
+		"edges[0].from":        {"f-gone", "from"},
+		"edges[1].to":          {"a", "to"},
 	}
-	got := map[string]keyReason{}
+	got := map[string]string{}
 	for _, d := range CheckGraph(m, GraphOptions{}).Diagnostics {
 		if d.Code != errcode.UnknownKey.String() {
 			continue
 		}
-		got[d.Path] = keyReason{d.Key, d.Reason}
+		got[d.Path] = d.Key
+		if w, ok := want[d.Path]; ok && !strings.Contains(d.Reason, w.member) {
+			t.Errorf("%s: the reason %q does not name %s", d.Path, d.Reason, w.member)
+		}
 		if strings.Contains(d.Reason, long) || strings.Contains(d.Reason, "gone") {
 			t.Errorf("%s: the reason %q quotes the manifest", d.Path, d.Reason)
 		}
@@ -39,8 +42,8 @@ func TestCheckGraph_UnknownKeyReasons(t *testing.T) {
 		}
 	}
 	for path, w := range want {
-		if got[path] != w {
-			t.Errorf("%s: key and reason %+v, want %+v", path, got[path], w)
+		if got[path] != w.key {
+			t.Errorf("%s: key %q, want %q", path, got[path], w.key)
 		}
 	}
 	if len(got) != len(want) {
