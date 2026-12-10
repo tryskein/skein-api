@@ -666,6 +666,9 @@ func TestExecutor_FullFormat(t *testing.T) {
 	if err := e.pool.QueryRow(ctx, `SELECT username FROM users WHERE id = $1`, e.bob).Scan(&bobName); err != nil {
 		t.Fatal(err)
 	}
+	e.exec(`
+INSERT INTO user_notification_prefs (user_id, review_required_default, updated_at) VALUES ($1, false, now())
+ON CONFLICT (user_id) DO UPDATE SET review_required_default = false`, e.alice)
 
 	items := []string{
 		item(`"key":"e","type":"epic","title":"Epic","description":"D","acceptanceCriteria":"AC","design":"DS","notes":"N",` +
