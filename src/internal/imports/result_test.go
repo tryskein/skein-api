@@ -228,6 +228,16 @@ func TestResult_NodeCountersMatchTheListing(t *testing.T) {
 func TestResult_SnapshotPerPass(t *testing.T) {
 	e := newResultEnv(t)
 	record := e.record(e.p, "running")
+	ctx := context.Background()
+	e.inTx(func(tx pgx.Tx) error {
+		if id, found, err := LastSnapshot(ctx, tx, record); err != nil || found || id != uuid.Nil {
+			t.Errorf("the last snapshot ID before the first pass: %s (%v, %v), want no snapshot", id, found, err)
+		}
+		if id, _, found, err := lastSnapshot(ctx, tx, record); err != nil || found || id != uuid.Nil {
+			t.Errorf("the last snapshot document before the first pass: %s (%v, %v), want no snapshot", id, found, err)
+		}
+		return nil
+	})
 	m := &Manifest{ImportID: "res-import", Items: []Item{{Key: "a"}, {Key: "b"}}}
 	linkChanged := []Diagnostic{diag(errcode.LinkChangedAfterImport.String(), "edges[0]", "a")}
 	snap := func(ids []string, errs []Diagnostic) Snapshot {
@@ -255,7 +265,7 @@ func TestResult_SnapshotPerPass(t *testing.T) {
 		t.Errorf("a pass without progress, a new reason: fresh %v, id %s, want a new snapshot", fresh, fourth)
 	}
 	var snapshots, reservations int
-	if err := e.pool.QueryRow(context.Background(), `
+	if err := e.pool.QueryRow(ctx, `
 SELECT (SELECT count(*) FROM import_result_snapshots WHERE import_record_id = $1),
        (SELECT count(*) FROM import_storage_reservations WHERE import_record_id = $1)`, record).Scan(&snapshots, &reservations); err != nil {
 		t.Fatal(err)
@@ -263,7 +273,7 @@ SELECT (SELECT count(*) FROM import_result_snapshots WHERE import_record_id = $1
 	if snapshots != 3 || reservations != 0 {
 		t.Errorf("%d snapshots and %d reservations left, want 3 and 0", snapshots, reservations)
 	}
-	last, found, err := LastSnapshot(context.Background(), e.pool, record)
+	last, found, err := LastSnapshot(ctx, e.pool, record)
 	if err != nil || !found || last != fourth {
 		t.Errorf("the last snapshot %s (found %v, %v), want %s", last, found, err, fourth)
 	}
@@ -273,9 +283,9 @@ SELECT (SELECT count(*) FROM import_result_snapshots WHERE import_record_id = $1
 // codes plus other, summing to errorCount, the same for a refusal and for
 // partial; link_changed_after_import counted under its own key.
 func TestResult_ErrorCodes(t *testing.T) {
-	var codes []string
-	for i := range 12 {
-		for range 12 - i {
+	codes := []string{"code_11"}
+	for i := range 11 {
+		for range max(12-i, 3) {
 			codes = append(codes, fmt.Sprintf("code_%02d", i))
 		}
 	}
@@ -290,8 +300,8 @@ func TestResult_ErrorCodes(t *testing.T) {
 	if total != len(codes) {
 		t.Errorf("the values sum to %d, want errorCount %d", total, len(codes))
 	}
-	if got[ErrorCodesOther] != 2+1 || got["code_00"] != 12 || got["code_09"] != 3 {
-		t.Errorf("errorCodes %v: want the ten most frequent named and code_10, code_11 (2 + 1) in other", got)
+	if got[ErrorCodesOther] != 3+1 || got["code_00"] != 12 || got["code_09"] != 3 {
+		t.Errorf("errorCodes %v: want the ten most frequent, keeping code_09 before the tied code_10 and counting code_10 and code_11 in other", got)
 	}
 	if ErrorCodes(nil) != nil {
 		t.Error("no findings give a map")
