@@ -609,6 +609,9 @@ func TestImportREST_BodyKinds(t *testing.T) {
 		if a.status != http.StatusUnprocessableEntity || a.code() != "upload_not_found" {
 			t.Errorf("the all-zero uploadId: %d %s, want 422 upload_not_found", a.status, a.body)
 		}
+		if values := a.header.Values("Retry-After"); len(values) != 0 {
+			t.Errorf("upload_not_found answered with Retry-After %v", values)
+		}
 		if n := rg.count(calls, rg.user); n != before {
 			t.Errorf("the call naming no upload was admitted (%d calls logged)", n-before)
 		}
@@ -650,7 +653,8 @@ func TestImportREST_BodyKinds(t *testing.T) {
 		if after := rg.count(admittedSlots, rg.user); after != before {
 			t.Errorf("the oversized file left %d admitted slots, want %d", after, before)
 		}
-		ct, body = impForm(t, nil, bytes.Repeat([]byte("x"), publicapi.MaxImportBodyBytes), "")
+		const documentedImportBodyLimit = (10 << 20) + (64 << 10)
+		ct, body = impForm(t, nil, bytes.Repeat([]byte("x"), documentedImportBodyLimit), "")
 		over := rg.send(rg.key, http.MethodPost, "/api/v1/imports", ct, body, nil)
 		if over.status != http.StatusRequestEntityTooLarge || over.code() != "payload_too_large" {
 			t.Errorf("a body past file plus envelope: %d %.300s, want 413 payload_too_large", over.status, over.body)
@@ -767,6 +771,9 @@ func TestImportREST_Answers(t *testing.T) {
 		}
 		if done.Options.Atomic != "all" {
 			t.Errorf("atomic = %q in the result without an explicit mode, want all", done.Options.Atomic)
+		}
+		if done.Options.DupCheck != "off" {
+			t.Errorf("dupCheck = %q in the result without an explicit mode, want off", done.Options.DupCheck)
 		}
 	})
 
@@ -904,6 +911,9 @@ func TestImportREST_Answers(t *testing.T) {
 			}
 			if a.ErrorCount == 0 || len(a.Errors) == 0 || a.ResultToken == "" {
 				t.Errorf("%s: the failure without its findings or link: %s", name, c.body)
+			}
+			if a.ErrorCodes["import_failed"] == 0 {
+				t.Errorf("%s: the shutdown failure is missing from errorCodes %v", name, a.ErrorCodes)
 			}
 		}
 	})
