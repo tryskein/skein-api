@@ -1041,3 +1041,64 @@ func TestWait_WindowEndsAtTheFirstReadOfARecordMetRunning(t *testing.T) {
 		t.Errorf("retryAfter %s, want the rest of the record's term, about 10s", out.RetryAfter)
 	}
 }
+
+// TestWait_ReclassifiedCallTimesItsPinOnce — a call by an upload that loses
+// its pair to a concurrent call between its precheck and its acceptance is
+// classified again and pins its upload again; its pin phase is observed
+// once, and the size of its file once.
+func TestWait_ReclassifiedCallTimesItsPinOnce(t *testing.T) {
+	e := newWEnv(t)
+	up := e.projectUpload(tree("w3-again-pin", e.p, "", []string{it("a", "")}, nil))
+	var (
+		mu     sync.Mutex
+		pinned int
+		held   bool
+	)
+	setSeam(t, &pinnedSeam, func(id uuid.UUID) {
+		if id == up {
+			mu.Lock()
+			pinned++
+			mu.Unlock()
+		}
+	})
+	entered, release := make(chan struct{}), make(chan struct{})
+	setSeam(t, &precheckSeam, func(context.Context) {
+		mu.Lock()
+		first := !held
+		held = true
+		mu.Unlock()
+		if first {
+			close(entered)
+			<-release
+		}
+	})
+	moved := movedBy(t, func() {
+		late := e.answerAsync(e.ctx, e.byUpload(up))
+		waitClosed(t, entered, "the call by the upload did not come to its precheck")
+		other, err := e.answer(e.ctx, e.byBytes(tree("w3-again-pin", e.p, "", []string{it("a", ""), it("b", "")}, nil)))
+		if err != nil || other.Kind != OutcomeResult {
+			t.Fatalf("the other file of the importId: %+v, %v", other, err)
+		}
+		close(release)
+		select {
+		case a := <-late:
+			if a.err != nil {
+				t.Errorf("the call by the upload: %v", a.err)
+			}
+		case <-time.After(60 * time.Second):
+			t.Fatal("the call by the upload did not answer")
+		}
+	})
+	mu.Lock()
+	defer mu.Unlock()
+	if pinned < 2 {
+		t.Fatalf("the upload was pinned %d times: the call was not classified again", pinned)
+	}
+	if n := moved["skein_import_phase_duration_seconds{phase=pin}"]; n != 1 {
+		t.Errorf("the pin phase was observed %v times, want once for the call", n)
+	}
+	// One size for each of the two calls.
+	if n := moved["skein_import_manifest_bytes"]; n != 2 {
+		t.Errorf("the manifest size was observed %v times, want 2", n)
+	}
+}

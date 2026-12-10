@@ -25,7 +25,7 @@ var (
 	)
 
 	// @metric description Duration of the phases of an import in seconds. pin reads or pins the file of a call, the read of the copy of a used upload a continuation parses included, precheck checks the manifest against the database, slot_wait is an execution waiting for a pass slot, write is an execution writing its pass up to its end, render renders a result for a reader.
-	// @metric calculation Observed once per phase that ran to its end: pin and precheck in imports.Intake (acceptance and continuation), slot_wait and write in imports.Executor.run, render in imports.Results.Issue. A phase cut short by an error is observed too; a phase that did not start is not.
+	// @metric calculation Observed once per phase that ran to its end: pin and precheck in imports.Intake (acceptance and continuation; pin once per call, the first, even when a call classified again reads or pins its upload again), slot_wait and write in imports.Executor.run, render in imports.Results.Issue. A phase cut short by an error is observed too; a phase that did not start is not.
 	// @label phase Values: "pin", "precheck", "slot_wait", "write", "render"
 	importPhaseSeconds = promauto.NewHistogramVec(
 		prometheus.HistogramOpts{

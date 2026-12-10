@@ -110,6 +110,10 @@ type Call struct {
 	// sized tells that the size of the call's file was observed: once per
 	// call over its classifications.
 	sized *bool
+	// pinTimed tells that the pin phase of the call was observed: once per
+	// call, though a classification lost to a concurrent call reads or
+	// pins its upload again.
+	pinTimed *bool
 }
 
 // observeSize observes the size of the call's file before it is parsed,
@@ -118,6 +122,17 @@ func (c Call) observeSize(data []byte) {
 	if c.sized != nil && !*c.sized {
 		*c.sized = true
 		importManifestBytes.Observe(float64(len(data)))
+	}
+}
+
+// observePin observes the pin phase of the call from start, once per call
+// over its classifications: the first one.
+func (c Call) observePin(start time.Time) {
+	if c.pinTimed == nil || !*c.pinTimed {
+		if c.pinTimed != nil {
+			*c.pinTimed = true
+		}
+		observePhase(phasePin, start)
 	}
 }
 
@@ -256,6 +271,7 @@ func (e *Intake) enterIn(ctx, window context.Context, adm Admission, call Call) 
 	}
 	call.seen = &seenPasses{}
 	call.sized = new(bool)
+	call.pinTimed = new(bool)
 	for range entryTries {
 		out, given, err = e.enter(ctx, window, adm, call)
 		if !errors.Is(err, errReclassify) {
@@ -295,7 +311,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		read := time.Now()
 		if call.DryRun {
 			data, sum, err = e.dryRunBytes(window, found, call.ExpectedSha256)
-			observePhase(phasePin, read)
+			call.observePin(read)
 		} else {
 			var (
 				out    Outcome
@@ -308,7 +324,7 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 				// of its copy, when the record continues.
 				return e.used(ctx, window, adm, call, found, *record, nil, read)
 			}
-			observePhase(phasePin, read)
+			call.observePin(read)
 			if done {
 				return out, false, err
 			}
@@ -563,7 +579,7 @@ func (e *Intake) used(ctx, window context.Context, adm Admission, call Call, up 
 	data []byte, pinStart time.Time) (Outcome, bool, error) {
 	observePin := func() {
 		if !pinStart.IsZero() {
-			observePhase(phasePin, pinStart)
+			call.observePin(pinStart)
 			pinStart = time.Time{}
 		}
 	}
