@@ -12233,6 +12233,314 @@
       "run": "api-mutation-20261210-154450-e4cf"
     },
     {
+      "date": "2026-12-10T16:34:11Z",
+      "digest": "sha256:368a850712b67e46ba83012aff9f39e8b4ef805078829f2715e0e76b5c050d29",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{",
+          "gaps": [],
+          "mutator": "RANGE_BREAK",
+          "position": {
+            "end": 32,
+            "line": 1173,
+            "start": 31
+          },
+          "replacement": " break;",
+          "scope": "(*Intake).remainingUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r368a850712b67e46ba83012aff9f39e8b4ef805078829f2715e0e76b5c050d29",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1174,
+        "mutator": "RANGE_BREAK",
+        "replacement": " break;",
+        "source": "{"
+      },
+      "reason": "The plan partitions items into units. Every selected edge has an endpoint in the current unit and its other endpoint is already applied, external, or in this unit. No later unit can select the same edge even if its simulated marker stays waiting.",
+      "run": "api-mutation-20261210-154736-ce2d"
+    },
+    {
+      "date": "2026-12-10T16:34:11Z",
+      "digest": "sha256:6c276a724db2708474f58148a06bc45f37ae002813cf29a581449267629b4883",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "sim.Edges[ei] = EdgeWritten",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 33,
+            "line": 1174,
+            "start": 6
+          },
+          "replacement": "_ = EdgeWritten",
+          "scope": "(*Intake).remainingUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6c276a724db2708474f58148a06bc45f37ae002813cf29a581449267629b4883",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1175,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = EdgeWritten",
+        "source": "sim.Edges[ei] = EdgeWritten"
+      },
+      "reason": "The plan partitions items into units. Every selected edge has an endpoint in the current unit and its other endpoint is already applied, external, or in this unit. No later unit can select the same edge even if its simulated marker stays waiting.",
+      "run": "api-mutation-20261210-154736-ce2d"
+    },
+    {
+      "date": "2026-12-10T16:34:12Z",
+      "digest": "sha256:a5a498a15c8e4803dc3def879c368d635edd4a9de81a604392360dcb88755579",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, nil\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 1194,
+            "start": 20
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "simulatedUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra5a498a15c8e4803dc3def879c368d635edd4a9de81a604392360dcb88755579",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1195,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, nil\n\t}"
+      },
+      "reason": "The root unit has an empty parent key, which cannot match a valid manifest item key. The later negative-index check yields the same result without querying storage.",
+      "run": "api-mutation-20261210-154736-ce2d"
+    },
+    {
+      "date": "2026-12-10T16:34:13Z",
+      "digest": "sha256:29bb340d221ecdf930ba9a14790c5de2fb8f197c4e6743ddd374a26cab6b00e9",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 9,
+            "line": 1197,
+            "start": 8
+          },
+          "replacement": "2",
+          "scope": "simulatedUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r29bb340d221ecdf930ba9a14790c5de2fb8f197c4e6743ddd374a26cab6b00e9",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1198,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "A validated child unit names a parent in the manifest, so the loop always overwrites the initial index. The root unit returns before the index is initialized.",
+      "run": "api-mutation-20261210-154736-ce2d"
+    },
+    {
+      "date": "2026-12-10T16:34:13Z",
+      "digest": "sha256:34d4db1024933bd3f8e6a38ca6a784a29a7cc6c006486dfc79909c816c85a980",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "-",
+          "gaps": [],
+          "mutator": "INVERT_NEGATIVES",
+          "position": {
+            "end": 8,
+            "line": 1197,
+            "start": 7
+          },
+          "replacement": "+",
+          "scope": "simulatedUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r34d4db1024933bd3f8e6a38ca6a784a29a7cc6c006486dfc79909c816c85a980",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1198,
+        "mutator": "INVERT_NEGATIVES",
+        "replacement": "+",
+        "source": "-"
+      },
+      "reason": "A validated child unit names a parent in the manifest, so the loop always overwrites the initial index. The root unit returns before the index is initialized.",
+      "run": "api-mutation-20261210-154736-ce2d"
+    },
+    {
+      "date": "2026-12-10T16:34:13Z",
+      "digest": "sha256:9d97509000f34c84e3d84097b29bba8fc7e3d1c0656f3c73e93541288c271cc0",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 9,
+            "line": 1197,
+            "start": 8
+          },
+          "replacement": "0",
+          "scope": "simulatedUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9d97509000f34c84e3d84097b29bba8fc7e3d1c0656f3c73e93541288c271cc0",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1198,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "A validated child unit names a parent in the manifest, so the loop always overwrites the initial index. The root unit returns before the index is initialized.",
+      "run": "api-mutation-20261210-154736-ce2d"
+    },
+    {
+      "date": "2026-12-10T16:34:15Z",
+      "digest": "sha256:9ca18da5708f4a8b70d6296ff272557f823180e2d29bf778838ca97ba830237c",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "break",
+          "gaps": [],
+          "mutator": "INVERT_LOOP_CTRL",
+          "position": {
+            "end": 9,
+            "line": 1201,
+            "start": 4
+          },
+          "replacement": "continue",
+          "scope": "simulatedUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9ca18da5708f4a8b70d6296ff272557f823180e2d29bf778838ca97ba830237c",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1202,
+        "mutator": "INVERT_LOOP_CTRL",
+        "replacement": "continue",
+        "source": "break"
+      },
+      "reason": "Manifest item keys are unique. Scanning the remaining items after finding the parent leaves the same index.",
+      "run": "api-mutation-20261210-154736-ce2d"
+    },
+    {
       "date": "2026-12-10T16:13:19Z",
       "digest": "sha256:735e365b8ada3c690016fc44cee5f687177b8dbc1be895b28a3bf49120db9702",
       "fingerprint": {
@@ -12539,6 +12847,94 @@
       },
       "reason": "A successful continuation has already moved the admission slot to record state. The extra Release only deletes admitted slots and changes neither the record slot nor its release count.",
       "run": "api-mutation-20261210-155620-49fa"
+    },
+    {
+      "date": "2026-12-10T16:34:16Z",
+      "digest": "sha256:6cdc94dc77fe78e1fffca473cac74ee716ddf7a5b0c18c663a44801efd5b55fa",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "return nil, ErrUploadSnapshotGone",
+          "gaps": [],
+          "mutator": "BRANCH_CASE",
+          "position": {
+            "end": 36,
+            "line": 212,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Pinner).readPinned",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6cdc94dc77fe78e1fffca473cac74ee716ddf7a5b0c18c663a44801efd5b55fa",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 213,
+        "mutator": "BRANCH_CASE",
+        "replacement": "_ = 0",
+        "source": "return nil, ErrUploadSnapshotGone"
+      },
+      "reason": "The production storage adapter returns nil bytes for missing or size-mismatched objects. A pinned upload has positive size and a digest of its nonempty snapshot, so the subsequent digest check still returns ErrUploadSnapshotGone.",
+      "run": "api-mutation-20261210-161036-3fc5"
+    },
+    {
+      "date": "2026-12-10T16:34:41Z",
+      "digest": "sha256:9bbc4372c79534684b11ddb44591477fc0ca0215c103cb17cc48f2fefb6ebfaf",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "cancel()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 10,
+            "line": 276,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Pinner).attempt",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9bbc4372c79534684b11ddb44591477fc0ca0215c103cb17cc48f2fefb6ebfaf",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 277,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "cancel()"
+      },
+      "reason": "The child context is used only for the completed synchronous copy request. Later steps use the parent context. The omitted cancellation delays releasing a timer until the deadline or call cancellation, without changing the outcome.",
+      "run": "api-mutation-20261210-161342-e64f"
     },
     {
       "date": "2026-12-10T12:47:22Z",
