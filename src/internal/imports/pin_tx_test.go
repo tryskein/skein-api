@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -175,9 +176,9 @@ func TestPinTx_RetriesItsTransaction(t *testing.T) {
 			usage := e.usage(e.p)
 			sink := startSignalSink(t)
 
-			tries := 0
+			var tries []int
 			pinTxSeam = func(ctx context.Context, tx pgx.Tx, try int) error {
-				tries = try
+				tries = append(tries, try)
 				if try > 1 {
 					return nil
 				}
@@ -190,8 +191,8 @@ func TestPinTx_RetriesItsTransaction(t *testing.T) {
 			if err != nil || !got.Won {
 				t.Fatalf("pin after a %s: %+v, %v; want the confirm", code, got, err)
 			}
-			if tries != 2 {
-				t.Errorf("tries of the winner's transaction: %d, want 2", tries)
+			if !slices.Equal(tries, []int{1, 2}) {
+				t.Errorf("tries of the winner's transaction: %v, want [1 2]", tries)
 			}
 			if r := e.row(uploadID); r.state != "pinned" || r.won != 1 || r.attStatus != attachments.StatusReady {
 				t.Errorf("after the retry: %+v; want pinned, one won attempt, ready", r)
