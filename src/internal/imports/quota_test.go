@@ -108,7 +108,8 @@ func TestQuota_ChargesAndReservations(t *testing.T) {
 	})
 
 	t.Run("competing reservations at the edge of the quota", func(t *testing.T) {
-		quota := octets + 1
+		const reservationBytes = 100
+		quota := octets + reservationBytes
 		q := Quota{SpaceBytes: &quota}
 		records := []uuid.UUID{e.record(project, "running"), e.record(project, "running")}
 		neighbourRecord := e.record(neighbour, "running")
@@ -119,7 +120,7 @@ func TestQuota_ChargesAndReservations(t *testing.T) {
 			defer wg.Done()
 			<-start
 			errs[i] = pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-				return q.Reserve(ctx, tx, project, record, 1, 100, e.alice)
+				return q.Reserve(ctx, tx, project, record, 1, reservationBytes, e.alice)
 			})
 		}
 		wg.Add(3)
@@ -163,8 +164,8 @@ func TestQuota_ChargesAndReservations(t *testing.T) {
 			space).Scan(&reserved); err != nil {
 			t.Fatal(err)
 		}
-		if reserved != 100 {
-			t.Errorf("%d bytes reserved in the space, want the one winner's 100", reserved)
+		if reserved != reservationBytes {
+			t.Errorf("%d bytes reserved in the space, want the one winner's %d", reserved, reservationBytes)
 		}
 	})
 }

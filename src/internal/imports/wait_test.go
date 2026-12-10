@@ -412,8 +412,19 @@ func TestWait_ReportChoice(t *testing.T) {
 	}
 	out, err = e.again(e.ctx, e.alice, "w79")
 	if err != nil || out.Kind != OutcomeReport || out.AttemptID != rejected.AttemptID {
-		t.Errorf("the author got %+v, %v; want the newer own attempt", out, err)
+		t.Fatalf("the author got %+v, %v; want the newer own attempt", out, err)
 	}
+	var created time.Time
+	if err := e.pool.QueryRow(e.ctx, `SELECT created_at FROM import_attempts WHERE id = $1`, out.AttemptID).Scan(&created); err != nil {
+		t.Fatal(err)
+	}
+	expires := created.Add(ReportAvailable)
+	e.intake.Results.now = func() time.Time { return expires.Add(-2 * time.Minute) }
+	tok, err := e.intake.Link(e.ctx, out, Reader{UserID: e.alice, Scope: authz.FromContext(e.ctx)})
+	if err != nil || !tok.ExpiresAt.Equal(expires) {
+		t.Errorf("the author's attempt link expires at %s (%v), want %s", tok.ExpiresAt, err, expires)
+	}
+	e.intake.Results.now = nil
 
 	g := projectsGrant(e.p)
 	bob := callCtx(e.bob, seedKey(t, e.pool, e.bob, g), g, "mcp-session-bob")
