@@ -4753,6 +4753,226 @@
       "run": "api-mutation-20261210-112918-64cb"
     },
     {
+      "date": "2026-12-10T12:47:27Z",
+      "digest": "sha256:7079208a08ee2c182e0d8990a0549f3483cf77ca710118825c3760e57db655c0",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "row.importID == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 46,
+            "line": 905,
+            "start": 27
+          },
+          "replacement": "true",
+          "scope": "(*Intake).storeAttempt",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7079208a08ee2c182e0d8990a0549f3483cf77ca710118825c3760e57db655c0",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 906,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "row.importID == nil"
+      },
+      "reason": "Every attempt with a project has a manifest and arrives without a separate import id.",
+      "run": "api-mutation-20261210-121556-9e87"
+    },
+    {
+      "date": "2026-12-10T12:47:27Z",
+      "digest": "sha256:df5e427cff0c11ff587aa70e06aef794d1f9ebf8299e13aab88e1c26fef28d11",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "row.manifest != nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 69,
+            "line": 905,
+            "start": 50
+          },
+          "replacement": "true",
+          "scope": "(*Intake).storeAttempt",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdf5e427cff0c11ff587aa70e06aef794d1f9ebf8299e13aab88e1c26fef28d11",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 906,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "row.manifest != nil"
+      },
+      "reason": "Every attempt with a project has a manifest and arrives without a separate import id.",
+      "run": "api-mutation-20261210-121556-9e87"
+    },
+    {
+      "date": "2026-12-10T12:47:28Z",
+      "digest": "sha256:23bcd834c2a927ba6286592856f4a2435ca9eb60fc294bfed13ecd8ca5f4b6bb",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "row.state == \"dry_run\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 27,
+            "line": 915,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": "(*Intake).storeAttempt",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r23bcd834c2a927ba6286592856f4a2435ca9eb60fc294bfed13ecd8ca5f4b6bb",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 916,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "row.state == \"dry_run\""
+      },
+      "reason": "Every rejected attempt has a finding. Only a successful dry run reaches storage without findings.",
+      "run": "api-mutation-20261210-121556-9e87"
+    },
+    {
+      "date": "2026-12-10T12:47:26Z",
+      "digest": "sha256:9c605d15cf6df2d1a2bdd87e7c266046f999d2a15826860e862cb8ec333f527d",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 960,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "lastAttemptOfUpload",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9c605d15cf6df2d1a2bdd87e7c266046f999d2a15826860e862cb8ec333f527d",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 961,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "The zero UUID value is identical to uuid.Nil.",
+      "run": "api-mutation-20261210-122100-a3d7"
+    },
+    {
+      "date": "2026-12-10T12:47:26Z",
+      "digest": "sha256:1d6f4051ef91aee87f14b532604e0028d516ef83d1524429e223ae8117356de6",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 972,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "uploadRecord",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1d6f4051ef91aee87f14b532604e0028d516ef83d1524429e223ae8117356de6",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 973,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "The zero UUID value is identical to uuid.Nil.",
+      "run": "api-mutation-20261210-122100-a3d7"
+    },
+    {
       "date": "2026-12-10T12:14:26Z",
       "digest": "sha256:fba873c1dedd81c9cfaee0ff0470ae22aca4bdb3f723c9da6a706dba9fc48443",
       "fingerprint": {
@@ -4795,6 +5015,226 @@
       },
       "reason": "The goroutine exits when the context ends, allowing the unreferenced timer to be reclaimed.",
       "run": "api-mutation-20261210-114633-7ad7"
+    },
+    {
+      "date": "2026-12-10T12:52:22Z",
+      "digest": "sha256:8415c5518af24b282ae93abb0d2e89f5ee4a4236f17eeb31cbad3b8a88b9493f",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 56,
+            "line": 227,
+            "start": 55
+          },
+          "replacement": "1",
+          "scope": "(*Executor).run",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8415c5518af24b282ae93abb0d2e89f5ee4a4236f17eeb31cbad3b8a88b9493f",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 228,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "The bounds differ only around an exhausted execution limit. The real timer still fires immediately or within one nanosecond.",
+      "run": "api-mutation-20261210-122737-ac0d"
+    },
+    {
+      "date": "2026-12-10T12:52:22Z",
+      "digest": "sha256:96a56cfdea114833b3f5af49e544bdfd8ad6084a9a7fee88cfb5d2ac3b980038",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 56,
+            "line": 227,
+            "start": 55
+          },
+          "replacement": "-1",
+          "scope": "(*Executor).run",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r96a56cfdea114833b3f5af49e544bdfd8ad6084a9a7fee88cfb5d2ac3b980038",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 228,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The bounds differ only around an exhausted execution limit. The real timer still fires immediately or within one nanosecond.",
+      "run": "api-mutation-20261210-122737-ac0d"
+    },
+    {
+      "date": "2026-12-10T12:52:23Z",
+      "digest": "sha256:25e9b2f303aaaad2cad68a7a150cf14372cf6f8882e0a4d993c0aafa5805a738",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "%w",
+          "gaps": [],
+          "mutator": "ERRORF_WRAP",
+          "position": {
+            "end": 49,
+            "line": 264,
+            "start": 47
+          },
+          "replacement": "%v",
+          "scope": "(*Executor).run",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r25e9b2f303aaaad2cad68a7a150cf14372cf6f8882e0a4d993c0aafa5805a738",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 265,
+        "mutator": "ERRORF_WRAP",
+        "replacement": "%v",
+        "source": "%w"
+      },
+      "reason": "The executor classifies its cancellation using context.Cause directly. Formatting the wait error differently leaves the outcome unchanged.",
+      "run": "api-mutation-20261210-122737-ac0d"
+    },
+    {
+      "date": "2026-12-10T12:50:25Z",
+      "digest": "sha256:94d95296ccda4ae4efd25fcefc4d4de1408b26156c83e7d9f5a394fe72ccfd8b",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\thandOverSeam(out.RecordID)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 417,
+            "start": 25
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).handOver",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r94d95296ccda4ae4efd25fcefc4d4de1408b26156c83e7d9f5a394fe72ccfd8b",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 418,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\thandOverSeam(out.RecordID)\n\t}"
+      },
+      "reason": "The branch only calls a test hook, which is unset in a running application.",
+      "run": "api-mutation-20261210-123056-c19e"
+    },
+    {
+      "date": "2026-12-10T12:50:26Z",
+      "digest": "sha256:0007ee35f90c4e7bb4eb664ec5d37bcec8c8f2982e00f4018d8ebfc921c00fc8",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d3fcbc786d8b93399c874cceb36f2331463fcb1d482ae0205e2b856616dd778f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 421,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).handOver",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0007ee35f90c4e7bb4eb664ec5d37bcec8c8f2982e00f4018d8ebfc921c00fc8",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 422,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn err\n\t}"
+      },
+      "reason": "The diagnostic document consists of JSON-encodable strings, integers, and string slices.",
+      "run": "api-mutation-20261210-123056-c19e"
     },
     {
       "date": "2026-12-10T12:25:55Z",
@@ -5059,6 +5499,270 @@
       },
       "reason": "Both import callers require a nonempty children list before passing its length. The changed comparison selects the same branch for every supported input.",
       "run": "api-mutation-20261210-094221-1c4d-p5"
+    },
+    {
+      "date": "2026-12-10T12:47:22Z",
+      "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6e32e2a45fff63a68ae9a437e3bc0b14331c8ffe4d533039ff8be834218257cb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 48,
+            "line": 132,
+            "start": 47
+          },
+          "replacement": "-1",
+          "scope": "handleImportPermit",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 133,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "An omitted size still yields validation_error without creating a permit. The supplied sizes are unchanged.",
+      "run": "api-mutation-20261210-122426-41d6"
+    },
+    {
+      "date": "2026-12-10T12:47:22Z",
+      "digest": "sha256:cba4173199c088858bbcad7634c443d7675ffe280e269f5b8e301a31797513e8",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6e32e2a45fff63a68ae9a437e3bc0b14331c8ffe4d533039ff8be834218257cb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 48,
+            "line": 132,
+            "start": 47
+          },
+          "replacement": "1",
+          "scope": "handleImportPermit",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcba4173199c088858bbcad7634c443d7675ffe280e269f5b8e301a31797513e8",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 133,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "An omitted size still yields validation_error without creating a permit. The supplied sizes are unchanged.",
+      "run": "api-mutation-20261210-122426-41d6"
+    },
+    {
+      "date": "2026-12-10T12:47:22Z",
+      "digest": "sha256:342b0c6ccb96f3c85f7b1f645131415f246b0f8a6d841074f0660f6f33d514bb",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6e32e2a45fff63a68ae9a437e3bc0b14331c8ffe4d533039ff8be834218257cb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 41,
+            "line": 134,
+            "start": 40
+          },
+          "replacement": "-1",
+          "scope": "handleImportPermit",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r342b0c6ccb96f3c85f7b1f645131415f246b0f8a6d841074f0660f6f33d514bb",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 135,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "An omitted size still yields validation_error without creating a permit. The supplied sizes are unchanged.",
+      "run": "api-mutation-20261210-122426-41d6"
+    },
+    {
+      "date": "2026-12-10T12:47:22Z",
+      "digest": "sha256:fac5ad8475100654bdb8d0021ce903d370d223c8423b0dec54e0a9b0f0632880",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6e32e2a45fff63a68ae9a437e3bc0b14331c8ffe4d533039ff8be834218257cb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 41,
+            "line": 134,
+            "start": 40
+          },
+          "replacement": "1",
+          "scope": "handleImportPermit",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfac5ad8475100654bdb8d0021ce903d370d223c8423b0dec54e0a9b0f0632880",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 135,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "An omitted size still yields validation_error without creating a permit. The supplied sizes are unchanged.",
+      "run": "api-mutation-20261210-122426-41d6"
+    },
+    {
+      "date": "2026-12-10T12:47:24Z",
+      "digest": "sha256:403db3dd308b9e9b21b3c95de2ab2b3c7dcbe95e8beffea648fd6b99deaeeafe",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6e32e2a45fff63a68ae9a437e3bc0b14331c8ffe4d533039ff8be834218257cb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "importRefusal(imports.Refusal{Code: errcode.UploadNotFound}, imports.ErrUploadNotFound.Error())",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 121,
+            "line": 211,
+            "start": 26
+          },
+          "replacement": "nil",
+          "scope": "importCall",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r403db3dd308b9e9b21b3c95de2ab2b3c7dcbe95e8beffea648fd6b99deaeeafe",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 212,
+        "mutator": "RETURN_ZERO",
+        "replacement": "nil",
+        "source": "importRefusal(imports.Refusal{Code: errcode.UploadNotFound}, imports.ErrUploadNotFound.Error())"
+      },
+      "reason": "The empty call is refused with upload_not_found before admission and returns the same tool error.",
+      "run": "api-mutation-20261210-122426-41d6"
+    },
+    {
+      "date": "2026-12-10T12:47:25Z",
+      "digest": "sha256:640bebdb58c7436a7d0e5d2a1819a817bf32daba2fbc2494f2707a0d2c38babf",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6e32e2a45fff63a68ae9a437e3bc0b14331c8ffe4d533039ff8be834218257cb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 7,
+            "line": 255,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": "importKind",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r640bebdb58c7436a7d0e5d2a1819a817bf32daba2fbc2494f2707a0d2c38babf",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 256,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ok"
+      },
+      "reason": "An absent caller origin supplies an empty mode, which cannot equal human.",
+      "run": "api-mutation-20261210-122426-41d6"
     },
     {
       "date": "2026-12-10T12:25:57Z",
