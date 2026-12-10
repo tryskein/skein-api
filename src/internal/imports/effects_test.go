@@ -125,8 +125,12 @@ func TestEffects_ImportCompleted(t *testing.T) {
 			t.Errorf("new_data.%s = %v, want %v (%s)", k, data[k], v, raw)
 		}
 	}
-	if c, _ := data["counters"].(map[string]any); c == nil || c["created"] != float64(2) {
+	c, _ := data["counters"].(map[string]any)
+	if c == nil || c["created"] != float64(2) {
 		t.Errorf("new_data.counters = %v, want created 2", data["counters"])
+	}
+	if edges, _ := c["edges"].(map[string]any); len(edges) != 1 || edges["blocks"] != float64(1) {
+		t.Errorf("new_data.counters.edges = %v, want one blocks edge", c["edges"])
 	}
 
 	t.Run("the dispatcher publishes it on the project's subject", func(t *testing.T) {
@@ -227,21 +231,30 @@ func TestEffects_SummaryIntents(t *testing.T) {
 	a := e.issue(e.p, e.pPrefix, "62a", "open")
 	b := e.issue(e.p, e.pPrefix, "62b", "open")
 	created := []CreatedIssue{
+		{IssueID: b, Status: "open", Assignee: ptr(e.carol), Node: b},
 		{IssueID: a, Status: "open", Assignee: ptr(e.bob), Node: a},
 		{IssueID: e.pPrefix + "-62a1", Status: "in_progress", Assignee: ptr(e.bob), Node: a},
 		{IssueID: e.pPrefix + "-62a2", Status: "closed", Assignee: ptr(e.bob), Node: a},
 		{IssueID: e.pPrefix + "-62a3", Status: "open", Assignee: ptr(e.carol), Node: a},
-		{IssueID: b, Status: "open", Assignee: ptr(e.carol), Node: b},
-		{IssueID: e.pPrefix + "-62b1", Status: "open", Assignee: ptr(e.alice), Node: b},
-		{IssueID: e.pPrefix + "-62b2", Status: "deferred", Assignee: ptr(dave), Node: b},
-		{IssueID: e.pPrefix + "-62b3", Status: "standing", Assignee: ptr(dave), Node: b},
-		{IssueID: e.pPrefix + "-62b4", Status: "open", Node: b},
+		{IssueID: e.pPrefix + "-62a4", Status: "open", Assignee: ptr(e.alice), Node: a},
+		{IssueID: e.pPrefix + "-62a5", Status: "deferred", Assignee: ptr(dave), Node: a},
+		{IssueID: e.pPrefix + "-62a6", Status: "standing", Assignee: ptr(dave), Node: a},
+		{IssueID: e.pPrefix + "-62a7", Status: "open", Node: a},
 	}
 	in := PassEffects{RecordID: record, PassNo: 1, Project: e.p, ImportID: "t62", State: RecordSucceeded,
 		Created: created, Caller: e.alice, Actor: e.actorOf(e.alice)}
 	eventID, written := e.passEffects(in)
 	if !written {
 		t.Fatal("the first terminalization wrote nothing")
+	}
+	var hasRoot, emptyEdges bool
+	if err := e.pool.QueryRow(ctx, `
+SELECT new_data ? 'root', COALESCE(new_data->'counters'->'edges' = '{}'::jsonb, false)
+  FROM events WHERE id = $1`, eventID).Scan(&hasRoot, &emptyEdges); err != nil {
+		t.Fatalf("read completed event: %v", err)
+	}
+	if hasRoot || !emptyEdges {
+		t.Errorf("completed event has root=%v, empty edges=%v, want no common root and an empty edge object", hasRoot, emptyEdges)
 	}
 	got := e.summaries(eventID)
 	if len(got) != 2 {
@@ -273,7 +286,7 @@ func TestEffects_SummaryIntents(t *testing.T) {
 	t.Run("the next pass has its own summary", func(t *testing.T) {
 		next := in
 		next.PassNo = 2
-		next.Created = created[:1]
+		next.Created = created[1:2]
 		id, written := e.passEffects(next)
 		if !written || id == eventID {
 			t.Fatalf("pass 2: event %d, written %v", id, written)
