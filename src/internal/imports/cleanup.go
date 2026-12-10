@@ -406,13 +406,15 @@ ON CONFLICT DO NOTHING`, arg); err != nil {
 func qualified(cond string) string { return "u." + cond }
 
 // dropFailedRecords removes the failed records whose report is past its
-// term (INV-25): available ReportAvailable after the record ended, then
-// removed by the next pass (CleanupInterval). The space gets back what
-// their snapshots and the renderings of them were charged; their report
-// slots go with them — the only way the slot of a failed record is freed.
-// A partial record is not removed here: its slot is held until a
-// continuation takes it over (acceptContinuation). The uploads
-// that made them go too, their keys queued.
+// term (INV-25): available ReportAvailable after the record ended, then due
+// for removal. The passes of the sweep (every CleanupInterval) remove them
+// in batches of cleanupBatch, skipping records locked elsewhere, so a due
+// record waits for a pass with room for it. The space gets back what their
+// snapshots and the renderings of them were charged; the uploads that made
+// them go too, their keys queued; their report slots go with them — the
+// only way the slot of a failed record is freed. A partial record is not
+// removed here: its slot is held until a continuation takes it over
+// (acceptContinuation).
 func (c *Cleaner) dropFailedRecords(ctx context.Context) (int, error) {
 	n := 0
 	err := pgx.BeginTxFunc(ctx, c.Pool, pgx.TxOptions{}, func(tx pgx.Tx) error {
