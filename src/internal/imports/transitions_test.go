@@ -960,10 +960,17 @@ func TestTransitions_ContinuationCutBeforeAcceptance(t *testing.T) {
 			_, err := e.intake.Answer(ctx, c)
 			if tc.want != nil {
 				wantErr(t, "the cut continuation", err, tc.want)
+				var failure *issueops.Failure
+				if !errors.As(err, &failure) || failure.Code != errcode.ImportPrecheckTimeout.String() {
+					t.Errorf("the cut continuation returned %v, want a wrapped import_precheck_timeout failure", err)
+				}
 			} else if err == nil {
 				t.Error("the cancelled continuation answered no error")
 			}
 			precheckSeam = nil
+			eventually(t, "release of the cut continuation's report slot", func() bool {
+				return countOf(t, e.pool, `SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`, e.alice) == 0
+			})
 
 			e.unchanged("after the cut", first, importID)
 			out, err := e.answerIn(e.ctx, e.intake, e.byBytes(tree(importID, e.p, "", []string{it("z", "")}, nil)))

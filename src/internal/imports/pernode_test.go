@@ -1000,10 +1000,24 @@ func TestPerNode_ContinuationWarnings(t *testing.T) {
 	match := testsupport.SeedIssue(t, e.pool, e.p, e.alice, e.pPrefix+"-131m", "the same externalRef", "open", 2)
 	e.exec(`UPDATE issues SET external_ref = 'ref-pn131' WHERE id = $1`, match)
 
-	s := e.snap(call().SnapshotID)
+	var continued Outcome
+	moved := movedBy(t, func() { continued = call() })
+	if got := moved["skein_import_phase_duration_seconds{phase=precheck}"]; got != 1 {
+		t.Errorf("the continuation recorded %v precheck durations, want 1", got)
+	}
+	s := e.snap(continued.SnapshotID)
 	wantState(t, "the continuation", s, ResultSucceeded)
 	if r := refs(s); len(r) != 1 || r[0].Path != "items[1].externalRef" {
 		t.Errorf("the warnings of the continuation %+v, want one %s at items[1].externalRef", s.Warnings, WarningExternalRefDuplicate)
+	}
+	degraded := 0
+	for _, warning := range s.Warnings {
+		if warning.Code == WarningDupCheckDegraded {
+			degraded++
+		}
+	}
+	if degraded != 1 {
+		t.Errorf("the continuation has %d degraded duplicate-check warnings, want 1", degraded)
 	}
 	if again := e.snap(first.SnapshotID); len(refs(again)) != 0 {
 		t.Errorf("the snapshot of the first pass changed: warnings %+v", again.Warnings)
