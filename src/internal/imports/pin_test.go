@@ -381,9 +381,13 @@ func TestPin_PostAfterPinChangesNothing(t *testing.T) {
 	// The form is still valid: a new POST overwrites the form object.
 	e.mem.set(UploadKeyPrefix+uploadID.String(), z)
 
+	reads := e.mem.readCount()
 	again, err := e.call(uploadID, nil)
 	if err != nil || !bytes.Equal(again.Bytes, x) || again.SHA256 != first.SHA256 {
 		t.Errorf("after a new POST: %v, %q; want the pinned bytes", err, again.Bytes)
+	}
+	if got := e.mem.readCount() - reads; got != 1 {
+		t.Errorf("the repeat made %d object reads, want only the pinned snapshot", got)
 	}
 	r := e.row(uploadID)
 	if r.attKey == UploadKeyPrefix+uploadID.String() || r.attKey != first.Key {
@@ -600,8 +604,8 @@ func TestPin_WindowEnds(t *testing.T) {
 		e.mem.setWait(t)
 		reads, puts := e.mem.readCount(), e.mem.putCount()
 		err := callIn(uploadID)
-		if !errors.Is(err, ErrPinTimeout) || errors.Is(err, ErrPinStorage) {
-			t.Errorf("window ended on the read: %v, want import_precheck_timeout, not a storage failure", err)
+		if !errors.Is(err, ErrPinTimeout) || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPinStorage) {
+			t.Errorf("window ended on the read: %v, want import_precheck_timeout wrapping the deadline", err)
 		}
 		if got := e.mem.readCount() - reads; got != 1 || e.mem.putCount() != puts {
 			t.Errorf("%d reads and %d writes of the storage; want the one read the window cut, nothing after it",
@@ -626,8 +630,8 @@ func TestPin_WindowEnds(t *testing.T) {
 		wctx, cancel := context.WithTimeout(ctx, window)
 		defer cancel()
 		_, err = e.pin.ReadPinned(wctx, used)
-		if !errors.Is(err, ErrPinTimeout) || errors.Is(err, ErrPinStorage) {
-			t.Errorf("window ended on the read of the snapshot: %v, want import_precheck_timeout, not a storage failure", err)
+		if !errors.Is(err, ErrPinTimeout) || !errors.Is(err, context.DeadlineExceeded) || errors.Is(err, ErrPinStorage) {
+			t.Errorf("window ended on the read of the snapshot: %v, want import_precheck_timeout wrapping the deadline", err)
 		}
 	})
 
@@ -647,8 +651,8 @@ func TestPin_WindowEnds(t *testing.T) {
 		}
 		reads, puts := e.mem.readCount(), e.mem.putCount()
 		err = callIn(uploadID)
-		if !errors.Is(err, ErrPinTimeout) {
-			t.Errorf("window ended in the transaction: %v, want import_precheck_timeout", err)
+		if !errors.Is(err, ErrPinTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("window ended in the transaction: %v, want import_precheck_timeout wrapping the deadline", err)
 		}
 		_ = tx.Rollback(ctx)
 		if e.mem.readCount()-reads != 1 || e.mem.putCount()-puts != 1 {
