@@ -2,6 +2,18 @@
 
 All notable changes to **skein-api** (Go REST + MCP backend).
 
+## [2.6.0] - 2026-12-10
+
+- Import a whole issue tree from one JSON manifest in one operation: MCP tool `skein_import` and REST `/api/v1/imports`. The file goes from disk straight to storage, the tree with its edges and statuses is created all or nothing, a repeat never duplicates, every error of a bad file is reported at once. The MCP answer stays a few hundred bytes whatever the size of the tree; the id map and details come as a result file. The manifest schema, an example and the error codes are published on the MCP listener (sk-720).
+- Several agents creating children of one parent at the same time no longer occasionally get a serialization error on one of them (sk-1189).
+- Security: mcp-go and other Go dependencies updated, including mcp-go past GO-2026-6911; the runtime image moves to Alpine 3.25 with current system packages (sk-1172.2, sk-1171).
+- skein-api can run as a stdio MCP server for catalogue checks such as Glama (sk-931.7.2.1).
+
+### Upgrade notes
+
+- Size PostgreSQL connections anew: a skein-api process now opens up to 2 × `DATABASE_MAX_CONNS` + 1 connections (a counter-lock pool of the same size beside the main pool, and the import janitor). Plan `max_connections` ≥ (replicas + rollout surge) × that, with headroom, or lower `DATABASE_MAX_CONNS`; see env-reference (sk-720).
+- Migrations 000093–000095 add the import tables; they apply at start-up (sk-720).
+
 ## [2.5.0] - 2026-12-08
 
 - New optional `SKEIN_INITIAL_API_KEY`: on a fresh database the first administrator gets this API key along with the account, so an automatically started server (a compose demo, CI, an MCP catalogue check) is usable by an agent at once. It is an ordinary write key and can be revoked in the UI; see env-reference (sk-931.7.1).
