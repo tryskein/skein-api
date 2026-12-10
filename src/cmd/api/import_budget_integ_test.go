@@ -287,14 +287,19 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 	if len(found) != len(worstCodes) {
 		t.Errorf("refusal_worst: the findings have the codes %v, want exactly %v", found, worstCodes)
 	}
-	// The findings of the worst input, in the order of the report: two
-	// self references (the close target of k(2) and the related edge of
-	// k(0)), one of every other code. errorCodes names the most frequent
-	// first, ties in the order of their first finding, the eleventh under
-	// other.
+	// The findings of the worst input, in the order of the report (items
+	// by index, then edges by index): close_outcome_link_required (items[1]),
+	// dependency_self_reference (items[2]), nested_standing_forbidden
+	// (items[4]), close_target_conflict (items[5]), id_not_allowed
+	// (items[6]), unknown_key (items[7]), parent_cycle (items[10]),
+	// blocker_target_standing (edges[0]), dependency_self_reference again
+	// (edges[1]), duplicate_edge (edges[3]), gate_not_allowed (edges[4]),
+	// dependency_cycle (edges[5]). errorCodes names the most frequent first,
+	// ties in the order of their first finding: dependency_cycle, the last,
+	// goes under other.
 	worstWant := map[string]int{"dependency_self_reference": 2, "close_outcome_link_required": 1,
 		"nested_standing_forbidden": 1, "close_target_conflict": 1, "id_not_allowed": 1, "unknown_key": 1,
-		"blocker_target_standing": 1, "duplicate_edge": 1, "gate_not_allowed": 1, "dependency_cycle": 1,
+		"parent_cycle": 1, "blocker_target_standing": 1, "duplicate_edge": 1, "gate_not_allowed": 1,
 		imports.ErrorCodesOther: 1}
 	const worstCount = 12
 	assertRefusal(t, "refusal_worst", worstRes1.text, "import_rejected", worstCount, worstWant, false,
@@ -312,12 +317,12 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 		t.Fatalf("refusal_200: the report carries %d findings, want 200", len(r200Report.Errors))
 	}
 	// 188 more orphans: unknown_key leads; of the codes found once, the
-	// first eight by their first finding are named and parent_cycle, the
-	// last, goes under other.
+	// first eight by their first finding are named and dependency_cycle,
+	// the last, goes under other.
 	assertRefusal(t, "refusal_200", r200.text, "import_rejected", 200, map[string]int{"unknown_key": 1 + 200 - worstCount,
 		"dependency_self_reference": 2, "close_outcome_link_required": 1, "nested_standing_forbidden": 1,
-		"close_target_conflict": 1, "id_not_allowed": 1, "blocker_target_standing": 1, "duplicate_edge": 1,
-		"gate_not_allowed": 1, "dependency_cycle": 1, imports.ErrorCodesOther: 1}, false, r200Report.Errors, false)
+		"close_target_conflict": 1, "id_not_allowed": 1, "parent_cycle": 1, "blocker_target_standing": 1,
+		"duplicate_edge": 1, "gate_not_allowed": 1, imports.ErrorCodesOther: 1}, false, r200Report.Errors, false)
 	add("refusal_200", r200.text, 2000, false)
 
 	// A refusal without a report: the project of the permission is unknown.
