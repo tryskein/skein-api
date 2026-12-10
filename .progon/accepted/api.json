@@ -1497,6 +1497,226 @@
       "run": "api-mutation-20261210-095937-1b0e"
     },
     {
+      "date": "2026-12-10T11:22:57Z",
+      "digest": "sha256:cd84f317ef2993e870b412e32e7e44e97d376fe79fb497d0727b9b0ecbbf414e",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn nil\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 607,
+            "start": 22
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).Reconcile",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcd84f317ef2993e870b412e32e7e44e97d376fe79fb497d0727b9b0ecbbf414e",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 608,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn nil\n\t\t}"
+      },
+      "reason": "An empty batch names no objects. Running the empty lookup can add a database call but cannot change the removed keys.",
+      "run": "api-mutation-20261210-095937-b1c0"
+    },
+    {
+      "date": "2026-12-10T11:22:57Z",
+      "digest": "sha256:eb9793e5b91959ef87beee32f96c67cb7f09978ae63173829db2572c227f9bca",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 21,
+            "line": 607,
+            "start": 20
+          },
+          "replacement": "-1",
+          "scope": "(*Cleaner).Reconcile",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "reb9793e5b91959ef87beee32f96c67cb7f09978ae63173829db2572c227f9bca",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 608,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "An empty batch names no objects. Running the empty lookup can add a database call but cannot change the removed keys.",
+      "run": "api-mutation-20261210-095937-b1c0"
+    },
+    {
+      "date": "2026-12-10T11:22:59Z",
+      "digest": "sha256:817df74c2614ddb637514313ba8750fa67201b9a82b46036c9e8c6921b751daa",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\tslog.WarnContext(ctx, \"import reconcile: removing an orphan failed\", \"key\", key, \"error\", err.Error())\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 626,
+            "start": 45
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).Reconcile",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r817df74c2614ddb637514313ba8750fa67201b9a82b46036c9e8c6921b751daa",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 627,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\tslog.WarnContext(ctx, \"import reconcile: removing an orphan failed\", \"key\", key, \"error\", err.Error())\n\t\t\t}"
+      },
+      "reason": "The mutation removes a diagnostic warning after a failed orphan removal. The object stays eligible for the next reconciliation.",
+      "run": "api-mutation-20261210-095937-b1c0"
+    },
+    {
+      "date": "2026-12-10T11:23:00Z",
+      "digest": "sha256:823af5420ff967a7aea4eb6b0948597f8c94f59a7470269cf75740acee6dd9c1",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">=",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 19,
+            "line": 634,
+            "start": 17
+          },
+          "replacement": ">",
+          "scope": "(*Cleaner).Reconcile",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r823af5420ff967a7aea4eb6b0948597f8c94f59a7470269cf75740acee6dd9c1",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 635,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">",
+        "source": ">="
+      },
+      "reason": "These variants change how listed keys are grouped for database lookup. Every listed key still goes through the same reference check and the final batch is flushed.",
+      "run": "api-mutation-20261210-095937-b1c0"
+    },
+    {
+      "date": "2026-12-10T11:23:00Z",
+      "digest": "sha256:d72f42a873a831d4982952a6f1a4a639aa8d082a0453e97e961647d98c9dc409",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">=",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 19,
+            "line": 634,
+            "start": 17
+          },
+          "replacement": "<",
+          "scope": "(*Cleaner).Reconcile",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd72f42a873a831d4982952a6f1a4a639aa8d082a0453e97e961647d98c9dc409",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 635,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": "<",
+        "source": ">="
+      },
+      "reason": "These variants change how listed keys are grouped for database lookup. Every listed key still goes through the same reference check and the final batch is flushed.",
+      "run": "api-mutation-20261210-095937-b1c0"
+    },
+    {
       "date": "2026-12-10T11:07:51Z",
       "digest": "sha256:2d30628b72e7b4ce7a61d6c1bed093f03af4c12e084698cf7939c8b32be12a95",
       "fingerprint": {
@@ -2333,6 +2553,182 @@
       "run": "api-mutation-20261210-101644-8152"
     },
     {
+      "date": "2026-12-10T11:15:26Z",
+      "digest": "sha256:0315f815b8849ed562cbb7a58fa0f891bfc8d645cb3bf993955354829a170644",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 246,
+            "start": 12
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Intake).enterIn",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0315f815b8849ed562cbb7a58fa0f891bfc8d645cb3bf993955354829a170644",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 247,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn\n\t\t}"
+      },
+      "reason": "The release statement removes only admitted slots. A slot passed to a record or report remains owned by it even if the redundant release is attempted.",
+      "run": "api-mutation-20261210-101644-6c14"
+    },
+    {
+      "date": "2026-12-10T11:15:27Z",
+      "digest": "sha256:af1dc15f3a55572aba05a4e731a9f9a09ca3afe63d0798626babe02988295830",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 69,
+            "line": 254,
+            "start": 68
+          },
+          "replacement": "6",
+          "scope": "(*Intake).enterIn",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raf1dc15f3a55572aba05a4e731a9f9a09ca3afe63d0798626babe02988295830",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 255,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "6",
+        "source": "5"
+      },
+      "reason": "This is an internal budget for best-effort release. The response still obeys its own window, and the cleanup worker releases any expired admission left behind.",
+      "run": "api-mutation-20261210-101644-6c14"
+    },
+    {
+      "date": "2026-12-10T11:15:27Z",
+      "digest": "sha256:df96633c45c895c8d1219282eeef3aae5bea1207572c1a69a940cc3f767342ff",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 69,
+            "line": 254,
+            "start": 68
+          },
+          "replacement": "4",
+          "scope": "(*Intake).enterIn",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdf96633c45c895c8d1219282eeef3aae5bea1207572c1a69a940cc3f767342ff",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 255,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "4",
+        "source": "5"
+      },
+      "reason": "This is an internal budget for best-effort release. The response still obeys its own window, and the cleanup worker releases any expired admission left behind.",
+      "run": "api-mutation-20261210-101644-6c14"
+    },
+    {
+      "date": "2026-12-10T11:15:28Z",
+      "digest": "sha256:48d3e11479fe310e243aff5e5d74601d05b3ac7be9b9cb87b1638cba6cddd74b",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\tslog.WarnContext(ctx, \"import call left its report slot to the sweep\", \"error\", rerr.Error())\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 256,
+            "start": 54
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Intake).enterIn",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r48d3e11479fe310e243aff5e5d74601d05b3ac7be9b9cb87b1638cba6cddd74b",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 257,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\tslog.WarnContext(ctx, \"import call left its report slot to the sweep\", \"error\", rerr.Error())\n\t\t\t}"
+      },
+      "reason": "The mutation removes a diagnostic warning after a failed release. The slot expiration and cleanup path stay the same.",
+      "run": "api-mutation-20261210-101644-6c14"
+    },
+    {
       "date": "2026-12-10T10:51:37Z",
       "digest": "sha256:0798c191ad56cd2d49465bcca735d97551dd85b90444e7eeb7e7233e63df0dff",
       "fingerprint": {
@@ -2375,6 +2771,182 @@
       },
       "reason": "This changes when the test-only pinnedSeam callback can run. The callback is nil in the running service for either condition.",
       "run": "api-mutation-20261210-101644-ff0e"
+    },
+    {
+      "date": "2026-12-10T11:23:01Z",
+      "digest": "sha256:4726d6f48c160fbe58d42f31378c1473210c323952c50a5ea85017cf0c4f19e3",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "window.Err() != nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 68,
+            "line": 385,
+            "start": 49
+          },
+          "replacement": "false",
+          "scope": "(*Intake).enter",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4726d6f48c160fbe58d42f31378c1473210c323952c50a5ea85017cf0c4f19e3",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 386,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "window.Err() != nil"
+      },
+      "reason": "For a non-internal project refusal after the call window expires, the later report transaction receives the already cancelled context. It writes no report and returns the same precheck timeout to the caller.",
+      "run": "api-mutation-20261210-110738-05d9"
+    },
+    {
+      "date": "2026-12-10T11:23:07Z",
+      "digest": "sha256:1cb056e34f0533a89e98db66078bf55d75c2e8b13bd939a11dbbce7cfc0d165c",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "branch == BranchDryRun",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 27,
+            "line": 477,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": "(*Intake).enter",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1cb056e34f0533a89e98db66078bf55d75c2e8b13bd939a11dbbce7cfc0d165c",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 478,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "branch == BranchDryRun"
+      },
+      "reason": "ClassifyRecord sends a partial record with different bytes to the earlier ID conflict return. An ordinary call with the same bytes returns through continuation or the options conflict. For a partial record reaching this check both conditions are true.",
+      "run": "api-mutation-20261210-104016-3f2a"
+    },
+    {
+      "date": "2026-12-10T11:23:07Z",
+      "digest": "sha256:67e5a4689bf395523a323cb02bdb3184245f9af8a50f78579257350ea9f5d6a4",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rec.Sha256 == sum",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 92,
+            "line": 477,
+            "start": 75
+          },
+          "replacement": "true",
+          "scope": "(*Intake).enter",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r67e5a4689bf395523a323cb02bdb3184245f9af8a50f78579257350ea9f5d6a4",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 478,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "rec.Sha256 == sum"
+      },
+      "reason": "ClassifyRecord sends a partial record with different bytes to the earlier ID conflict return. An ordinary call with the same bytes returns through continuation or the options conflict. For a partial record reaching this check both conditions are true.",
+      "run": "api-mutation-20261210-104016-3f2a"
+    },
+    {
+      "date": "2026-12-10T11:23:08Z",
+      "digest": "sha256:406abe471248f9de04c2302652bc06064e401436b64085d30dbcf7e179185656",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ce34624e5a30e287b0867083159d8f4c541388082104d306286a034570674669",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "windowRead(window, \"progress\")",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 33,
+            "line": 478,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Intake).enter",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r406abe471248f9de04c2302652bc06064e401436b64085d30dbcf7e179185656",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 479,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "windowRead(window, \"progress\")"
+      },
+      "reason": "The progress hook calls only a test seam. It does nothing in production and does not change the progress lookup.",
+      "run": "api-mutation-20261210-104016-3f2a"
     },
     {
       "date": "2026-12-10T09:59:03Z",
