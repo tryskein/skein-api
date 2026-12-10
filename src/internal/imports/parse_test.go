@@ -472,9 +472,13 @@ func TestDiagnostic_BriefFitsWithMarker(t *testing.T) {
 		t.Error("report form must keep the whole key")
 	}
 
-	short := Diagnostic{Code: "duplicate_key", Path: "items[1].key", Key: "a", Reason: "another item has the same key"}
-	if sb := short.Brief(); sb.Truncated || sb.Key != "a" {
-		t.Errorf("a finding that fits is cut: %+v", sb)
+	atLimit := Diagnostic{Code: "duplicate_key", Path: "items[1].key", Key: strings.Repeat("a", 100), Reason: strings.Repeat("x", 33)}
+	brief := atLimit.Brief()
+	if brief.Truncated || brief.Key != atLimit.Key || brief.Reason != atLimit.Reason {
+		t.Errorf("a finding that fits is cut: %+v", brief)
+	}
+	if raw, err := json.Marshal(brief); err != nil || len(raw) != 200 {
+		t.Errorf("the complete brief has %d bytes (%v), want exactly 200", len(raw), err)
 	}
 }
 
