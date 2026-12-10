@@ -63,10 +63,11 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 			cycle: []string{"a", "c", "b"},
 			units: []unitView{}},
 		{name: "cycle of blocks and waits-for",
-			items: []string{it("a", ""), it("b", ""), it("c", ""), it("d", "")},
+			items: []string{it("a", ""), it("b", ""), it("c", ""), it("d", ""), it("e", "")},
 			edges: []string{edge(`"from":"d","to":"a","type":"blocks"`), edge(`"from":"c","to":"b","type":"related"`),
 				edge(`"from":"a","to":"b","type":"waits-for"`), edge(`"from":"b","to":"c","type":"blocks"`),
-				edge(`"from":"c","to":"a","type":"blocks"`)},
+				edge(`"from":"c","to":"a","type":"blocks"`), edge(`"from":"b","to":"e","type":"blocks"`),
+				edge(`"from":"e","to":"a","type":"blocks"`)},
 			want:  []found{{"dependency_cycle", "edges[2]", "a"}},
 			cycle: []string{"a", "b", "c"}},
 		{name: "related edges do not form a dependency cycle",
@@ -229,7 +230,7 @@ func TestCheckGraph_Units(t *testing.T) {
 			it("g1", `"parent":"c1"`), it("r1", ""), it("c2", `"parent":"r2"`), it("c1", `"parent":"r1"`), it("r2", ""),
 		}, []string{
 			edge(`"from":"g1","to":"r2","type":"blocks"`),
-			edge(`"from":"c2","to":"c1","type":"related"`),
+			edge(`"from":"c1","to":"c2","type":"related"`),
 			edge(`"from":"r1","toId":"demo-5","type":"related"`),
 			edge(`"from":"r1","to":"r2","type":"related"`),
 		}))
