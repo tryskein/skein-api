@@ -17557,6 +17557,138 @@
       "run": "api-mutation-20261210-184451-a55f"
     },
     {
+      "date": "2026-12-10T19:09:11Z",
+      "digest": "sha256:1cf9c1df35230429b7bc24c387c32e9fe7fc3d9d6dd395da63b87b4fb6716fb5",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "&&",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 35,
+            "line": 295,
+            "start": 33
+          },
+          "replacement": "||",
+          "scope": "BuildSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1cf9c1df35230429b7bc24c387c32e9fe7fc3d9d6dd395da63b87b4fb6716fb5",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 296,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "||",
+        "source": "&&"
+      },
+      "reason": "A written blocking edge with a local target can be recorded only after the target item exists and has a written issue ID. Both guards are therefore satisfied for every such edge in a persisted snapshot.",
+      "run": "api-mutation-20261210-185313-971a"
+    },
+    {
+      "date": "2026-12-10T19:09:11Z",
+      "digest": "sha256:af54d87fe61c473f871f9d904d4b90f25d9f14f9fcf8a0dc2889be377b2adb99",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 32,
+            "line": 295,
+            "start": 30
+          },
+          "replacement": "true",
+          "scope": "BuildSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raf54d87fe61c473f871f9d904d4b90f25d9f14f9fcf8a0dc2889be377b2adb99",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 296,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ok"
+      },
+      "reason": "A written blocking edge with a local target can be recorded only after the target item exists and has a written issue ID. Both guards are therefore satisfied for every such edge in a persisted snapshot.",
+      "run": "api-mutation-20261210-185313-971a"
+    },
+    {
+      "date": "2026-12-10T19:09:11Z",
+      "digest": "sha256:c5d677ebac582e098e69c69f1d80a3b7a96f1c2119ad171e4feafbfdf5b40878",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "s.Items[j].ID != \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 55,
+            "line": 295,
+            "start": 36
+          },
+          "replacement": "true",
+          "scope": "BuildSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc5d677ebac582e098e69c69f1d80a3b7a96f1c2119ad171e4feafbfdf5b40878",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 296,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "s.Items[j].ID != \"\""
+      },
+      "reason": "A written blocking edge with a local target can be recorded only after the target item exists and has a written issue ID. Both guards are therefore satisfied for every such edge in a persisted snapshot.",
+      "run": "api-mutation-20261210-185313-971a"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
