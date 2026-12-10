@@ -1151,6 +1151,9 @@ func TestPerNode_Authority(t *testing.T) {
 			!slices.Equal(s.Partial.WaitingEdges, []string{"items[3].closeTarget"}) {
 			t.Errorf("the detail %+v, want d not started and its close target waiting", s.Partial)
 		}
+		if len(s.Errors) != 1 || s.Errors[0].Code != errcode.ImportFailed.String() || s.Errors[0].Path != "items[1]" {
+			t.Errorf("the findings %+v, want only the failed target unit", s.Errors)
+		}
 		if got := attempts.Load(); got != 2 {
 			t.Errorf("the pass made %d write attempts, want only the root unit and the failed unit of a", got)
 		}
