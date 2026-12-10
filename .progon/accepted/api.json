@@ -12189,6 +12189,182 @@
       "run": "api-mutation-20261210-153456-23b0"
     },
     {
+      "date": "2026-12-10T16:15:05Z",
+      "digest": "sha256:5da2fea67a1ba06ad43763d004cab6e5a606843b88aa2f7ce3ae2a7bd9b08c57",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "windowRead(window, \"upload copy\")",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 35,
+            "line": 1060,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Intake).uploadCopy",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5da2fea67a1ba06ad43763d004cab6e5a606843b88aa2f7ce3ae2a7bd9b08c57",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1061,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "windowRead(window, \"upload copy\")"
+      },
+      "reason": "windowRead only invokes the optional test seam, which is unset in production. Removing the hook does not change the pinned upload copy read.",
+      "run": "api-mutation-20261210-154450-e4cf"
+    },
+    {
+      "date": "2026-12-10T16:13:19Z",
+      "digest": "sha256:735e365b8ada3c690016fc44cee5f687177b8dbc1be895b28a3bf49120db9702",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "p < 0",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 10,
+            "line": 1204,
+            "start": 5
+          },
+          "replacement": "false",
+          "scope": "simulatedUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r735e365b8ada3c690016fc44cee5f687177b8dbc1be895b28a3bf49120db9702",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1205,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "p < 0"
+      },
+      "reason": "The validated per-node plan supplies child units only for their declared parent keys in the same manifest, so the parent lookup returns a nonnegative index. These replacements affect only a parent missing from that plan.",
+      "run": "api-mutation-20261210-155024-c5ff"
+    },
+    {
+      "date": "2026-12-10T16:13:19Z",
+      "digest": "sha256:9ca897a93b170cc86ca3dcb9e53e3aa1eecc64a7e24c3e9a2ce782495f717fc5",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 10,
+            "line": 1204,
+            "start": 9
+          },
+          "replacement": "-1",
+          "scope": "simulatedUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9ca897a93b170cc86ca3dcb9e53e3aa1eecc64a7e24c3e9a2ce782495f717fc5",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1205,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The validated per-node plan supplies child units only for their declared parent keys in the same manifest, so the parent lookup returns a nonnegative index. These replacements affect only a parent missing from that plan.",
+      "run": "api-mutation-20261210-155024-c5ff"
+    },
+    {
+      "date": "2026-12-10T16:19:44Z",
+      "digest": "sha256:609adeef0015ab5deaca1215e9d1a2836551f63ae637733a975cd4d3ff2d5b42",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "true",
+          "gaps": [],
+          "mutator": "RETURN_FALSE",
+          "position": {
+            "end": 18,
+            "line": 1372,
+            "start": 14
+          },
+          "replacement": "false",
+          "scope": "(*Intake).acceptContinuation",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r609adeef0015ab5deaca1215e9d1a2836551f63ae637733a975cd4d3ff2d5b42",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1373,
+        "mutator": "RETURN_FALSE",
+        "replacement": "false",
+        "source": "true"
+      },
+      "reason": "A successful continuation has already moved the admission slot to record state. The extra Release only deletes admitted slots and changes neither the record slot nor its release count.",
+      "run": "api-mutation-20261210-155620-49fa"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
