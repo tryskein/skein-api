@@ -368,9 +368,10 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 	// database checks read what the parse left valid, and one report
 	// carries every defect (SC-002). A file that is not a manifest at all,
 	// or names no importId or project, has only the findings of the parse
-	// and no key (INV-25).
+	// and no key (INV-25); so has a file refused for the count of its items
+	// or edges, whose report names its importId.
 	m, parsed := Parse(data)
-	if m == nil || m.ImportID == "" || m.Project == "" {
+	if m == nil || m.Unchecked || m.ImportID == "" || m.Project == "" {
 		row := attemptOf(nil, owner, uploadID, sum, call)
 		row.manifest = m
 		return e.reject(ctx, window, adm, row, errcode.ImportRejected.String(), parsed)

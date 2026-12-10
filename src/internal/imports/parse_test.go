@@ -561,8 +561,17 @@ func TestParse_SizeLimits(t *testing.T) {
 	t.Run("items past the limit", func(t *testing.T) {
 		in := manifest(topOK, append(items(MaxItems, keyed), bad), nil)
 		m, d := Parse([]byte(in))
-		if m != nil {
-			t.Error("a manifest was returned past the limit")
+		// Only the importId is read, for the report (sk-1208).
+		if m == nil || !m.Unchecked || m.ImportID != "imp-1" || m.Project != "" || len(m.Items) != 0 {
+			t.Errorf("past the limit the manifest is %+v, want unchecked with importId imp-1 alone", m)
+		}
+		sameFound(t, d, []found{{"import_too_large", "items", ""}})
+	})
+	t.Run("an invalid importId past the limit", func(t *testing.T) {
+		in := manifest(`"importId":"bad id","project":"demo"`, append(items(MaxItems, keyed), bad), nil)
+		m, d := Parse([]byte(in))
+		if m == nil || m.ImportID != "" {
+			t.Errorf("past the limit with an invalid importId the manifest is %+v, want no importId", m)
 		}
 		sameFound(t, d, []found{{"import_too_large", "items", ""}})
 	})
@@ -573,7 +582,10 @@ func TestParse_SizeLimits(t *testing.T) {
 	t.Run("edges past the limit", func(t *testing.T) {
 		edge := func(int) string { return `{"from":"a","to":"b","type":"nope"}` }
 		in := manifest(topOK, []string{okItem("a"), okItem("b")}, items(MaxEdges+1, edge))
-		_, d := Parse([]byte(in))
+		m, d := Parse([]byte(in))
+		if m == nil || !m.Unchecked || m.ImportID != "imp-1" || len(m.Items) != 0 || len(m.Edges) != 0 {
+			t.Errorf("past the limit the manifest is %+v, want unchecked with importId imp-1 alone", m)
+		}
 		sameFound(t, d, []found{{"import_too_large", "edges", ""}})
 	})
 	chain := func(n int) []string {

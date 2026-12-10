@@ -35,6 +35,10 @@ type Manifest struct {
 	RootParentID string
 	Items        []Item
 	Edges        []Edge
+	// Unchecked marks the manifest of a file refused before its members
+	// were read (items or edges past their limit): it holds only the
+	// importId, and nothing is checked or written from it.
+	Unchecked bool
 
 	// atTop, atItems and atEdges are the offsets in the file of the
 	// members of the top level and of each element of items and edges, by
@@ -174,7 +178,8 @@ var closeOutcomes = map[string]bool{"done": true, "duplicate": true, "superseded
 // position. A missing or unknown schema gets exactly one finding,
 // schema_unsupported: the rest of a file in a format the server does not
 // know is not checked. items or edges past their limit get import_too_large
-// without the elements being checked.
+// without the elements being checked; the manifest is then Unchecked and
+// holds only the importId.
 func Parse(data []byte) (*Manifest, []Diagnostic) {
 	if len(data) > MaxManifestBytes {
 		return nil, []Diagnostic{{Code: errcode.ImportTooLarge.String(),
@@ -195,7 +200,7 @@ func Parse(data []byte) (*Manifest, []Diagnostic) {
 	}
 
 	if tooLarge := checkCounts(root); len(tooLarge) > 0 {
-		return nil, tooLarge
+		return headOf(root), tooLarge
 	}
 
 	m := &Manifest{}
@@ -204,6 +209,18 @@ func Parse(data []byte) (*Manifest, []Diagnostic) {
 	p.checkDepth(m)
 	SortDiagnostics(p.diags)
 	return m, p.diags
+}
+
+// headOf is the manifest of a file refused for the count of its items or
+// edges: only its importId, when that is valid, so the report of the
+// refusal names it. Nothing else of the file is read or checked; Unchecked
+// marks it.
+func headOf(root *node) *Manifest {
+	m := &Manifest{Unchecked: true}
+	if s := root.member("importId"); s != nil && s.kind == kindString && importIDDefect(s.str) == "" {
+		m.ImportID = s.str
+	}
+	return m
 }
 
 // checkCounts refuses items or edges past their limit (INV-14).

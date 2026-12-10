@@ -1,0 +1,64 @@
+package imports
+
+import (
+	"context"
+	"fmt"
+	"testing"
+
+	"skein-api/internal/errcode"
+)
+
+// TestIntake_CountRefusalNamesImportID — sk-1208: a file refused for the
+// count of its items or of its edges names its importId in the answer and
+// in its report, as a refusal for depth does; nothing of its elements is
+// read into the report.
+func TestIntake_CountRefusalNamesImportID(t *testing.T) {
+	e := newTEnv(t)
+	keys := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = okItem(fmt.Sprintf("k%d", i))
+		}
+		return out
+	}
+	edges := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = edge(`"from":"k1","to":"k0","type":"related"`)
+		}
+		return out
+	}
+	cases := []struct {
+		name, importID, path string
+		items, edges         []string
+	}{
+		{"items", "count.items", "items", keys(MaxItems + 1), nil},
+		{"edges", "count.edges", "edges", keys(2), edges(MaxEdges + 1)},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := []byte(manifest(`"importId":`+quote(tc.importID)+`,"project":`+quote(e.p.String()), tc.items, tc.edges))
+			out, err := e.run(e.byBytes(data))
+			wantRejected(t, tc.name+" past the limit", out, err, errcode.ImportRejected.String())
+			if out.Manifest == nil || out.Manifest.ImportID != tc.importID {
+				t.Errorf("the answer names the manifest %+v, want importId %s", out.Manifest, tc.importID)
+			}
+			var importID string
+			var items, reportEdges int
+			if err := e.pool.QueryRow(context.Background(), `
+SELECT report->>'importId', jsonb_array_length(report->'items'), jsonb_array_length(report->'edges')
+  FROM import_attempts WHERE id = $1`, out.AttemptID).Scan(&importID, &items, &reportEdges); err != nil {
+				t.Fatal(err)
+			}
+			if importID != tc.importID {
+				t.Errorf("the report names importId %q, want %q", importID, tc.importID)
+			}
+			if items != 0 || reportEdges != 0 {
+				t.Errorf("the report lists %d items and %d edges of a file refused unread, want none", items, reportEdges)
+			}
+			if out.ErrorCount != 1 || out.ErrorCodes[errcode.ImportTooLarge.String()] != 1 {
+				t.Errorf("the refusal has %d findings %v, want one %s", out.ErrorCount, out.ErrorCodes, errcode.ImportTooLarge)
+			}
+		})
+	}
+}
