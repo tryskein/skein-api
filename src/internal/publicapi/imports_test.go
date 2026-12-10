@@ -711,6 +711,9 @@ func TestImportREST_BodyKinds(t *testing.T) {
 		if got := imp.header.Get("Connection"); got != "close" {
 			t.Errorf("the refused import has an unread body: Connection = %q, want close", got)
 		}
+		if got := other.header.Get("Connection"); got != "" {
+			t.Errorf("the ordinary route answered with Connection = %q, want no header", got)
+		}
 		if after := rg.rows(); after != before {
 			t.Errorf("issues, edges, events %v → %v: the refused import wrote", before, after)
 		}
