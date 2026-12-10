@@ -88,7 +88,8 @@ func TestRender_ReaderHorizon(t *testing.T) {
 
 	m := &Manifest{ImportID: "res-import", RootParentID: parent,
 		Items: []Item{{Key: "root"}, {Key: "child", Parent: "root"}, {Key: "other", Parent: "root"},
-			{Key: "pending", Parent: "root"}},
+			{Key: "pending", Parent: "root", Status: issues.StatusClosed,
+				CloseOutcome: issues.CloseOutcomeDuplicate, CloseTarget: "root"}},
 		Edges: []Edge{
 			{From: "child", ToID: closedTarget, Type: dependencies.DepRelated},
 			{From: "other", ToID: closedTarget, Type: dependencies.DepBlocks},
@@ -109,6 +110,9 @@ func TestRender_ReaderHorizon(t *testing.T) {
 
 	full := e.render(s, authz.ForUser(e.alice))
 	narrow := e.render(s, authz.ForUser(bob))
+	if got := full.Summary.Edges[dependencies.DepDuplicates]; got != 0 {
+		t.Errorf("the pending child's close target contributed %d edges, want none", got)
+	}
 
 	if want := e.nodeByListing(root, "root", e.alice, e.aName); len(full.Nodes) != 1 || full.Nodes[0] != want || want.Blocked != 1 {
 		t.Errorf("full horizon: nodes %+v, the listing gives %+v (one blocked child)", full.Nodes, want)
