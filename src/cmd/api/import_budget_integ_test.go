@@ -156,8 +156,15 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 	}
 
 	// The repeat of the finished import, without a file: a separate result.
-	add("repeat", answer("repeat", map[string]any{"action": "import", "project": s.project.String(),
-		"importId": okID}, imports.ResultSucceeded).text, 650, false)
+	repeatArgs := map[string]any{"action": "import", "project": s.project.String(), "importId": okID}
+	add("repeat", answer("repeat", repeatArgs, imports.ResultSucceeded).text, 650, false)
+
+	// The worst success: the repeat rendered from the snapshot of the
+	// success raised to the largest summary (maximizeSummary).
+	maximizeSummary(t, s, okID)
+	worstOK := answer("the worst success", repeatArgs, imports.ResultSucceeded)
+	assertMaxSummary(t, "the worst success", worstOK.text)
+	add("success_worst", worstOK.text, 650, false)
 
 	// partial with link_changed_after_import: a per-node pass leaves a unit
 	// failed (its waits-for target turns standing when the first unit
@@ -453,21 +460,33 @@ func assertWorstPartial(t *testing.T, text string, want map[string]int) {
 	if strings.Join(keys, ",") != strings.Join(fields, ",") {
 		t.Errorf("the worst partial has the fields %v, want %v", keys, fields)
 	}
+	assertMaxSummary(t, "the worst partial", text)
 	var a struct {
-		Summary    imports.ResultSummary `json:"summary"`
-		Warnings   int                   `json:"warnings"`
-		ErrorCodes map[string]int        `json:"errorCodes"`
+		ErrorCodes map[string]int `json:"errorCodes"`
 	}
 	if err := json.Unmarshal([]byte(text), &a); err != nil {
 		t.Fatal(err)
 	}
-	wantSummary := imports.ResultSummary{Nodes: maxNodes, Items: imports.MaxItems, Edges: maxEdgesByType()}
-	if !reflect.DeepEqual(a.Summary, wantSummary) || a.Warnings != imports.MaxItems {
-		t.Errorf("the worst partial has summary %+v and %d warnings, want %+v and %d", a.Summary, a.Warnings,
-			wantSummary, imports.MaxItems)
-	}
 	if !reflect.DeepEqual(a.ErrorCodes, want) {
 		t.Errorf("errorCodes of the worst partial = %v, want %v", a.ErrorCodes, want)
+	}
+}
+
+// assertMaxSummary checks on the wire that the answer text carries the
+// summary and the warnings maximizeSummary set.
+func assertMaxSummary(t *testing.T, label, text string) {
+	t.Helper()
+	var a struct {
+		Summary  imports.ResultSummary `json:"summary"`
+		Warnings int                   `json:"warnings"`
+	}
+	if err := json.Unmarshal([]byte(text), &a); err != nil {
+		t.Fatal(err)
+	}
+	want := imports.ResultSummary{Nodes: maxNodes, Items: imports.MaxItems, Edges: maxEdgesByType()}
+	if !reflect.DeepEqual(a.Summary, want) || a.Warnings != imports.MaxItems {
+		t.Errorf("%s has summary %+v and %d warnings, want %+v and %d", label, a.Summary, a.Warnings, want,
+			imports.MaxItems)
 	}
 }
 
@@ -533,13 +552,17 @@ UPDATE import_result_snapshots r
 // items, each child under the item of half its number: items 1 … 500.
 const maxNodes = imports.MaxItems / 2
 
-// maxEdgesByType is the summary of edges with counts of the largest size a
-// manifest gives: MaxEdges manifest edges split so that two types count
-// four digits, and the links of the close targets of all MaxItems items,
-// half supersedes and half duplicates.
+// maxEdgesByType is the summary of edges with the most digits a manifest
+// gives, every type present. The MaxEdges manifest edges of four types: at
+// most two can count four digits (1000 each), and the other two then share
+// 1000 — 500 each, three digits apiece, 14 digits in all, where any other
+// split gives fewer (1000/1000/999/1 gives 12). The links of the close
+// targets of all MaxItems items split the same way: 500 supersedes and 500
+// duplicates, three digits each, more than 1000 of one type and none of the
+// other.
 func maxEdgesByType() map[string]int {
-	return map[string]int{"blocks": 1000, "waits-for": 1000, "related": imports.MaxEdges - 2001,
-		"discovered-from": 1, "supersedes": imports.MaxItems / 2, "duplicates": imports.MaxItems / 2}
+	return map[string]int{"blocks": 1000, "waits-for": 1000, "related": 500, "discovered-from": 500,
+		"supersedes": imports.MaxItems / 2, "duplicates": imports.MaxItems / 2}
 }
 
 // maximizeSummary rewrites the items, the edges and the warnings of the
