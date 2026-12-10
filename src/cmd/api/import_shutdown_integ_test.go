@@ -16,6 +16,10 @@ import (
 	"skein-api/internal/testsupport"
 )
 
+type importStopFunc func(context.Context) error
+
+func (stop importStopFunc) Stop(ctx context.Context) error { return stop(ctx) }
+
 // TestAfterSignal_ImportEndsBeforeStopServers — matrix row 75 (INV-20): the
 // sequence main runs after the signal ends a live atomic import (failed, in
 // the database) before stopServers begins.
@@ -91,7 +95,16 @@ func TestAfterSignal_ImportEndsBeforeStopServers(t *testing.T) {
 		}
 		return pool.QueryRow(ctx, `SELECT state FROM imports WHERE id = $1`, out.RecordID).Scan(&stateAtStop)
 	}}
-	result := afterSignal(executor, internal, nil, nil, func() {})
+	const documentedStopBudget = 5 * time.Second
+	start := time.Now()
+	stop := importStopFunc(func(stopCtx context.Context) error {
+		deadline, hasDeadline := stopCtx.Deadline()
+		if !hasDeadline || deadline.Before(start.Add(documentedStopBudget)) || deadline.After(time.Now().Add(documentedStopBudget)) {
+			t.Errorf("the import stop has deadline %v (set: %v), want a %s budget", deadline, hasDeadline, documentedStopBudget)
+		}
+		return executor.Stop(stopCtx)
+	})
+	result := afterSignal(stop, internal, nil, nil, func() {})
 	if result != shutdownClean {
 		t.Errorf("afterSignal answered %v, want clean", result)
 	}
