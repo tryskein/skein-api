@@ -17557,6 +17557,182 @@
       "run": "api-mutation-20261210-184451-a55f"
     },
     {
+      "date": "2026-12-10T19:38:34Z",
+      "digest": "sha256:38c4bad5f4bbacfca1bed4bf275d285f83c5a54b332d415e1c48be85a9ffe5a7",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "||",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 11,
+            "line": 203,
+            "start": 9
+          },
+          "replacement": "&&",
+          "scope": "closeLinkOf",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r38c4bad5f4bbacfca1bed4bf275d285f83c5a54b332d415e1c48be85a9ffe5a7",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 204,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "&&",
+        "source": "||"
+      },
+      "reason": "Validated items either name no close target and use a non-link outcome, or supply a target for duplicate or superseded. Both guards reject or accept those combinations identically with either check changed. Invalid items have no written issue ID and do not produce a close link in a snapshot.",
+      "run": "api-mutation-20261210-185242-f2bd"
+    },
+    {
+      "date": "2026-12-10T19:38:34Z",
+      "digest": "sha256:c6cd23a578a364c4fb7b87ccb08faf80f1696d00cf1f03a68349adcd7513ead9",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "(it.CloseTarget == \"\" && it.CloseTargetID == \"\")",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 60,
+            "line": 203,
+            "start": 12
+          },
+          "replacement": "false",
+          "scope": "closeLinkOf",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc6cd23a578a364c4fb7b87ccb08faf80f1696d00cf1f03a68349adcd7513ead9",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 204,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "(it.CloseTarget == \"\" && it.CloseTargetID == \"\")"
+      },
+      "reason": "Validated items either name no close target and use a non-link outcome, or supply a target for duplicate or superseded. Both guards reject or accept those combinations identically with either check changed. Invalid items have no written issue ID and do not produce a close link in a snapshot.",
+      "run": "api-mutation-20261210-185242-f2bd"
+    },
+    {
+      "date": "2026-12-10T19:38:34Z",
+      "digest": "sha256:d7c470c4037e7010e17f95e2f32dc108cbde1fe2da2a34601c0cca8c815a04a3",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 8,
+            "line": 203,
+            "start": 5
+          },
+          "replacement": "false",
+          "scope": "closeLinkOf",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd7c470c4037e7010e17f95e2f32dc108cbde1fe2da2a34601c0cca8c815a04a3",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 204,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!ok"
+      },
+      "reason": "Validated items either name no close target and use a non-link outcome, or supply a target for duplicate or superseded. Both guards reject or accept those combinations identically with either check changed. Invalid items have no written issue ID and do not produce a close link in a snapshot.",
+      "run": "api-mutation-20261210-185242-f2bd"
+    },
+    {
+      "date": "2026-12-10T19:38:39Z",
+      "digest": "sha256:7c74d55753a8f0d76913ed9db160745a5e8b4a1a6c731040209e51e4af134e1d",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 29,
+            "line": 242,
+            "start": 28
+          },
+          "replacement": "1",
+          "scope": "BuildSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7c74d55753a8f0d76913ed9db160745a5e8b4a1a6c731040209e51e4af134e1d",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 243,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "The allocation hint only reserves initial slice capacity. Appending the same nonempty issue IDs produces an identical slice.",
+      "run": "api-mutation-20261210-185242-f2bd"
+    },
+    {
       "date": "2026-12-10T19:09:11Z",
       "digest": "sha256:1cf9c1df35230429b7bc24c387c32e9fe7fc3d9d6dd395da63b87b4fb6716fb5",
       "fingerprint": {
@@ -17907,6 +18083,578 @@
       },
       "reason": "An empty issue ID set returns no rows. The callers only look up entries and never insert them, so an empty result map or a nil map has the same behavior and the extra query only adds work.",
       "run": "api-mutation-20261210-185920-f052"
+    },
+    {
+      "date": "2026-12-10T19:36:12Z",
+      "digest": "sha256:3664291b308fcc1e88f8690886fdf62b0db0e7c9a98d0455b6e618ccf22c73fc",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "+",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 60,
+            "line": 442,
+            "start": 59
+          },
+          "replacement": "-",
+          "scope": "ErrorCodes",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3664291b308fcc1e88f8690886fdf62b0db0e7c9a98d0455b6e618ccf22c73fc",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 443,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "-",
+        "source": "+"
+      },
+      "reason": "The allocation hint only reserves map capacity. The same loop inserts and accumulates the same code keys regardless of this capacity.",
+      "run": "api-mutation-20261210-190022-5440"
+    },
+    {
+      "date": "2026-12-10T19:36:12Z",
+      "digest": "sha256:44e905c7255538fc82f2e81263fce7ef864502312157fe67f92b7872fdf448e7",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 61,
+            "line": 442,
+            "start": 60
+          },
+          "replacement": "0",
+          "scope": "ErrorCodes",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r44e905c7255538fc82f2e81263fce7ef864502312157fe67f92b7872fdf448e7",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 443,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "The allocation hint only reserves map capacity. The same loop inserts and accumulates the same code keys regardless of this capacity.",
+      "run": "api-mutation-20261210-190022-5440"
+    },
+    {
+      "date": "2026-12-10T19:36:12Z",
+      "digest": "sha256:8d37cb91e166cf4245e0f90510a7123d7dcb74533153285db7296a07e347524e",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 61,
+            "line": 442,
+            "start": 60
+          },
+          "replacement": "2",
+          "scope": "ErrorCodes",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8d37cb91e166cf4245e0f90510a7123d7dcb74533153285db7296a07e347524e",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 443,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "The allocation hint only reserves map capacity. The same loop inserts and accumulates the same code keys regardless of this capacity.",
+      "run": "api-mutation-20261210-190022-5440"
+    },
+    {
+      "date": "2026-12-10T19:39:47Z",
+      "digest": "sha256:dfe8dfeec4369dbcf0621883192a43faf86be8c5eb73efbb836d8d35eebf0779",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn uuid.Nil, false, err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 484,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "recordSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdfe8dfeec4369dbcf0621883192a43faf86be8c5eb73efbb836d8d35eebf0779",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 485,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn uuid.Nil, false, err\n\t\t\t}"
+      },
+      "reason": "sameFindings encodes two lists of typed JSON-compatible diagnostics. Neither encoding can raise an error for those fields, so the caller cannot reach the removed error branch.",
+      "run": "api-mutation-20261210-190156-7d31"
+    },
+    {
+      "date": "2026-12-10T19:38:49Z",
+      "digest": "sha256:7057e5276599838edd9e214f53f9b6cbc6a500419fc2b0573d3402a817a455bd",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn uuid.Nil, false, fmt.Errorf(\"encoding the snapshot: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 493,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "recordSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7057e5276599838edd9e214f53f9b6cbc6a500419fc2b0573d3402a817a455bd",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 494,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn uuid.Nil, false, fmt.Errorf(\"encoding the snapshot: %w\", err)\n\t}"
+      },
+      "reason": "Snapshot consists of JSON-compatible primitives, slices, structs, and UUIDs. The type contains no unsupported field values or recursive references that could make this marshaling return an error.",
+      "run": "api-mutation-20261210-190156-7d31"
+    },
+    {
+      "date": "2026-12-10T19:38:44Z",
+      "digest": "sha256:59fd8a4dced8a976425a66aba7ab655183c7a80f778bc90e641ae142df517581",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "true",
+          "gaps": [],
+          "mutator": "RETURN_FALSE",
+          "position": {
+            "end": 18,
+            "line": 510,
+            "start": 14
+          },
+          "replacement": "false",
+          "scope": "recordSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r59fd8a4dced8a976425a66aba7ab655183c7a80f778bc90e641ae142df517581",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 511,
+        "mutator": "RETURN_FALSE",
+        "replacement": "false",
+        "source": "true"
+      },
+      "reason": "Only finishPass enables held charges. It discards the freshness flag, and all service callers of finishPass discard the returned snapshot ID. The persisted snapshot and held charge are unchanged.",
+      "run": "api-mutation-20261210-190156-7d31"
+    },
+    {
+      "date": "2026-12-10T19:38:44Z",
+      "digest": "sha256:b060c1d45a77e036a13d64b5c48c48bd7ac6e2abf9928f276a42df9d442e9a68",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "id",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 12,
+            "line": 510,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "recordSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb060c1d45a77e036a13d64b5c48c48bd7ac6e2abf9928f276a42df9d442e9a68",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 511,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "id"
+      },
+      "reason": "Only finishPass enables held charges. It discards the freshness flag, and all service callers of finishPass discard the returned snapshot ID. The persisted snapshot and held charge are unchanged.",
+      "run": "api-mutation-20261210-190156-7d31"
+    },
+    {
+      "date": "2026-12-10T19:38:54Z",
+      "digest": "sha256:b5f0c3964810447c4762c17e07d3c1038f46c21d017f2dffb24d36fd8dd2661c",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 531,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "LastSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb5f0c3964810447c4762c17e07d3c1038f46c21d017f2dffb24d36fd8dd2661c",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 532,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "uuid.Nil equals the zero value of UUID. The presence flag returned alongside a LastSnapshot error has no effect because the service caller returns the error before inspecting the flag.",
+      "run": "api-mutation-20261210-190314-091f"
+    },
+    {
+      "date": "2026-12-10T19:38:54Z",
+      "digest": "sha256:dc788375b7b56241f75611e6d7220bd4be1f1f844f702736bb67fa55734db9d0",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 25,
+            "line": 531,
+            "start": 20
+          },
+          "replacement": "true",
+          "scope": "LastSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdc788375b7b56241f75611e6d7220bd4be1f1f844f702736bb67fa55734db9d0",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 532,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "uuid.Nil equals the zero value of UUID. The presence flag returned alongside a LastSnapshot error has no effect because the service caller returns the error before inspecting the flag.",
+      "run": "api-mutation-20261210-190314-091f"
+    },
+    {
+      "date": "2026-12-10T19:38:54Z",
+      "digest": "sha256:81b808ba4c2a6b8ce392b1df93bb04d64a8abc76d0be082785a0571857240bc0",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 543,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "lastSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r81b808ba4c2a6b8ce392b1df93bb04d64a8abc76d0be082785a0571857240bc0",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 544,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "uuid.Nil equals the zero value of UUID. The presence flag returned alongside a LastSnapshot error has no effect because the service caller returns the error before inspecting the flag.",
+      "run": "api-mutation-20261210-190314-091f"
+    },
+    {
+      "date": "2026-12-10T19:39:00Z",
+      "digest": "sha256:2663ccc5665642a230acc9ba275aee28d9854b5ef298adb90af64cd91348bc49",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn uuid.Nil, Snapshot{}, false, fmt.Errorf(\"decoding the last snapshot of import %s: %w\", recordID, err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 549,
+            "start": 48
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "lastSnapshot",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2663ccc5665642a230acc9ba275aee28d9854b5ef298adb90af64cd91348bc49",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 550,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn uuid.Nil, Snapshot{}, false, fmt.Errorf(\"decoding the last snapshot of import %s: %w\", recordID, err)\n\t}"
+      },
+      "reason": "The service stores typed JSON snapshots, and the compared findings use only JSON-compatible typed fields. Decoding the stored snapshot fails only for data outside the writer contract, while encoding either findings list has no unsupported value.",
+      "run": "api-mutation-20261210-190314-091f"
+    },
+    {
+      "date": "2026-12-10T19:39:00Z",
+      "digest": "sha256:7c62cd7d596c7b14770ef64928da2e811ac71ac34d51492ffeaaf9ab02777613",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn false, fmt.Errorf(\"encoding findings: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 559,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "sameFindings",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7c62cd7d596c7b14770ef64928da2e811ac71ac34d51492ffeaaf9ab02777613",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 560,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn false, fmt.Errorf(\"encoding findings: %w\", err)\n\t}"
+      },
+      "reason": "The service stores typed JSON snapshots, and the compared findings use only JSON-compatible typed fields. Decoding the stored snapshot fails only for data outside the writer contract, while encoding either findings list has no unsupported value.",
+      "run": "api-mutation-20261210-190314-091f"
+    },
+    {
+      "date": "2026-12-10T19:39:00Z",
+      "digest": "sha256:86de8368f6d97d39e4918b0a236d65c631ccc6d0f55f8296cee0546debc0da06",
+      "fingerprint": {
+        "file": "internal/imports/result.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8a9d233bb8a1e23138f815197e3a6d0464af543e8fd31f0ab9a197f1f1de22a6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn false, fmt.Errorf(\"encoding findings: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 563,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "sameFindings",
+          "tree": "src/internal/imports/result.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/result.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r86de8368f6d97d39e4918b0a236d65c631ccc6d0f55f8296cee0546debc0da06",
+      "readable": {
+        "file": "internal/imports/result.go",
+        "line": 564,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn false, fmt.Errorf(\"encoding findings: %w\", err)\n\t}"
+      },
+      "reason": "The service stores typed JSON snapshots, and the compared findings use only JSON-compatible typed fields. Decoding the stored snapshot fails only for data outside the writer contract, while encoding either findings list has no unsupported value.",
+      "run": "api-mutation-20261210-190314-091f"
     },
     {
       "date": "2026-12-10T12:47:22Z",
