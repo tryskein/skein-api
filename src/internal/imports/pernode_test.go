@@ -844,6 +844,7 @@ func TestPerNode_ConcurrentContinuation(t *testing.T) {
 		}()
 		waitClosed(t, arrived, "a call did not reach the capture")
 	}
+	before, _ := scrapeImports(t)
 	free(0)
 	a0 := answerOf(0)
 	if a0.err != nil || a0.out.Kind != OutcomeResult {
@@ -860,6 +861,11 @@ func TestPerNode_ConcurrentContinuation(t *testing.T) {
 	if p := e.passNo(first.RecordID); p != 2 {
 		t.Errorf("the record is at pass %d after two calls that met pass 1, want 2", p)
 	}
+	after, _ := scrapeImports(t)
+	const reserved = "skein_import_storage_reservation_events_total{event=reserved}"
+	if got := after[reserved] - before[reserved]; got != 1 {
+		t.Errorf("the two calls recorded %v new storage reservations, want 1", got)
+	}
 }
 
 // TestPerNode_StopReachesTheContinuation — the execution of a pass that
@@ -868,6 +874,9 @@ func TestPerNode_ConcurrentContinuation(t *testing.T) {
 // (INV-20).
 func TestPerNode_StopReachesTheContinuation(t *testing.T) {
 	e := newPNEnv(t)
+	clock := &handClock{}
+	clock.advance(7 * time.Second)
+	e.intake.Clock = clock
 	data := tree("pn120s", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
 	ended, release := make(chan struct{}), make(chan struct{})
 	var once, released sync.Once
@@ -924,6 +933,13 @@ func TestPerNode_StopReachesTheContinuation(t *testing.T) {
 	out, err := e.run(c)
 	if err != nil || out.Kind != OutcomeAccepted || out.PassNo != 2 {
 		t.Fatalf("the continuation answered %+v, %v", out, err)
+	}
+	if out.sinceAccepted == nil {
+		t.Fatal("the continuation has no monotonic acceptance clock")
+	}
+	clock.advance(time.Second)
+	if got := out.sinceAccepted(); got != time.Second {
+		t.Errorf("the continuation has been accepted for %v, want 1s", got)
 	}
 	ex := e.x.Start(e.ctx, out)
 	started = append(started, ex)
@@ -1004,6 +1020,9 @@ func TestPerNode_ContinuationWarnings(t *testing.T) {
 	moved := movedBy(t, func() { continued = call() })
 	if got := moved["skein_import_phase_duration_seconds{phase=precheck}"]; got != 1 {
 		t.Errorf("the continuation recorded %v precheck durations, want 1", got)
+	}
+	if got := moved["skein_import_storage_reservation_events_total{event=reserved}"]; got != 1 {
+		t.Errorf("the continuation recorded %v storage reservations, want 1", got)
 	}
 	s := e.snap(continued.SnapshotID)
 	wantState(t, "the continuation", s, ResultSucceeded)
@@ -1613,9 +1632,9 @@ SELECT i.planned_issue_id FROM import_items i JOIN imports r ON r.id = i.import_
 
 	t.Run("an edge that closes a cycle through a live edge", func(t *testing.T) {
 		// c is refused in the first pass; people add a blocks b, so the
-		// edges of c close c → a → b → c.
+		// edges of c close c → a → b → c through the waits-for edge.
 		data := tree("pn119y", e.p, "", []string{it("a", ""), it("b", ""), it("c", `"parent":"a"`)},
-			[]string{edge(`"from":"c","to":"a","type":"blocks"`), edge(`"from":"b","to":"c","type":"blocks"`)})
+			[]string{edge(`"from":"c","to":"a","type":"blocks"`), edge(`"from":"b","to":"c","type":"waits-for"`)})
 		s1 := partial(t, data)
 		testsupport.SeedDep(t, e.pool, idOf(t, s1, "a"), idOf(t, s1, "b"), dependencies.DepBlocks, e.alice)
 		wantOne(t, dryRun(t, data), errcode.DependencyCycle.String(), "edges[1]")
