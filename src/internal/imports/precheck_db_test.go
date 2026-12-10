@@ -271,12 +271,20 @@ func TestPrecheckDB_Warnings(t *testing.T) {
 	}
 	e.exec(`UPDATE issues SET external_ref = 'EXT-1' WHERE id = $1`, seeded[2])
 	in := e.manifestFor("", []string{
+		item(`"key":"b","type":"task","title":"Write the quarterly accessibility audit for the mobile onboarding","externalRef":"EXT-2"`),
 		item(`"key":"a","type":"task","title":` + quote(title) + `,"externalRef":"EXT-1"`),
-		item(`"key":"b","type":"task","title":"Write the quarterly accessibility audit for the mobile onboarding"`),
 	}, nil)
 
 	p := e.check(in, CheckOptions{DupCheck: true})
 	sameFound(t, p.Diagnostics, nil)
+	wantOrder := []found{
+		{WarningDupCheckDegraded, "", ""},
+		{WarningPossibleDuplicate, "items[1]", "a"},
+		{WarningExternalRefDuplicate, "items[1].externalRef", "a"},
+	}
+	if got := foundOf(p.Warnings); len(got) < len(wantOrder) || !reflect.DeepEqual(got[:len(wantOrder)], wantOrder) {
+		t.Errorf("the warnings start with %v, want %v", got, wantOrder)
+	}
 	byCode := map[string][]Diagnostic{}
 	for _, w := range p.Warnings {
 		byCode[w.Code] = append(byCode[w.Code], w)
@@ -285,11 +293,11 @@ func TestPrecheckDB_Warnings(t *testing.T) {
 		t.Errorf("externalRef warnings %+v, want one naming %s", ref, seeded[2])
 	}
 	similar := byCode[WarningPossibleDuplicate]
-	if len(similar) == 0 || similar[0].Path != "items[0]" {
-		t.Fatalf("similar warnings %+v, want one on items[0]", similar)
+	if len(similar) == 0 || similar[0].Path != "items[1]" {
+		t.Fatalf("similar warnings %+v, want one on items[1]", similar)
 	}
-	if n := len(similar[0].Existing); n < 1 || n > MaxSimilar {
-		t.Errorf("similar issues named: %d, want 1..%d", n, MaxSimilar)
+	if n := len(similar[0].Existing); n != 5 {
+		t.Errorf("similar issues named: %d, want the first 5 of the 8 matches", n)
 	}
 	for _, id := range similar[0].Existing {
 		if !strings.HasPrefix(id, e.pPrefix+"-") {
@@ -329,16 +337,16 @@ func TestPrecheckDB_Gates(t *testing.T) {
 		want  []found
 	}{
 		{name: "assignee by id outside the project",
-			items: []string{it("a", `"assignee":"`+e.carol.String()+`"`)},
-			want:  []found{{"assignee_not_allowed", "items[0].assignee", "a"}}},
+			items: []string{it("b", `"assignee":"`+e.bob.String()+`"`), it("a", `"assignee":"`+e.carol.String()+`"`)},
+			want:  []found{{"assignee_not_allowed", "items[1].assignee", "a"}}},
 		{name: "assignee by id of a member, and unassigned",
 			items: []string{it("a", `"assignee":"`+e.bob.String()+`"`), it("b", `"unassigned":true`)}},
 		{name: "blocks and waits-for at an existing standing issue, related allowed",
 			items: []string{it("a", "")},
-			edges: []string{edge(`"from":"a","toId":"` + standing + `","type":"blocks"`),
-				edge(`"from":"a","toId":"` + standing + `","type":"waits-for"`),
-				edge(`"from":"a","toId":"` + standing + `","type":"related"`)},
-			want: []found{{"blocker_target_standing", "edges[0].toId", "a"}, {"blocker_target_standing", "edges[1].toId", "a"}}},
+			edges: []string{edge(`"from":"a","toId":"` + standing + `","type":"related"`),
+				edge(`"from":"a","toId":"` + standing + `","type":"blocks"`),
+				edge(`"from":"a","toId":"` + standing + `","type":"waits-for"`)},
+			want: []found{{"blocker_target_standing", "edges[1].toId", "a"}, {"blocker_target_standing", "edges[2].toId", "a"}}},
 		{name: "standing under an existing standing parent",
 			top:   `"root":{"parentId":"` + standing + `"}`,
 			items: []string{it("a", `"status":"standing"`), it("b", "")},
@@ -348,8 +356,8 @@ func TestPrecheckDB_Gates(t *testing.T) {
 			items: []string{it("a", "")},
 			want:  []found{{"parent_closed", "root.parentId", ""}}},
 		{name: "component of another project",
-			items: []string{it("a", `"componentIds":["`+e.component(e.far).String()+`"]`), it("b", `"componentIds":["`+e.component(e.p).String()+`"]`)},
-			want:  []found{{"components_wrong_project", "items[0].componentIds", "a"}}},
+			items: []string{it("b", `"componentIds":["`+e.component(e.p).String()+`"]`), it("a", `"componentIds":["`+e.component(e.far).String()+`"]`)},
+			want:  []found{{"components_wrong_project", "items[1].componentIds", "a"}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
