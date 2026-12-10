@@ -794,6 +794,9 @@ func TestWait_WindowEndsTheReadsBeforeAcceptance(t *testing.T) {
 			if n := records(id); n != 0 {
 				t.Errorf("the call wrote %d records", n)
 			}
+			eventually(t, "release of the timed-out call's slot", func() bool {
+				return countOf(t, e.pool, `SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`, e.alice) == 0
+			})
 		})
 	}
 	for _, read := range []string{"upload record", "by used upload", "stored"} {
@@ -1025,20 +1028,20 @@ SELECT EXISTS (SELECT 1 FROM pg_locks WHERE NOT granted
 // file that meets the record of its importId running, and whose window
 // ends in the first read of its wait, answers «in progress» with the
 // retryAfter of the age of that record, read when the call met it: an
-// import accepted E + T_lease − 10s ago is answered at most about 10s, not
-// the 30s of a record accepted now. Red when the age is lost.
+// import accepted E + T_lease − 10s ago is answered with 10s.
 func TestWait_WindowEndsAtTheFirstReadOfARecordMetRunning(t *testing.T) {
 	e := newWEnv(t)
 	data := tree("w10-old", e.p, "", []string{it("a", "")}, nil)
 	accepted := e.accept(data)
-	e.exec(`UPDATE imports SET accepted_at = now() - make_interval(secs => $2) WHERE id = $1`, accepted.RecordID,
-		(ExecutionLimit + LeaseTerm - 10*time.Second).Seconds())
+	e.w.fixedNow = time.Now().UTC().Truncate(time.Microsecond)
+	e.exec(`UPDATE imports SET accepted_at = $2 WHERE id = $1`, accepted.RecordID,
+		e.w.fixedNow.Add(-(ExecutionLimit + LeaseTerm - 10*time.Second)))
 	out, err := e.cutInRead(t, "await record", func() (Outcome, error) { return e.answer(e.ctx, e.byBytes(data)) })
 	if err != nil || out.Kind != OutcomeRunning || out.RecordID != accepted.RecordID || out.ImportID != "w10-old" {
 		t.Fatalf("the call answered %+v, %v; want «in progress» by the record it met", out, err)
 	}
-	if out.RetryAfter < MinRetryAfter || out.RetryAfter > 11*time.Second {
-		t.Errorf("retryAfter %s, want the rest of the record's term, about 10s", out.RetryAfter)
+	if out.RetryAfter != 10*time.Second {
+		t.Errorf("retryAfter %s, want the rest of the record's term, 10s", out.RetryAfter)
 	}
 }
 
