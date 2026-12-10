@@ -96,13 +96,21 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 	if err := json.Unmarshal(raw, &tools); err != nil {
 		t.Fatal(err)
 	}
+	entries := 0
 	for _, tool := range tools.Result.Tools {
 		var named struct {
 			Name string `json:"name"`
 		}
-		if err := json.Unmarshal(tool, &named); err == nil && named.Name == "skein_import" {
+		if err := json.Unmarshal(tool, &named); err != nil {
+			t.Fatalf("a tools/list entry does not decode: %v", err)
+		}
+		if named.Name == "skein_import" {
+			entries++
 			add("tools_list_entry", string(tool), 3000, true)
 		}
+	}
+	if entries != 1 {
+		t.Fatalf("tools/list has %d entries of skein_import, want exactly 1: its budget would go unchecked", entries)
 	}
 
 	// The permission: the longest filename and the largest file.
