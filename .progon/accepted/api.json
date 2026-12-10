@@ -14917,6 +14917,446 @@
       "run": "api-mutation-20261210-173042-5f4d"
     },
     {
+      "date": "2026-12-10T18:07:55Z",
+      "digest": "sha256:01572ff5c294c5227259aec1a02889b7cd4b6d663f55d63439f03d9cfa44ea42",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 18,
+            "line": 467,
+            "start": 17
+          },
+          "replacement": ">=",
+          "scope": "(*graph).shortestPath",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r01572ff5c294c5227259aec1a02889b7cd4b6d663f55d63439f03d9cfa44ea42",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 468,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "The caller requests a path between vertices in the same strongly connected component. Breadth-first search reaches the destination and breaks before the queue can be empty, so either relaxed lower bound is unreachable.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-10T18:07:55Z",
+      "digest": "sha256:c31955f828bbf9420db712cd7a40354aee9de86433adf9034f2159c1f420abea",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 20,
+            "line": 467,
+            "start": 19
+          },
+          "replacement": "-1",
+          "scope": "(*graph).shortestPath",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc31955f828bbf9420db712cd7a40354aee9de86433adf9034f2159c1f420abea",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 468,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The caller requests a path between vertices in the same strongly connected component. Breadth-first search reaches the destination and breaks before the queue can be empty, so either relaxed lower bound is unreachable.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-10T18:08:15Z",
+      "digest": "sha256:3aef63044b3b555899c47955be2c87eeb7c0ac1fdc6ddd2e254feb53864a31cd",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tbreak\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 470,
+            "start": 13
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*graph).shortestPath",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3aef63044b3b555899c47955be2c87eeb7c0ac1fdc6ddd2e254feb53864a31cd",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 471,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tbreak\n\t\t}"
+      },
+      "reason": "Additional breadth-first visits never overwrite the selected predecessor chain while the visited guard is intact. Paths that leave the starting strongly connected component cannot return to it, so they cannot change the path to the destination.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-10T18:08:15Z",
+      "digest": "sha256:ad8ce41dbe0ec6431640f25733c3d9bec3ff8f6e6bab1932787219add8d6a4db",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "break",
+          "gaps": [],
+          "mutator": "INVERT_LOOP_CTRL",
+          "position": {
+            "end": 9,
+            "line": 471,
+            "start": 4
+          },
+          "replacement": "continue",
+          "scope": "(*graph).shortestPath",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rad8ce41dbe0ec6431640f25733c3d9bec3ff8f6e6bab1932787219add8d6a4db",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 472,
+        "mutator": "INVERT_LOOP_CTRL",
+        "replacement": "continue",
+        "source": "break"
+      },
+      "reason": "Additional breadth-first visits never overwrite the selected predecessor chain while the visited guard is intact. Paths that leave the starting strongly connected component cannot return to it, so they cannot change the path to the destination.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-10T18:08:15Z",
+      "digest": "sha256:df7561719ccf5c7cb29d05c321dc224950f3685e8978eb6cb6185fb8965119c3",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "comp[w] != comp[a]",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 53,
+            "line": 475,
+            "start": 35
+          },
+          "replacement": "false",
+          "scope": "(*graph).shortestPath",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdf7561719ccf5c7cb29d05c321dc224950f3685e8978eb6cb6185fb8965119c3",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 476,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "comp[w] != comp[a]"
+      },
+      "reason": "Additional breadth-first visits never overwrite the selected predecessor chain while the visited guard is intact. Paths that leave the starting strongly connected component cannot return to it, so they cannot change the path to the destination.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-10T18:08:20Z",
+      "digest": "sha256:66bfab23feca6200e92180243375db01898091cf4fbebd84638226de17b5bf37",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn []int{b}\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 486,
+            "start": 12
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*graph).shortestPath",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r66bfab23feca6200e92180243375db01898091cf4fbebd84638226de17b5bf37",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 487,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn []int{b}\n\t}"
+      },
+      "reason": "The only caller excludes self-edges before path search. Each distinct manifest key maps to the index of its own item, so the two vertices passed to this function are distinct.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-10T18:08:25Z",
+      "digest": "sha256:a6cc709608894a2925220eaba98ee217acb335ddaa55b1bf4fbc0805090983af",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 16,
+            "line": 501,
+            "start": 15
+          },
+          "replacement": "2",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra6cc709608894a2925220eaba98ee217acb335ddaa55b1bf4fbc0805090983af",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 502,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "Unvisited vertices are identified by a negative discovery index. Both negative sentinel values preserve that test and are replaced by the same nonnegative index on the first visit.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-10T18:08:30Z",
+      "digest": "sha256:10470dfe49c367727f7cd1cbdf29807a733de36ab55157604a226990e78406d2",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 21,
+            "line": 504,
+            "start": 20
+          },
+          "replacement": "1",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r10470dfe49c367727f7cd1cbdf29807a733de36ab55157604a226990e78406d2",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 505,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "Starting discovery indexes at one preserves their ordering and keeps them distinct from the negative unvisited sentinel. Shifting component labels preserves grouping because callers compare them only for equality or use them as map keys.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-10T18:08:30Z",
+      "digest": "sha256:9428fd2d64676abb52ed390306646e2fa7e82db3ea38df111cbfdb41b87ea019",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 24,
+            "line": 504,
+            "start": 23
+          },
+          "replacement": "-1",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9428fd2d64676abb52ed390306646e2fa7e82db3ea38df111cbfdb41b87ea019",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 505,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "Starting discovery indexes at one preserves their ordering and keeps them distinct from the negative unvisited sentinel. Shifting component labels preserves grouping because callers compare them only for equality or use them as map keys.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-10T18:08:30Z",
+      "digest": "sha256:bac75b1bd6f1558fdd9e54cb37e73626882a82daf663d031f85ace9fd6433a84",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 24,
+            "line": 504,
+            "start": 23
+          },
+          "replacement": "1",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbac75b1bd6f1558fdd9e54cb37e73626882a82daf663d031f85ace9fd6433a84",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 505,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "Starting discovery indexes at one preserves their ordering and keeps them distinct from the negative unvisited sentinel. Shifting component labels preserves grouping because callers compare them only for equality or use them as map keys.",
+      "run": "api-mutation-20261210-173233-4465"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
