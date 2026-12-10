@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"testing"
 	"time"
@@ -427,5 +428,26 @@ func TestResult_ValidDryRunCountsNodes(t *testing.T) {
 	}
 	if d.Nodes != nil || d.Items != nil {
 		t.Errorf("the valid result lists nodes %v and items %v, want none", d.Nodes, d.Items)
+	}
+}
+
+// TestResult_PartialCountsWhatWasWritten — sk-1203: the summary of a partial
+// per-node pass counts the items it created and the edges it wrote, not the
+// items left for the continuation or the edges waiting for them.
+func TestResult_PartialCountsWhatWasWritten(t *testing.T) {
+	e := newResultEnv(t)
+	a := e.imported("a", issues.StatusOpen, "")
+	b := e.imported("b", issues.StatusOpen, "")
+	m := &Manifest{ImportID: "res-import", Items: []Item{{Key: "a"}, {Key: "b"}, {Key: "c"}},
+		Edges: []Edge{{Index: 0, From: "a", To: "b", Type: "related"}, {Index: 1, From: "c", To: "a", Type: "blocks"},
+			{Index: 2, From: "c", To: "b", Type: "related"}}}
+	in := SnapshotInput{ImportID: "res-import", Project: e.p, State: ResultPartial, Manifest: m,
+		IssueIDs: []string{a, b, ""}, EdgeStates: []string{EdgeWritten, EdgeWaiting, EdgeRefused}}
+	d := e.render(e.snapshot(in), authz.ForUser(e.alice))
+	if d.Summary.Items != 2 {
+		t.Errorf("the partial summary counts %d items, want the 2 created", d.Summary.Items)
+	}
+	if want := map[string]int{"related": 1}; !maps.Equal(d.Summary.Edges, want) {
+		t.Errorf("the partial summary counts the edges %v, want %v", d.Summary.Edges, want)
 	}
 }

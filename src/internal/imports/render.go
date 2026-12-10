@@ -409,9 +409,10 @@ type ResultDocument struct {
 type ResultSummary struct {
 	// Nodes counts the items with children.
 	Nodes int `json:"nodes"`
-	// Items counts the items.
+	// Items counts the items written (of a valid dry run: of the manifest).
 	Items int `json:"items"`
-	// Edges counts the edges of the manifest by their type.
+	// Edges counts the edges written, by their type (of a valid dry run:
+	// the edges of the manifest and the close links of its items).
 	Edges map[string]int `json:"edges"`
 }
 
@@ -464,10 +465,20 @@ func Render(ctx context.Context, q pgx.Tx, s Snapshot, scope authz.Scope) (Resul
 	d := ResultDocument{
 		Schema: s.Schema, ImportID: s.ImportID, Project: s.Project, State: s.State, Sha256: s.Sha256,
 		Options: s.Options, Warnings: []ReportDiagnostic{},
-		Summary: ResultSummary{Items: len(s.Items), Edges: map[string]int{}},
+		Summary: ResultSummary{Edges: map[string]int{}},
+	}
+	// A valid dry run counts what the import would write; a pass counts
+	// what it wrote: a partial per-node pass leaves items without an id and
+	// edges waiting or refused (sk-1203).
+	for _, it := range s.Items {
+		if s.State == ResultValid || it.ID != "" {
+			d.Summary.Items++
+		}
 	}
 	for _, e := range s.Edges {
-		d.Summary.Edges[e.Type]++
+		if s.State == ResultValid || (e.State != EdgeWaiting && e.State != EdgeRefused) {
+			d.Summary.Edges[e.Type]++
+		}
 	}
 
 	edgesFrom := map[string][]SnapshotEdge{}
