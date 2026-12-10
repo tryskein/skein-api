@@ -219,6 +219,11 @@ func TestPerNode_UnitsAndRepeats(t *testing.T) {
 				t.Errorf("repeat %d: refused edges %+v", i+1, s.Partial)
 			}
 		}
+		if n := countOf(t, e.pool, `SELECT (new_data #>> '{counters,errors}')::int FROM events
+ WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND new_data->>'passNo' = '2'`,
+			first.RecordID.String()); n != 1 {
+			t.Errorf("the pass reported %d errors, want one for the deleted target", n)
+		}
 		if ids := e.imported("pn110d"); len(ids) != 3 {
 			t.Errorf("the import created %v, want a, x and b once", ids)
 		}
@@ -365,6 +370,11 @@ func TestPerNode_LinkChanged(t *testing.T) {
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
 		wantState(t, "the import", s, ResultSucceeded)
+		if n := countOf(t, e.pool, `SELECT COALESCE((new_data #>> '{counters,edges,duplicates}')::int, 0) FROM events
+ WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND new_data->>'passNo' = '1'`,
+			out.RecordID.String()); n != 1 {
+			t.Errorf("the completed import reported %d duplicates edges, want one", n)
+		}
 		e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'blocks'`, idOf(t, s, "b"), idOf(t, s, "c"))
 		again := e.file(data)
 		if again.SnapshotID != out.SnapshotID {
@@ -592,6 +602,18 @@ func TestPerNode_SecondWindow(t *testing.T) {
 		// Every unit committed: the end is the one its executor would have
 		// written, without the cause of the end (INV-18, INV-31).
 		s := e.snap(e.lastSnapshot(rec))
+		var issueCount, nodeCount int
+		var nodeID *string
+		if err := e.pool.QueryRow(ctx, `SELECT s.issue_count, s.node_count, s.node_issue_id
+ FROM import_summaries s JOIN notifications n ON n.id = s.notification_id JOIN events v ON v.id = n.event_id
+ WHERE v.type = 'import.completed' AND v.new_data->>'recordId' = $1 AND n.user_id = $2`,
+			rec.String(), e.bob).Scan(&issueCount, &nodeCount, &nodeID); err != nil {
+			t.Fatal(err)
+		}
+		wantNode := idOf(t, s, "a")
+		if issueCount != 2 || nodeCount != 1 || nodeID == nil || *nodeID != wantNode {
+			t.Errorf("the summary has %d issues in %d nodes, node ID %v, want 2 issues in node %s", issueCount, nodeCount, nodeID, wantNode)
+		}
 		doc := e.render(s, authz.ForUser(e.alice))
 		if len(s.Errors) != 0 || len(doc.Errors) != 0 || len(doc.ErrorCodes) != 0 {
 			t.Errorf("the succeeded end carries findings: snapshot %v, errorCodes %v", codeMap(s), doc.ErrorCodes)
