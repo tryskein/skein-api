@@ -91,8 +91,11 @@ SELECT p.space_id, $2, 1, $3, true FROM projects p WHERE p.id = $1`, e.p, out.Re
 	if n := countOf(t, e.pool, `SELECT count(*) FROM import_storage_reservations WHERE import_record_id = $1 AND charged`, out.RecordID); n != 1 {
 		t.Fatalf("the removal of abandoned reservations took the held charge (%d left)", n)
 	}
-	if n, err := SettleCharges(ctx, e.pool, uuid.Nil); err != nil || n < 1 {
-		t.Fatalf("the sweep moved %d charges (%v)", n, err)
+	if err := cleaner.Pass(ctx); err != nil {
+		t.Fatalf("sweep with object storage disabled: %v", err)
+	}
+	if n := countOf(t, e.pool, `SELECT count(*) FROM import_storage_reservations WHERE import_record_id = $1 AND charged`, out.RecordID); n != 0 {
+		t.Fatalf("the sweep left %d held charges for the import, want none", n)
 	}
 	if got, want := e.usage(e.p), before+held; got != want {
 		t.Errorf("the space counts %d bytes, want %d", got, want)
