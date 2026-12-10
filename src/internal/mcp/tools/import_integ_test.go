@@ -332,6 +332,14 @@ func TestImportTool_ResponseForms(t *testing.T) {
 		if out.State != imports.ResultSucceeded || out.Summary.Items != 2 || out.Summary.Edges["related"] != 1 {
 			t.Errorf("answer %s: want succeeded, 2 items, one related edge", text)
 		}
+		var atomic, dupCheck string
+		if err := f.pool.QueryRow(context.Background(), `SELECT atomic, dup_check FROM imports
+ WHERE project_id = $1 AND import_id = 'forms-success'`, f.project).Scan(&atomic, &dupCheck); err != nil {
+			t.Fatalf("read the import options: %v", err)
+		}
+		if atomic != "all" || dupCheck != "off" {
+			t.Errorf("default options are atomic=%q and dupCheck=%q, want all and off", atomic, dupCheck)
+		}
 		if out.ResultURL != "https://agents.example.test/base"+imports.ResultPath {
 			t.Errorf("resultUrl = %s, want it on the public origin with its base path", out.ResultURL)
 		}
