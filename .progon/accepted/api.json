@@ -16281,6 +16281,138 @@
       "run": "api-mutation-20261210-182437-0e01"
     },
     {
+      "date": "2026-12-10T18:46:44Z",
+      "digest": "sha256:d572cdb51caa831894546b68f3994da09a9f9e319ace401688e49f679436903a",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 31,
+            "line": 211,
+            "start": 23
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "loadSource",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd572cdb51caa831894546b68f3994da09a9f9e319ace401688e49f679436903a",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 212,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "uuid.Nil is the all-zero UUID and the generated replacement is its identical zero value. An attempt already has a nonzero AttemptID, which independently sets its lifetime, so the local rejected state assignment does not affect the returned snapshot or deadline.",
+      "run": "api-mutation-20261210-183224-0036"
+    },
+    {
+      "date": "2026-12-10T18:46:44Z",
+      "digest": "sha256:b12f902f569f967e107dc2f700d54be9e8da67d5c307efc45468dbe17c162cd9",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "state = ResultRejected",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 25,
+            "line": 216,
+            "start": 3
+          },
+          "replacement": "_ = ResultRejected",
+          "scope": "loadSource",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb12f902f569f967e107dc2f700d54be9e8da67d5c307efc45468dbe17c162cd9",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 217,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = ResultRejected",
+        "source": "state = ResultRejected"
+      },
+      "reason": "uuid.Nil is the all-zero UUID and the generated replacement is its identical zero value. An attempt already has a nonzero AttemptID, which independently sets its lifetime, so the local rejected state assignment does not affect the returned snapshot or deadline.",
+      "run": "api-mutation-20261210-183224-0036"
+    },
+    {
+      "date": "2026-12-10T18:46:52Z",
+      "digest": "sha256:d9e3fc2784c4b5f6b99862addeb796176d2e254f4eb2a5945d39dcc3cc52dbb9",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn Snapshot{}, uuid.Nil, time.Time{}, fmt.Errorf(\"decoding the import result: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 219,
+            "start": 48
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "loadSource",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd9e3fc2784c4b5f6b99862addeb796176d2e254f4eb2a5945d39dcc3cc52dbb9",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 220,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn Snapshot{}, uuid.Nil, time.Time{}, fmt.Errorf(\"decoding the import result: %w\", err)\n\t}"
+      },
+      "reason": "Snapshot and attempt writers store typed snapshot reports as JSON. A decoding error here would require stored data from outside the writer contract, such as a corrupt or separately modified report.",
+      "run": "api-mutation-20261210-183224-0036"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
