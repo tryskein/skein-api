@@ -1,33 +1,45 @@
 package imports
 
 import (
+	"strings"
 	"testing"
 
 	"skein-api/internal/errcode"
 )
 
-// TestCheckGraph_UnknownKeyNamesTheMissingKey — sk-1200: the key of an
-// unknown_key finding is the element the reference is on, so its reason
-// names the key no item has.
-func TestCheckGraph_UnknownKeyNamesTheMissingKey(t *testing.T) {
+// TestCheckGraph_UnknownKeyReasons — sk-1200: the key of an unknown_key
+// finding is the element the reference is on, so its reason names the
+// member at the path and what the key is; it never quotes the manifest, so
+// the brief finding keeps its whole path even for a key of the longest
+// length in four-byte characters.
+func TestCheckGraph_UnknownKeyReasons(t *testing.T) {
+	long := strings.Repeat("\U0001F600", keyMaxLength)
 	m := parsed(t, manifest(topOK,
-		[]string{it("a", `"parent":"p-gone"`), it("b", `"status":"closed","closeOutcome":"duplicate","closeTarget":"t-gone"`)},
-		[]string{edge(`"from":"f-gone","to":"a","type":"related"`), edge(`"from":"a","to":"to-gone","type":"related"`)}))
-	want := map[string]string{
-		"items[0].parent":      `no item has the key "p-gone"`,
-		"items[1].closeTarget": `no item has the key "t-gone"`,
-		"edges[0].from":        `no item has the key "f-gone"`,
-		"edges[1].to":          `no item has the key "to-gone"`,
+		[]string{it("a", `"parent":`+quote(long)), it("b", `"status":"closed","closeOutcome":"duplicate","closeTarget":"t-gone"`)},
+		[]string{edge(`"from":"f-gone","to":"a","type":"related"`), edge(`"from":"a","to":` + quote(long) + `,"type":"related"`)}))
+	type keyReason struct{ key, reason string }
+	want := map[string]keyReason{
+		"items[0].parent":      {"a", reasonUnknownParent},
+		"items[1].closeTarget": {"b", reasonUnknownCloseTarget},
+		"edges[0].from":        {"f-gone", reasonUnknownFrom},
+		"edges[1].to":          {"a", reasonUnknownTo},
 	}
-	got := map[string]string{}
+	got := map[string]keyReason{}
 	for _, d := range CheckGraph(m, GraphOptions{}).Diagnostics {
-		if d.Code == errcode.UnknownKey.String() {
-			got[d.Path] = d.Reason
+		if d.Code != errcode.UnknownKey.String() {
+			continue
+		}
+		got[d.Path] = keyReason{d.Key, d.Reason}
+		if strings.Contains(d.Reason, long) || strings.Contains(d.Reason, "gone") {
+			t.Errorf("%s: the reason %q quotes the manifest", d.Path, d.Reason)
+		}
+		if b := d.Brief(); b.Path != d.Path || b.Reason != d.Reason || briefSize(b) > MaxBriefBytes {
+			t.Errorf("%s: the brief finding %+v (%d bytes) lost its path or reason", d.Path, b, briefSize(b))
 		}
 	}
-	for path, reason := range want {
-		if got[path] != reason {
-			t.Errorf("%s: reason %q, want %q", path, got[path], reason)
+	for path, w := range want {
+		if got[path] != w {
+			t.Errorf("%s: key and reason %+v, want %+v", path, got[path], w)
 		}
 	}
 	if len(got) != len(want) {

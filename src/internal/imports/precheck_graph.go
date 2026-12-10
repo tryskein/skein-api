@@ -129,12 +129,16 @@ func (g *graph) edgeDiag(i int, code errcode.Code, path, reason string) {
 		Reason: reason, section: sectionEdges, index: i})
 }
 
-// missingKey is the reason of unknown_key: it names the key no item has,
-// since the key of the finding is the key of the element the reference is
-// on (the item, or the from of the edge).
-func missingKey(key string) string {
-	return fmt.Sprintf("no item has the key %q", key)
-}
+// The reasons of unknown_key. The key of the finding is the element the
+// reference is on (the item, or the from of the edge), not the missing
+// key, so each reason names the member at the path and what the key is;
+// a reason never quotes the manifest.
+const (
+	reasonUnknownParent      = "parent is not the key of any item; key is the item that names it"
+	reasonUnknownCloseTarget = "closeTarget is not the key of any item; key is the item that names it"
+	reasonUnknownFrom        = "from is not the key of any item; key is that from"
+	reasonUnknownTo          = "to is not the key of any item; key is the from of the edge"
+)
 
 // checkReferences reports a parent, close target or edge end that is not a
 // key of the manifest.
@@ -144,14 +148,14 @@ func (g *graph) checkReferences() {
 			if _, ok := g.byKey[it.Parent]; ok {
 				g.parentOK[it.Index] = true
 			} else {
-				g.itemDiag(it.Index, errcode.UnknownKey, itemPath(it.Index)+".parent", missingKey(it.Parent))
+				g.itemDiag(it.Index, errcode.UnknownKey, itemPath(it.Index)+".parent", reasonUnknownParent)
 			}
 		}
 		if it.CloseTarget != "" {
 			if _, ok := g.byKey[it.CloseTarget]; ok {
 				g.closeOK[it.Index] = true
 			} else {
-				g.itemDiag(it.Index, errcode.UnknownKey, itemPath(it.Index)+".closeTarget", missingKey(it.CloseTarget))
+				g.itemDiag(it.Index, errcode.UnknownKey, itemPath(it.Index)+".closeTarget", reasonUnknownCloseTarget)
 			}
 		}
 	}
@@ -159,13 +163,13 @@ func (g *graph) checkReferences() {
 		ok := e.From != "" && (e.To != "" || e.ToID != "")
 		if e.From != "" {
 			if _, known := g.byKey[e.From]; !known {
-				g.edgeDiag(e.Index, errcode.UnknownKey, edgePath(e.Index)+".from", missingKey(e.From))
+				g.edgeDiag(e.Index, errcode.UnknownKey, edgePath(e.Index)+".from", reasonUnknownFrom)
 				ok = false
 			}
 		}
 		if e.To != "" {
 			if _, known := g.byKey[e.To]; !known {
-				g.edgeDiag(e.Index, errcode.UnknownKey, edgePath(e.Index)+".to", missingKey(e.To))
+				g.edgeDiag(e.Index, errcode.UnknownKey, edgePath(e.Index)+".to", reasonUnknownTo)
 				ok = false
 			}
 		}
