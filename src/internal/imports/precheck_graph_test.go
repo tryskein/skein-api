@@ -46,15 +46,17 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 	}{
 		{name: "dangling parent",
 			items: []string{it("a", `"parent":"zz"`)},
-			want:  []found{{"unknown_key", "items[0].parent", "a"}}},
+			want:  []found{{"unknown_key", "items[0].parent", "a"}},
+			units: []unitView{}},
 		{name: "dangling close target",
 			items: []string{it("a", `"status":"closed","closeOutcome":"duplicate","closeTarget":"zz"`)},
 			want:  []found{{"unknown_key", "items[0].closeTarget", "a"}}},
 		{name: "dangling edge ends",
 			items: []string{it("a", "")},
-			edges: []string{edge(`"from":"a","to":"zz","type":"blocks"`), edge(`"from":"zz","to":"a","type":"related"`)},
+			edges: []string{edge(`"from":"a","to":"zz","type":"blocks"`), edge(`"from":"zz","to":"a","type":"related"`),
+				edge(`"from":"a","toId":"demo-9","type":"related"`)},
 			want:  []found{{"unknown_key", "edges[0].to", "a"}, {"unknown_key", "edges[1].from", "zz"}},
-			units: []unitView{{"", "a", nil}}},
+			units: []unitView{{"", "a", []int{2}}}},
 		{name: "cycle of parents, by keys",
 			items: []string{it("root-child", `"parent":"root"`), it("root", ""),
 				it("child", `"parent":"c"`), it("a", `"parent":"c"`),
@@ -264,15 +266,18 @@ func TestCheckGraph_Units(t *testing.T) {
 		}
 	})
 	cyclic := manifest(topOK, []string{
-		it("a", `"status":"closed","closeOutcome":"duplicate","closeTarget":"x"`),
-		it("b", ""),
-		it("x", `"parent":"b"`),
+		it("intro", `"parent":"p","status":"closed","closeOutcome":"duplicate","closeTarget":"z"`),
+		it("p", ""), it("q", ""),
+		it("x", `"parent":"q","status":"closed","closeOutcome":"duplicate","closeTarget":"z"`),
+		it("z", `"parent":"y","status":"closed","closeOutcome":"superseded","closeTarget":"x"`),
+		it("y", `"parent":"q"`),
+		it("w", `"parent":"y","status":"closed","closeOutcome":"superseded","closeTarget":"x"`),
 	}, nil)
 	t.Run("cycle of units under per-node", func(t *testing.T) {
 		r := CheckGraph(parsed(t, cyclic), GraphOptions{PerNode: true})
-		sameFound(t, r.Diagnostics, []found{{"unit_order_cycle", "items[0].closeTarget", "a"}})
-		if !reflect.DeepEqual(r.Diagnostics[0].Cycle, []string{"a", "b"}) {
-			t.Errorf("cycle %v, want [a b]", r.Diagnostics[0].Cycle)
+		sameFound(t, r.Diagnostics, []found{{"unit_order_cycle", "items[3].closeTarget", "x"}})
+		if !reflect.DeepEqual(r.Diagnostics[0].Cycle, []string{"x", "z"}) {
+			t.Errorf("cycle %v, want [x z]", r.Diagnostics[0].Cycle)
 		}
 		if r.Units != nil {
 			t.Error("units were ordered despite the cycle")
