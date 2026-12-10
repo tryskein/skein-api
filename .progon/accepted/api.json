@@ -13685,6 +13685,578 @@
       "run": "api-mutation-20261210-163729-6e1a"
     },
     {
+      "date": "2026-12-10T17:27:50Z",
+      "digest": "sha256:921d876ff70ede1f8131ad62f8c7d440549ebe086405d16d2c7e6872635c9602",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 21,
+            "line": 34,
+            "start": 20
+          },
+          "replacement": "6",
+          "scope": null,
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r921d876ff70ede1f8131ad62f8c7d440549ebe086405d16d2c7e6872635c9602",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 35,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "6",
+        "source": "5"
+      },
+      "reason": "CheckDuplicates caps every returned candidate list at five, so raising the import-side limit from five to six cannot change a precheck warning.",
+      "run": "api-mutation-20261210-164008-d031"
+    },
+    {
+      "date": "2026-12-10T17:17:05Z",
+      "digest": "sha256:f6bafe1d68d4af92bf5fbb0f83c8c42c938a3fe8da9b10c4971d23b843e1c41d",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{",
+          "gaps": [],
+          "mutator": "RANGE_BREAK",
+          "position": {
+            "end": 30,
+            "line": 109,
+            "start": 29
+          },
+          "replacement": " break;",
+          "scope": "(DBChecker).check",
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf6bafe1d68d4af92bf5fbb0f83c8c42c938a3fe8da9b10c4971d23b843e1c41d",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 110,
+        "mutator": "RANGE_BREAK",
+        "replacement": " break;",
+        "source": "{"
+      },
+      "reason": "The action matrix grants write and assign to the same visibility levels. The gate resolves the level once. Adding, omitting, or repeating assign leaves each current permission decision unchanged.",
+      "run": "api-mutation-20261210-164008-d031"
+    },
+    {
+      "date": "2026-12-10T17:17:05Z",
+      "digest": "sha256:70e70f02c058646082c112d155df35ccab9ddab755625a5942e276d37af8f777",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tactions = append(actions, authz.ActionAssign)\n\t\t\tbreak\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 110,
+            "start": 25
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(DBChecker).check",
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r70e70f02c058646082c112d155df35ccab9ddab755625a5942e276d37af8f777",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 111,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tactions = append(actions, authz.ActionAssign)\n\t\t\tbreak\n\t\t}"
+      },
+      "reason": "The action matrix grants write and assign to the same visibility levels. The gate resolves the level once. Adding, omitting, or repeating assign leaves each current permission decision unchanged.",
+      "run": "api-mutation-20261210-164008-d031"
+    },
+    {
+      "date": "2026-12-10T17:17:05Z",
+      "digest": "sha256:fbb1cd7f13b1acb47a40e680ad6dd6ac8148095cba1be72909b09b5c811f3d63",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!=",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 20,
+            "line": 110,
+            "start": 18
+          },
+          "replacement": "==",
+          "scope": "(DBChecker).check",
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfbb1cd7f13b1acb47a40e680ad6dd6ac8148095cba1be72909b09b5c811f3d63",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 111,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": "==",
+        "source": "!="
+      },
+      "reason": "The action matrix grants write and assign to the same visibility levels. The gate resolves the level once. Adding, omitting, or repeating assign leaves each current permission decision unchanged.",
+      "run": "api-mutation-20261210-164008-d031"
+    },
+    {
+      "date": "2026-12-10T17:17:05Z",
+      "digest": "sha256:0113fd552df2c80ca15c032059d1720723532738e28c6a4b39da9d651eedc99a",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "actions = append(actions, authz.ActionAssign)",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 49,
+            "line": 111,
+            "start": 4
+          },
+          "replacement": "_ = append(actions, authz.ActionAssign)",
+          "scope": "(DBChecker).check",
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0113fd552df2c80ca15c032059d1720723532738e28c6a4b39da9d651eedc99a",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 112,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = append(actions, authz.ActionAssign)",
+        "source": "actions = append(actions, authz.ActionAssign)"
+      },
+      "reason": "The action matrix grants write and assign to the same visibility levels. The gate resolves the level once. Adding, omitting, or repeating assign leaves each current permission decision unchanged.",
+      "run": "api-mutation-20261210-164008-d031"
+    },
+    {
+      "date": "2026-12-10T17:17:05Z",
+      "digest": "sha256:563a62dca3f82fd7b860205721fe6fe830522442357c2cd94e962fded105a42a",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "break",
+          "gaps": [],
+          "mutator": "INVERT_LOOP_CTRL",
+          "position": {
+            "end": 9,
+            "line": 112,
+            "start": 4
+          },
+          "replacement": "continue",
+          "scope": "(DBChecker).check",
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r563a62dca3f82fd7b860205721fe6fe830522442357c2cd94e962fded105a42a",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 113,
+        "mutator": "INVERT_LOOP_CTRL",
+        "replacement": "continue",
+        "source": "break"
+      },
+      "reason": "The action matrix grants write and assign to the same visibility levels. The gate resolves the level once. Adding, omitting, or repeating assign leaves each current permission decision unchanged.",
+      "run": "api-mutation-20261210-164008-d031"
+    },
+    {
+      "date": "2026-12-10T17:19:37Z",
+      "digest": "sha256:0ec38a129a05f37936b7558bd3406c00f8258b762f88d6d8ad7e4d6c58e6edf6",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "*it.Assignee != \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 46,
+            "line": 265,
+            "start": 28
+          },
+          "replacement": "true",
+          "scope": "(*dbRun).checkItems",
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0ec38a129a05f37936b7558bd3406c00f8258b762f88d6d8ad7e4d6c58e6edf6",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 266,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "*it.Assignee != \"\""
+      },
+      "reason": "CheckAssigneeChoice returns nil before querying storage when the trimmed value is not a UUID, including the empty string. The added call has no effect.",
+      "run": "api-mutation-20261210-165324-60ed"
+    },
+    {
+      "date": "2026-12-10T17:19:39Z",
+      "digest": "sha256:12d4328c68c6c979f6e2787117a5d3583af191f5d37320c0469c91c3970b6562",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 28,
+            "line": 275,
+            "start": 27
+          },
+          "replacement": ">=",
+          "scope": "(*dbRun).checkItems",
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r12d4328c68c6c979f6e2787117a5d3583af191f5d37320c0469c91c3970b6562",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 276,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "AssertComponentsInProject returns nil before querying storage for an empty slice. The added call changes neither validation nor storage effects.",
+      "run": "api-mutation-20261210-165324-60ed"
+    },
+    {
+      "date": "2026-12-10T17:19:39Z",
+      "digest": "sha256:f56a4a9610d403b332e68c3756abcc2f6b5313f77141283b51d74e546fa0cda1",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 30,
+            "line": 275,
+            "start": 29
+          },
+          "replacement": "-1",
+          "scope": "(*dbRun).checkItems",
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf56a4a9610d403b332e68c3756abcc2f6b5313f77141283b51d74e546fa0cda1",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 276,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "AssertComponentsInProject returns nil before querying storage for an empty slice. The added call changes neither validation nor storage effects.",
+      "run": "api-mutation-20261210-165324-60ed"
+    },
+    {
+      "date": "2026-12-10T17:22:52Z",
+      "digest": "sha256:3138b9f36eafa2f363f8b0f16b3edead8da0d85a565980b2351850c5294814fe",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tunits = nil\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 70,
+            "start": 21
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "CheckGraph",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3138b9f36eafa2f363f8b0f16b3edead8da0d85a565980b2351850c5294814fe",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 71,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tunits = nil\n\t}"
+      },
+      "reason": "The unit builder already returns nil units whenever it reports a unit diagnostic, so the omitted assignment writes the same value.",
+      "run": "api-mutation-20261210-170305-4b5e"
+    },
+    {
+      "date": "2026-12-10T17:22:53Z",
+      "digest": "sha256:fd30ae46c82996f1d4110c36c4c44141f731f6648b7931d30769401c766d8d2a",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.place(g.warns)",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 18,
+            "line": 74,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "CheckGraph",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfd30ae46c82996f1d4110c36c4c44141f731f6648b7931d30769401c766d8d2a",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 75,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "m.place(g.warns)"
+      },
+      "reason": "The graph emits at most one warning per item in manifest order. The database precheck positions and sorts the combined warnings again before reporting, so these changes do not affect reported order.",
+      "run": "api-mutation-20261210-170305-4b5e"
+    },
+    {
+      "date": "2026-12-10T17:22:53Z",
+      "digest": "sha256:c53f5e2d9b49288fda196be4388c549e583f2a8ddedc21830f26703c03323574",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "SortDiagnostics(g.warns)",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 26,
+            "line": 76,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "CheckGraph",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc53f5e2d9b49288fda196be4388c549e583f2a8ddedc21830f26703c03323574",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 77,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "SortDiagnostics(g.warns)"
+      },
+      "reason": "The graph emits at most one warning per item in manifest order. The database precheck positions and sorts the combined warnings again before reporting, so these changes do not affect reported order.",
+      "run": "api-mutation-20261210-170305-4b5e"
+    },
+    {
+      "date": "2026-12-10T17:22:55Z",
+      "digest": "sha256:f948517c0d12030654ab6d46b0e9fbf97ed389f9533304d480df7460105882ee",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tcontinue\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 108,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "newGraph",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf948517c0d12030654ab6d46b0e9fbf97ed389f9533304d480df7460105882ee",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 109,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tcontinue\n\t\t}"
+      },
+      "reason": "Empty keys represent invalid or absent references. Consumers check that a reference is nonempty before using the index, and the unit builder skips items with an empty key.",
+      "run": "api-mutation-20261210-170305-4b5e"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
