@@ -169,7 +169,10 @@ func TestCheckGraph_DefectClasses(t *testing.T) {
 			items: []string{it("a", `"externalRef":"X-1"`), it("b", `"externalRef":"X-1"`), it("c", `"externalRef":"X-2"`)},
 			warn:  []found{{"external_ref_duplicate", "items[1].externalRef", "b"}}},
 		{name: "closed parent with open children",
-			items: []string{it("a", `"status":"closed","closeOutcome":"done"`), it("b", `"parent":"a"`), it("c", `"parent":"a","status":"in_progress"`)}},
+			items: []string{it("b", `"parent":"a"`), it("a", `"status":"closed","closeOutcome":"done"`),
+				it("c", `"parent":"a","status":"in_progress"`)},
+			opt:   GraphOptions{PerNode: true},
+			units: []unitView{{"", "a", nil}, {"a", "b,c", nil}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
