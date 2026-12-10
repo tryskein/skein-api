@@ -71,6 +71,16 @@ func newScaleStand(t *testing.T) *scaleStand {
 	return &scaleStand{importStack: s, cfg: cfg, rest: "http://" + ln.Addr().String()}
 }
 
+// in is a copy of the stand that reports to t: a subtest works on its own
+// copy, so no subtest rebinds the t of another one.
+func (s *scaleStand) in(t *testing.T) *scaleStand {
+	stack := *s.importStack
+	stack.t = t
+	c := *s
+	c.importStack = &stack
+	return &c
+}
+
 // restAnswer is the status and the body of a REST import call.
 type restAnswer struct {
 	status int
@@ -132,8 +142,11 @@ func (s *scaleStand) helperUpload(python string, data []byte) string {
 	if err != nil || resp.StatusCode != http.StatusOK {
 		s.t.Fatalf("GET the helper: %v", err)
 	}
-	src, _ := io.ReadAll(resp.Body)
+	src, err := io.ReadAll(resp.Body)
 	_ = resp.Body.Close()
+	if err != nil {
+		s.t.Fatalf("reading the helper: %v", err)
+	}
 	tokenFile, manifestFile := filepath.Join(dir, "token"), filepath.Join(dir, "plan.json")
 	for path, content := range map[string][]byte{helper: src, tokenFile: []byte(p.Token), manifestFile: data} {
 		if err := os.WriteFile(path, content, 0o600); err != nil {
@@ -368,7 +381,7 @@ func TestImportScale_ReferenceBothChannels(t *testing.T) {
 	mcpTexts := map[string]string{}
 
 	t.Run("the reference through MCP: succeeded first", func(t *testing.T) {
-		s.t = t
+		s := s.in(t)
 		upload := s.helperUpload(python, mcpRef)
 		before := scrapePhases(t)
 		called := time.Now()
@@ -399,7 +412,7 @@ func TestImportScale_ReferenceBothChannels(t *testing.T) {
 	})
 
 	t.Run("the reference through REST multipart: succeeded first", func(t *testing.T) {
-		s.t = t
+		s := s.in(t)
 		before := scrapePhases(t)
 		called := time.Now()
 		ans := s.restImport(restRef, `{}`)
@@ -428,7 +441,7 @@ func TestImportScale_ReferenceBothChannels(t *testing.T) {
 	})
 
 	t.Run("a small input through MCP", func(t *testing.T) {
-		s.t = t
+		s := s.in(t)
 		res := s.tool(s.importArgs(s.upload(small), nil))
 		a := decodeAnswer(t, res)
 		if res.isError || a.State != imports.ResultSucceeded {
@@ -438,7 +451,7 @@ func TestImportScale_ReferenceBothChannels(t *testing.T) {
 	})
 
 	t.Run("SC-011: REST, the downloaded file and MCP agree", func(t *testing.T) {
-		s.t = t
+		s := s.in(t)
 		if len(mcpAnswers) != 2 {
 			t.Fatal("the MCP imports did not both succeed")
 		}
