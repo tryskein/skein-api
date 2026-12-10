@@ -1244,17 +1244,17 @@ type listenPort struct {
 	value string
 }
 
+// MaxDatabaseMaxConns is the largest DATABASE_MAX_CONNS: the peak of a pod,
+// 2 × DATABASE_MAX_CONNS + 1 connections, stays within int32, the type of
+// the pool sizes, so no sum of the two pools can overflow.
+const MaxDatabaseMaxConns = (math.MaxInt32 - 1) / 2
+
 // validateListenPorts checks every port the process opens: PORT, the MCP
 // listener (always on), the operator API while it is enabled and the public
 // API while it is enabled. Each must be an integer in [1, 65535], and no two
 // may name the same port. Ports are compared as numbers, so two spellings of
 // one number ("5104" and "05104") are the same port. The port of a disabled
 // server is neither parsed nor compared: that server opens nothing.
-// MaxDatabaseMaxConns is the largest DATABASE_MAX_CONNS: the peak of a pod,
-// 2 × DATABASE_MAX_CONNS + 1 connections, stays within int32, the type of
-// the pool sizes, so no sum of the two pools can overflow.
-const MaxDatabaseMaxConns = (math.MaxInt32 - 1) / 2
-
 func validateListenPorts(cfg *Config) error {
 	ports := []listenPort{{"PORT", cfg.Port}, {"SKEIN_MCP_PORT", cfg.MCPPort}}
 	if cfg.OperatorAPIEnabled {
