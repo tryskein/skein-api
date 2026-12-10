@@ -7261,6 +7261,50 @@
       "run": "api-mutation-20261210-133104-a10c"
     },
     {
+      "date": "2026-12-10T14:13:02Z",
+      "digest": "sha256:3ac24d1a41aa943692709230ac3eb94293f84b7e62a0d4612506871b2c75a4f5",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "s.kind != kindString",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 65,
+            "line": 191,
+            "start": 45
+          },
+          "replacement": "false",
+          "scope": "Parse",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3ac24d1a41aa943692709230ac3eb94293f84b7e62a0d4612506871b2c75a4f5",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 192,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "s.kind != kindString"
+      },
+      "reason": "Only the string arm of the parser populates the node string field. For any other kind the empty value already differs from the supported schema name.",
+      "run": "api-mutation-20261210-133410-f93a"
+    },
+    {
       "date": "2026-12-10T13:57:19Z",
       "digest": "sha256:d963e6ac9d1c7039b629977df2e571be9ab1f7c23532454023b1f778608d5b24",
       "fingerprint": {
@@ -7919,6 +7963,798 @@
       },
       "reason": "The token reader receives exactly one JSON value already accepted by the same decoder, with invalid UTF-8 checked before tokenization. Reading that value from the in-memory byte slice has no separate I/O failure.",
       "run": "api-mutation-20261210-133626-5fab"
+    },
+    {
+      "date": "2026-12-10T14:07:59Z",
+      "digest": "sha256:5a660ad33a3b18ccf87d2e16a2da5e02af513b5744ccf71393443c77ec0996be",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 15,
+            "line": 392,
+            "start": 14
+          },
+          "replacement": "-1",
+          "scope": "checkSyntax",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5a660ad33a3b18ccf87d2e16a2da5e02af513b5744ccf71393443c77ec0996be",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 393,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The syntax offset is read only after a syntax error. With an empty error reason the same state is used regardless of the offset.",
+      "run": "api-mutation-20261210-134447-fde3"
+    },
+    {
+      "date": "2026-12-10T14:07:59Z",
+      "digest": "sha256:c03c6a9a308f0a7e9de4f54bc268e868c6300dc3d6cecf929237f85753e5492a",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 15,
+            "line": 392,
+            "start": 14
+          },
+          "replacement": "1",
+          "scope": "checkSyntax",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc03c6a9a308f0a7e9de4f54bc268e868c6300dc3d6cecf929237f85753e5492a",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 393,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "The syntax offset is read only after a syntax error. With an empty error reason the same state is used regardless of the offset.",
+      "run": "api-mutation-20261210-134447-fde3"
+    },
+    {
+      "date": "2026-12-10T14:08:05Z",
+      "digest": "sha256:6885f6da39311450284ed3f26b6f3ad58f9ddca3580794247e5a98ebab4ce286",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 12,
+            "line": 399,
+            "start": 11
+          },
+          "replacement": "1",
+          "scope": "firstInvalidUTF8",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6885f6da39311450284ed3f26b6f3ad58f9ddca3580794247e5a98ebab4ce286",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 400,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "The first byte of a valid JSON document is ASCII. When it cannot start valid JSON, the syntax error at offset zero already wins over a UTF-8 defect at the same or a later offset.",
+      "run": "api-mutation-20261210-134447-fde3"
+    },
+    {
+      "date": "2026-12-10T14:08:10Z",
+      "digest": "sha256:8b44936aba9e027acc34f3dda5215dd6612e414403c6f3f14fa267e874f5e3b8",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 38,
+            "line": 401,
+            "start": 37
+          },
+          "replacement": "2",
+          "scope": "firstInvalidUTF8",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8b44936aba9e027acc34f3dda5215dd6612e414403c6f3f14fa267e874f5e3b8",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 402,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "DecodeRune returns RuneError with size one for malformed input or size three for the encoded replacement character. There is no size-two RuneError.",
+      "run": "api-mutation-20261210-134447-fde3"
+    },
+    {
+      "date": "2026-12-10T14:08:15Z",
+      "digest": "sha256:aa1662e06029bd04dd85d64ad3f2048b0a8bc5b0a2854ca72d106b83ecae5b8f",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 11,
+            "line": 406,
+            "start": 10
+          },
+          "replacement": "2",
+          "scope": "firstInvalidUTF8",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raa1662e06029bd04dd85d64ad3f2048b0a8bc5b0a2854ca72d106b83ecae5b8f",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 407,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "The caller checks the sentinel only for non-negativity. Changing its value from minus one to minus two leaves the same no-invalid-byte result.",
+      "run": "api-mutation-20261210-134517-b306"
+    },
+    {
+      "date": "2026-12-10T14:08:20Z",
+      "digest": "sha256:ce544586f3fe4cf0677510b9d45ca061258c41087d5fdbb90f8982802e82a20e",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "offset = min(max(offset, 0), len(p.data))",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 43,
+            "line": 412,
+            "start": 2
+          },
+          "replacement": "_ = min(max(offset, 0), len(p.data))",
+          "scope": "(*parser).positioned",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rce544586f3fe4cf0677510b9d45ca061258c41087d5fdbb90f8982802e82a20e",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 413,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = min(max(offset, 0), len(p.data))",
+        "source": "offset = min(max(offset, 0), len(p.data))"
+      },
+      "reason": "All production callers pass offsets between zero and the length of the input, inclusive. The lower clamp can be moved to minus one or the clamp removed without changing those positions.",
+      "run": "api-mutation-20261210-134517-b306"
+    },
+    {
+      "date": "2026-12-10T14:08:20Z",
+      "digest": "sha256:ed37386e3f93aa53c37846d035be8b41c7f437fad8bddd49c8736d4c913388e6",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 28,
+            "line": 412,
+            "start": 27
+          },
+          "replacement": "-1",
+          "scope": "(*parser).positioned",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "red37386e3f93aa53c37846d035be8b41c7f437fad8bddd49c8736d4c913388e6",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 413,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "All production callers pass offsets between zero and the length of the input, inclusive. The lower clamp can be moved to minus one or the clamp removed without changing those positions.",
+      "run": "api-mutation-20261210-134517-b306"
+    },
+    {
+      "date": "2026-12-10T14:08:26Z",
+      "digest": "sha256:86c270fa513796e6d5628b3523a506c8fec1681ee89a80c7fa124c48adf2f3f3",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 424,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*parser).readValue",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r86c270fa513796e6d5628b3523a506c8fec1681ee89a80c7fa124c48adf2f3f3",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 425,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, err\n\t}"
+      },
+      "reason": "These token operations read a complete JSON value already accepted by the same decoder, from bytes in memory. A malformed token or truncation is rejected before this reader runs.",
+      "run": "api-mutation-20261210-134517-b306"
+    },
+    {
+      "date": "2026-12-10T14:08:26Z",
+      "digest": "sha256:d6d95da73a96d70911ee7c656196a0fd5c500b09550cadc89f2393ad88ffab1c",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\t\treturn nil, err\n\t\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 6,
+            "line": 436,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*parser).readValue",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd6d95da73a96d70911ee7c656196a0fd5c500b09550cadc89f2393ad88ffab1c",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 437,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\t\treturn nil, err\n\t\t\t\t}"
+      },
+      "reason": "These token operations read a complete JSON value already accepted by the same decoder, from bytes in memory. A malformed token or truncation is rejected before this reader runs.",
+      "run": "api-mutation-20261210-134517-b306"
+    },
+    {
+      "date": "2026-12-10T14:08:26Z",
+      "digest": "sha256:c48cfcef76d64fda510c95b5b2b048feef71c6fbefb61ae4be396e645ac5df4a",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\t\treturn nil, err\n\t\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 6,
+            "line": 441,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*parser).readValue",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc48cfcef76d64fda510c95b5b2b048feef71c6fbefb61ae4be396e645ac5df4a",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 442,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\t\treturn nil, err\n\t\t\t\t}"
+      },
+      "reason": "These token operations read a complete JSON value already accepted by the same decoder, from bytes in memory. A malformed token or truncation is rejected before this reader runs.",
+      "run": "api-mutation-20261210-134517-b306"
+    },
+    {
+      "date": "2026-12-10T14:08:26Z",
+      "digest": "sha256:2327852e0e5f3c3488e6b959dffde22f42d881e842b88420fe96d03a1e857169",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn nil, err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 454,
+            "start": 43
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*parser).readValue",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2327852e0e5f3c3488e6b959dffde22f42d881e842b88420fe96d03a1e857169",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 455,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn nil, err\n\t\t\t}"
+      },
+      "reason": "These token operations read a complete JSON value already accepted by the same decoder, from bytes in memory. A malformed token or truncation is rejected before this reader runs.",
+      "run": "api-mutation-20261210-134517-b306"
+    },
+    {
+      "date": "2026-12-10T14:14:19Z",
+      "digest": "sha256:beb1011c848f1e1c3333cb566659bce4e84b2ea050a955df23a3b8d9f251ac79",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\t\treturn nil, err\n\t\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 6,
+            "line": 464,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*parser).readValue",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbeb1011c848f1e1c3333cb566659bce4e84b2ea050a955df23a3b8d9f251ac79",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 465,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\t\treturn nil, err\n\t\t\t\t}"
+      },
+      "reason": "The array token reader receives exactly one complete JSON value already accepted by the same decoder, so it cannot encounter a separate malformed or missing token here.",
+      "run": "api-mutation-20261210-135623-daf4"
+    },
+    {
+      "date": "2026-12-10T14:14:19Z",
+      "digest": "sha256:5159d6698f826f305fd73e3a97ffacd5c2bc162d2af3a39122ced877b9b20ddd",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn nil, err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 472,
+            "start": 43
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*parser).readValue",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5159d6698f826f305fd73e3a97ffacd5c2bc162d2af3a39122ced877b9b20ddd",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 473,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn nil, err\n\t\t\t}"
+      },
+      "reason": "The array token reader receives exactly one complete JSON value already accepted by the same decoder, so it cannot encounter a separate malformed or missing token here.",
+      "run": "api-mutation-20261210-135623-daf4"
+    },
+    {
+      "date": "2026-12-10T14:14:24Z",
+      "digest": "sha256:25d6ba59a771851da6d6503affb728f6342b169487564109bbf7577c694c0309",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn position{section: sectionTop}\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 499,
+            "start": 20
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "sectionOf",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r25d6ba59a771851da6d6503affb728f6342b169487564109bbf7577c694c0309",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 500,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn position{section: sectionTop}\n\t}"
+      },
+      "reason": "Paths shorter than two parts also fall through to the same top-level position. That position has both fields zero.",
+      "run": "api-mutation-20261210-135623-daf4"
+    },
+    {
+      "date": "2026-12-10T14:14:24Z",
+      "digest": "sha256:7b5711f1f4a7efe111c88dfb57e9cb58fbe63de34b777f6acadd2fb487356dff",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 19,
+            "line": 499,
+            "start": 18
+          },
+          "replacement": "1",
+          "scope": "sectionOf",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7b5711f1f4a7efe111c88dfb57e9cb58fbe63de34b777f6acadd2fb487356dff",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 500,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "Paths shorter than two parts also fall through to the same top-level position. That position has both fields zero.",
+      "run": "api-mutation-20261210-135623-daf4"
+    },
+    {
+      "date": "2026-12-10T14:14:24Z",
+      "digest": "sha256:ebb3491aee35fa155cb6c9a2c2e39940c8eee08919dcb9f4532e60c16399733e",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 19,
+            "line": 499,
+            "start": 18
+          },
+          "replacement": "-1",
+          "scope": "sectionOf",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rebb3491aee35fa155cb6c9a2c2e39940c8eee08919dcb9f4532e60c16399733e",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 500,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "Paths shorter than two parts also fall through to the same top-level position. That position has both fields zero.",
+      "run": "api-mutation-20261210-135623-daf4"
+    },
+    {
+      "date": "2026-12-10T14:14:24Z",
+      "digest": "sha256:ecc9551e0efc2d85d7ee9b0ce0307a72452089b729554cca6733209b7a429544",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "position{section: sectionTop}",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 39,
+            "line": 500,
+            "start": 10
+          },
+          "replacement": "*new(position)",
+          "scope": "sectionOf",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "recc9551e0efc2d85d7ee9b0ce0307a72452089b729554cca6733209b7a429544",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 501,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(position)",
+        "source": "position{section: sectionTop}"
+      },
+      "reason": "Paths shorter than two parts also fall through to the same top-level position. That position has both fields zero.",
+      "run": "api-mutation-20261210-135623-daf4"
+    },
+    {
+      "date": "2026-12-10T14:14:40Z",
+      "digest": "sha256:9511825555181ea88f1729dfb1fc7705bc60fdbfce41a5eee44c191f99d771a3",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "position{section: sectionTop}",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 38,
+            "line": 511,
+            "start": 9
+          },
+          "replacement": "*new(position)",
+          "scope": "sectionOf",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9511825555181ea88f1729dfb1fc7705bc60fdbfce41a5eee44c191f99d771a3",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 512,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(position)",
+        "source": "position{section: sectionTop}"
+      },
+      "reason": "The top-level section is the first iota value and the omitted index is zero. The explicit position is the zero value.",
+      "run": "api-mutation-20261210-135838-276c"
     },
     {
       "date": "2026-12-10T12:47:22Z",
