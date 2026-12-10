@@ -152,17 +152,18 @@ func TestGetObjectExact_ReadsExactlyTheDeclaredSize(t *testing.T) {
 	payload := bytes.Repeat([]byte("x"), n)
 	ctx := context.Background()
 
-	t.Run("exactly n: one GET of n+1 bytes, n read", func(t *testing.T) {
-		stub := &rangeStub{statSize: n, body: payload}
-		got, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", n)
+	t.Run("one byte: one GET of two bytes, one read", func(t *testing.T) {
+		want := []byte("x")
+		stub := &rangeStub{statSize: 1, body: want}
+		got, err := stubAdapter(t, stub).GetObjectExact(ctx, "imports/up/u/manifest.json", 1)
 		if err != nil {
 			t.Fatalf("GetObjectExact: %v", err)
 		}
-		if !bytes.Equal(got, payload) {
-			t.Errorf("read %d bytes, want the %d of the object", len(got), n)
+		if !bytes.Equal(got, want) {
+			t.Errorf("read %q, want %q", got, want)
 		}
-		if r := stub.recorded(); len(r) != 1 || r[0] != "bytes=0-"+strconv.Itoa(n) {
-			t.Errorf("Range headers %q, want exactly bytes=0-%d", r, n)
+		if r := stub.recorded(); len(r) != 1 || r[0] != "bytes=0-1" {
+			t.Errorf("Range headers %q, want exactly bytes=0-1", r)
 		}
 		if m := stub.requests(); len(m) != 1 || m[0] != http.MethodGet {
 			t.Errorf("requests %q, want one GET", m)
