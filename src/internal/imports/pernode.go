@@ -680,6 +680,9 @@ func (x *Executor) writeUnit(ctx context.Context, tx pgx.Tx, l *lease, out Outco
 			if errors.Is(err, issues.ErrIDTaken) && t.Mode == "hash" && it.Parent == "" && m.RootParentID == "" && it.ID == "" {
 				return unitDone{}, &hashCollision{err: err}
 			}
+			if retryableTx(err) {
+				return unitDone{}, err
+			}
 			f := issueops.MapCreateError(ctx, err, a.UserID, t.ID)
 			if f.Code == issueops.ErrCodeInternalError {
 				return unitDone{}, err
@@ -730,6 +733,9 @@ func (x *Executor) writeUnit(ctx context.Context, tx pgx.Tx, l *lease, out Outco
 			if errors.As(err, &conflict) {
 				return unitDone{}, &refusal{diags: []Diagnostic{unitDiag(errcode.CloseTargetConflict.String(),
 					itemPath(i)+".closeTarget", it.Key, err.Error())}}
+			}
+			if retryableTx(err) {
+				return unitDone{}, err
 			}
 			f := issueops.MapCreateError(ctx, err, a.UserID, t.ID)
 			if f.Code == issueops.ErrCodeInternalError {
@@ -905,6 +911,11 @@ SELECT EXISTS (SELECT 1 FROM dependencies WHERE from_id = $1 AND to_id = $2 AND 
 			in.Gate = &g
 		}
 		if _, err := dependencies.CreateInTx(ctx, tx, from, in, depCaller, da); err != nil {
+			// A lost serialization race ends this attempt of the unit's
+			// transaction, which RunImportTx runs again.
+			if retryableTx(err) {
+				return nil, nil, err
+			}
 			f := issueops.MapDepAddError(ctx, err, user, from, to, ed.Type)
 			if f.Code == issueops.ErrCodeInternalError {
 				return nil, nil, err

@@ -127,7 +127,11 @@ func classifyInsertError(err error) error {
 	case pgUniqueViolation:
 		return ErrDependencyExists
 	case pgSerializationFailure:
-		return ErrSerializationRetry
+		// The abort stays in the chain: a caller that runs this insert in
+		// a transaction it replays on a class-40 abort (issues.RunImportTx,
+		// the create retry loop) recognises it and runs the transaction
+		// again instead of reporting a lost race.
+		return fmt.Errorf("%w: %w", ErrSerializationRetry, err)
 	case pgForeignKeyViolation:
 		if pgErr.ConstraintName == depToIDFKConstraint {
 			return ErrDependencyTargetNotReady
@@ -551,7 +555,7 @@ func touchChildRow(ctx context.Context, tx pgx.Tx, childID string) error {
 		// whole — as safe to replay as a 40001.
 		var pgErr *pgconn.PgError
 		if isSerializationFailure(err) || (errors.As(err, &pgErr) && pgErr.Code == pgDeadlockDetected) {
-			return ErrSerializationRetry
+			return fmt.Errorf("%w: %w", ErrSerializationRetry, err)
 		}
 		return fmt.Errorf("touching child %s after a parent-child edge change: %w", childID, err)
 	}

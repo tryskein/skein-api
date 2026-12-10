@@ -745,6 +745,9 @@ func (x *Executor) writeAll(ctx context.Context, tx pgx.Tx, l *lease, out Outcom
 			if errors.Is(err, issues.ErrIDTaken) && t.Mode == "hash" && it.Parent == "" && m.RootParentID == "" {
 				return ExecutionResult{}, &hashCollision{err: err}
 			}
+			if retryableTx(err) {
+				return ExecutionResult{}, err
+			}
 			f := issueops.MapCreateError(ctx, err, a.UserID, t.ID)
 			if f.Code == issueops.ErrCodeInternalError {
 				return ExecutionResult{}, err
@@ -782,6 +785,12 @@ func (x *Executor) writeAll(ctx context.Context, tx pgx.Tx, l *lease, out Outcom
 			in.Gate = &g
 		}
 		if _, err := dependencies.CreateInTx(ctx, tx, ids[keyIndex[e.From]], in, depCaller, da); err != nil {
+			// A lost serialization race ends this attempt of the
+			// transaction, which RunImportTx runs again; it is not a
+			// finding of the edge.
+			if retryableTx(err) {
+				return ExecutionResult{}, err
+			}
 			f := issueops.MapDepAddError(ctx, err, a.UserID, ids[keyIndex[e.From]], to, e.Type)
 			if f.Code == issueops.ErrCodeInternalError {
 				return ExecutionResult{}, err
@@ -803,6 +812,9 @@ func (x *Executor) writeAll(ctx context.Context, tx pgx.Tx, l *lease, out Outcom
 			var conflict *issues.ErrCloseTargetConflict
 			if errors.As(err, &conflict) {
 				return ExecutionResult{}, refuse(errcode.CloseTargetConflict.String(), itemPath(i)+".closeTarget", it.Key, err.Error())
+			}
+			if retryableTx(err) {
+				return ExecutionResult{}, err
 			}
 			f := issueops.MapCreateError(ctx, err, a.UserID, t.ID)
 			if f.Code == issueops.ErrCodeInternalError {
