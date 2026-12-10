@@ -3,6 +3,8 @@ package imports
 import (
 	"slices"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 // TestSnapshot_CloseLinksInTheirCanonicalDirection — INV-24, INV-33: a
@@ -25,6 +27,10 @@ func TestSnapshot_CloseLinksInTheirCanonicalDirection(t *testing.T) {
 	}))
 	if res.State != ResultSucceeded {
 		t.Fatalf("the import ended %+v", res)
+	}
+	projects, err := visibleExternalProjects(e.ctx, e.pool, out.Manifest, e.alice)
+	if want := []uuid.UUID{e.p}; err != nil || !slices.Equal(projects, want) {
+		t.Errorf("the existing close target gave authority projects %v (%v), want %v", projects, err, want)
 	}
 	s := e.lastSnapshot(out.RecordID)
 

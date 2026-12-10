@@ -406,8 +406,12 @@ func TestExecutor_LiveStateChanged(t *testing.T) {
 	t.Run("the target became standing", func(t *testing.T) {
 		target := e.issue(e.p, e.pPrefix, "69s", "open")
 		change(t, func() { e.exec(`UPDATE issues SET status = 'standing' WHERE id = $1`, target) })
-		refused(t, "x69-std", tree("x69-std", e.p, "", []string{it("a", "")},
+		out := refused(t, "x69-std", tree("x69-std", e.p, "", []string{it("a", "")},
 			[]string{edge(`"from":"a","toId":` + quote(target) + `,"type":"blocks"`)}), errcode.BlockerTargetStanding.String())
+		projects, err := visibleExternalProjects(e.ctx, e.pool, out.Manifest, e.alice)
+		if want := []uuid.UUID{e.p}; err != nil || !slices.Equal(projects, want) {
+			t.Errorf("the existing edge target gave authority projects %v (%v), want %v", projects, err, want)
+		}
 		_, res := e.execute(tree("x69-std-rel", e.p, "", []string{it("a", "")},
 			[]string{edge(`"from":"a","toId":` + quote(target) + `,"type":"related"`)}))
 		if res.State != ResultSucceeded {
@@ -940,6 +944,10 @@ func TestExecutor_ForeignRootAndExhaustion(t *testing.T) {
 	out, res := e.execute(tree("x73", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", ""), it("b", "")}, nil))
 	if res.State != ResultSucceeded {
 		t.Fatalf("the import under a parent of another project ended %+v", res)
+	}
+	projects, err := visibleExternalProjects(e.ctx, e.pool, out.Manifest, e.alice)
+	if want := []uuid.UUID{q}; err != nil || !slices.Equal(projects, want) {
+		t.Errorf("the existing root parent gave authority projects %v (%v), want %v", projects, err, want)
 	}
 	s := e.lastSnapshot(out.RecordID)
 	for i, k := range []string{"a", "b"} {
