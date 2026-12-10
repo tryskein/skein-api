@@ -16941,6 +16941,50 @@
       "run": "api-mutation-20261210-183224-0036"
     },
     {
+      "date": "2026-12-10T19:03:56Z",
+      "digest": "sha256:dda4a38c88c4daec6679dcd5497fd39f632ea365da3cf618f072936c4b91d293",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn \"\", [32]byte{}, fmt.Errorf(\"result token entropy: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 280,
+            "start": 42
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "newResultToken",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdda4a38c88c4daec6679dcd5497fd39f632ea365da3cf618f072936c4b91d293",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 281,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn \"\", [32]byte{}, fmt.Errorf(\"result token entropy: %w\", err)\n\t}"
+      },
+      "reason": "On the supported Go runtime, crypto/rand.Read fills the buffer or terminates the process on an entropy failure. It does not return an error to this branch.",
+      "run": "api-mutation-20261210-183602-899d"
+    },
+    {
       "date": "2026-12-10T18:56:19Z",
       "digest": "sha256:c4adc3a1bc6a4fcb926f3460b1c46a7dcb60a1276a3adbfae7eae6b50baf340c",
       "fingerprint": {
@@ -17027,6 +17071,94 @@
       },
       "reason": "With no idle rendering IDs, the extra DELETE targets an empty array, produces no refund rows, and returns zero. The change only adds database work to an empty sweep.",
       "run": "api-mutation-20261210-183804-0d97"
+    },
+    {
+      "date": "2026-12-10T19:01:56Z",
+      "digest": "sha256:e2e5f5c3c10c6d68499da27fb124bc9e2baf83056c9e1dc32f1dc1f5f3c81015",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "it.Parent != \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 21,
+            "line": 478,
+            "start": 6
+          },
+          "replacement": "true",
+          "scope": "Render",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re2e5f5c3c10c6d68499da27fb124bc9e2baf83056c9e1dc32f1dc1f5f3c81015",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 479,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "it.Parent != \"\""
+      },
+      "reason": "A written item has a manifest key, and a written child requires its manifest parent to have been written first. Root items collected under an empty parent key therefore do not match a valid node, and any node with a written child already has its own ID.",
+      "run": "api-mutation-20261210-183925-7982"
+    },
+    {
+      "date": "2026-12-10T19:01:56Z",
+      "digest": "sha256:5d4603bf1ef5cb5196c2527537cd721a6281fd3cfc3860e51a52d351f8f6176e",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tcontinue\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 502,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "Render",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5d4603bf1ef5cb5196c2527537cd721a6281fd3cfc3860e51a52d351f8f6176e",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 503,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tcontinue\n\t\t}"
+      },
+      "reason": "A written item has a manifest key, and a written child requires its manifest parent to have been written first. Root items collected under an empty parent key therefore do not match a valid node, and any node with a written child already has its own ID.",
+      "run": "api-mutation-20261210-183925-7982"
     },
     {
       "date": "2026-12-10T18:56:14Z",
@@ -17159,6 +17291,270 @@
       },
       "reason": "Snapshot construction attaches a target only to written blocks and waits-for edges, so a present target already proves both edge properties. The valid dry-run branch always skips node construction, leaving the node slice nil without the explicit assignment.",
       "run": "api-mutation-20261210-184044-9735"
+    },
+    {
+      "date": "2026-12-10T19:04:03Z",
+      "digest": "sha256:84647eb964bfb3b541616ce90e6d6477640dfebe0877f59b3662c8a890a295e8",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 20,
+            "line": 550,
+            "start": 19
+          },
+          "replacement": ">=",
+          "scope": "Render",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r84647eb964bfb3b541616ce90e6d6477640dfebe0877f59b3662c8a890a295e8",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 551,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "With no errors, the iteration adds no diagnostics, the count remains zero, and ErrorCodes returns nil. Running the block on an empty list leaves the same result.",
+      "run": "api-mutation-20261210-184448-515d"
+    },
+    {
+      "date": "2026-12-10T19:04:03Z",
+      "digest": "sha256:c8448948bf22d8eb323991e78f33124a58b9f60f8ab05debdcda5386dcbb0528",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 22,
+            "line": 550,
+            "start": 21
+          },
+          "replacement": "-1",
+          "scope": "Render",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc8448948bf22d8eb323991e78f33124a58b9f60f8ab05debdcda5386dcbb0528",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 551,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "With no errors, the iteration adds no diagnostics, the count remains zero, and ErrorCodes returns nil. Running the block on an empty list leaves the same result.",
+      "run": "api-mutation-20261210-184448-515d"
+    },
+    {
+      "date": "2026-12-10T19:04:10Z",
+      "digest": "sha256:80e71c6ef42e0de4e883eb6a6d0ea5dd8fd9cfed907dc9e01f79ad07992c0ac3",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "seen[t] = true",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 18,
+            "line": 601,
+            "start": 4
+          },
+          "replacement": "_ = true",
+          "scope": "newHorizon",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r80e71c6ef42e0de4e883eb6a6d0ea5dd8fd9cfed907dc9e01f79ad07992c0ac3",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 602,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = true",
+        "source": "seen[t] = true"
+      },
+      "reason": "Repeated target tuples produce identical visibility rows and map values. The separately seeded snapshot project is not needed for a lookup because every actual edge or finding lookup is added from that edge or finding itself.",
+      "run": "api-mutation-20261210-184448-515d"
+    },
+    {
+      "date": "2026-12-10T19:04:10Z",
+      "digest": "sha256:a8f0096e1af7f37c913dd59bebe555f005b9090e2ef3273660ede5b3b6cb470f",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "add(SnapshotTarget{Project: s.Project})",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 41,
+            "line": 606,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "newHorizon",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra8f0096e1af7f37c913dd59bebe555f005b9090e2ef3273660ede5b3b6cb470f",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 607,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "add(SnapshotTarget{Project: s.Project})"
+      },
+      "reason": "Repeated target tuples produce identical visibility rows and map values. The separately seeded snapshot project is not needed for a lookup because every actual edge or finding lookup is added from that edge or finding itself.",
+      "run": "api-mutation-20261210-184448-515d"
+    },
+    {
+      "date": "2026-12-10T19:02:07Z",
+      "digest": "sha256:6bab8aa975964762e58515d45e861a447efbbec5a5eb1b45b8d4799a5e7859c8",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\torigin = f.Path\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 672,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(horizon).findings",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6bab8aa975964762e58515d45e861a447efbbec5a5eb1b45b8d4799a5e7859c8",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 673,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\torigin = f.Path\n\t\t}"
+      },
+      "reason": "For failed items the originating diagnostic path is preserved separately. If the origin is empty, the fallback is either empty or an edge path, and both give the same mask because root.parentId alone is classified differently.",
+      "run": "api-mutation-20261210-184451-a55f"
+    },
+    {
+      "date": "2026-12-10T19:02:07Z",
+      "digest": "sha256:b058644da4303e56c1bb58d8ca470624c4d0d6eb46920e7c5f9339542c8a5c0f",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3e4aec7c883d31d6a16c29ad636b4bc3a56d0d076066c86aa452458399d41d7d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "origin = f.Path",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 19,
+            "line": 673,
+            "start": 4
+          },
+          "replacement": "_ = f.Path",
+          "scope": "(horizon).findings",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb058644da4303e56c1bb58d8ca470624c4d0d6eb46920e7c5f9339542c8a5c0f",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 674,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = f.Path",
+        "source": "origin = f.Path"
+      },
+      "reason": "For failed items the originating diagnostic path is preserved separately. If the origin is empty, the fallback is either empty or an edge path, and both give the same mask because root.parentId alone is classified differently.",
+      "run": "api-mutation-20261210-184451-a55f"
     },
     {
       "date": "2026-12-10T12:47:22Z",
