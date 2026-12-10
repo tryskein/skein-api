@@ -211,8 +211,8 @@ func TestPerNode_UnitsAndRepeats(t *testing.T) {
 			out := e.file(data)
 			s := e.snap(out.SnapshotID)
 			wantState(t, fmt.Sprintf("repeat %d", i+1), s, ResultPartial)
-			if !sameMap(codeMap(s), want) {
-				t.Errorf("repeat %d: findings %v, want %v", i+1, codeMap(s), want)
+			if !sameMap(codeMap(s), want) || s.Errors[0].Reason != reasonTargetDeleted {
+				t.Errorf("repeat %d: findings %+v, want one target-deleted finding with reason %q", i+1, s.Errors, reasonTargetDeleted)
 			}
 			if s.Partial == nil || len(s.Partial.RefusedEdges) != 1 || s.Partial.RefusedEdges[0].Path != "edges[0]" ||
 				s.Partial.RefusedEdges[0].Code != errcode.TargetDeleted.String() || s.Partial.RefusedEdges[0].Origin != "" {
@@ -322,8 +322,9 @@ func TestPerNode_AccumulatedEnd(t *testing.T) {
 // TestPerNode_LinkChanged — matrix row 112 (OST-2-1).
 func TestPerNode_LinkChanged(t *testing.T) {
 	e := newPNEnv(t)
-	items := []string{it("a", ""), it("b", `"parent":"a"`), it("c", ""),
-		it("d", `"status":"closed","closeOutcome":"duplicate","closeTarget":"c"`), it("g", `"parent":"c"`)}
+	// Item and edge zero refer to separate dependencies in the snapshot.
+	items := []string{it("d", `"status":"closed","closeOutcome":"duplicate","closeTarget":"c"`),
+		it("b", `"parent":"a"`), it("c", ""), it("a", ""), it("g", `"parent":"c"`)}
 	edges := []string{edge(`"from":"b","to":"c","type":"blocks"`),
 		edge(`"from":"a","to":"c","type":"waits-for","gate":"any-children"`)}
 	for _, tc := range []struct {
@@ -337,7 +338,7 @@ func TestPerNode_LinkChanged(t *testing.T) {
 			e.exec(`UPDATE issues SET parent_id = $2 WHERE id = $1`, ids("b"), ids("c"))
 			e.exec(`UPDATE dependencies SET to_id = $2 WHERE from_id = $1 AND type = 'parent-child'`, ids("b"), ids("c"))
 		}},
-		{"the edge of a close target deleted", "pn112c", "items[3].closeTarget", func(ids func(string) string) {
+		{"the edge of a close target deleted", "pn112c", "items[0].closeTarget", func(ids func(string) string) {
 			e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'duplicates'`, ids("d"), ids("c"))
 		}},
 		{"the gate of a waits-for changed", "pn112g", "edges[1]", func(ids func(string) string) {
@@ -359,6 +360,12 @@ func TestPerNode_LinkChanged(t *testing.T) {
 			want := map[string]int{errcode.LinkChangedAfterImport.String(): 1}
 			if !sameMap(codeMap(s), want) || s.Errors[0].Path != tc.path {
 				t.Errorf("the findings %+v, want one %s at %s", s.Errors, errcode.LinkChangedAfterImport, tc.path)
+			}
+			if len(s.Edges) == 0 || s.Edges[0].Path != "edges[0]" {
+				t.Fatalf("the snapshot edges %+v, want the explicit blocks edge first", s.Edges)
+			}
+			if got, want := s.Edges[0].Target != nil, tc.path != "edges[0]"; got != want {
+				t.Errorf("the explicit blocks edge has target: %t, want %t", got, want)
 			}
 			repeat := e.again(tc.importID)
 			if repeat.SnapshotID != out.SnapshotID || !sameMap(codeMap(e.snap(repeat.SnapshotID)), want) {
