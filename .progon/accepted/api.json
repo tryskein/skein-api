@@ -7173,6 +7173,50 @@
       "run": "api-mutation-20261210-131954-a5be"
     },
     {
+      "date": "2026-12-10T14:19:23Z",
+      "digest": "sha256:52aab20a32634ecb6ac568e06dbda2655729ff8817aaf951429aac6d10c44562",
+      "fingerprint": {
+        "file": "internal/imports/limits.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:1069b7563cd031036ecb5d6f5a09a20c98c190d4318fbf9dc56a64bc314c7d0c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 8,
+            "line": 50,
+            "start": 7
+          },
+          "replacement": "<=",
+          "scope": "ReportSlotCeiling",
+          "tree": "src/internal/imports/limits.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/limits.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r52aab20a32634ecb6ac568e06dbda2655729ff8817aaf951429aac6d10c44562",
+      "readable": {
+        "file": "internal/imports/limits.go",
+        "line": 51,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": "<=",
+        "source": "<"
+      },
+      "reason": "At exactly one hour the general formula gives ceil(25 + 1) + 1 = 27. Either branch therefore returns 27 times the hourly limit.",
+      "run": "api-mutation-20261210-133019-817e"
+    },
+    {
       "date": "2026-12-10T13:46:49Z",
       "digest": "sha256:68fe39db133615cf2ba7e3bdc90c35cea1981da7b44ba789e915051ec2eb4175",
       "fingerprint": {
@@ -8755,6 +8799,270 @@
       },
       "reason": "The top-level section is the first iota value and the omitted index is zero. The explicit position is the zero value.",
       "run": "api-mutation-20261210-135838-276c"
+    },
+    {
+      "date": "2026-12-10T14:28:32Z",
+      "digest": "sha256:a59b18a4df514ae4046ac077fce2a35470bcdda32bdd347f9fa15fd00652a171",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn \"the key must be valid UTF-8\"\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 679,
+            "start": 26
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "keyDefect",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra59b18a4df514ae4046ac077fce2a35470bcdda32bdd347f9fa15fd00652a171",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 680,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn \"the key must be valid UTF-8\"\n\t}"
+      },
+      "reason": "Both callers receive strings decoded from JSON after malformed byte sequences were rejected. JSON escapes also decode to valid Unicode strings, so this check cannot reject a key reached through the parser.",
+      "run": "api-mutation-20261210-140143-0b06"
+    },
+    {
+      "date": "2026-12-10T14:39:16Z",
+      "digest": "sha256:d10ab132d6c75e8278e156c2b7c53865b83cb8124bf2debc90d11591f24913f9",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.value.kind != kindString",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 32,
+            "line": 799,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "elementKey",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd10ab132d6c75e8278e156c2b7c53865b83cb8124bf2debc90d11591f24913f9",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 800,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "m.value.kind != kindString"
+      },
+      "reason": "Non-string nodes have an empty string field and the remaining key validation already rejects that empty string.",
+      "run": "api-mutation-20261210-141051-093d"
+    },
+    {
+      "date": "2026-12-10T14:39:20Z",
+      "digest": "sha256:d3273486f43855951b0a578567a6a7a28712b69baf0bd8a3467d41e2eef3ff7a",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 810,
+            "start": 15
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*parser).keyDuplicates",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd3273486f43855951b0a578567a6a7a28712b69baf0bd8a3467d41e2eef3ff7a",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 811,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn\n\t}"
+      },
+      "reason": "Without the early return the loop can only assign the empty key to diagnostics whose key is already empty.",
+      "run": "api-mutation-20261210-141051-093d"
+    },
+    {
+      "date": "2026-12-10T14:39:26Z",
+      "digest": "sha256:877d2a91242d125ea740898b9f77b441c85350b9cf41a95dcbc9f8f1744efb6c",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "d.Key == \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 84,
+            "line": 814,
+            "start": 73
+          },
+          "replacement": "true",
+          "scope": "(*parser).keyDuplicates",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r877d2a91242d125ea740898b9f77b441c85350b9cf41a95dcbc9f8f1744efb6c",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 815,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "d.Key == \"\""
+      },
+      "reason": "At this stage the token reader has emitted only duplicate-member findings, all with empty keys. The walker assigns a key once, immediately after reading each array element, and never revisits that finding range.",
+      "run": "api-mutation-20261210-141051-093d"
+    },
+    {
+      "date": "2026-12-10T14:39:26Z",
+      "digest": "sha256:a3c4c25f746aebbf7204e30648af71a2542aff97300146cfd35bb852e1637e52",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "&&",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 72,
+            "line": 814,
+            "start": 70
+          },
+          "replacement": "||",
+          "scope": "(*parser).keyDuplicates",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra3c4c25f746aebbf7204e30648af71a2542aff97300146cfd35bb852e1637e52",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 815,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "||",
+        "source": "&&"
+      },
+      "reason": "At this stage the token reader has emitted only duplicate-member findings, all with empty keys. The walker assigns a key once, immediately after reading each array element, and never revisits that finding range.",
+      "run": "api-mutation-20261210-141051-093d"
+    },
+    {
+      "date": "2026-12-10T14:39:26Z",
+      "digest": "sha256:b8209c896bf98724207546462bb182ae852642467794477281c2ae4918a6be7e",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:6b844f727fb51fefab88e6fd6331b3618d19ea14db646de8e786d1fca7275126",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "d.Code == errcode.DuplicateJSONField.String()",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 69,
+            "line": 814,
+            "start": 24
+          },
+          "replacement": "true",
+          "scope": "(*parser).keyDuplicates",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb8209c896bf98724207546462bb182ae852642467794477281c2ae4918a6be7e",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 815,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "d.Code == errcode.DuplicateJSONField.String()"
+      },
+      "reason": "At this stage the token reader has emitted only duplicate-member findings, all with empty keys. The walker assigns a key once, immediately after reading each array element, and never revisits that finding range.",
+      "run": "api-mutation-20261210-141051-093d"
     },
     {
       "date": "2026-12-10T12:47:22Z",
