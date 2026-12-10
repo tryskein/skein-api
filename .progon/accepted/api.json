@@ -133,6 +133,50 @@
       "run": "api-mutation-20261206-100858-8263-p1"
     },
     {
+      "date": "2026-12-10T11:47:26Z",
+      "digest": "sha256:f76890f548c89d4bca6556c322e42bbbeb19d2b06eb9a56d6139ada87d4788ca",
+      "fingerprint": {
+        "file": "cmd/api/shutdown.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:9e1a5f4c0a5059d7cddfccdda9e140b36fd5be8e6efe40cdc4d9e521fa5617a3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tslog.Error(\"import executors did not stop within their budget; the janitor ends their imports\",\n\t\t\t\"budget\", importStopBudget.String(), \"error\", err.Error())\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 137,
+            "start": 38
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "afterSignal",
+          "tree": "src/cmd/api/shutdown.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/cmd/api/shutdown.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf76890f548c89d4bca6556c322e42bbbeb19d2b06eb9a56d6139ada87d4788ca",
+      "readable": {
+        "file": "cmd/api/shutdown.go",
+        "line": 138,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tslog.Error(\"import executors did not stop within their budget; the janitor ends their imports\",\n\t\t\t\"budget\", importStopBudget.String(), \"error\", err.Error())\n\t}"
+      },
+      "reason": "The mutation removes only the diagnostic log on an executor stop error. Cancellation and server shutdown still run afterward.",
+      "run": "api-mutation-20261210-094413-04ae-p6"
+    },
+    {
       "date": "2026-12-06T11:39:16Z",
       "digest": "sha256:1972b5ca2155c35ce17b5c16411e654393d27dd9ea3a208c48fa39dfa7308ab4",
       "fingerprint": {
@@ -307,6 +351,182 @@
       },
       "reason": "equivalent: http.Server.Serve never returns nil, so dropping err != nil changes no outcome",
       "run": "api-mutation-20261206-100858-8263-p1"
+    },
+    {
+      "date": "2026-12-10T11:47:21Z",
+      "digest": "sha256:57b080596923394252240d012f32cb8826404d3656929427f623f99b40cc10fb",
+      "fingerprint": {
+        "file": "internal/attachments/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a6294d97aac5a6ddc86b095369c81144976880c2f1e32360dc88bf24e2177187",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\tslog.WarnContext(ctx, \"attachments cleanup: S3 delete failed\",\n\t\t\t\t\t\"key\", key, \"error\", err.Error())\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 156,
+            "start": 52
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "cleanupTick",
+          "tree": "src/internal/attachments/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r57b080596923394252240d012f32cb8826404d3656929427f623f99b40cc10fb",
+      "readable": {
+        "file": "internal/attachments/cleanup.go",
+        "line": 157,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\tslog.WarnContext(ctx, \"attachments cleanup: S3 delete failed\",\n\t\t\t\t\t\"key\", key, \"error\", err.Error())\n\t\t\t}"
+      },
+      "reason": "The orphan removal still calls storage. Only the diagnostic warning on failure is dropped, and the orphan remains eligible for later cleanup.",
+      "run": "api-mutation-20261210-094413-04ae-p4"
+    },
+    {
+      "date": "2026-12-10T11:47:22Z",
+      "digest": "sha256:bdcfdc6e05da9018c44212d237a28a2b8dd8e6f3c8831cf0ad3f5bcd840c2906",
+      "fingerprint": {
+        "file": "internal/attachments/client.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:1fe9993b9391dd476e008cff7721a1f930b62e8e7b6e28791bc84a3bde6fd996",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"range of %s: %w\", key, err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 193,
+            "start": 47
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*S3ClientAdapter).GetObjectExact",
+          "tree": "src/internal/attachments/client.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/client.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbdcfdc6e05da9018c44212d237a28a2b8dd8e6f3c8831cf0ad3f5bcd840c2906",
+      "readable": {
+        "file": "internal/attachments/client.go",
+        "line": 194,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"range of %s: %w\", key, err)\n\t}"
+      },
+      "reason": "This path has already required a positive size. SetRange accepts a zero start and any positive end, so this error branch cannot be reached.",
+      "run": "api-mutation-20261210-094413-04ae-p4"
+    },
+    {
+      "date": "2026-12-10T11:47:23Z",
+      "digest": "sha256:6b9700127978d10f94fc536e1fc49ba1de481c1021c9473dbe2c8a6728a268ef",
+      "fingerprint": {
+        "file": "internal/attachments/client.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:1fe9993b9391dd476e008cff7721a1f930b62e8e7b6e28791bc84a3bde6fd996",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn 0, fmt.Errorf(\"content range %q has no size\", cr)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 235,
+            "start": 9
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "contentRangeTotal",
+          "tree": "src/internal/attachments/client.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/client.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6b9700127978d10f94fc536e1fc49ba1de481c1021c9473dbe2c8a6728a268ef",
+      "readable": {
+        "file": "internal/attachments/client.go",
+        "line": 236,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn 0, fmt.Errorf(\"content range %q has no size\", cr)\n\t}"
+      },
+      "reason": "Without a slash the part after it is empty and the integer parser rejects it. Only the diagnostic wording changes.",
+      "run": "api-mutation-20261210-094413-04ae-p4"
+    },
+    {
+      "date": "2026-12-10T11:47:24Z",
+      "digest": "sha256:073cb7b0ab0615cb9ab66d201964050cd3dfc34a0daf02dec7ec45e9d66409d1",
+      "fingerprint": {
+        "file": "internal/attachments/key.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8c84ef8e22e9ef52070cdeaa48871a2f0d3e595a61f3b162d93acda7a03156cf",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 48,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "AttachmentIDFromKey",
+          "tree": "src/internal/attachments/key.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/key.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r073cb7b0ab0615cb9ab66d201964050cd3dfc34a0daf02dec7ec45e9d66409d1",
+      "readable": {
+        "file": "internal/attachments/key.go",
+        "line": 49,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "uuid.Nil and a new zero value of uuid.UUID are identical; the return value is unchanged.",
+      "run": "api-mutation-20261210-094413-04ae-p4"
     },
     {
       "date": "2026-12-06T11:39:17Z",
