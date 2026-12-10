@@ -14257,6 +14257,94 @@
       "run": "api-mutation-20261210-170305-4b5e"
     },
     {
+      "date": "2026-12-10T17:52:36Z",
+      "digest": "sha256:d9a2342d5216bdbe9ba7ef57c3ab5ad0b8e95218b53588223c965efdc7afd078",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 12,
+            "line": 171,
+            "start": 11
+          },
+          "replacement": "2",
+          "scope": "(*graph).parentIndex",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd9a2342d5216bdbe9ba7ef57c3ab5ad0b8e95218b53588223c965efdc7afd078",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 172,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "All callers distinguish a parent index by nonnegativity. Both negative sentinel values represent an absent parent and neither value indexes the item array.",
+      "run": "api-mutation-20261210-171551-3739"
+    },
+    {
+      "date": "2026-12-10T17:52:41Z",
+      "digest": "sha256:b7f576ebbc47562f11afdd07a16d81ee362340957a2041d6e3b778d1cbba393d",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:bc44e31db4ad33c844603590d7bb2157fd601746247edbacab9f9327296ffa91",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tcontinue\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 183,
+            "start": 24
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*graph).checkParentCycles",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb7f576ebbc47562f11afdd07a16d81ee362340957a2041d6e3b778d1cbba393d",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 184,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tcontinue\n\t\t}"
+      },
+      "reason": "At the start of an outer iteration every previously visited vertex is complete. Without the early continue, the inner walk still skips a complete vertex and the cycle test only matches an in-progress vertex, so no work or diagnostic is added.",
+      "run": "api-mutation-20261210-171551-3739"
+    },
+    {
       "date": "2026-12-10T17:33:14Z",
       "digest": "sha256:918354598261e8e9a9ae1ec38d40c32316a6cc5178b1829f9aead0da2ef38b92",
       "fingerprint": {
