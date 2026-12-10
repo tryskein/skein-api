@@ -139,7 +139,9 @@ func TestManifestSchema_Rejects(t *testing.T) {
 		{"key with a no-break space at the end", func(m map[string]any) { item(m, 0)["key"] = "a\u00a0" }},
 		{"title of spaces only", func(m map[string]any) { item(m, 0)["title"] = "   " }},
 		{"title of Unicode whitespace only", func(m map[string]any) { item(m, 0)["title"] = "\u00a0\u3000\t" }},
-		{"component id that is not a UUID", func(m map[string]any) { item(m, 0)["componentIds"] = []any{"not-a-uuid"} }},
+		{"component id that is not a UUID", func(m map[string]any) {
+			item(m, 0)["componentIds"] = []any{"z62f5f87-83ea-4bf2-ae05-d0c9956f77b1"}
+		}},
 		{"gate on a blocks edge", func(m map[string]any) { edge(m, 1)["gate"] = "all-children" }},
 		{"edge of type parent-child", func(m map[string]any) { edge(m, 0)["type"] = "parent-child" }},
 	}

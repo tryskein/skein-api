@@ -186,8 +186,8 @@ func TestParse_DefectClasses(t *testing.T) {
 		{"title of whitespace only",
 			manifest(topOK, []string{item(`"key":"a","type":"task","title":"   "`)}, nil),
 			[]found{{"validation_error", "items[0].title", "a"}}},
-		{"component id not a UUID",
-			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","componentIds":["x"]`)}, nil),
+		{"component id not in canonical UUID form",
+			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","componentIds":["562f5f8783ea4bf2ae05d0c9956f77b1"]`)}, nil),
 			[]found{{"validation_error", "items[0].componentIds[0]", "a"}}},
 		{"member of the wrong type",
 			manifest(topOK, []string{item(`"key":"a","type":"task","title":"T","unassigned":"yes"`)}, nil),
@@ -203,6 +203,9 @@ func TestParse_DefectClasses(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			_, got := Parse([]byte(tc.in))
 			sameFound(t, got, tc.want)
+			if tc.name == "title of whitespace only" && !strings.Contains(got[0].Reason, "besides leading and trailing whitespace") {
+				t.Errorf("the blank title has reason %q, want the title length diagnostic", got[0].Reason)
+			}
 		})
 	}
 }

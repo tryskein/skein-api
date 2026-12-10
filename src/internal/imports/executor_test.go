@@ -683,7 +683,7 @@ ON CONFLICT (user_id) DO UPDATE SET review_required_default = false`, e.alice)
 
 	items := []string{
 		item(`"key":"e","type":"epic","title":"Epic","description":"D","acceptanceCriteria":"AC","design":"DS","notes":"N",` +
-			`"labels":["x","y"],"priority":1,"assignee":` + quote(bobName) + `,"kind":"autonomous","sourceContext":"SC",` +
+			`"labels":["x","y"],"priority":1.0,"assignee":` + quote(bobName) + `,"kind":"autonomous","sourceContext":"SC",` +
 			`"reviewRequired":true,"externalRef":"ext-72"`),
 		item(`"key":"f","parent":"e","type":"feature","title":"T","status":"in_progress"`),
 		it("t1", `"parent":"f"`),
