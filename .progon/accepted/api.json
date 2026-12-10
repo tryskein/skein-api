@@ -12937,6 +12937,314 @@
       "run": "api-mutation-20261210-161342-e64f"
     },
     {
+      "date": "2026-12-10T16:56:44Z",
+      "digest": "sha256:4d5ad1c07cab32e125e90f6bef112eff27c3d4c1e5efdc36de4d4af3e7a1762e",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "err == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 16,
+            "line": 394,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4d5ad1c07cab32e125e90f6bef112eff27c3d4c1e5efdc36de4d4af3e7a1762e",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 395,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "err == nil"
+      },
+      "reason": "retryableTx(nil) is false, so the remaining disjunct therefore returns from a successful transaction at the same point.",
+      "run": "api-mutation-20261210-162228-b5a6"
+    },
+    {
+      "date": "2026-12-10T16:56:45Z",
+      "digest": "sha256:46c1a3ebed4924c346a18ac5148b346f9572d3cdc773be0d94d88989118b1988",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "100",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 59,
+            "line": 397,
+            "start": 56
+          },
+          "replacement": "99",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r46c1a3ebed4924c346a18ac5148b346f9572d3cdc773be0d94d88989118b1988",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 398,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "99",
+        "source": "100"
+      },
+      "reason": "A one-millisecond change to the backoff step, cap, or jitter preserves bounded increasing backoff and the same retryable failures and stopping condition. The exact internal timing is not part of the import contract.",
+      "run": "api-mutation-20261210-162228-b5a6"
+    },
+    {
+      "date": "2026-12-10T16:56:45Z",
+      "digest": "sha256:64fc5c17bec03f84922c8a126387d5df44b95bd1f1cbbd1e6056504308de6219",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "100",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 59,
+            "line": 397,
+            "start": 56
+          },
+          "replacement": "101",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r64fc5c17bec03f84922c8a126387d5df44b95bd1f1cbbd1e6056504308de6219",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 398,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "101",
+        "source": "100"
+      },
+      "reason": "A one-millisecond change to the backoff step, cap, or jitter preserves bounded increasing backoff and the same retryable failures and stopping condition. The exact internal timing is not part of the import contract.",
+      "run": "api-mutation-20261210-162228-b5a6"
+    },
+    {
+      "date": "2026-12-10T16:56:45Z",
+      "digest": "sha256:b4300c28be2ce2ff2491f5d8760a31b832e9161df3248a6ac2f7d1ae87fc38a1",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "10",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 37,
+            "line": 397,
+            "start": 35
+          },
+          "replacement": "9",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb4300c28be2ce2ff2491f5d8760a31b832e9161df3248a6ac2f7d1ae87fc38a1",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 398,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "9",
+        "source": "10"
+      },
+      "reason": "A one-millisecond change to the backoff step, cap, or jitter preserves bounded increasing backoff and the same retryable failures and stopping condition. The exact internal timing is not part of the import contract.",
+      "run": "api-mutation-20261210-162228-b5a6"
+    },
+    {
+      "date": "2026-12-10T16:56:45Z",
+      "digest": "sha256:d220d1b0daca54223abbd3555889fdcfccb8d01c664061394f9f9e45cce4b1ce",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "10",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 37,
+            "line": 397,
+            "start": 35
+          },
+          "replacement": "11",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd220d1b0daca54223abbd3555889fdcfccb8d01c664061394f9f9e45cce4b1ce",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 398,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "11",
+        "source": "10"
+      },
+      "reason": "A one-millisecond change to the backoff step, cap, or jitter preserves bounded increasing backoff and the same retryable failures and stopping condition. The exact internal timing is not part of the import contract.",
+      "run": "api-mutation-20261210-162228-b5a6"
+    },
+    {
+      "date": "2026-12-10T16:56:45Z",
+      "digest": "sha256:3d25c2b9a61ff80ff5ddd9520c61820353ae9703008b3f68abda375cdce77957",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "10",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 38,
+            "line": 398,
+            "start": 36
+          },
+          "replacement": "11",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3d25c2b9a61ff80ff5ddd9520c61820353ae9703008b3f68abda375cdce77957",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 399,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "11",
+        "source": "10"
+      },
+      "reason": "A one-millisecond change to the backoff step, cap, or jitter preserves bounded increasing backoff and the same retryable failures and stopping condition. The exact internal timing is not part of the import contract.",
+      "run": "api-mutation-20261210-162228-b5a6"
+    },
+    {
+      "date": "2026-12-10T16:56:45Z",
+      "digest": "sha256:987460677d6dcc14b18a12ea71db31ffdf278cf15e183f0b355d1dbe8b8cfe4c",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "10",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 38,
+            "line": 398,
+            "start": 36
+          },
+          "replacement": "9",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r987460677d6dcc14b18a12ea71db31ffdf278cf15e183f0b355d1dbe8b8cfe4c",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 399,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "9",
+        "source": "10"
+      },
+      "reason": "A one-millisecond change to the backoff step, cap, or jitter preserves bounded increasing backoff and the same retryable failures and stopping condition. The exact internal timing is not part of the import contract.",
+      "run": "api-mutation-20261210-162228-b5a6"
+    },
+    {
       "date": "2026-12-10T16:41:23Z",
       "digest": "sha256:16c06385c58d1ad8d5b1eca87675eacf55c14f7bd2aac5ff5157d6126534be8c",
       "fingerprint": {
@@ -13023,6 +13331,226 @@
       },
       "reason": "The branch only writes a warning after the settlement update fails. The attempt remains for the sweeper and the returned outcome is the same.",
       "run": "api-mutation-20261210-162505-6063"
+    },
+    {
+      "date": "2026-12-10T16:49:57Z",
+      "digest": "sha256:4954b37431654993bef20ff2cb8a7814e8be7a1d0f3cf3045e47afd962156104",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 32,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "writePlan",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4954b37431654993bef20ff2cb8a7814e8be7a1d0f3cf3045e47afd962156104",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 33,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn err\n\t}"
+      },
+      "reason": "The warning JSON consists solely of strings, integers, and string slices. That report type has no custom marshaler or unsupported value, so encoding cannot produce the guarded error.",
+      "run": "api-mutation-20261210-163208-3ef3"
+    },
+    {
+      "date": "2026-12-10T16:49:59Z",
+      "digest": "sha256:a4a43342dfabbab36b46f797ac3e5b134f5ee01093d56d1281d90f77c8371ef3",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 8,
+            "line": 53,
+            "start": 7
+          },
+          "replacement": ">=",
+          "scope": "writePlan",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra4a43342dfabbab36b46f797ac3e5b134f5ee01093d56d1281d90f77c8371ef3",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 54,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "The writer is called only after accepting a validated manifest with a nonempty items array. All three size comparisons therefore take the same branch.",
+      "run": "api-mutation-20261210-163208-3ef3"
+    },
+    {
+      "date": "2026-12-10T16:49:59Z",
+      "digest": "sha256:c70c6533246f9e82d90a2f2cd9f0f6ee161ebf20f1bfb02da67658c37d562914",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 10,
+            "line": 53,
+            "start": 9
+          },
+          "replacement": "-1",
+          "scope": "writePlan",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc70c6533246f9e82d90a2f2cd9f0f6ee161ebf20f1bfb02da67658c37d562914",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 54,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The writer is called only after accepting a validated manifest with a nonempty items array. All three size comparisons therefore take the same branch.",
+      "run": "api-mutation-20261210-163208-3ef3"
+    },
+    {
+      "date": "2026-12-10T16:56:46Z",
+      "digest": "sha256:624fbf9c60c9d4cede6c36e1db96f780791cbffa3cd38856b73fd83d8eaaa79c",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"encoding the warnings of the import: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 107,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "encodeWarnings",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r624fbf9c60c9d4cede6c36e1db96f780791cbffa3cd38856b73fd83d8eaaa79c",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 108,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"encoding the warnings of the import: %w\", err)\n\t}"
+      },
+      "reason": "Warning reports contain strings, integers, and string slices only and have no custom JSON marshaler. Marshaling them cannot produce the guarded error.",
+      "run": "api-mutation-20261210-163314-1217"
+    },
+    {
+      "date": "2026-12-10T16:56:46Z",
+      "digest": "sha256:344903e9764d56cba30dcec5b2514dbff110c20ce3410171f3b9257017267025",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 119,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "writePassWarnings",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r344903e9764d56cba30dcec5b2514dbff110c20ce3410171f3b9257017267025",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 120,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn err\n\t}"
+      },
+      "reason": "Warning reports contain strings, integers, and string slices only and have no custom JSON marshaler. Marshaling them cannot produce the guarded error.",
+      "run": "api-mutation-20261210-163314-1217"
     },
     {
       "date": "2026-12-10T12:47:22Z",
