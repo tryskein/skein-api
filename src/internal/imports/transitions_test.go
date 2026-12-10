@@ -161,6 +161,7 @@ func TestTransitions_ByUpload(t *testing.T) {
 	ctx := context.Background()
 
 	t.Run("none, another user's, past the window R: upload_not_found", func(t *testing.T) {
+		aliceSlots, bobSlots := slotsOf(t, e.pool, e.alice), slotsOf(t, e.pool, e.bob)
 		_, err := e.run(e.byUpload(uuid.Must(uuid.NewRandom())))
 		wantErr(t, "no upload", err, ErrUploadNotFound)
 		mine := e.projectUpload(e.docP("t53-other"))
@@ -170,6 +171,12 @@ func TestTransitions_ByUpload(t *testing.T) {
 		e.exec(`UPDATE import_uploads SET retry_until = now() - interval '1 second' WHERE id = $1`, late)
 		_, err = e.run(e.byUpload(late))
 		wantErr(t, "pinned past R", err, ErrUploadNotFound)
+		if n := slotsOf(t, e.pool, e.alice); n != aliceSlots {
+			t.Errorf("the refused calls left %d slots for the uploader, want %d", n, aliceSlots)
+		}
+		if n := slotsOf(t, e.pool, e.bob); n != bobSlots {
+			t.Errorf("the refused call left %d slots for another user, want %d", n, bobSlots)
+		}
 	})
 
 	t.Run("waiting without the object: upload_missing", func(t *testing.T) {
@@ -203,8 +210,14 @@ func TestTransitions_ByUpload(t *testing.T) {
 		up := e.projectUpload(e.docP("t53-waiting", "a"))
 		c := e.byUpload(up)
 		c.DryRun = true
+		const pinPhase = "skein_import_phase_duration_seconds{phase=pin}"
+		before, _ := scrapeImports(t)
 		out, err := e.run(c)
 		wantKind(t, "dry run on a waiting upload", out, err, OutcomeValid)
+		after, _ := scrapeImports(t)
+		if n := after[pinPhase] - before[pinPhase]; n != 1 {
+			t.Errorf("the dry run observed the pin phase %v times, want one", n)
+		}
 		if st := e.row(up).state; st != "waiting" {
 			t.Errorf("the dry run left the upload %s, want waiting", st)
 		}
@@ -449,14 +462,20 @@ func TestTransitions_DryRun(t *testing.T) {
 
 // handClock is a Clock whose timers fire only when the test fires them.
 type handClock struct {
-	mu      sync.Mutex
-	timers  []chan time.Time
-	elapsed time.Duration
+	mu       sync.Mutex
+	timers   []chan time.Time
+	elapsed  time.Duration
+	fixedNow time.Time
 	// asked are the durations of the timers opened so far, in order.
 	asked []time.Duration
 }
 
-func (c *handClock) Now() time.Time { return time.Now().UTC() }
+func (c *handClock) Now() time.Time {
+	if !c.fixedNow.IsZero() {
+		return c.fixedNow
+	}
+	return time.Now().UTC()
+}
 
 // Elapsed is the time the test moved the clock by (advance).
 func (c *handClock) Elapsed() time.Duration {
@@ -655,6 +674,14 @@ func TestTransitions_AttemptWithoutKey(t *testing.T) {
 	up := e.projectUpload(broken)
 	out, err := e.run(e.byUpload(up))
 	wantRejected(t, "the unparsed file", out, err, errcode.ImportRejected.String())
+	var created, expires time.Time
+	if err := e.pool.QueryRow(ctx, `SELECT created_at, expires_at FROM import_attempts WHERE id = $1`, out.AttemptID).
+		Scan(&created, &expires); err != nil {
+		t.Fatal(err)
+	}
+	if term := expires.Sub(created); term != 25*time.Hour {
+		t.Errorf("the refused attempt is due for removal after %s, want 25 h", term)
+	}
 	results := &Results{Pool: e.pool, LinkTTL: time.Minute}
 	reader := Reader{UserID: e.alice, Scope: authz.ForUser(e.alice)}
 	if _, err := results.Issue(ctx, ResultSource{AttemptID: out.AttemptID}, reader); err != nil {
@@ -676,12 +703,16 @@ func TestTransitions_AttemptWithoutKey(t *testing.T) {
 // TestTransitions_ProjectMismatch — matrix row 60.
 func TestTransitions_ProjectMismatch(t *testing.T) {
 	e := newTEnv(t)
+	before := slotsOf(t, e.pool, e.alice)
 	up, _ := e.attachmentUpload(e.p, e.pPrefix, doc("t60-a", e.far.String(), "a"))
 	_, err := e.run(e.byUpload(up))
 	wantErr(t, "path (a), the manifest names another project", err, ErrUploadProjectMismatch)
 	up = e.projectUpload(doc("t60-b", e.far.String(), "a"))
 	_, err = e.run(e.byUpload(up))
 	wantErr(t, "path (b), the manifest names another project", err, ErrProjectMismatch)
+	if n := slotsOf(t, e.pool, e.alice); n != before {
+		t.Errorf("the mismatched imports left %d slots, want %d", n, before)
+	}
 }
 
 // TestTransitions_AttachmentDeleted — matrix row 60a: the attachment of
