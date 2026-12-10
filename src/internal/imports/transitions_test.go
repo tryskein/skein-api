@@ -300,6 +300,12 @@ func TestTransitions_ByRecord(t *testing.T) {
 	perNode := CallOptions{Atomic: "per-node", DupCheck: "off", Kind: "human"}
 
 	t.Run("none or failed: a new record whatever the sha256; a dry run checks", func(t *testing.T) {
+		var priorRecordChecks int
+		setSeam(t, &windowReadSeam, func(_ context.Context, read string) {
+			if read == "may create" {
+				priorRecordChecks++
+			}
+		})
 		data := e.docP("t53-new", "a")
 		c := e.byBytes(data)
 		c.DryRun = true
@@ -317,16 +323,24 @@ func TestTransitions_ByRecord(t *testing.T) {
 		if out.RecordID == failed {
 			t.Error("the failed record was reused")
 		}
+		if priorRecordChecks != 0 {
+			t.Errorf("the calls made %d permission checks for returning an existing record, want none", priorRecordChecks)
+		}
 	})
 
 	t.Run("running", func(t *testing.T) {
 		data := e.docP("t53-running", "a")
 		running := e.seedRecord(e.p, "t53-running", RecordRunning, data)
+		var acceptedAt time.Time
+		if err := e.pool.QueryRow(e.ctx, `SELECT accepted_at FROM imports WHERE id = $1`, running).Scan(&acceptedAt); err != nil {
+			t.Fatal(err)
+		}
+		setSeam[Clock](t, &e.intake.Clock, &handClock{fixedNow: acceptedAt})
 		before := slotsOf(t, e.pool, e.alice)
 		_, err := e.run(e.byBytes(e.docP("t53-running", "a", "b")))
 		var busy *ErrInProgress
-		if !errors.As(err, &busy) || busy.RecordID != running || busy.RetryAfter < time.Second || busy.RetryAfter > 30*time.Second {
-			t.Errorf("another sha256 at a running record: %v, want import_in_progress with retryAfter 1…30 s", err)
+		if !errors.As(err, &busy) || busy.RecordID != running || busy.RetryAfter != 30*time.Second {
+			t.Errorf("another sha256 at a newly accepted record: %+v (%v), want import_in_progress with retryAfter 30 s", busy, err)
 		}
 		if n := slotsOf(t, e.pool, e.alice); n != before {
 			t.Errorf("the refused competing import holds %d slots, want %d", n, before)
