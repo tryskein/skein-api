@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 	"testing"
@@ -204,11 +205,15 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 	// each code more frequent than the findings the pass itself made, so
 	// that the answer names exactly those ten. The answer is the one a
 	// repeat renders from the stored snapshot, on the wire.
+	// Its summary and warnings are raised to counts of the largest size
+	// the limits of a manifest allow (maximizeSummary).
 	worst := longestCodes(imports.MaxErrorCodes + 1)
-	extendLastSnapshot(t, s, pnID, worstFindings(k))
+	pnExtra := worstFindings(k, worstPer)
+	pnPrev := extendLastSnapshot(t, s, pnID, pnExtra)
+	maximizeSummary(t, s, pnID)
 	worstRes := answer("the worst partial", map[string]any{"action": "import", "project": s.project.String(),
 		"importId": pnID}, imports.ResultPartial)
-	assertWorstPartial(t, worstRes.text, worst)
+	assertWorstPartial(t, worstRes.text, worst, imports.ErrorCodes(append(diagCodes(pnExtra), pnPrev...)))
 	add("partial_worst", worstRes.text, budgetPartial, false)
 
 	// Refusals with a report: one finding; the worst precheck, eleven
@@ -243,35 +248,61 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 	worstCodes := []string{"close_outcome_link_required", "dependency_self_reference", "nested_standing_forbidden",
 		"close_target_conflict", "id_not_allowed", "unknown_key", "blocker_target_standing", "duplicate_edge",
 		"gate_not_allowed", "dependency_cycle", "parent_cycle"}
-	refusals := []struct {
-		label string
-		items []string
-		edges []string
-		min   int
-		named []string
-		other bool
-	}{
-		{"refusal_1", []string{orphan(0)}, nil, 1, []string{"unknown_key"}, false},
-		// Which ten of the eleven codes are named depends on their counts
-		// and the order of the findings; each one is asserted by the count.
-		{"refusal_worst", worstItems, worstEdges, len(worstCodes), nil, true},
-		{"refusal_200", append(append([]string{}, worstItems...), func() []string {
-			more := make([]string, 0, 200-len(worstCodes))
-			for i := len(worstItems); len(more) < 200-len(worstCodes); i++ {
-				more = append(more, orphan(i))
-			}
-			return more
-		}()...), worstEdges, 200, []string{"unknown_key"}, true},
-	}
-	for _, r := range refusals {
-		id := budgetImportID("budget-" + strings.ReplaceAll(r.label, "_", "-"))
-		res := s.tool(s.importArgs(s.upload(s.manifest(id, r.items, r.edges)), map[string]any{"kind": "autonomous"}))
+	// refuse makes the import of items and edges, which must be refused,
+	// and returns its answer with the report its link downloads: every
+	// finding of the report, up to 200, is what the answer is checked
+	// against.
+	refuse := func(label string, items, edges []string) (toolResult, imports.ResultDocument) {
+		id := budgetImportID("budget-" + strings.ReplaceAll(label, "_", "-"))
+		res := s.tool(s.importArgs(s.upload(s.manifest(id, items, edges)), map[string]any{"kind": "autonomous"}))
 		if !res.isError {
-			t.Fatalf("%s: answered %s, want a refusal", r.label, res.text)
+			t.Fatalf("%s: answered %s, want a refusal", label, res.text)
 		}
-		assertRefusal(t, r.label, res.text, "import_rejected", r.min, r.named, r.other, false)
-		add(r.label, res.text, 2000, false)
+		return res, reportOf(t, s, label, res.text)
 	}
+
+	one, oneReport := refuse("refusal_1", []string{orphan(0)}, nil)
+	assertRefusal(t, "refusal_1", one.text, "import_rejected", 1, map[string]int{"unknown_key": 1}, false,
+		oneReport.Errors, false)
+	add("refusal_1", one.text, 2000, false)
+
+	worstRes1, worstReport := refuse("refusal_worst", worstItems, worstEdges)
+	if worstReport.ErrorCount != len(worstReport.Errors) {
+		t.Fatalf("refusal_worst: the report carries %d of %d findings", len(worstReport.Errors), worstReport.ErrorCount)
+	}
+	found := map[string]bool{}
+	for _, d := range worstReport.Errors {
+		found[d.Code] = true
+	}
+	for _, c := range worstCodes {
+		if !found[c] {
+			t.Errorf("refusal_worst: the input gives no %s finding", c)
+		}
+	}
+	if len(found) != len(worstCodes) {
+		t.Errorf("refusal_worst: the findings have the codes %v, want exactly %v", found, worstCodes)
+	}
+	worstWant := imports.ErrorCodes(reportCodes(worstReport.Errors))
+	if len(worstWant) != imports.MaxErrorCodes+1 || worstWant[imports.ErrorCodesOther] == 0 {
+		t.Fatalf("refusal_worst: the findings give errorCodes %v, want ten codes and other", worstWant)
+	}
+	assertRefusal(t, "refusal_worst", worstRes1.text, "import_rejected", worstReport.ErrorCount, worstWant, false,
+		worstReport.Errors, false)
+	add("refusal_worst", worstRes1.text, 2000, false)
+
+	// Exactly 200 findings: the worst input plus one orphan for each
+	// finding it lacks.
+	items200 := append([]string{}, worstItems...)
+	for i := len(worstItems); len(items200)-len(worstItems) < 200-worstReport.ErrorCount; i++ {
+		items200 = append(items200, orphan(i))
+	}
+	r200, r200Report := refuse("refusal_200", items200, worstEdges)
+	if len(r200Report.Errors) != 200 {
+		t.Fatalf("refusal_200: the report carries %d findings, want 200", len(r200Report.Errors))
+	}
+	assertRefusal(t, "refusal_200", r200.text, "import_rejected", 200, imports.ErrorCodes(reportCodes(r200Report.Errors)),
+		false, r200Report.Errors, false)
+	add("refusal_200", r200.text, 2000, false)
 
 	// A refusal without a report: the project of the permission is unknown.
 	noReport := s.tool(map[string]any{"action": "permit", "project": "no-such-project-" + strings.Repeat("z", 48),
@@ -299,13 +330,21 @@ func importBudgetRows(t *testing.T) []importBudgetRow {
 	if res := s.tool(failArgs); !res.isError {
 		t.Fatalf("the failing import answered %s, want import_failed", res.text)
 	}
-	extendLastSnapshot(t, s, failID, worstFindings(k))
+	failExtra := worstFindings(k, worstPer)
+	failPrev := extendLastSnapshot(t, s, failID, failExtra)
 	failed := s.tool(map[string]any{"action": "import", "project": s.project.String(), "importId": failID})
 	if !failed.isError {
 		t.Fatalf("the repeat of the failed import answered %s, want import_failed", failed.text)
 	}
-	assertRefusal(t, "import_failed", failed.text, "import_failed", 2*(imports.MaxErrorCodes+1),
-		longestCodes(imports.MaxErrorCodes), true, true)
+	failCodes := append(diagCodes(failExtra), failPrev...)
+	failWant := imports.ErrorCodes(failCodes)
+	for _, c := range longestCodes(imports.MaxErrorCodes) {
+		if failWant[c] < worstPer {
+			t.Fatalf("import_failed: errorCodes %v does not name %s", failWant, c)
+		}
+	}
+	assertRefusal(t, "import_failed", failed.text, "import_failed", len(failCodes), failWant, true,
+		reportOf(t, s, "import_failed", failed.text).Errors, true)
 	add("import_failed_worst", failed.text, 2000, false)
 
 	// «In progress»: the import waits for the locked parent past W.
@@ -381,86 +420,184 @@ func longestCodes(n int) []string {
 }
 
 // assertWorstPartial checks on the wire that the answer partial carries
-// every field of its form, in order, every edge type in its summary, and
-// errorCodes naming the first ten of worst plus other.
-func assertWorstPartial(t *testing.T, text string, worst []string) {
+// every field of its form, in order, the summary and the warnings
+// maximizeSummary set, and exactly the errorCodes want, which names the
+// first ten of worst.
+func assertWorstPartial(t *testing.T, text string, worst []string, want map[string]int) {
 	t.Helper()
 	keys := jsonKeys(t, text)
-	want := []string{"state", "importId", "summary", "sha256", "warnings", "errorCodes",
+	fields := []string{"state", "importId", "summary", "sha256", "warnings", "errorCodes",
 		"resultUrl", "resultToken", "resultExpiresAt"}
-	if strings.Join(keys, ",") != strings.Join(want, ",") {
-		t.Errorf("the worst partial has the fields %v, want %v", keys, want)
+	if strings.Join(keys, ",") != strings.Join(fields, ",") {
+		t.Errorf("the worst partial has the fields %v, want %v", keys, fields)
 	}
 	var a struct {
-		Summary struct {
-			Edges map[string]int `json:"edges"`
-		} `json:"summary"`
-		ErrorCodes map[string]int `json:"errorCodes"`
+		Summary    imports.ResultSummary `json:"summary"`
+		Warnings   int                   `json:"warnings"`
+		ErrorCodes map[string]int        `json:"errorCodes"`
 	}
 	if err := json.Unmarshal([]byte(text), &a); err != nil {
 		t.Fatal(err)
 	}
-	for _, typ := range []string{"blocks", "waits-for", "related", "discovered-from", "supersedes", "duplicates"} {
-		if a.Summary.Edges[typ] == 0 {
-			t.Errorf("the summary of the worst partial has no %s edge: %s", typ, text)
-		}
+	wantSummary := imports.ResultSummary{Nodes: maxNodes, Items: imports.MaxItems, Edges: maxEdgesByType()}
+	if !reflect.DeepEqual(a.Summary, wantSummary) || a.Warnings != imports.MaxItems {
+		t.Errorf("the worst partial has summary %+v and %d warnings, want %+v and %d", a.Summary, a.Warnings,
+			wantSummary, imports.MaxItems)
 	}
-	if len(a.ErrorCodes) != imports.MaxErrorCodes+1 || a.ErrorCodes[imports.ErrorCodesOther] == 0 {
-		t.Errorf("errorCodes of the worst partial = %v, want %d codes and %s", a.ErrorCodes,
-			imports.MaxErrorCodes, imports.ErrorCodesOther)
+	if !reflect.DeepEqual(a.ErrorCodes, want) {
+		t.Errorf("errorCodes of the worst partial = %v, want %v", a.ErrorCodes, want)
 	}
 	for _, code := range worst[:imports.MaxErrorCodes] {
-		if a.ErrorCodes[code] == 0 {
-			t.Errorf("errorCodes of the worst partial does not name %s: %v", code, a.ErrorCodes)
+		if want[code] == 0 {
+			t.Errorf("the findings of the worst partial do not name %s: %v", code, want)
 		}
 	}
-	if a.ErrorCodes["link_changed_after_import"] == 0 {
-		t.Errorf("errorCodes of the worst partial lost link_changed_after_import: %v", a.ErrorCodes)
+	if want["link_changed_after_import"] == 0 {
+		t.Errorf("the findings of the worst partial lost link_changed_after_import: %v", want)
 	}
 }
 
-// worstFindings is the set of findings of the largest answer: two of each
-// of the eleven longest codes of the catalogue, on keys of the largest
-// size, so that errorCodes names the ten longest and sums the last under
-// other however the findings of the pass itself rank.
-func worstFindings(k func(int) string) []imports.SnapshotDiagnostic {
+// worstPer is how many findings of each code the worst inputs carry: a
+// count of three digits for every named code.
+const worstPer = 100
+
+// worstFindings is the set of findings of the largest answer: per of each
+// of the eleven longest codes of the catalogue, so that errorCodes names
+// the ten longest with counts of their largest size and sums the last
+// under other however the findings of the pass itself rank. Each finding
+// is longer than a brief finding may be — a long path, a key of the
+// largest size, a long reason — so every brief one is cut to its limit.
+func worstFindings(k func(int) string, per int) []imports.SnapshotDiagnostic {
+	reason := strings.Repeat("причина находки ", 20)
 	var out []imports.SnapshotDiagnostic
 	for i, code := range longestCodes(imports.MaxErrorCodes + 1) {
-		for range 2 {
+		for j := range per {
+			n := i*per + j
 			out = append(out, imports.SnapshotDiagnostic{ReportDiagnostic: imports.ReportDiagnostic{
-				Code: code, Path: fmt.Sprintf("items[%d]", i%6), Key: k(i % 6), Reason: "budget"}})
+				Code: code, Path: fmt.Sprintf("items[%d].closeTargetId", imports.MaxItems-1-n%imports.MaxItems),
+				Key: k(n % 6), Reason: reason}})
 		}
 	}
 	return out
 }
 
-// extendLastSnapshot appends extra to the findings of the last snapshot of
-// the import importID: what a repeat renders and answers with.
-func extendLastSnapshot(t *testing.T, s *importStack, importID string, extra []imports.SnapshotDiagnostic) {
+// diagCodes is the codes of findings, in order.
+func diagCodes(ds []imports.SnapshotDiagnostic) []string {
+	out := make([]string, len(ds))
+	for i, d := range ds {
+		out[i] = d.Code
+	}
+	return out
+}
+
+// reportCodes is the codes of the findings of a report, in order.
+func reportCodes(ds []imports.ReportDiagnostic) []string {
+	out := make([]string, len(ds))
+	for i, d := range ds {
+		out[i] = d.Code
+	}
+	return out
+}
+
+// reportOf downloads the report of a refusal by the link of its answer.
+func reportOf(t *testing.T, s *importStack, label, text string) imports.ResultDocument {
+	t.Helper()
+	var link struct {
+		ResultURL   string `json:"resultUrl"`
+		ResultToken string `json:"resultToken"`
+	}
+	if err := json.Unmarshal([]byte(text), &link); err != nil || link.ResultURL == "" {
+		t.Fatalf("%s: no result link in %s: %v", label, text, err)
+	}
+	return s.result(link.ResultURL, link.ResultToken)
+}
+
+// extendLastSnapshot puts extra before the findings of the last snapshot
+// of the import importID, what a repeat renders and answers with, so that
+// the brief findings of the answer are the first of extra. It returns the
+// codes of the findings the snapshot had.
+func extendLastSnapshot(t *testing.T, s *importStack, importID string, extra []imports.SnapshotDiagnostic) []string {
 	t.Helper()
 	raw, err := json.Marshal(extra)
 	if err != nil {
 		t.Fatal(err)
 	}
+	var prev []byte
+	if err := s.pool.QueryRow(context.Background(), `
+UPDATE import_result_snapshots r
+   SET document = jsonb_set(r.document, '{errors}', $3::jsonb || COALESCE(r.document->'errors', '[]'::jsonb))
+  FROM imports i, import_result_snapshots old
+ WHERE i.id = r.import_record_id AND i.project_id = $1 AND i.import_id = $2 AND old.id = r.id
+   AND r.pass_no = (SELECT max(pass_no) FROM import_result_snapshots WHERE import_record_id = i.id)
+RETURNING COALESCE(old.document->'errors', '[]'::jsonb)`, s.project, importID, string(raw)).Scan(&prev); err != nil {
+		t.Fatalf("extending the findings of the last snapshot of %s: %v", importID, err)
+	}
+	var had []imports.SnapshotDiagnostic
+	if err := json.Unmarshal(prev, &had); err != nil {
+		t.Fatal(err)
+	}
+	return diagCodes(had)
+}
+
+// maxNodes is the most items with children of a manifest of MaxItems
+// items, each child under the item of half its number: items 1 … 500.
+const maxNodes = imports.MaxItems / 2
+
+// maxEdgesByType is the summary of edges with counts of the largest size a
+// manifest gives: MaxEdges manifest edges split so that two types count
+// four digits, and the links of the close targets of all MaxItems items,
+// half supersedes and half duplicates.
+func maxEdgesByType() map[string]int {
+	return map[string]int{"blocks": 1000, "waits-for": 1000, "related": imports.MaxEdges - 2001,
+		"discovered-from": 1, "supersedes": imports.MaxItems / 2, "duplicates": imports.MaxItems / 2}
+}
+
+// maximizeSummary rewrites the items, the edges and the warnings of the
+// last snapshot of the import importID to the counts of the largest size
+// a manifest allows: MaxItems items with ids, maxNodes of them with
+// children, the edges of maxEdgesByType and a warning on every item. Only
+// the counts of the answer read them.
+func maximizeSummary(t *testing.T, s *importStack, importID string) {
+	t.Helper()
+	edges := maxEdgesByType()
+	var types []string
+	var counts []int32
+	for typ, n := range edges {
+		types = append(types, typ)
+		counts = append(counts, int32(n))
+	}
 	tag, err := s.pool.Exec(context.Background(), `
 UPDATE import_result_snapshots r
-   SET document = jsonb_set(r.document, '{errors}', r.document->'errors' || $3::jsonb)
+   SET document = r.document || jsonb_build_object(
+       'items', (SELECT jsonb_agg(jsonb_build_object('key', 'm' || g, 'parent',
+                        CASE WHEN g > 1 THEN 'm' || (g / 2) ELSE '' END, 'id', 'M-' || g) ORDER BY g)
+                   FROM generate_series(1, $3::int) g),
+       'edges', (SELECT jsonb_agg(jsonb_build_object('path', 'edges[' || (e.n - 1) || ']',
+                        'from', 'm' || (1 + (e.n - 1) % $3::int), 'type', e.t, 'state', 'written') ORDER BY e.n)
+                   FROM (SELECT row_number() OVER (ORDER BY u.t, g) AS n, u.t
+                           FROM unnest($4::text[], $5::int[]) AS u(t, c), generate_series(1, u.c) g) e),
+       'warnings', (SELECT jsonb_agg(jsonb_build_object('code', $6::text, 'path', 'items[' || (g - 1) || ']',
+                           'key', 'm' || g, 'reason', 'r') ORDER BY g)
+                      FROM generate_series(1, $3::int) g))
   FROM imports i
  WHERE i.id = r.import_record_id AND i.project_id = $1 AND i.import_id = $2
    AND r.pass_no = (SELECT max(pass_no) FROM import_result_snapshots WHERE import_record_id = i.id)`,
-		s.project, importID, string(raw))
+		s.project, importID, imports.MaxItems, types, counts, imports.WarningPossibleDuplicate)
 	if err != nil || tag.RowsAffected() != 1 {
-		t.Fatalf("extending the findings of the last snapshot of %s: %v (%d rows)", importID, err, tag.RowsAffected())
+		t.Fatalf("raising the summary of the last snapshot of %s: %v (%d rows)", importID, err, tag.RowsAffected())
 	}
 }
 
 // assertRefusal checks on the wire the form of a refusal with a report:
-// its fields in order, its code, errorCount at least least, errorCodes with
-// at most ten codes plus other summing to errorCount, naming every code of
-// named and carrying other when other is set, at most five brief findings
-// each within its size and marked truncated when its key was cut, and
-// retryable exactly on import_failed.
-func assertRefusal(t *testing.T, label, text, code string, least int, named []string, other, retryable bool) {
+// its fields in order, its code, exactly count findings, exactly the
+// errorCodes codes, the first findings of report in brief form — each of
+// the same code, within its size, and marked truncated exactly when it
+// differs from the finding of the report — and retryable exactly on
+// import_failed. long tells that the findings are longer than a brief
+// one may be: each brief one is then cut to within a character of the
+// limit.
+func assertRefusal(t *testing.T, label, text, code string, count int, codes map[string]int, retryable bool,
+	report []imports.ReportDiagnostic, long bool) {
 	t.Helper()
 	keys := jsonKeys(t, text)
 	order := []string{"error", "message", "importId", "errorCount", "errorCodes", "errors",
@@ -481,52 +618,42 @@ func assertRefusal(t *testing.T, label, text, code string, least int, named []st
 	if err := json.Unmarshal([]byte(text), &a); err != nil {
 		t.Fatalf("%s: %v", label, err)
 	}
-	if a.Error != code || a.ErrorCount < least {
-		t.Errorf("%s: error %s with %d findings, want %s with at least %d", label, a.Error, a.ErrorCount, code, least)
+	if a.Error != code || a.ErrorCount != count {
+		t.Errorf("%s: error %s with %d findings, want %s with %d", label, a.Error, a.ErrorCount, code, count)
 	}
-	if len(a.ErrorCodes) > imports.MaxErrorCodes+1 {
-		t.Errorf("%s names %d codes: %v", label, len(a.ErrorCodes), a.ErrorCodes)
+	if !reflect.DeepEqual(a.ErrorCodes, codes) {
+		t.Errorf("%s: errorCodes %v, want %v", label, a.ErrorCodes, codes)
 	}
-	total := 0
-	for _, n := range a.ErrorCodes {
-		total += n
+	want := min(count, imports.MaxResponseDiagnostics)
+	if len(a.Errors) != want || len(report) < want {
+		t.Fatalf("%s carries %d findings and its report %d, want %d", label, len(a.Errors), len(report), want)
 	}
-	if total != a.ErrorCount {
-		t.Errorf("%s: errorCodes %v sum to %d, errorCount is %d", label, a.ErrorCodes, total, a.ErrorCount)
-	}
-	for _, c := range named {
-		if a.ErrorCodes[c] == 0 {
-			t.Errorf("%s: errorCodes %v does not name %s", label, a.ErrorCodes, c)
-		}
-	}
-	if other && (a.ErrorCodes[imports.ErrorCodesOther] == 0 || len(a.ErrorCodes) != imports.MaxErrorCodes+1) {
-		t.Errorf("%s: errorCodes %v, want %d codes and %s", label, a.ErrorCodes, imports.MaxErrorCodes,
-			imports.ErrorCodesOther)
-	}
-	if len(a.Errors) != min(a.ErrorCount, imports.MaxResponseDiagnostics) {
-		t.Errorf("%s carries %d findings of %d, want %d", label, len(a.Errors), a.ErrorCount,
-			min(a.ErrorCount, imports.MaxResponseDiagnostics))
-	}
-	for i, d := range a.Errors {
-		b, err := json.Marshal(d)
+	for i, b := range a.Errors {
+		raw, err := json.Marshal(b)
 		if err != nil {
 			t.Fatal(err)
 		}
-		if len(b) > imports.MaxBriefBytes {
-			t.Errorf("%s: finding %d is %d bytes, over %d", label, i, len(b), imports.MaxBriefBytes)
+		r := report[i]
+		if b.Code != r.Code {
+			t.Errorf("%s: finding %d is %s, the report's %s", label, i, b.Code, r.Code)
 		}
-		if d.Key != "" && !isBudgetKey(d.Key) && !d.Truncated {
-			t.Errorf("%s: finding %d has a cut key %q without truncated", label, i, d.Key)
+		if len(raw) > imports.MaxBriefBytes {
+			t.Errorf("%s: finding %d is %d bytes, over %d", label, i, len(raw), imports.MaxBriefBytes)
+		}
+		cut := b.Path != r.Path || b.Key != r.Key || b.Reason != r.Reason || !reflect.DeepEqual(b.Cycle, r.Cycle) ||
+			b.CycleMore > 0
+		if b.Truncated != cut {
+			t.Errorf("%s: finding %d is marked truncated %t, but it differs from the report's: %t (%s)",
+				label, i, b.Truncated, cut, raw)
+		}
+		if long && (!b.Truncated || len(raw) < imports.MaxBriefBytes-utf8.UTFMax) {
+			t.Errorf("%s: the long finding %d is %d bytes, truncated %t; want it cut to its limit", label, i, len(raw),
+				b.Truncated)
 		}
 	}
 	if (a.Retryable != nil) != retryable {
 		t.Errorf("%s: retryable present %t, want %t", label, a.Retryable != nil, retryable)
 	}
-}
-
-// isBudgetKey reports whether key is a whole key of budgetKey.
-func isBudgetKey(key string) bool {
-	return len(key) == len(budgetKey(0)) && strings.HasPrefix(key, strings.Repeat("ключ", 24))
 }
 
 // jsonKeys is the top-level keys of the JSON object text, in order.
