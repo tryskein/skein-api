@@ -2,6 +2,7 @@ package imports
 
 import (
 	"context"
+	"encoding/hex"
 	"errors"
 	"strings"
 	"sync"
@@ -485,7 +486,11 @@ func TestWait_EarlyTerminalization(t *testing.T) {
 	if n := countOf(t, e.pool, `SELECT count(*) FROM import_leases WHERE import_record_id = $1`, record); n != 0 {
 		t.Errorf("the repeat left %d expired leases after ending the pass, want none", n)
 	}
-	if codes := errorCodesOf(e.lastSnapshot(record)); len(codes) != 1 || codes[0] != DiagExecutorLost().Code {
+	snapshot := e.lastSnapshot(record)
+	if want := hex.EncodeToString(out.Sha256[:]); snapshot.Sha256 != want {
+		t.Errorf("the repeat stored digest %q, want %q", snapshot.Sha256, want)
+	}
+	if codes := errorCodesOf(snapshot); len(codes) != 1 || codes[0] != DiagExecutorLost().Code {
 		t.Errorf("the report names %v, want the code of a lost executor as the janitor gives it", codes)
 	}
 	release()
