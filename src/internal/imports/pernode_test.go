@@ -215,14 +215,19 @@ func TestPerNode_UnitsAndRepeats(t *testing.T) {
 				t.Errorf("repeat %d: findings %v, want %v", i+1, codeMap(s), want)
 			}
 			if s.Partial == nil || len(s.Partial.RefusedEdges) != 1 || s.Partial.RefusedEdges[0].Path != "edges[0]" ||
-				s.Partial.RefusedEdges[0].Code != errcode.TargetDeleted.String() {
+				s.Partial.RefusedEdges[0].Code != errcode.TargetDeleted.String() || s.Partial.RefusedEdges[0].Origin != "" {
 				t.Errorf("repeat %d: refused edges %+v", i+1, s.Partial)
 			}
 		}
-		if n := countOf(t, e.pool, `SELECT (new_data #>> '{counters,errors}')::int FROM events
+		var actorType string
+		var errorCount int
+		if err := e.pool.QueryRow(e.ctx, `SELECT actor_type, (new_data #>> '{counters,errors}')::int FROM events
  WHERE type = 'import.completed' AND new_data->>'recordId' = $1 AND new_data->>'passNo' = '2'`,
-			first.RecordID.String()); n != 1 {
-			t.Errorf("the pass reported %d errors, want one for the deleted target", n)
+			first.RecordID.String()).Scan(&actorType, &errorCount); err != nil {
+			t.Fatal(err)
+		}
+		if actorType != "agent" || errorCount != 1 {
+			t.Errorf("the pass reported actor type %q and %d errors, want an agent and one deleted target", actorType, errorCount)
 		}
 		if ids := e.imported("pn110d"); len(ids) != 3 {
 			t.Errorf("the import created %v, want a, x and b once", ids)
@@ -1135,8 +1140,9 @@ func TestPerNode_Authority(t *testing.T) {
 		})
 		out := e.file(data)
 		s := e.snap(out.SnapshotID)
-		if s.Partial == nil || !slices.Equal(s.Partial.Committed, []string{"a", "r"}) || !slices.Contains(s.Partial.NotStarted, "d") {
-			t.Errorf("the detail %+v, want d not started", s.Partial)
+		if s.Partial == nil || !slices.Equal(s.Partial.Committed, []string{"a", "r"}) || !slices.Contains(s.Partial.NotStarted, "d") ||
+			!slices.Equal(s.Partial.WaitingEdges, []string{"items[3].closeTarget"}) {
+			t.Errorf("the detail %+v, want d not started and its close target waiting", s.Partial)
 		}
 		if got := attempts.Load(); got != 2 {
 			t.Errorf("the pass made %d write attempts, want only the root unit and the failed unit of a", got)
