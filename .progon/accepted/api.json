@@ -18657,6 +18657,534 @@
       "run": "api-mutation-20261210-190314-091f"
     },
     {
+      "date": "2026-12-10T19:51:28Z",
+      "digest": "sha256:5498095c2b314ba555ebcf5629a758cdd823c8bfc029564ddbcce2a1bd8ad722",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "snapID",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 15,
+            "line": 120,
+            "start": 9
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "finishPass",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5498095c2b314ba555ebcf5629a758cdd823c8bfc029564ddbcce2a1bd8ad722",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 121,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "snapID"
+      },
+      "reason": "All production callers discard the UUID returned by finishPass. The snapshot is still stored and later read from the database, and the error return is unchanged.",
+      "run": "api-mutation-20261210-191837-6566"
+    },
+    {
+      "date": "2026-12-10T19:56:02Z",
+      "digest": "sha256:2de23131b509c175fa61e07c26cee9d138b6a5a8bcc414597e028830803b8e7f",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ended",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 24,
+            "line": 246,
+            "start": 19
+          },
+          "replacement": "true",
+          "scope": "Terminalize",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2de23131b509c175fa61e07c26cee9d138b6a5a8bcc414597e028830803b8e7f",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 247,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ended"
+      },
+      "reason": "The internal terminalizer returns an empty state for errors and no-op calls. countPassEnd ignores the empty state, so the wrapper records the same metrics even when it calls countPassEnd on those paths.",
+      "run": "api-mutation-20261210-192818-6fcc"
+    },
+    {
+      "date": "2026-12-10T19:56:02Z",
+      "digest": "sha256:40ae041b7b4adc72d6600e2d0f0e4190a59ef2de4e53951a9779c8cdb7ac7395",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "err == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 15,
+            "line": 246,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": "Terminalize",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r40ae041b7b4adc72d6600e2d0f0e4190a59ef2de4e53951a9779c8cdb7ac7395",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 247,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "err == nil"
+      },
+      "reason": "The internal terminalizer returns an empty state for errors and no-op calls. countPassEnd ignores the empty state, so the wrapper records the same metrics even when it calls countPassEnd on those paths.",
+      "run": "api-mutation-20261210-192818-6fcc"
+    },
+    {
+      "date": "2026-12-10T19:56:02Z",
+      "digest": "sha256:6b2d532dd7dcb2e65c318aa02100acdced209736bc3f438b8dcea229a373ce45",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "&&",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 18,
+            "line": 246,
+            "start": 16
+          },
+          "replacement": "||",
+          "scope": "Terminalize",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6b2d532dd7dcb2e65c318aa02100acdced209736bc3f438b8dcea229a373ce45",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 247,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "||",
+        "source": "&&"
+      },
+      "reason": "The internal terminalizer returns an empty state for errors and no-op calls. countPassEnd ignores the empty state, so the wrapper records the same metrics even when it calls countPassEnd on those paths.",
+      "run": "api-mutation-20261210-192818-6fcc"
+    },
+    {
+      "date": "2026-12-10T19:56:07Z",
+      "digest": "sha256:ac77b7b4982546c1e2bf981ea72ca2f3f1253498ba51239993c46d9099a6edeb",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tlock = `FOR UPDATE SKIP LOCKED`\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 257,
+            "start": 20
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "terminalize",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rac77b7b4982546c1e2bf981ea72ca2f3f1253498ba51239993c46d9099a6edeb",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 258,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tlock = `FOR UPDATE SKIP LOCKED`\n\t\t}"
+      },
+      "reason": "No production caller enables SkipLocked on this wrapper. The janitor implements its own skip-locked query, and every call here still uses the original row lock.",
+      "run": "api-mutation-20261210-192818-6fcc"
+    },
+    {
+      "date": "2026-12-10T19:56:12Z",
+      "digest": "sha256:c29d539bad0089386ee2de14f063a9dbb88535234c197cfa1d1e8424092bff68",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rec.Token == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 23,
+            "line": 274,
+            "start": 7
+          },
+          "replacement": "false",
+          "scope": "terminalize",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc29d539bad0089386ee2de14f063a9dbb88535234c197cfa1d1e8424092bff68",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 275,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "rec.Token == nil"
+      },
+      "reason": "The code has already checked that the import is running. The imports table check constraint requires a non-null executor token for every running record, so this check cannot change the comparison.",
+      "run": "api-mutation-20261210-192818-6fcc"
+    },
+    {
+      "date": "2026-12-10T19:54:40Z",
+      "digest": "sha256:e6f5ad411b97ebd12db83723e654c1cb14ae787759d1f3d179656ea40d1fe946",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 19,
+            "line": 323,
+            "start": 14
+          },
+          "replacement": "true",
+          "scope": "terminalize",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re6f5ad411b97ebd12db83723e654c1cb14ae787759d1f3d179656ea40d1fe946",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 324,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "All production callers inspect the original error before the completion flag or ignore the flag. The wrapper also requires a nil error before recording an outcome, so the changed flag has no effect.",
+      "run": "api-mutation-20261210-192858-c4c2"
+    },
+    {
+      "date": "2026-12-10T19:58:13Z",
+      "digest": "sha256:f18c57cb1c49ed3cf95e0d41ad5dab5e21865ea05beabfb870cd3398ff3b823a",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{",
+          "gaps": [],
+          "mutator": "RANGE_BREAK",
+          "position": {
+            "end": 33,
+            "line": 394,
+            "start": 32
+          },
+          "replacement": " break;",
+          "scope": "contributedEnd",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf18c57cb1c49ed3cf95e0d41ad5dab5e21865ea05beabfb870cd3398ff3b823a",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 395,
+        "mutator": "RANGE_BREAK",
+        "replacement": " break;",
+        "source": "{"
+      },
+      "reason": "Each recorded close link is written in the same transaction that applies its owning item. A failed close rolls back the item, and an equivalent explicit link has no separate close row. If any close is waiting, the unapplied item has already made complete false.",
+      "run": "api-mutation-20261210-193635-fd6b"
+    },
+    {
+      "date": "2026-12-10T19:58:13Z",
+      "digest": "sha256:50ae91ead5d7efffe8fad1f0f1192257ac10087d4e10a53479fa278486a4550b",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "complete = complete && l.State == EdgeWritten",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 48,
+            "line": 395,
+            "start": 3
+          },
+          "replacement": "_ = complete && l.State == EdgeWritten",
+          "scope": "contributedEnd",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r50ae91ead5d7efffe8fad1f0f1192257ac10087d4e10a53479fa278486a4550b",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 396,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = complete && l.State == EdgeWritten",
+        "source": "complete = complete && l.State == EdgeWritten"
+      },
+      "reason": "Each recorded close link is written in the same transaction that applies its owning item. A failed close rolls back the item, and an equivalent explicit link has no separate close row. If any close is waiting, the unapplied item has already made complete false.",
+      "run": "api-mutation-20261210-193635-fd6b"
+    },
+    {
+      "date": "2026-12-10T19:59:12Z",
+      "digest": "sha256:7332811d4a870ff897cd4e4a1ccd3511e505c78cf06740c3e1f852b7c9248c14",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{",
+          "gaps": [],
+          "mutator": "RANGE_BREAK",
+          "position": {
+            "end": 30,
+            "line": 436,
+            "start": 29
+          },
+          "replacement": " break;",
+          "scope": "standingRefusals",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7332811d4a870ff897cd4e4a1ccd3511e505c78cf06740c3e1f852b7c9248c14",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 437,
+        "mutator": "RANGE_BREAK",
+        "replacement": " break;",
+        "source": "{"
+      },
+      "reason": "The service stores refused states only for explicit edges. A refused close aborts the unit, leaving its close row waiting. Missing close rows also have a zero state, so these changes do not add or remove any findings produced by current writes.",
+      "run": "api-mutation-20261210-193651-bd3e"
+    },
+    {
+      "date": "2026-12-10T19:59:12Z",
+      "digest": "sha256:18792d8161f43864fc3e90dcfdaabf7502ab354dece38650d624420abea23760",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 33,
+            "line": 438,
+            "start": 31
+          },
+          "replacement": "true",
+          "scope": "standingRefusals",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r18792d8161f43864fc3e90dcfdaabf7502ab354dece38650d624420abea23760",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 439,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ok"
+      },
+      "reason": "The service stores refused states only for explicit edges. A refused close aborts the unit, leaving its close row waiting. Missing close rows also have a zero state, so these changes do not add or remove any findings produced by current writes.",
+      "run": "api-mutation-20261210-193651-bd3e"
+    },
+    {
+      "date": "2026-12-10T19:59:12Z",
+      "digest": "sha256:f80d5a43d03cf9587e3c4110476f1d1e948b50afe777f63f4944402e5a8322c7",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!reported[path]",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 78,
+            "line": 438,
+            "start": 63
+          },
+          "replacement": "true",
+          "scope": "standingRefusals",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf80d5a43d03cf9587e3c4110476f1d1e948b50afe777f63f4944402e5a8322c7",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 439,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "!reported[path]"
+      },
+      "reason": "The service stores refused states only for explicit edges. A refused close aborts the unit, leaving its close row waiting. Missing close rows also have a zero state, so these changes do not add or remove any findings produced by current writes.",
+      "run": "api-mutation-20261210-193651-bd3e"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
