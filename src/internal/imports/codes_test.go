@@ -145,7 +145,10 @@ func TestMustCoverCatalogue(t *testing.T) {
 		t.Fatal("the probe code is in the catalogue; pick a code outside it")
 	}
 	set := append(Codes(), errcode.ReminderNotFound)
-	if err := checkCatalogue(Catalogue(), set, Warnings()); err == nil {
-		t.Error("checkCatalogue accepts a code outside the catalogue")
-	}
+	defer func() {
+		if recover() == nil {
+			t.Error("MustCoverCodes accepts a code outside the catalogue")
+		}
+	}()
+	MustCoverCodes(set)
 }
