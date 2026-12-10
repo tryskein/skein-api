@@ -11925,6 +11925,182 @@
       "run": "api-mutation-20261210-150820-8e37"
     },
     {
+      "date": "2026-12-10T15:54:36Z",
+      "digest": "sha256:b6b894aa072d188ac2c87317587a301bdb07140e509acd070397f6c7de390225",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 45,
+            "line": 688,
+            "start": 44
+          },
+          "replacement": ">=",
+          "scope": "(*Executor).writeUnit",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb6b894aa072d188ac2c87317587a301bdb07140e509acd070397f6c7de390225",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 689,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "A leaf has no child IDs to reserve. Eagerly storing the current highest suffix is redundant because the first child allocation reconciles the counter with occupied suffixes and treats a missing counter as zero.",
+      "run": "api-mutation-20261210-151859-6fd9"
+    },
+    {
+      "date": "2026-12-10T15:54:36Z",
+      "digest": "sha256:d4b16f506def90bf2b42a9241a879eb811a594791e8fa560e8102b4145622178",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 47,
+            "line": 688,
+            "start": 46
+          },
+          "replacement": "-1",
+          "scope": "(*Executor).writeUnit",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd4b16f506def90bf2b42a9241a879eb811a594791e8fa560e8102b4145622178",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 689,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "A leaf has no child IDs to reserve. Eagerly storing the current highest suffix is redundant because the first child allocation reconciles the counter with occupied suffixes and treats a missing counter as zero.",
+      "run": "api-mutation-20261210-151859-6fd9"
+    },
+    {
+      "date": "2026-12-10T15:47:36Z",
+      "digest": "sha256:57e39920272eb9291c77198221cce94a701908465dfd639c2102ab032fce9469",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 29,
+            "line": 786,
+            "start": 28
+          },
+          "replacement": "1",
+          "scope": "takenIDs",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r57e39920272eb9291c77198221cce94a701908465dfd639c2102ab032fce9469",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 787,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "The extra empty ID cannot name an issue created through the supported writers. The query still returns exactly the same rows for the planned IDs.",
+      "run": "api-mutation-20261210-152331-7c01"
+    },
+    {
+      "date": "2026-12-10T15:48:34Z",
+      "digest": "sha256:4d9b2126bd0b93042c1d6e5408153422b0e5c9613cea68eaa33dff52c529ae8d",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:df711388141bcd64cd7b1a903df125d791b4fa46f2927b337f9bfbb4ec39e75e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ed.To != \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 60,
+            "line": 886,
+            "start": 49
+          },
+          "replacement": "true",
+          "scope": "(*Executor).writeUnitEdges",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4d9b2126bd0b93042c1d6e5408153422b0e5c9613cea68eaa33dff52c529ae8d",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 887,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ed.To != \"\""
+      },
+      "reason": "ownTo is initialized true and can become false only inside the branch that handles a nonempty internal target key. The removed key check is therefore implied by !ownTo.",
+      "run": "api-mutation-20261210-152713-252c"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
