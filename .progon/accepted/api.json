@@ -20373,6 +20373,622 @@
       "run": "api-mutation-20261210-200233-9f35"
     },
     {
+      "date": "2026-12-10T20:32:19Z",
+      "digest": "sha256:682ac7edcb74c45eb1b1fd6f3a931fffff64825d1034d8646f1adc5f6d026677",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "250",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 19,
+            "line": 26,
+            "start": 16
+          },
+          "replacement": "251",
+          "scope": null,
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r682ac7edcb74c45eb1b1fd6f3a931fffff64825d1034d8646f1adc5f6d026677",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 27,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "251",
+        "source": "250"
+      },
+      "reason": "The interval is an internal polling cadence. Shifting it by one millisecond leaves the database lease check, response deadline, immediate local completion and returned result unchanged.",
+      "run": "api-mutation-20261210-200528-af0b"
+    },
+    {
+      "date": "2026-12-10T20:32:19Z",
+      "digest": "sha256:8e2f4222e86d2f6ce779e5dd2b706f23171c089a30537db4908a5ef88ee0bf84",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "250",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 19,
+            "line": 26,
+            "start": 16
+          },
+          "replacement": "249",
+          "scope": null,
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8e2f4222e86d2f6ce779e5dd2b706f23171c089a30537db4908a5ef88ee0bf84",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 27,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "249",
+        "source": "250"
+      },
+      "reason": "The interval is an internal polling cadence. Shifting it by one millisecond leaves the database lease check, response deadline, immediate local completion and returned result unchanged.",
+      "run": "api-mutation-20261210-200528-af0b"
+    },
+    {
+      "date": "2026-12-10T20:32:22Z",
+      "digest": "sha256:e75d56a5119eb1040dd92a930394109376a6888a4bfbb5a8c64728364e29790d",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn Outcome{}, errNoExecutor\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 73,
+            "start": 24
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Intake).AnswerAdmitted",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re75d56a5119eb1040dd92a930394109376a6888a4bfbb5a8c64728364e29790d",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 74,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn Outcome{}, errNoExecutor\n\t\t}"
+      },
+      "reason": "The service constructor always supplies the executor before exposing the intake. This check is for invalid wiring, so production cannot accept an import with a nil executor.",
+      "run": "api-mutation-20261210-200528-af0b"
+    },
+    {
+      "date": "2026-12-10T20:30:27Z",
+      "digest": "sha256:b3b0826227e93b7f0530008732f2de91a425f7dd9e3dfebf60e5e5a374dbe20e",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "windowRead(window, \"again failed report\")",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 44,
+            "line": 160,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Intake).again",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb3b0826227e93b7f0530008732f2de91a425f7dd9e3dfebf60e5e5a374dbe20e",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 161,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "windowRead(window, \"again failed report\")"
+      },
+      "reason": "windowRead only invokes an optional test seam. The failed-report SQL still receives the same response-window context.",
+      "run": "api-mutation-20261210-200856-7191"
+    },
+    {
+      "date": "2026-12-10T20:30:28Z",
+      "digest": "sha256:29fa98017aa3a7c666b6153e6bee61204846938725384ee3cb816d57c9829e38",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "best.Kind == 0",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 29,
+            "line": 175,
+            "start": 15
+          },
+          "replacement": "false",
+          "scope": "(*Intake).again",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r29fa98017aa3a7c666b6153e6bee61204846938725384ee3cb816d57c9829e38",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 176,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "best.Kind == 0"
+      },
+      "reason": "A found attempt has its database creation time, later than the zero time used when there is no report. If a failed report exists, its kind is OutcomeReport, which equals none of the compared sentinel values. The chosen report is unchanged.",
+      "run": "api-mutation-20261210-200856-7191"
+    },
+    {
+      "date": "2026-12-10T20:30:28Z",
+      "digest": "sha256:a871387be5546127e5eea174a3faf0c6cf27b46e9932cb61a7578663c97d1712",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 29,
+            "line": 175,
+            "start": 28
+          },
+          "replacement": "-1",
+          "scope": "(*Intake).again",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra871387be5546127e5eea174a3faf0c6cf27b46e9932cb61a7578663c97d1712",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 176,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "A found attempt has its database creation time, later than the zero time used when there is no report. If a failed report exists, its kind is OutcomeReport, which equals none of the compared sentinel values. The chosen report is unchanged.",
+      "run": "api-mutation-20261210-200856-7191"
+    },
+    {
+      "date": "2026-12-10T20:30:28Z",
+      "digest": "sha256:ce20c2df2597affba025649ab943c4ef19414bc00bcdfb94f90ab19700b88352",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 29,
+            "line": 175,
+            "start": 28
+          },
+          "replacement": "1",
+          "scope": "(*Intake).again",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rce20c2df2597affba025649ab943c4ef19414bc00bcdfb94f90ab19700b88352",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 176,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "A found attempt has its database creation time, later than the zero time used when there is no report. If a failed report exists, its kind is OutcomeReport, which equals none of the compared sentinel values. The chosen report is unchanged.",
+      "run": "api-mutation-20261210-200856-7191"
+    },
+    {
+      "date": "2026-12-10T20:35:51Z",
+      "digest": "sha256:2d7558e363f3eb8fc597f3db6b56570d11d61358ebe52b2c3700adef6ecc1f14",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn ResultToken{}, errNoResults\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 187,
+            "start": 22
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Intake).Link",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2d7558e363f3eb8fc597f3db6b56570d11d61358ebe52b2c3700adef6ecc1f14",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 188,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn ResultToken{}, errNoResults\n\t}"
+      },
+      "reason": "The service constructor always assigns the result store when wiring the intake. The missing store branch only handles invalid wiring and is unreachable in the service.",
+      "run": "api-mutation-20261210-200902-6423"
+    },
+    {
+      "date": "2026-12-10T20:35:53Z",
+      "digest": "sha256:9f0a13919b80922aa568235c31eab8ae6d4ca572e9e1701428d8408b0962355b",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 27,
+            "line": 214,
+            "start": 26
+          },
+          "replacement": "1",
+          "scope": "(*Intake).await",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9f0a13919b80922aa568235c31eab8ae6d4ca572e9e1701428d8408b0962355b",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 215,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "All production callers pass an initial retry duration of zero here. If an accepted timestamp or record is present, the earlier cases handle it. Testing against one nanosecond therefore gives the same result.",
+      "run": "api-mutation-20261210-200902-6423"
+    },
+    {
+      "date": "2026-12-10T20:28:34Z",
+      "digest": "sha256:ea6ddf83cf2f9e7946066cd18c1b96e0a8b2f40933226842fe7cde4aa72ee757",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "poll.Stop()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 15,
+            "line": 279,
+            "start": 4
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Intake).await",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rea6ddf83cf2f9e7946066cd18c1b96e0a8b2f40933226842fe7cde4aa72ee757",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 280,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "poll.Stop()"
+      },
+      "reason": "When local execution ends, the loop creates a new timer and never reads the old timer again. Go reclaims the unreferenced timer and the record is read at the same point.",
+      "run": "api-mutation-20261210-201021-daf5"
+    },
+    {
+      "date": "2026-12-10T20:28:35Z",
+      "digest": "sha256:0b6a603da1d27f7d96ff112ea9cf350fb5bac1ba1046360fec1d4f316f1fa9a3",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 15,
+            "line": 297,
+            "start": 10
+          },
+          "replacement": "true",
+          "scope": "leaseLost",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0b6a603da1d27f7d96ff112ea9cf350fb5bac1ba1046360fec1d4f316f1fa9a3",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 298,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "The only caller checks the error before reading the lease flag. Changing the flag beside that same error has no effect on the wait or on terminalization.",
+      "run": "api-mutation-20261210-201021-daf5"
+    },
+    {
+      "date": "2026-12-10T20:32:56Z",
+      "digest": "sha256:6ab71b39ab6a7b5a9683b378cad241f82f7b0208c495973af5fc5391fb091f83",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 342,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "liveOwnAttempt",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6ab71b39ab6a7b5a9683b378cad241f82f7b0208c495973af5fc5391fb091f83",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 343,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "The zero value returned for a UUID is exactly uuid.Nil. The attempt time, found flag and original error are unchanged.",
+      "run": "api-mutation-20261210-201333-eba6"
+    },
+    {
+      "date": "2026-12-10T20:32:56Z",
+      "digest": "sha256:35f612aa9a69dd254f141b683d74c4156740a2d66a7b237d3509b12c6e72b46f",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 345,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "liveOwnAttempt",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r35f612aa9a69dd254f141b683d74c4156740a2d66a7b237d3509b12c6e72b46f",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 346,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "The zero value returned for a UUID is exactly uuid.Nil. The attempt time, found flag and original error are unchanged.",
+      "run": "api-mutation-20261210-201333-eba6"
+    },
+    {
+      "date": "2026-12-10T20:32:57Z",
+      "digest": "sha256:4a86c1a68b6fcb04b48a0643b0389d9b46077f2aba7fac25ce532173b08c0bed",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 38,
+            "line": 345,
+            "start": 33
+          },
+          "replacement": "true",
+          "scope": "liveOwnAttempt",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4a86c1a68b6fcb04b48a0643b0389d9b46077f2aba7fac25ce532173b08c0bed",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 346,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "The caller returns the original error before it reads the found flag, so the changed flag on the error path has no effect.",
+      "run": "api-mutation-20261210-201333-eba6"
+    },
+    {
       "date": "2026-12-10T12:47:22Z",
       "digest": "sha256:27af2a253599ef0d62245043abf97ac1fde9f111072af1a868eba41ff619d7ea",
       "fingerprint": {
