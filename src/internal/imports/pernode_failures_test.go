@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 
+	"skein-api/internal/apikeys"
+	"skein-api/internal/auth"
 	"skein-api/internal/errcode"
 	"skein-api/internal/issues"
 	"skein-api/internal/testsupport"
@@ -388,6 +390,99 @@ func TestPerNode_EdgesOfADeletedEnd(t *testing.T) {
 			})
 		if !strings.Contains(log.String(), "recording the edges refused") {
 			t.Errorf("the log does not name the record of the refused edges:\n%s", log.String())
+		}
+	})
+}
+
+// withQ gives e a second project q in the space of p, and calls by a key
+// that reaches p and q.
+func (e *pnEnv) withQ(t *testing.T) (uuid.UUID, string) {
+	t.Helper()
+	q, prefix := testsupport.SeedProject(t, e.pool, e.alice, "pnq")
+	g := projectsGrant(e.p, q)
+	e.ctx = callCtx(e.alice, seedKey(t, e.pool, e.alice, g), g, "mcp-session-pernode-q")
+	return q, prefix
+}
+
+// narrowToP narrows the key of the calls of e to the project p.
+func (e *pnEnv) narrowToP(t *testing.T) {
+	t.Helper()
+	key, _ := auth.APIKeyIDFrom(e.ctx)
+	g := projectsGrant(e.p)
+	if err := e.pool.QueryRow(e.ctx, `SELECT expires_at FROM api_keys WHERE id = $1`, key).Scan(&g.ExpiresAt); err != nil {
+		t.Fatal(err)
+	}
+	if err := apikeys.New(e.pool).Narrow(e.ctx, e.alice, key, g); err != nil {
+		t.Fatalf("narrow: %v", err)
+	}
+}
+
+// TestPerNode_TargetsOutOfReach — a unit is refused with
+// import_grant_revoked at each existing issue its links name whose project
+// the key no longer reaches, past a target in the project of the import;
+// an issue that no longer exists is left to the write, which names it not
+// found; root.parentId is a target of the unit of the top items only. The
+// targets are in a second project of the space of p, q.
+func TestPerNode_TargetsOutOfReach(t *testing.T) {
+	refusedAt := func(t *testing.T, e *pnEnv, out Outcome, code, path string) {
+		t.Helper()
+		s := e.snap(e.lastSnapshot(out.RecordID))
+		if len(s.Errors) != 1 || s.Errors[0].Code != code || s.Errors[0].Path != path {
+			t.Errorf("the findings %+v, want %s at %s", s.Errors, code, path)
+		}
+	}
+	t.Run("an edge past a target in the project", func(t *testing.T) {
+		e := newPNEnv(t)
+		q, qPrefix := e.withQ(t)
+		own, far := e.issue(e.p, e.pPrefix, "pno", "open"), e.issue(q, qPrefix, "pno", "open")
+		out := e.acceptPN(tree("pno-edge", e.p, "", []string{it("a", "")}, []string{
+			edge(`"from":"a","toId":` + quote(own) + `,"type":"related"`),
+			edge(`"from":"a","toId":` + quote(far) + `,"type":"related"`)}))
+		e.narrowToP(t)
+		e.wait(e.x.Start(e.ctx, out))
+		refusedAt(t, e, out, errcode.ImportGrantRevoked.String(), "edges[1].toId")
+	})
+	t.Run("a close target by id", func(t *testing.T) {
+		e := newPNEnv(t)
+		q, qPrefix := e.withQ(t)
+		far := e.issue(q, qPrefix, "pnc", "open")
+		out := e.acceptPN(tree("pno-close", e.p, "", []string{it("a", ""),
+			it("d", `"status":"closed","closeOutcome":"duplicate","closeTargetId":`+quote(far))}, nil))
+		e.narrowToP(t)
+		e.wait(e.x.Start(e.ctx, out))
+		refusedAt(t, e, out, errcode.ImportGrantRevoked.String(), "items[1].closeTargetId")
+	})
+	t.Run("a target deleted", func(t *testing.T) {
+		e := newPNEnv(t)
+		q, qPrefix := e.withQ(t)
+		far := e.issue(q, qPrefix, "pnx", "open")
+		out := e.acceptPN(tree("pno-gone", e.p, "", []string{it("a", "")}, []string{
+			edge(`"from":"a","toId":` + quote(far) + `,"type":"related"`)}))
+		e.deleteIssue(far)
+		e.wait(e.x.Start(e.ctx, out))
+		s := e.snap(e.lastSnapshot(out.RecordID))
+		if len(s.Errors) != 1 || s.Errors[0].Code == errcode.ImportGrantRevoked.String() || s.Errors[0].Path != "edges[0].toId" {
+			t.Errorf("the findings %+v, want the missing issue at edges[0].toId, not a revoked grant", s.Errors)
+		}
+	})
+	t.Run("root.parentId for the top items only", func(t *testing.T) {
+		e := newPNEnv(t)
+		q, qPrefix := e.withQ(t)
+		root := e.issue(q, qPrefix, "pnr", "open")
+		items := []string{it("a", ""), it("b", `"parent":"a"`)}
+		data := tree("pno-root", e.p, `"root":{"parentId":`+quote(root)+`}`, items, nil)
+		setSeam(t, &unitWritesSeam, func(_ context.Context, _ uuid.UUID, passNo int, u Unit) error {
+			if passNo == 1 && u.Parent == "a" {
+				return issues.ErrSerializationRetry
+			}
+			return nil
+		})
+		if s := e.snap(e.file(data).SnapshotID); s.State != ResultPartial {
+			t.Fatalf("the first pass ended %s, want partial", s.State)
+		}
+		e.narrowToP(t)
+		if s := e.snap(e.file(data).SnapshotID); s.State != ResultSucceeded {
+			t.Errorf("the second pass ended %s with %+v, want the child written: root.parentId is not its target", s.State, s.Errors)
 		}
 	})
 }
