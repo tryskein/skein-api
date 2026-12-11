@@ -3829,6 +3829,50 @@
       "run": "api-mutation-20261210-095937-028f"
     },
     {
+      "date": "2026-12-11T19:03:40Z",
+      "digest": "sha256:5eb868187595c09781ce4191400227505e794179aacb50f437af1f6178fc4dc0",
+      "fingerprint": {
+        "file": "internal/imports/codes.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3603a4fd8466c6ba03732f76fcbcf9ea558ac8e54a6d9f2d86e3c02e31ece370",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"warning %q has no catalogue entry\", w)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 206,
+            "start": 10
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "checkCatalogue",
+          "tree": "src/internal/imports/codes.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/codes.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5eb868187595c09781ce4191400227505e794179aacb50f437af1f6178fc4dc0",
+      "readable": {
+        "file": "internal/imports/codes.go",
+        "line": 207,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"warning %q has no catalogue entry\", w)\n\t\t}"
+      },
+      "reason": "Without this branch the same catalogue is still refused by the warning class check that follows; only the reason text changes, and reasons carry no machine code to assert.",
+      "run": "api-mutation-20261211-164508-bb61"
+    },
+    {
       "date": "2026-12-10T10:18:22Z",
       "digest": "sha256:54b2a7a2c1c98e835bb10d72559f772cc903193c4ad56c8bfcaacd1abe1c1c7a",
       "fingerprint": {
@@ -16279,6 +16323,50 @@
       },
       "reason": "The lease DELETE is still executed. The only caller uses the returned error only to log a warning and otherwise returns the same committed result.",
       "run": "api-mutation-20261210-131954-a5be"
+    },
+    {
+      "date": "2026-12-11T19:03:41Z",
+      "digest": "sha256:4a70ff7ae6e2628179beef246d3c385f15e84034fb7cc37dbba42ea77b481e17",
+      "fingerprint": {
+        "file": "internal/imports/limits.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:1069b7563cd031036ecb5d6f5a09a20c98c190d4318fbf9dc56a64bc314c7d0c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "2",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 30,
+            "line": 20,
+            "start": 29
+          },
+          "replacement": "3",
+          "scope": null,
+          "tree": "src/internal/imports/limits.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/limits.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4a70ff7ae6e2628179beef246d3c385f15e84034fb7cc37dbba42ea77b481e17",
+      "readable": {
+        "file": "internal/imports/limits.go",
+        "line": 21,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "3",
+        "source": "2"
+      },
+      "reason": "Equivalent under the contract: the renew budget must be at most half the hold window, and a third also meets it; telling them apart needs live timing, which the test guidelines forbid.",
+      "run": "api-mutation-20261211-164508-bb61"
     },
     {
       "date": "2026-12-10T14:19:23Z",
