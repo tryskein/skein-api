@@ -1272,6 +1272,10 @@ SELECT count(*) FILTER (WHERE pg_cancel_backend(pid)) FROM (
 			t.Fatalf("cancelling the reads waiting on %v: %v", tables, err)
 		}
 		if cancelled > 0 {
+			// The step failed: the tables are free again, so the rest of
+			// the call (and a step that would go on past the failure) runs
+			// against them as it would after a passing failure.
+			_ = tx.Rollback(context.Background())
 			break
 		}
 		if time.Now().After(deadline) {
@@ -1386,6 +1390,18 @@ func TestWait_RepeatChoosesTheNewerLiveReport(t *testing.T) {
 		out, err := e.again(e.ctx, e.alice, "w12-newer-report")
 		if err != nil || out.Kind != OutcomeReport || out.SnapshotID != failed.SnapshotID || out.AttemptID != uuid.Nil {
 			t.Errorf("the repeat answered %+v, %v; want the newer report of the failed record", out, err)
+		}
+	})
+	t.Run("the report of a failed record to a caller who may not create", func(t *testing.T) {
+		// INV-30: the report of the pair goes only to a caller who may
+		// create issues in the project; a key that only reads, with no own
+		// attempt of the importId, learns nothing of it.
+		e.failedImport(t, "w12-reader")
+		g := apikeys.Grant{Level: apikeys.LevelRead, Scope: apikeys.Scope{Mode: apikeys.ScopeProjects, Projects: []uuid.UUID{e.p}}}
+		reader := callCtx(e.alice, seedKey(t, e.pool, e.alice, g), g, "mcp-session-w12-reader")
+		out, err := e.again(reader, e.alice, "w12-reader")
+		if !errors.Is(err, ErrImportNotFound) || out.Kind != 0 || out.SnapshotID != uuid.Nil {
+			t.Errorf("the repeat by a key that only reads answered %+v, %v; want import_not_found", out, err)
 		}
 	})
 	t.Run("a known project, an importId of nothing", func(t *testing.T) {
