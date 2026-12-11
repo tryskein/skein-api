@@ -123,3 +123,29 @@ func TestExecutor_AtomicStepFailures(t *testing.T) {
 		})
 	}
 }
+
+// TestExecutor_PerNodeTimeoutKeepsItsUnits — a per-node pass cut by its
+// execution limit after a unit committed says that the units it committed
+// stay: its finding is the timeout of the units not committed, not a
+// rollback of the whole import.
+func TestExecutor_PerNodeTimeoutKeepsItsUnits(t *testing.T) {
+	e := newPNEnv(t)
+	out, ex, release := e.midPass(t, "xf-pernode-timeout")
+	e.clock.fire()
+	release()
+	res := e.wait(ex)
+	s := e.snap(e.lastSnapshot(out.RecordID))
+	var timeout *SnapshotDiagnostic
+	for i := range s.Errors {
+		if s.Errors[i].Code == errcode.ImportTimeout.String() {
+			timeout = &s.Errors[i]
+		}
+	}
+	if timeout == nil || !strings.Contains(timeout.Reason, "the units it had not committed were not written") ||
+		strings.Contains(timeout.Reason, "nothing was written") {
+		t.Errorf("the pass ended %+v with the findings %+v, want the timeout of the units not committed", res, s.Errors)
+	}
+	if s.State != ResultPartial {
+		t.Errorf("the pass ended %s, want partial with its committed units", s.State)
+	}
+}
