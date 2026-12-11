@@ -147,3 +147,18 @@ func TestPerNode_CopyOfTheUploadUnread(t *testing.T) {
 	}
 	e.unchanged("the copy unread", first, "pcu-copy")
 }
+
+// TestPerNode_ProgressOfTheRecordUnread — a continuation whose read of the
+// progress of the record fails fails the call with its cause: the record
+// is not reopened.
+func TestPerNode_ProgressOfTheRecordUnread(t *testing.T) {
+	e := newPNEnv(t)
+	first, data, _, _ := e.partialRecord("pcp-progress", false)
+	_, err := failRead(t, e.pool, "progress", []string{"import_items"}, func() (Outcome, error) {
+		return e.answerIn(e.ctx, e.intake, e.byBytes(data))
+	})
+	if err == nil || !strings.Contains(err.Error(), "reading the items of the import") {
+		t.Errorf("the call answered %v, want the failed read of the progress", err)
+	}
+	e.unchanged("the progress unread", first, "pcp-progress")
+}

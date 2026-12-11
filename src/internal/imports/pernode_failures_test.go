@@ -232,11 +232,12 @@ func TestPerNode_PlannedIDTaken(t *testing.T) {
 		}
 	})
 	for _, tc := range []struct {
-		name, mode string
-		root       bool
+		name, mode     string
+		root, explicit bool
 	}{
 		{name: "a counter id", mode: ""},
 		{name: "an id under root.parentId", mode: "hash", root: true},
+		{name: "an explicit id", mode: "custom", explicit: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			project, prefix := e.project(tc.mode)
@@ -244,14 +245,19 @@ func TestPerNode_PlannedIDTaken(t *testing.T) {
 			if tc.root {
 				top = `"root":{"parentId":` + quote(e.issue(project, prefix, "1", "open")) + `}`
 			}
-			plans := takeTops(t, project, tc.mode == "hash", once)
 			importID := "pnt-" + strings.ReplaceAll(tc.name, " ", "-")
-			out, res := e.executePN(tree(importID, project, top, []string{it("a", "")}, nil))
+			members, path := "", "items[0]"
+			if tc.explicit {
+				// The finding of an explicit id names the id the file gave.
+				members, path = `"id":`+quote(prefix+"-"+importID), "items[0].id"
+			}
+			plans := takeTops(t, project, tc.mode == "hash", once)
+			out, res := e.executePN(tree(importID, project, top, []string{it("a", members)}, nil))
 			if *plans != 1 || res.State != ResultFailed {
 				t.Errorf("the pass ended %+v after %d plans, want failed after 1", res, *plans)
 			}
-			if f := findings(t, out); len(f) != 1 || f[0].Code != errcode.IDTaken.String() || f[0].Path != "items[0]" {
-				t.Errorf("the findings %+v, want id_taken at items[0]", f)
+			if f := findings(t, out); len(f) != 1 || f[0].Code != errcode.IDTaken.String() || f[0].Path != path {
+				t.Errorf("the findings %+v, want id_taken at %s", f, path)
 			}
 		})
 	}
