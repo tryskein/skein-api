@@ -70,6 +70,7 @@ func TestContentRangeTotal(t *testing.T) {
 		{cr: "bytes 0-1"},
 		{cr: "bytes 0-1/x"},
 		{cr: "bytes 0-1/-3"},
+		{cr: "bytes 0-1/-1"},
 	} {
 		got, err := contentRangeTotal(tc.cr)
 		if tc.ok && (err != nil || got != tc.want) {

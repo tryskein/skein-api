@@ -529,6 +529,490 @@
       "run": "api-mutation-20261210-094413-04ae-p4"
     },
     {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:152184c150081cf0166ce29f02f964536bcbc3a1868e084d1a720044dd2087e6",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn fmt.Errorf(\"counting issue attachments: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 189,
+            "start": 40
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "checkIssueCap",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r152184c150081cf0166ce29f02f964536bcbc3a1868e084d1a720044dd2087e6",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 190,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn fmt.Errorf(\"counting issue attachments: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:65d9f5f40354ce26089dcd5b8c52e926be079a89f0103925a5390603cc636f1e",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn uuid.Nil, fmt.Errorf(\"attachment id: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 209,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "InsertImportPending",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r65d9f5f40354ce26089dcd5b8c52e926be079a89f0103925a5390603cc636f1e",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 210,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn uuid.Nil, fmt.Errorf(\"attachment id: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:ba2b44d5d2bc275a8f62eac995ff2e49bf3ca89273261dba1262990380003d31",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn uuid.Nil, fmt.Errorf(\"inserting the import attachment row: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 217,
+            "start": 89
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "InsertImportPending",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rba2b44d5d2bc275a8f62eac995ff2e49bf3ca89273261dba1262990380003d31",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 218,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn uuid.Nil, fmt.Errorf(\"inserting the import attachment row: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:93d29e62988449739b70478acede445cf471e9172265a0675f398c5b57f1d33d",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn fmt.Errorf(\"reading the space storage: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 345,
+            "start": 101
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Store).checkQuota",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r93d29e62988449739b70478acede445cf471e9172265a0675f398c5b57f1d33d",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 346,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn fmt.Errorf(\"reading the space storage: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:b77aa1f4f0bca3fd2aa70adbb73c46da4d999aa866edc2422db3602090448b4d",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 373,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "emitAdded",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb77aa1f4f0bca3fd2aa70adbb73c46da4d999aa866edc2422db3602090448b4d",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 374,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn err\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:6831e39caf51bd850abcd966fc005dc64dbb86020334d16f02812965790e4d1d",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn fmt.Errorf(\"loading the import attachment: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 417,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Store).ConfirmImported",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6831e39caf51bd850abcd966fc005dc64dbb86020334d16f02812965790e4d1d",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 418,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn fmt.Errorf(\"loading the import attachment: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:43e1d340f41d75fa6f3b45b056d36120d1fe3f7b79ac0f6c6108fc05ab519477",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn fmt.Errorf(\"confirming the import attachment: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 432,
+            "start": 42
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Store).ConfirmImported",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r43e1d340f41d75fa6f3b45b056d36120d1fe3f7b79ac0f6c6108fc05ab519477",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 433,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn fmt.Errorf(\"confirming the import attachment: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:7eb64fee5cbde1ee2d244a5039d40580596174f32d74f11ff2e7ea4c904afa5c",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 435,
+            "start": 64
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Store).ConfirmImported",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7eb64fee5cbde1ee2d244a5039d40580596174f32d74f11ff2e7ea4c904afa5c",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 436,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn err\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:11cac731554f3bc765843b4bd7679bd51d95091882b5f1eb1beb7867b102ad59",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"checking the import upload of the attachment: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 524,
+            "start": 120
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Store).Confirm",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r11cac731554f3bc765843b4bd7679bd51d95091882b5f1eb1beb7867b102ad59",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 525,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"checking the import upload of the attachment: %w\", err)\n\t\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:703df2fbd9d8852c9dee15d0ecb58c4b39a9e54624478448fe14a2e699c61fc1",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn err\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 560,
+            "start": 70
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Store).Confirm",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r703df2fbd9d8852c9dee15d0ecb58c4b39a9e54624478448fe14a2e699c61fc1",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 561,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn err\n\t\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
+      "date": "2026-12-11T16:36:14Z",
+      "digest": "sha256:a266957c02ad39bf2e45cb537b87a13efa30b9dc60423fa0c5809ee62bb0129f",
+      "fingerprint": {
+        "file": "internal/attachments/store.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:dd35f1b8e2e6c43e64befd1f4e64de20a78114c6bcc20d26e6477865e8708ee3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 774,
+            "start": 67
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Store).Delete",
+          "tree": "src/internal/attachments/store.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/attachments/store.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra266957c02ad39bf2e45cb537b87a13efa30b9dc60423fa0c5809ee62bb0129f",
+      "readable": {
+        "file": "internal/attachments/store.go",
+        "line": 775,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn err\n\t\t\t}"
+      },
+      "reason": "The failed statement runs inside the transaction of the store call. A failed statement aborts a PostgreSQL transaction, so when the branch is emptied the next statement of the same transaction, or the commit, fails and the call still returns an error with nothing written; uuid.NewV7 (store.go:210) returns no error in practice. The caller sees an error either way; only its wording differs.",
+      "run": "api-mutation-20261211-150421-999d"
+    },
+    {
       "date": "2026-12-06T11:39:17Z",
       "digest": "sha256:32b5bc7463af8ca45dcc20142f8c2596102e52b81d66bd2ed7c6d0967db367e8",
       "fingerprint": {
