@@ -2025,6 +2025,94 @@
       "run": "api-mutation-20261210-094758-3153"
     },
     {
+      "date": "2026-12-11T18:50:53Z",
+      "digest": "sha256:6fcd16ae56d9104ce48af89c3aee80f90437f804c455b043a1d5e44a13303428",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn 0, fmt.Errorf(\"reading the settled pin attempts: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 218,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).sweepAttemptObjects",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6fcd16ae56d9104ce48af89c3aee80f90437f804c455b043a1d5e44a13303428",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 219,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn 0, fmt.Errorf(\"reading the settled pin attempts: %w\", err)\n\t}"
+      },
+      "reason": "Equivalent. Each mutant drops the error check right after a Query in cleanup.go (lines 219, 267, 316). In pgx v5.13.0 a Query that fails returns rows carrying the same error, and the pgx.CollectRows call that follows returns it with the identical wrap message, so the step fails with the same error and does no other work. The failure itself is covered by the cleanup step-failure tests.",
+      "run": "api-mutation-20261211-144217-7e77"
+    },
+    {
+      "date": "2026-12-11T18:50:53Z",
+      "digest": "sha256:30a1c38348378ccbc6cb8a0922c991ccf81d67c280c6c822b7b7ed9cfb501e1b",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn 0, fmt.Errorf(\"reading the settled pin attempts: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 225,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).sweepAttemptObjects",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r30a1c38348378ccbc6cb8a0922c991ccf81d67c280c6c822b7b7ed9cfb501e1b",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 226,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn 0, fmt.Errorf(\"reading the settled pin attempts: %w\", err)\n\t}"
+      },
+      "reason": "Not reachable by a test. Each mutant drops the error check of pgx.CollectRows in cleanup.go (lines 226, 278, 320). That error appears only when the server fails while rows are streaming. A lock timeout or a cancel makes the Query itself fail: in this run the following error lines 227, 279 and 321 have no coverage although the step-failure tests cancel those statements.",
+      "run": "api-mutation-20261211-144217-7e77"
+    },
+    {
       "date": "2026-12-10T11:37:15Z",
       "digest": "sha256:324f2f88bdebbe0bab8072bd9fad4ba5dc98de359802ca0a1dd1d251225e72a8",
       "fingerprint": {
@@ -2157,6 +2245,94 @@
       "run": "api-mutation-20261210-095937-49e8"
     },
     {
+      "date": "2026-12-11T18:50:53Z",
+      "digest": "sha256:517024703c47247e4b9da48b8cce674031968025d6a02a23044f189e8e3c34b2",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"selecting expired uploads: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 266,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).expireUploads",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r517024703c47247e4b9da48b8cce674031968025d6a02a23044f189e8e3c34b2",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 267,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"selecting expired uploads: %w\", err)\n\t\t}"
+      },
+      "reason": "Equivalent. Each mutant drops the error check right after a Query in cleanup.go (lines 219, 267, 316). In pgx v5.13.0 a Query that fails returns rows carrying the same error, and the pgx.CollectRows call that follows returns it with the identical wrap message, so the step fails with the same error and does no other work. The failure itself is covered by the cleanup step-failure tests.",
+      "run": "api-mutation-20261211-144217-7e77"
+    },
+    {
+      "date": "2026-12-11T18:50:53Z",
+      "digest": "sha256:f41afa20e8ab9aac043677d61d4ecbc907ba9378612919699f70d8424746fa02",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"selecting expired uploads: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 277,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).expireUploads",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf41afa20e8ab9aac043677d61d4ecbc907ba9378612919699f70d8424746fa02",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 278,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"selecting expired uploads: %w\", err)\n\t\t}"
+      },
+      "reason": "Not reachable by a test. Each mutant drops the error check of pgx.CollectRows in cleanup.go (lines 226, 278, 320). That error appears only when the server fails while rows are streaming. A lock timeout or a cancel makes the Query itself fail: in this run the following error lines 227, 279 and 321 have no coverage although the step-failure tests cancel those statements.",
+      "run": "api-mutation-20261211-144217-7e77"
+    },
+    {
       "date": "2026-12-10T11:37:16Z",
       "digest": "sha256:2a36bdbe41bc9e93b224f141458cb63c1da36030fd72a0f7c3d0339dd8553ae4",
       "fingerprint": {
@@ -2243,6 +2419,94 @@
       },
       "reason": "On success the transaction assigns the selected row count to n before returning. On failure the outer function returns zero with the error. The initial counter value is unused.",
       "run": "api-mutation-20261210-095937-49e8"
+    },
+    {
+      "date": "2026-12-11T18:50:53Z",
+      "digest": "sha256:41ac147a26a9af8dec084ebccb82b7140dc8e7b0aedcfee0611993f84a3de355",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"selecting the bytes of ended imports: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 315,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropUsedBytes",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r41ac147a26a9af8dec084ebccb82b7140dc8e7b0aedcfee0611993f84a3de355",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 316,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"selecting the bytes of ended imports: %w\", err)\n\t\t}"
+      },
+      "reason": "Equivalent. Each mutant drops the error check right after a Query in cleanup.go (lines 219, 267, 316). In pgx v5.13.0 a Query that fails returns rows carrying the same error, and the pgx.CollectRows call that follows returns it with the identical wrap message, so the step fails with the same error and does no other work. The failure itself is covered by the cleanup step-failure tests.",
+      "run": "api-mutation-20261211-144217-7e77"
+    },
+    {
+      "date": "2026-12-11T18:50:53Z",
+      "digest": "sha256:1e46dd4e9e866f182b5fcffa900079011b8c5535cfbded52a1a63231468501c1",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"selecting the bytes of ended imports: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 319,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropUsedBytes",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1e46dd4e9e866f182b5fcffa900079011b8c5535cfbded52a1a63231468501c1",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 320,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"selecting the bytes of ended imports: %w\", err)\n\t\t}"
+      },
+      "reason": "Not reachable by a test. Each mutant drops the error check of pgx.CollectRows in cleanup.go (lines 226, 278, 320). That error appears only when the server fails while rows are streaming. A lock timeout or a cancel makes the Query itself fail: in this run the following error lines 227, 279 and 321 have no coverage although the step-failure tests cancel those statements.",
+      "run": "api-mutation-20261211-144217-7e77"
     },
     {
       "date": "2026-12-10T12:13:50Z",
@@ -2421,6 +2685,94 @@
       "run": "api-mutation-20261210-095937-a315"
     },
     {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:9a2f87e920aada0d9fe1c9da52b7b510ade2256a00f2317b372dbcd3e07b68b6",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"selecting uploads past their window: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 362,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropUploads",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9a2f87e920aada0d9fe1c9da52b7b510ade2256a00f2317b372dbcd3e07b68b6",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 363,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"selecting uploads past their window: %w\", err)\n\t\t}"
+      },
+      "reason": "Equivalent. Each mutant drops the error check right after a Query in cleanup.go (lines 363, 426, 489, 576, 618). In pgx v5.13.0 a failed Query returns rows carrying the same error, and the pgx.CollectRows or pgx.ForEachRow call that follows returns it with the identical wrap message, so the step fails the same way. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
+    },
+    {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:23369fd55a943ebb9eb42b1bb7dd36bbaf079a59856fe40ca6f2c038bdc87a34",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"selecting uploads past their window: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 366,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropUploads",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r23369fd55a943ebb9eb42b1bb7dd36bbaf079a59856fe40ca6f2c038bdc87a34",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 367,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"selecting uploads past their window: %w\", err)\n\t\t}"
+      },
+      "reason": "Not reachable by a test. Each mutant drops the error check of pgx.CollectRows or pgx.ForEachRow in cleanup.go (lines 367, 434, 499, 580, 622). That error needs the server to fail while rows stream; a lock timeout or a cancel fails the Query instead, as the uncovered error lines after the collect calls in run api-mutation-20261211-144217-7e77 show. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
+    },
+    {
       "date": "2026-12-10T12:13:50Z",
       "digest": "sha256:13e03fb7f193df2c3b25310d42333f5a38987378d313ba5fb6991e1dca3c182b",
       "fingerprint": {
@@ -2597,6 +2949,94 @@
       "run": "api-mutation-20261210-095937-5747"
     },
     {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:3f5996cb30e0c7a2a334ee6bd96638859482a9cd1d0836ada56c5b6235769b99",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"selecting expired failed imports: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 425,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropFailedRecords",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3f5996cb30e0c7a2a334ee6bd96638859482a9cd1d0836ada56c5b6235769b99",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 426,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"selecting expired failed imports: %w\", err)\n\t\t}"
+      },
+      "reason": "Equivalent. Each mutant drops the error check right after a Query in cleanup.go (lines 363, 426, 489, 576, 618). In pgx v5.13.0 a failed Query returns rows carrying the same error, and the pgx.CollectRows or pgx.ForEachRow call that follows returns it with the identical wrap message, so the step fails the same way. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
+    },
+    {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:56210b9c4f10055c103adf367cc0dc03ae3e7997e5b38ffc2652449dd8501d06",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"selecting expired failed imports: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 433,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropFailedRecords",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r56210b9c4f10055c103adf367cc0dc03ae3e7997e5b38ffc2652449dd8501d06",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 434,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"selecting expired failed imports: %w\", err)\n\t\t}"
+      },
+      "reason": "Not reachable by a test. Each mutant drops the error check of pgx.CollectRows or pgx.ForEachRow in cleanup.go (lines 367, 434, 499, 580, 622). That error needs the server to fail while rows stream; a lock timeout or a cancel fails the Query instead, as the uncovered error lines after the collect calls in run api-mutation-20261211-144217-7e77 show. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
+    },
+    {
       "date": "2026-12-10T10:24:25Z",
       "digest": "sha256:0730c24914faaea0f6bd341e79ab92530779679c3c12e0183491ee7879b91867",
       "fingerprint": {
@@ -2683,6 +3123,94 @@
       },
       "reason": "With no expired records, every following statement selects by an empty array of IDs and the refund map remains empty. The mutation does redundant database work but does not change retained records or quota.",
       "run": "api-mutation-20261210-095937-1b0e"
+    },
+    {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:2c55165c6365c1a3c28ce0e92dd7d1caf8f1ebb03e6a16ac58cccd14b9d8531a",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn fmt.Errorf(\"removing the %s of expired failed imports: %w\", q.what, err)\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 488,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropFailedRecords",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2c55165c6365c1a3c28ce0e92dd7d1caf8f1ebb03e6a16ac58cccd14b9d8531a",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 489,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn fmt.Errorf(\"removing the %s of expired failed imports: %w\", q.what, err)\n\t\t\t}"
+      },
+      "reason": "Equivalent. Each mutant drops the error check right after a Query in cleanup.go (lines 363, 426, 489, 576, 618). In pgx v5.13.0 a failed Query returns rows carrying the same error, and the pgx.CollectRows or pgx.ForEachRow call that follows returns it with the identical wrap message, so the step fails the same way. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
+    },
+    {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:01a1c93b88625a804686bc68fa338fba745d484b9f553f0990fcd0c33e3fa062",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn fmt.Errorf(\"removing the %s of expired failed imports: %w\", q.what, err)\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 498,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).dropFailedRecords",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r01a1c93b88625a804686bc68fa338fba745d484b9f553f0990fcd0c33e3fa062",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 499,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn fmt.Errorf(\"removing the %s of expired failed imports: %w\", q.what, err)\n\t\t\t}"
+      },
+      "reason": "Not reachable by a test. Each mutant drops the error check of pgx.CollectRows or pgx.ForEachRow in cleanup.go (lines 367, 434, 499, 580, 622). That error needs the server to fail while rows stream; a lock timeout or a cancel fails the Query instead, as the uncovered error lines after the collect calls in run api-mutation-20261211-144217-7e77 show. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
     },
     {
       "date": "2026-12-10T10:24:42Z",
@@ -2773,6 +3301,94 @@
       "run": "api-mutation-20261210-095937-1b0e"
     },
     {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:f92d833a6b7f0407d7333eeeadea5b0d44beb2723dcedd76f271b68d55fffa61",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn 0, fmt.Errorf(\"reading the object queue: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 575,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).drainQueue",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf92d833a6b7f0407d7333eeeadea5b0d44beb2723dcedd76f271b68d55fffa61",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 576,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn 0, fmt.Errorf(\"reading the object queue: %w\", err)\n\t}"
+      },
+      "reason": "Equivalent. Each mutant drops the error check right after a Query in cleanup.go (lines 363, 426, 489, 576, 618). In pgx v5.13.0 a failed Query returns rows carrying the same error, and the pgx.CollectRows or pgx.ForEachRow call that follows returns it with the identical wrap message, so the step fails the same way. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
+    },
+    {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:5a41b525d0b1ff292369cd0fb7a7beacfc34ff3097ea7a4beb62bcad1cd8e502",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn 0, fmt.Errorf(\"reading the object queue: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 579,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).drainQueue",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5a41b525d0b1ff292369cd0fb7a7beacfc34ff3097ea7a4beb62bcad1cd8e502",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 580,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn 0, fmt.Errorf(\"reading the object queue: %w\", err)\n\t}"
+      },
+      "reason": "Not reachable by a test. Each mutant drops the error check of pgx.CollectRows or pgx.ForEachRow in cleanup.go (lines 367, 434, 499, 580, 622). That error needs the server to fail while rows stream; a lock timeout or a cancel fails the Query instead, as the uncovered error lines after the collect calls in run api-mutation-20261211-144217-7e77 show. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
+    },
+    {
       "date": "2026-12-10T11:22:57Z",
       "digest": "sha256:cd84f317ef2993e870b412e32e7e44e97d376fe79fb497d0727b9b0ecbbf414e",
       "fingerprint": {
@@ -2859,6 +3475,94 @@
       },
       "reason": "An empty batch names no objects. Running the empty lookup can add a database call but cannot change the removed keys.",
       "run": "api-mutation-20261210-095937-b1c0"
+    },
+    {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:e91c69aab8a85c6950d85bbcdd1be391146d5ad487f98fdcbe051abc52dcf527",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"looking up the rows of the listed keys: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 617,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).Reconcile",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re91c69aab8a85c6950d85bbcdd1be391146d5ad487f98fdcbe051abc52dcf527",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 618,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"looking up the rows of the listed keys: %w\", err)\n\t\t}"
+      },
+      "reason": "Equivalent. Each mutant drops the error check right after a Query in cleanup.go (lines 363, 426, 489, 576, 618). In pgx v5.13.0 a failed Query returns rows carrying the same error, and the pgx.CollectRows or pgx.ForEachRow call that follows returns it with the identical wrap message, so the step fails the same way. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
+    },
+    {
+      "date": "2026-12-11T18:50:57Z",
+      "digest": "sha256:db9f6e4c3ee6c0ce4b48eca010562feddcebe8caf968ebc36c4920162940d6fc",
+      "fingerprint": {
+        "file": "internal/imports/cleanup.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:96081d1848e536b62063da9c49b33c76cd797440e37ae9203bdd6a2e5687f19c",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"looking up the rows of the listed keys: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 621,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Cleaner).Reconcile",
+          "tree": "src/internal/imports/cleanup.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/cleanup.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdb9f6e4c3ee6c0ce4b48eca010562feddcebe8caf968ebc36c4920162940d6fc",
+      "readable": {
+        "file": "internal/imports/cleanup.go",
+        "line": 622,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"looking up the rows of the listed keys: %w\", err)\n\t\t}"
+      },
+      "reason": "Not reachable by a test. Each mutant drops the error check of pgx.CollectRows or pgx.ForEachRow in cleanup.go (lines 367, 434, 499, 580, 622). That error needs the server to fail while rows stream; a lock timeout or a cancel fails the Query instead, as the uncovered error lines after the collect calls in run api-mutation-20261211-144217-7e77 show. Product code is unchanged since this run.",
+      "run": "api-mutation-20261211-121613-805f"
     },
     {
       "date": "2026-12-10T11:22:59Z",
@@ -14653,6 +15357,226 @@
       "run": "api-mutation-20261210-130513-50a1"
     },
     {
+      "date": "2026-12-11T18:50:54Z",
+      "digest": "sha256:2ab7225fc4d067ae2464db784ef866ba1aadac8e41399b0c0675a72529f237c3",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn ended, err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 134,
+            "start": 34
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "JanitorPass",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2ab7225fc4d067ae2464db784ef866ba1aadac8e41399b0c0675a72529f237c3",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 135,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn ended, err\n\t}"
+      },
+      "reason": "Equivalent. The mutant skips the early return on a cancelled context after the sets (janitor.go:135). With a cancelled context every later database call fails before it is sent, so nothing more is changed, and the only caller, RunJanitor, logs nothing when ctx.Err() is set. The observable result is the same.",
+      "run": "api-mutation-20261211-144223-24c2"
+    },
+    {
+      "date": "2026-12-11T18:50:55Z",
+      "digest": "sha256:03fbb574146e8d94f831bfb6b2bd895a89c7d3efdff745c660cb250d818884b3",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"bounding the lock waits of the janitor: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 176,
+            "start": 120
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r03fbb574146e8d94f831bfb6b2bd895a89c7d3efdff745c660cb250d818884b3",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 177,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"bounding the lock waits of the janitor: %w\", err)\n\t\t}"
+      },
+      "reason": "Equivalent. The mutant ignores a failure of SET LOCAL lock_timeout (janitor.go:177). SET LOCAL takes no lock, and if it ever failed the transaction would be aborted, so the next statement fails with 25P02 and the set still returns an error; only the wrap message would differ.",
+      "run": "api-mutation-20261211-144223-24c2"
+    },
+    {
+      "date": "2026-12-11T18:50:53Z",
+      "digest": "sha256:d67aeb613e901ab1ca5fb1cf6b23344f6379552e38d5b00c4a96424a72f51308",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"locking imports with an expired lease: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 189,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd67aeb613e901ab1ca5fb1cf6b23344f6379552e38d5b00c4a96424a72f51308",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 190,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"locking imports with an expired lease: %w\", err)\n\t\t}"
+      },
+      "reason": "Equivalent. The mutant drops the error check right after the Query of the janitor set (janitor.go:190). In pgx v5.13.0 the returned rows carry the same error and pgx.CollectRows returns it with the identical wrap message, so the set fails the same way.",
+      "run": "api-mutation-20261211-144223-24c2"
+    },
+    {
+      "date": "2026-12-11T18:50:55Z",
+      "digest": "sha256:f22f6ba711c5cbef4b1187e3f2df36ad45f74424f25e63398715835c98655c29",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "err",
+          "gaps": [],
+          "mutator": "RETURN_ERROR_NIL",
+          "position": {
+            "end": 17,
+            "line": 204,
+            "start": 14
+          },
+          "replacement": "nil",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf22f6ba711c5cbef4b1187e3f2df36ad45f74424f25e63398715835c98655c29",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 205,
+        "mutator": "RETURN_ERROR_NIL",
+        "replacement": "nil",
+        "source": "err"
+      },
+      "reason": "Equivalent. The mutant drops the Scan error in the row mapper of the janitor set (janitor.go:205). Scan cannot fail there: every non-pointer target is read from a NOT NULL column or one guarded by a CHECK constraint, and the nullable ones go into byte slices that accept NULL.",
+      "run": "api-mutation-20261211-144223-24c2"
+    },
+    {
+      "date": "2026-12-11T18:50:54Z",
+      "digest": "sha256:cb7b097776281899a181af2073a937746c69ce2f1468d5714eae6a2c6742ca9b",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"locking imports with an expired lease: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 206,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcb7b097776281899a181af2073a937746c69ce2f1468d5714eae6a2c6742ca9b",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 207,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"locking imports with an expired lease: %w\", err)\n\t\t}"
+      },
+      "reason": "Not reachable by a test. The mutant drops the error check of pgx.CollectRows of the janitor set (janitor.go:207). That error needs a failure while rows stream; a lock or cancel fails the Query instead, and line 208 has no coverage in this run.",
+      "run": "api-mutation-20261211-144223-24c2"
+    },
+    {
       "date": "2026-12-10T13:34:10Z",
       "digest": "sha256:2850c6c169c07001777752a95e100349b0b22be070ea603208e317af0efb8374",
       "fingerprint": {
@@ -14915,6 +15839,138 @@
       },
       "reason": "The condition only governs an unset test hook and leaves all processing unchanged.",
       "run": "api-mutation-20261210-130647-f3e4"
+    },
+    {
+      "date": "2026-12-11T18:50:56Z",
+      "digest": "sha256:c41461d2181778cb22395edce966845f648630b44c86f1d91d767a830b8d8c4c",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ctx.Err() != nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 43,
+            "line": 229,
+            "start": 27
+          },
+          "replacement": "false",
+          "scope": "janitorSet",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc41461d2181778cb22395edce966845f648630b44c86f1d91d767a830b8d8c4c",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 230,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "ctx.Err() != nil"
+      },
+      "reason": "Equivalent. The mutant removes the ctx.Err() part of the replay condition (janitor.go:230). On a cancelled context the record is logged as failed instead of the set returning at once, but every later statement and the commit are not sent, so the set still returns an error and nothing is committed; only the log differs.",
+      "run": "api-mutation-20261211-144223-24c2"
+    },
+    {
+      "date": "2026-12-11T18:50:56Z",
+      "digest": "sha256:de777bde450455f9de17e06e220b9509a241407f9c294392aeff744916fd9926",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn \"\", err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 256,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "endExpired",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rde777bde450455f9de17e06e220b9509a241407f9c294392aeff744916fd9926",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 257,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn \"\", err\n\t}"
+      },
+      "reason": "Equivalent. The mutants ignore the error of contributedEnd (janitor.go:257) and of the record UPDATE (janitor.go:262) inside the savepoint of one record. After such a failure the savepoint is aborted, the next statement of the record fails, the savepoint is rolled back and the record is reported failed, as in the original. The UPDATE also cannot wait or fail on a lock, because the set already holds the row FOR UPDATE.",
+      "run": "api-mutation-20261211-144223-24c2"
+    },
+    {
+      "date": "2026-12-11T18:50:56Z",
+      "digest": "sha256:cc63148fb11dd54e9ca8b4f48a70df50aa97a2bf7f8939260357aeedfc17ca09",
+      "fingerprint": {
+        "file": "internal/imports/janitor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ffc222df536e2a79f28ceb210b04e3938fb8e84202e241f98fed90bdeded96dc",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn \"\", fmt.Errorf(\"ending the import record: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 261,
+            "start": 139
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "endExpired",
+          "tree": "src/internal/imports/janitor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/janitor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcc63148fb11dd54e9ca8b4f48a70df50aa97a2bf7f8939260357aeedfc17ca09",
+      "readable": {
+        "file": "internal/imports/janitor.go",
+        "line": 262,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn \"\", fmt.Errorf(\"ending the import record: %w\", err)\n\t}"
+      },
+      "reason": "Equivalent. The mutants ignore the error of contributedEnd (janitor.go:257) and of the record UPDATE (janitor.go:262) inside the savepoint of one record. After such a failure the savepoint is aborted, the next statement of the record fails, the savepoint is rolled back and the record is reported failed, as in the original. The UPDATE also cannot wait or fail on a lock, because the set already holds the row FOR UPDATE.",
+      "run": "api-mutation-20261211-144223-24c2"
     },
     {
       "date": "2026-12-10T13:34:12Z",
