@@ -518,15 +518,19 @@ func (x *Executor) runAll(ctx context.Context, l *lease, out Outcome) (Execution
 			continue
 		}
 		if collided != nil {
-			return ExecutionResult{}, collided.err
+			return ExecutionResult{}, refuse(errcode.IDTaken.String(), itemPath(collided.item), m.Items[collided.item].Key,
+				"the ids drawn for the import kept colliding with issues created meanwhile")
 		}
 		return ExecutionResult{}, err
 	}
 }
 
 // hashCollision — a planned hash id was taken by an issue created after
-// the plan.
-type hashCollision struct{ err error }
+// the plan; item is the index of the top item an atomic pass wrote it for.
+type hashCollision struct {
+	err  error
+	item int
+}
 
 func (h *hashCollision) Error() string { return "a planned hash id was taken: " + h.err.Error() }
 func (h *hashCollision) Unwrap() error { return h.err }
@@ -743,7 +747,7 @@ func (x *Executor) writeAll(ctx context.Context, tx pgx.Tx, l *lease, out Outcom
 		in.DependenciesCaller = &caller
 		if _, err := x.Issues.CreateImportedInTx(ctx, tx, t.ID, t.Prefix, t.Mode, in, a.UserID, ia); err != nil {
 			if errors.Is(err, issues.ErrIDTaken) && t.Mode == "hash" && it.Parent == "" && m.RootParentID == "" {
-				return ExecutionResult{}, &hashCollision{err: err}
+				return ExecutionResult{}, &hashCollision{err: err, item: i}
 			}
 			if retryableTx(err) {
 				return ExecutionResult{}, err

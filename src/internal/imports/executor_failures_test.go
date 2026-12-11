@@ -269,12 +269,14 @@ func TestExecutor_PlannedIDTaken(t *testing.T) {
 	t.Run("every plan of hash ids taken", func(t *testing.T) {
 		hp, _ := e.project("hash")
 		plans := take(t, hp, true, first, func(int) bool { return true })
-		_, res := e.execute(tree("xf-taken-hash", hp, "", []string{it("a", "")}, nil))
+		out, res := e.execute(tree("xf-taken-hash", hp, "", []string{it("a", "")}, nil))
 		if *plans != hashPlanAttempts {
 			t.Errorf("%d plans, want %d", *plans, hashPlanAttempts)
 		}
-		if res.State != ResultFailed {
-			t.Errorf("the pass ended %+v, want failed", res)
+		wantFailed(t, "every plan taken", res, errcode.IDTaken.String())
+		if f := e.lastSnapshot(out.RecordID).Errors; len(f) != 1 || f[0].Code != errcode.IDTaken.String() ||
+			f[0].Path != "items[0]" || f[0].Key != "a" {
+			t.Errorf("the findings %+v, want id_taken at items[0] (key a)", f)
 		}
 		if ids := e.imported("xf-taken-hash"); len(ids) != 0 {
 			t.Errorf("the pass left the issues %v", ids)
