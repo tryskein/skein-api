@@ -2,6 +2,7 @@ package imports
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"sync"
 	"testing"
@@ -19,17 +20,26 @@ func TestEntry_UsedUploadBranches(t *testing.T) {
 	e := newTEnv(t)
 
 	t.Run("the record read first answers", func(t *testing.T) {
-		up, record := e.usedUpload("eb-first")
+		data := e.docP("eb-first", "a")
+		up, _ := e.pinnedUpload(data)
+		first := e.seedRecord(e.p, "eb-first-one", RecordSucceeded, e.docP("eb-first-one", "a"))
 		other := e.seedRecord(e.p, "eb-first-other", RecordSucceeded, e.docP("eb-first-other", "a"))
-		// Only a call that reads the link again, past the first read,
-		// meets the other record.
+		// The upload turns used by first after it was pinned, when the
+		// call reads its record; only a call that read the link again,
+		// at the pair, would meet the other record.
+		var once sync.Once
+		setSeam(t, &windowReadSeam, func(_ context.Context, read string) {
+			if read == "used by" {
+				once.Do(func() { e.markUsedBy(up, first) })
+			}
+		})
 		setSeam(t, &pairSeam, func(uuid.UUID) {
 			e.exec(`UPDATE import_uploads SET import_record_id = $2 WHERE id = $1`, up, other)
 		})
 		out, err := e.run(e.byUpload(up))
-		pairSeam = nil
-		if err != nil || out.Kind != OutcomeResult || out.RecordID != record {
-			t.Errorf("the call by the used upload: %+v, %v; want the result of %s", out, err, record)
+		windowReadSeam, pairSeam = nil, nil
+		if err != nil || out.Kind != OutcomeResult || out.RecordID != first {
+			t.Errorf("the call by the upload used meanwhile: %+v, %v; want the result of %s", out, err, first)
 		}
 	})
 
@@ -72,7 +82,10 @@ func TestEntry_ProjectAndRecordBranches(t *testing.T) {
 	e := newTEnv(t)
 
 	t.Run("a project the caller does not see", func(t *testing.T) {
-		data := []byte(manifest(`"importId":"eb-hidden","project":`+quote(e.hidden.String()), []string{okItem("a")}, nil))
+		// The item has a finding of the parse too: the report keeps the
+		// rows of the file and gives the project first.
+		bad := item(`"key":"b","type":"bad","title":"T"`)
+		data := []byte(manifest(`"importId":"eb-hidden","project":`+quote(e.hidden.String()), []string{okItem("a"), bad}, nil))
 		out, err := e.run(e.byBytes(data))
 		if err != nil || out.Kind != OutcomeRejected || out.Code == errcode.ImportRejected.String() {
 			t.Fatalf("the file of a hidden project: %+v, %v; want the refusal of its project", out, err)
@@ -84,6 +97,20 @@ func TestEntry_ProjectAndRecordBranches(t *testing.T) {
 		}
 		if keyed {
 			t.Error("the refusal of a hidden project is keyed by a project")
+		}
+		var raw []byte
+		if err := e.pool.QueryRow(e.ctx, `SELECT report FROM import_attempts WHERE id = $1`, out.AttemptID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var report Snapshot
+		if err := json.Unmarshal(raw, &report); err != nil {
+			t.Fatal(err)
+		}
+		if len(report.Items) != 2 {
+			t.Errorf("the report has %d items, want the 2 of the file", len(report.Items))
+		}
+		if len(report.Errors) < 2 || report.Errors[0].Path != "project" {
+			t.Errorf("the findings %+v, want the project first, then the item", report.Errors)
 		}
 	})
 
