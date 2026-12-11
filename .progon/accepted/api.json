@@ -3037,6 +3037,50 @@
       "run": "api-mutation-20261210-101644-1384"
     },
     {
+      "date": "2026-12-11T09:17:00Z",
+      "digest": "sha256:29e0af3618e0a51e4ee001369a88c13b971d2f9053129f41eb2635ac02320502",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "3",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 21,
+            "line": 62,
+            "start": 20
+          },
+          "replacement": "4",
+          "scope": null,
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r29e0af3618e0a51e4ee001369a88c13b971d2f9053129f41eb2635ac02320502",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 63,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "4",
+        "source": "3"
+      },
+      "reason": "The number of retries is an internal budget. Both alternatives still bound reclassification by the call window and preserve the behavior of losing an individual acceptance.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
       "date": "2026-12-10T11:02:50Z",
       "digest": "sha256:2db1722ecf850e8bfcec0c051532e035e6578af8d6e9ca1cbc01a88cbf3cb9a9",
       "fingerprint": {
@@ -3125,6 +3169,94 @@
       "run": "api-mutation-20261210-101644-8152"
     },
     {
+      "date": "2026-12-11T09:17:00Z",
+      "digest": "sha256:dc6ae76453e534ddb76f09eaea0a6fc3e0185988ad35f8069bd382e8a9a2762f",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "3",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 21,
+            "line": 62,
+            "start": 20
+          },
+          "replacement": "2",
+          "scope": null,
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdc6ae76453e534ddb76f09eaea0a6fc3e0185988ad35f8069bd382e8a9a2762f",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 63,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "2",
+        "source": "3"
+      },
+      "reason": "The number of retries is an internal budget. Both alternatives still bound reclassification by the call window and preserve the behavior of losing an individual acceptance.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
+      "date": "2026-12-11T09:17:00Z",
+      "digest": "sha256:04b4c74c15d05e0e49e7f905b7e5269dfbf742963eafed71e6cfffad27a61743",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "c.sized != nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 19,
+            "line": 121,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": "(Call).observeSize",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r04b4c74c15d05e0e49e7f905b7e5269dfbf742963eafed71e6cfffad27a61743",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 122,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "c.sized != nil"
+      },
+      "reason": "enterIn initializes sized before its only call path to observeSize. The removed nil predicate is true on every such call.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
       "date": "2026-12-10T11:02:52Z",
       "digest": "sha256:a28ceae5111c8a40ac009960c926a7e5476064af93590d5100819abf6e7c417b",
       "fingerprint": {
@@ -3169,6 +3301,50 @@
       "run": "api-mutation-20261210-101644-8152"
     },
     {
+      "date": "2026-12-11T09:17:00Z",
+      "digest": "sha256:5159f8e76635e1f4a74ab392985e1e9e7b0ea795c0322ab898542a0ff550a374",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "c.pinTimed == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 22,
+            "line": 130,
+            "start": 5
+          },
+          "replacement": "false",
+          "scope": "(Call).observePin",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5159f8e76635e1f4a74ab392985e1e9e7b0ea795c0322ab898542a0ff550a374",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 131,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "c.pinTimed == nil"
+      },
+      "reason": "enterIn initializes pinTimed before the call reaches observePin. The removed nil predicate is false on every production path to the observer.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
       "date": "2026-12-10T11:02:53Z",
       "digest": "sha256:66a516f63a7ce33a62f3ed8f971457a6303b2fe633e8c780c70e3458b3d4dfb2",
       "fingerprint": {
@@ -3211,6 +3387,94 @@
       },
       "reason": "enterIn initializes pinTimed before the call reaches observePin. The removed nil predicate is false on every production path to the observer.",
       "run": "api-mutation-20261210-101644-8152"
+    },
+    {
+      "date": "2026-12-11T09:17:01Z",
+      "digest": "sha256:0c86be0b6321dc6dd89dd4181c3a30f7cdff9f26e432aab06dfaece7b865207d",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 40,
+            "line": 147,
+            "start": 39
+          },
+          "replacement": "0",
+          "scope": null,
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0c86be0b6321dc6dd89dd4181c3a30f7cdff9f26e432aab06dfaece7b865207d",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 148,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "The numeric OutcomeKind values are internal. Callers use the same named constants and emit symbolic result states, and no successful path returns an uninitialized kind.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
+      "date": "2026-12-11T09:17:01Z",
+      "digest": "sha256:2cc63415d3fa16689921f4545bb084ecf1f96fe3372316fca4c8127839e85707",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 40,
+            "line": 147,
+            "start": 39
+          },
+          "replacement": "2",
+          "scope": null,
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2cc63415d3fa16689921f4545bb084ecf1f96fe3372316fca4c8127839e85707",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 148,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "The numeric OutcomeKind values are internal. Callers use the same named constants and emit symbolic result states, and no successful path returns an uninitialized kind.",
+      "run": "api-mutation-20261211-081257-3eb4"
     },
     {
       "date": "2026-12-10T11:02:54Z",
@@ -3345,6 +3609,94 @@
       "run": "api-mutation-20261210-101644-8152"
     },
     {
+      "date": "2026-12-11T09:17:01Z",
+      "digest": "sha256:c70e27b56fd9a215b8f46313a05f462fd67f402e11958ab6980e78172ed227bf",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "+",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 38,
+            "line": 147,
+            "start": 37
+          },
+          "replacement": "-",
+          "scope": null,
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc70e27b56fd9a215b8f46313a05f462fd67f402e11958ab6980e78172ed227bf",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 148,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "-",
+        "source": "+"
+      },
+      "reason": "The numeric OutcomeKind values are internal. Callers use the same named constants and emit symbolic result states, and no successful path returns an uninitialized kind.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
+      "date": "2026-12-11T09:17:08Z",
+      "digest": "sha256:04151a5613e3a518378baf510cd18056d219992ea9721d436eb6097054cf8dc2",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ErrDryRunRequiresFile",
+          "gaps": [],
+          "mutator": "RETURN_ERROR_NIL",
+          "position": {
+            "end": 45,
+            "line": 221,
+            "start": 24
+          },
+          "replacement": "nil",
+          "scope": "(*Intake).admit",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r04151a5613e3a518378baf510cd18056d219992ea9721d436eb6097054cf8dc2",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 222,
+        "mutator": "RETURN_ERROR_NIL",
+        "replacement": "nil",
+        "source": "ErrDryRunRequiresFile"
+      },
+      "reason": "enterIn refuses a dry run without a file with the same ErrDryRunRequiresFile; the zero admission admit would return takes no slot, so its release changes nothing.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
       "date": "2026-12-10T11:15:26Z",
       "digest": "sha256:0315f815b8849ed562cbb7a58fa0f891bfc8d645cb3bf993955354829a170644",
       "fingerprint": {
@@ -3387,6 +3739,50 @@
       },
       "reason": "The release statement removes only admitted slots. A slot passed to a record or report remains owned by it even if the redundant release is attempted.",
       "run": "api-mutation-20261210-101644-6c14"
+    },
+    {
+      "date": "2026-12-11T09:17:05Z",
+      "digest": "sha256:502732c5e276e506f668cc473bba26d517816ccfcd48c701625c69b54fb8a05d",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 246,
+            "start": 12
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Intake).enterIn",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r502732c5e276e506f668cc473bba26d517816ccfcd48c701625c69b54fb8a05d",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 247,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn\n\t\t}"
+      },
+      "reason": "The extra release runs for an admission that gave no slot to a record or a report: releasing a slot the call does not hold changes no slot, and the response window bounds it.",
+      "run": "api-mutation-20261211-081257-3eb4"
     },
     {
       "date": "2026-12-10T11:15:27Z",
@@ -3477,6 +3873,138 @@
       "run": "api-mutation-20261210-101644-6c14"
     },
     {
+      "date": "2026-12-11T09:17:01Z",
+      "digest": "sha256:eef47c96ec1876a8e68eb4011641e9de974b87feea459459dd5684cf88e2bb57",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 69,
+            "line": 254,
+            "start": 68
+          },
+          "replacement": "6",
+          "scope": "(*Intake).enterIn",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "reef47c96ec1876a8e68eb4011641e9de974b87feea459459dd5684cf88e2bb57",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 255,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "6",
+        "source": "5"
+      },
+      "reason": "This is an internal budget for best-effort release. The response still obeys its own window, and the cleanup worker releases any expired admission left behind.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
+      "date": "2026-12-11T09:17:01Z",
+      "digest": "sha256:f00a348ec4e66659d7845be2a8cfba462ac4e08c4065490eafbf7927a10352d8",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 69,
+            "line": 254,
+            "start": 68
+          },
+          "replacement": "4",
+          "scope": "(*Intake).enterIn",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf00a348ec4e66659d7845be2a8cfba462ac4e08c4065490eafbf7927a10352d8",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 255,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "4",
+        "source": "5"
+      },
+      "reason": "This is an internal budget for best-effort release. The response still obeys its own window, and the cleanup worker releases any expired admission left behind.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
+      "date": "2026-12-11T09:17:06Z",
+      "digest": "sha256:0b173d2e93eb0bfe702fa26b85049271011e3989d3cfca1ee4b51e89b64bbdff",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\tslog.WarnContext(ctx, \"import call left its report slot to the sweep\", \"error\", rerr.Error())\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 256,
+            "start": 54
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Intake).enterIn",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0b173d2e93eb0bfe702fa26b85049271011e3989d3cfca1ee4b51e89b64bbdff",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 257,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\tslog.WarnContext(ctx, \"import call left its report slot to the sweep\", \"error\", rerr.Error())\n\t\t\t}"
+      },
+      "reason": "Only the warning about a slot left to the sweep is lost on a failed release; the slot itself is released by the sweep either way.",
+      "run": "api-mutation-20261211-081257-3eb4"
+    },
+    {
       "date": "2026-12-10T11:15:28Z",
       "digest": "sha256:48d3e11479fe310e243aff5e5d74601d05b3ac7be9b9cb87b1638cba6cddd74b",
       "fingerprint": {
@@ -3563,6 +4091,50 @@
       },
       "reason": "This changes when the test-only pinnedSeam callback can run. The callback is nil in the running service for either condition.",
       "run": "api-mutation-20261210-101644-ff0e"
+    },
+    {
+      "date": "2026-12-11T09:17:02Z",
+      "digest": "sha256:2a74e28c25245e363a37c5d41631fdc254377915867951596e15ba50eb75bf94",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "err == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 37,
+            "line": 331,
+            "start": 27
+          },
+          "replacement": "true",
+          "scope": "(*Intake).enter",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2a74e28c25245e363a37c5d41631fdc254377915867951596e15ba50eb75bf94",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 332,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "err == nil"
+      },
+      "reason": "This changes when the test-only pinnedSeam callback can run. The callback is nil in the running service for either condition.",
+      "run": "api-mutation-20261211-081257-3eb4"
     },
     {
       "date": "2026-12-10T11:23:01Z",
@@ -18701,6 +19273,226 @@
       "run": "api-mutation-20261210-190314-091f"
     },
     {
+      "date": "2026-12-11T09:17:41Z",
+      "digest": "sha256:e2a7af097d4f14f1560508772438f1a9abefadd3a50d87cf336cd8c02de96f1e",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 95,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "finishPass",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re2a7af097d4f14f1560508772438f1a9abefadd3a50d87cf336cd8c02de96f1e",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 96,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "uuid.Nil and *new(uuid.UUID) are the same zero UUID: the replacement returns the identical value with the same error.",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
+      "date": "2026-12-11T09:17:41Z",
+      "digest": "sha256:182ae1b593e0f959e6f76b3a60280b06ea1ca0143df4d8cb97a7aa0fb563cd37",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 99,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "finishPass",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r182ae1b593e0f959e6f76b3a60280b06ea1ca0143df4d8cb97a7aa0fb563cd37",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 100,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "uuid.Nil and *new(uuid.UUID) are the same zero UUID: the replacement returns the identical value with the same error.",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
+      "date": "2026-12-11T09:17:41Z",
+      "digest": "sha256:53937a02fc0909f5f99fadfa5f66f4d28ad44d0969dbc66e61adcfb1f4046985",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 108,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "finishPass",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r53937a02fc0909f5f99fadfa5f66f4d28ad44d0969dbc66e61adcfb1f4046985",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 109,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "uuid.Nil and *new(uuid.UUID) are the same zero UUID: the replacement returns the identical value with the same error.",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
+      "date": "2026-12-11T09:17:41Z",
+      "digest": "sha256:ffec2871b0589c9c4e1db1bccf456d5e27b77c428f9c09ce172a20deea7e26ff",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 112,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "finishPass",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rffec2871b0589c9c4e1db1bccf456d5e27b77c428f9c09ce172a20deea7e26ff",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 113,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "uuid.Nil and *new(uuid.UUID) are the same zero UUID: the replacement returns the identical value with the same error.",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
+      "date": "2026-12-11T09:17:41Z",
+      "digest": "sha256:0fa5ed8f634c25a238fac24dbac088767b22c8e319b31b268114a0d8d11a6970",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 118,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "finishPass",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0fa5ed8f634c25a238fac24dbac088767b22c8e319b31b268114a0d8d11a6970",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 119,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "uuid.Nil and *new(uuid.UUID) are the same zero UUID: the replacement returns the identical value with the same error.",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
       "date": "2026-12-10T19:51:28Z",
       "digest": "sha256:5498095c2b314ba555ebcf5629a758cdd823c8bfc029564ddbcce2a1bd8ad722",
       "fingerprint": {
@@ -18743,6 +19535,270 @@
       },
       "reason": "All production callers discard the UUID returned by finishPass. The snapshot is still stored and later read from the database, and the error return is unchanged.",
       "run": "api-mutation-20261210-191837-6566"
+    },
+    {
+      "date": "2026-12-11T09:17:50Z",
+      "digest": "sha256:080b238eeeb7e183a1d89e1bdab7051a8a2b9c923cfe7fca3f9226f0c712d77a",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn Snapshot{}, err\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 142,
+            "start": 61
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "passSnapshot",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r080b238eeeb7e183a1d89e1bdab7051a8a2b9c923cfe7fca3f9226f0c712d77a",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 143,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn Snapshot{}, err\n\t\t}"
+      },
+      "reason": "The second read of the changed links runs in the same transaction right after the first read of the same rows succeeded; its failure cannot be caused apart from the first: the tables it reads are already locked by the transaction, and no seam lies between the two reads.",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
+      "date": "2026-12-11T09:17:47Z",
+      "digest": "sha256:5f3686883bfcf6946aa3e13a3cbdd8b8ae4aedb27587cc159556a593b2a84679",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\torigin = edgePath(i) + \".toId\"\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 185,
+            "start": 19
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "partialOf",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5f3686883bfcf6946aa3e13a3cbdd8b8ae4aedb27587cc159556a593b2a84679",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 186,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\torigin = edgePath(i) + \".toId\"\n\t\t}"
+      },
+      "reason": "Only a refused link can reach this origin, and a refused link always has a keyed end: an existing toId or closeTargetId target that is gone fails the whole unit (issue_not_found) or the pass at its start, never the link alone (target_deleted is given only for an end an earlier pass created).",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
+      "date": "2026-12-11T09:17:47Z",
+      "digest": "sha256:3ddc20a0947037f5ab3e251533bb26072b162cfa6255e85c502f79e66a0279ec",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "origin = edgePath(i) + \".toId\"",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 34,
+            "line": 186,
+            "start": 4
+          },
+          "replacement": "_ = edgePath(i) + \".toId\"",
+          "scope": "partialOf",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3ddc20a0947037f5ab3e251533bb26072b162cfa6255e85c502f79e66a0279ec",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 187,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = edgePath(i) + \".toId\"",
+        "source": "origin = edgePath(i) + \".toId\""
+      },
+      "reason": "Only a refused link can reach this origin, and a refused link always has a keyed end: an existing toId or closeTargetId target that is gone fails the whole unit (issue_not_found) or the pass at its start, never the link alone (target_deleted is given only for an end an earlier pass created).",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
+      "date": "2026-12-11T09:17:47Z",
+      "digest": "sha256:1b99b438dbd10e9384374d4bde5257caf0d8978f372711cb150358b47cbb3464",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\torigin = itemPath(i) + \".closeTargetId\"\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 193,
+            "start": 30
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "partialOf",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1b99b438dbd10e9384374d4bde5257caf0d8978f372711cb150358b47cbb3464",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 194,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\torigin = itemPath(i) + \".closeTargetId\"\n\t\t\t}"
+      },
+      "reason": "Only a refused link can reach this origin, and a refused link always has a keyed end: an existing toId or closeTargetId target that is gone fails the whole unit (issue_not_found) or the pass at its start, never the link alone (target_deleted is given only for an end an earlier pass created).",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
+      "date": "2026-12-11T09:17:47Z",
+      "digest": "sha256:98ef9006745b08498f32ba95c9c3e9d38f6acfc27916da5c42d4a9aeb40fa583",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!=",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 26,
+            "line": 193,
+            "start": 24
+          },
+          "replacement": "==",
+          "scope": "partialOf",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r98ef9006745b08498f32ba95c9c3e9d38f6acfc27916da5c42d4a9aeb40fa583",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 194,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": "==",
+        "source": "!="
+      },
+      "reason": "Only a refused link can reach this origin, and a refused link always has a keyed end: an existing toId or closeTargetId target that is gone fails the whole unit (issue_not_found) or the pass at its start, never the link alone (target_deleted is given only for an end an earlier pass created).",
+      "run": "api-mutation-20261211-081302-9c12"
+    },
+    {
+      "date": "2026-12-11T09:17:48Z",
+      "digest": "sha256:1caaf5848a24b416f3a0009c99b432c6c65e2f77e14d3e6601525d5844484835",
+      "fingerprint": {
+        "file": "internal/imports/terminalize.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:ddfa769270c0c93c48f0be7da0192b1523168704c15017994c73323aa8eb6774",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\trole = \"human\"\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 210,
+            "start": 40
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "recordActor",
+          "tree": "src/internal/imports/terminalize.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/terminalize.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1caaf5848a24b416f3a0009c99b432c6c65e2f77e14d3e6601525d5844484835",
+      "readable": {
+        "file": "internal/imports/terminalize.go",
+        "line": 211,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\trole = \"human\"\n\t}"
+      },
+      "reason": "An import never runs with kind human: MCP gives human only to a call without a key, which CaptureAuthority refuses (ErrNoCallIdentity); REST never maps to human; and the issue store refuses a write by an API key with source human.",
+      "run": "api-mutation-20261211-081302-9c12"
     },
     {
       "date": "2026-12-10T19:56:02Z",
