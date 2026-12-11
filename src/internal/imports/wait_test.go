@@ -1078,6 +1078,36 @@ func TestWait_WindowEndsAtTheFirstReadOfARecordMetRunning(t *testing.T) {
 	}
 }
 
+// TestWait_WindowEndsAtTheFirstReadAfterAcceptance — INV-8, US-3: a call
+// that accepts a new record and whose window ends in the first read of its
+// wait answers «in progress» with the importId of its file, so the agent
+// can repeat by project and importId, and with the retryAfter of a record
+// accepted just now, 30s.
+func TestWait_WindowEndsAtTheFirstReadAfterAcceptance(t *testing.T) {
+	e := newWEnv(t)
+	held, release := e.holdWrites()
+	defer release()
+	var once sync.Once
+	setSeam(t, &windowReadSeam, func(window context.Context, r string) {
+		if r != "await record" {
+			return
+		}
+		once.Do(func() {
+			e.w.fire()
+			<-window.Done()
+		})
+	})
+	out, err := e.answer(e.ctx, e.byBytes(tree("w19-accepted", e.p, "", []string{it("a", "")}, nil)))
+	if err != nil || out.Kind != OutcomeRunning || out.RecordID != e.recordOf("w19-accepted") ||
+		out.ImportID != "w19-accepted" || out.SnapshotID != uuid.Nil || out.AttemptID != uuid.Nil {
+		t.Fatalf("the call answered %+v, %v; want «in progress» by the record it accepted, of importId w19-accepted", out, err)
+	}
+	if out.RetryAfter != 30*time.Second {
+		t.Errorf("retryAfter %s, want 30s for a record accepted just now", out.RetryAfter)
+	}
+	e.untilHeld(held)
+}
+
 // TestWait_ReclassifiedCallTimesItsPinOnce — a call by an upload that loses
 // its pair to a concurrent call between its precheck and its acceptance is
 // classified again and pins its upload again; its pin phase is observed

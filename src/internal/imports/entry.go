@@ -726,7 +726,8 @@ func (e *Intake) storedIn(ctx, window context.Context, rec Record, kind OutcomeK
 // call to its classification again.
 func (e *Intake) accept(ctx, window context.Context, adm Admission, call Call, up *Upload, m *Manifest, pre Precheck,
 	sum [32]byte, size int) (Outcome, bool, error) {
-	out := Outcome{Kind: OutcomeAccepted, Manifest: m, Precheck: pre, Sha256: sum, Atomic: call.Options.Atomic, PassNo: 1}
+	out := Outcome{Kind: OutcomeAccepted, Manifest: m, Precheck: pre, Sha256: sum, ImportID: m.ImportID,
+		Atomic: call.Options.Atomic, PassNo: 1}
 	err := e.windowTx(ctx, window, func(ctx context.Context, tx pgx.Tx) error {
 		auth, err := CaptureAuthority(ctx, tx, CallInput{ProjectID: pre.ProjectID, RootParentID: m.RootParentID,
 			Kind: call.Options.Kind, AssignByDefault: call.AssignByDefault})
