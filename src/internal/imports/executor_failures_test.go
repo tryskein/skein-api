@@ -168,9 +168,28 @@ func TestExecutor_StartAfterTheStop(t *testing.T) {
 		t.Fatal(err)
 	}
 	out := e.accept(tree("xf-after-stop", e.p, "", []string{it("a", "")}, nil))
+	const failedEnds = "skein_import_outcomes_total{outcome=failed}"
+	before, _ := scrapeImports(t)
 	res := e.wait(x.Start(e.ctx, out))
+	after, _ := scrapeImports(t)
 	if res.State != ResultFailed || res.Code != errcode.ImportFailed.String() {
 		t.Errorf("the execution ended %+v, want failed with %s", res, errcode.ImportFailed)
+	}
+	if n := after[failedEnds] - before[failedEnds]; n != 1 {
+		t.Errorf("the end after the stop was counted %v times, want once", n)
+	}
+	// The stopped executor stays free for the next start: it ends that
+	// record at once too.
+	next := e.accept(tree("xf-after-stop-next", e.p, "", []string{it("a", "")}, nil))
+	started := make(chan *Execution, 1)
+	go func() { started <- x.Start(e.ctx, next) }()
+	select {
+	case ex := <-started:
+		if r := e.wait(ex); r.State != ResultFailed {
+			t.Errorf("the next start after the stop ended %+v, want failed", r)
+		}
+	case <-time.After(30 * time.Second):
+		t.Fatal("the next start after the stop did not return")
 	}
 	if s := e.state(out.RecordID); s != RecordFailed {
 		t.Errorf("the record is %s, want failed", s)
