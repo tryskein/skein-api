@@ -4401,6 +4401,50 @@
       "run": "api-mutation-20261211-094231-3ca8"
     },
     {
+      "date": "2026-12-11T11:12:26Z",
+      "digest": "sha256:925bea53e6c90cff1e2626a3b6d9a83f44abd088d8720d6871d06e5ca9362785",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2e7128b3758095a5ffb6fbc1087c66c3006e790f540542d7a1b700ea714fd333",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.Unchecked",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 28,
+            "line": 373,
+            "start": 17
+          },
+          "replacement": "false",
+          "scope": "(*Intake).enter",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r925bea53e6c90cff1e2626a3b6d9a83f44abd088d8720d6871d06e5ca9362785",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 374,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "m.Unchecked"
+      },
+      "reason": "An Unchecked manifest is the head of a file refused for its counts: it carries only the importId, so m.Project is empty and the same condition holds without m.Unchecked.",
+      "run": "api-mutation-20261211-104612-1cac"
+    },
+    {
       "date": "2026-12-11T10:06:07Z",
       "digest": "sha256:b4810954e767325ab15a36312bdd1674ca84d59eb7d9acec470156e358efa594",
       "fingerprint": {
@@ -4487,6 +4531,50 @@
       },
       "reason": "For a non-internal project refusal after the call window expires, the later report transaction receives the already cancelled context. It writes no report and returns the same precheck timeout to the caller.",
       "run": "api-mutation-20261210-110738-05d9"
+    },
+    {
+      "date": "2026-12-11T11:12:26Z",
+      "digest": "sha256:5d324343b2e2fc1f1f892b3cbd782d5dd82e159e0874e66ce8c00f431aec678f",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:2e7128b3758095a5ffb6fbc1087c66c3006e790f540542d7a1b700ea714fd333",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "window.Err() != nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 68,
+            "line": 386,
+            "start": 49
+          },
+          "replacement": "false",
+          "scope": "(*Intake).enter",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5d324343b2e2fc1f1f892b3cbd782d5dd82e159e0874e66ce8c00f431aec678f",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 387,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "window.Err() != nil"
+      },
+      "reason": "A resolution cut by the end of the window is classified internal_error by ProjectFailure, so the first operand already sends it to the window check; the read cut at 'project' in the wait tests answers import_precheck_timeout with or without this operand.",
+      "run": "api-mutation-20261211-104612-1cac"
     },
     {
       "date": "2026-12-11T10:06:08Z",
@@ -15181,6 +15269,94 @@
       "run": "api-mutation-20261210-143904-1f73"
     },
     {
+      "date": "2026-12-11T11:15:52Z",
+      "digest": "sha256:97332817e389b67db3fb8942b822f87e1ad54ec007075605ddeffa12f3ba7117",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"reading the items of the import: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 97,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r97332817e389b67db3fb8942b822f87e1ad54ec007075605ddeffa12f3ba7117",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 98,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"reading the items of the import: %w\", err)\n\t}"
+      },
+      "reason": "pgx returns the error of a failed Query again from rows.Err after Next reports no rows, and each pair of checks wraps it with the same message: dropping either check of a pair gives the same cause.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:52Z",
+      "digest": "sha256:62f7ab57a4aa9a3fe4166205b6f8647d90589133f74a7b3f3c1e8c7e6359a9dd",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\trows.Close()\n\t\t\treturn nil, fmt.Errorf(\"reading an item of the import: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 106,
+            "start": 59
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r62f7ab57a4aa9a3fe4166205b6f8647d90589133f74a7b3f3c1e8c7e6359a9dd",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 107,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\trows.Close()\n\t\t\treturn nil, fmt.Errorf(\"reading an item of the import: %w\", err)\n\t\t}"
+      },
+      "reason": "The scan reads an int4, text and a nullable text column the query selects by name into matching Go types; it cannot fail on rows the query returned.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
       "date": "2026-12-10T15:02:12Z",
       "digest": "sha256:93d40a177b5b084c56ca58e5c178d3fac13a746c02fed4df17c683e545cfbfa4",
       "fingerprint": {
@@ -15223,6 +15399,226 @@
       },
       "reason": "pgx closes the rows when Next returns false. Both early exits in the loop still close the rows explicitly, so removing this second Close is inert.",
       "run": "api-mutation-20261210-144052-e236"
+    },
+    {
+      "date": "2026-12-11T11:12:34Z",
+      "digest": "sha256:640e3e6b857373de1790d49d25723902d4954ce5e25c6f7696c370cee41c488e",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rows.Close()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 120,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r640e3e6b857373de1790d49d25723902d4954ce5e25c6f7696c370cee41c488e",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 121,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "rows.Close()"
+      },
+      "reason": "pgx closes the rows when Next returns false. Both early exits in the loop still close the rows explicitly, so removing this second Close is inert.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:52Z",
+      "digest": "sha256:640dae7522522b224064b17cc10738357d07687d7e4b0d9cea47e6989b6d157f",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"reading the items of the import: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 121,
+            "start": 35
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r640dae7522522b224064b17cc10738357d07687d7e4b0d9cea47e6989b6d157f",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 122,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"reading the items of the import: %w\", err)\n\t}"
+      },
+      "reason": "pgx returns the error of a failed Query again from rows.Err after Next reports no rows, and each pair of checks wraps it with the same message: dropping either check of a pair gives the same cause.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:52Z",
+      "digest": "sha256:8507c037c6b526dcae0b6fcbec8b80f5653e30aa2acdfbe3034aaf472df669fe",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"reading the edges of the import: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 126,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8507c037c6b526dcae0b6fcbec8b80f5653e30aa2acdfbe3034aaf472df669fe",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 127,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"reading the edges of the import: %w\", err)\n\t}"
+      },
+      "reason": "pgx returns the error of a failed Query again from rows.Err after Next reports no rows, and each pair of checks wraps it with the same message: dropping either check of a pair gives the same cause.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:52Z",
+      "digest": "sha256:c1d372f3a56f87cc6750ef2852a8a5d22fc70a3ab11c5c1fa45f350435cffedc",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "%w",
+          "gaps": [],
+          "mutator": "ERRORF_WRAP",
+          "position": {
+            "end": 62,
+            "line": 127,
+            "start": 60
+          },
+          "replacement": "%v",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc1d372f3a56f87cc6750ef2852a8a5d22fc70a3ab11c5c1fa45f350435cffedc",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 128,
+        "mutator": "ERRORF_WRAP",
+        "replacement": "%v",
+        "source": "%w"
+      },
+      "reason": "The cause is only reported as text; no caller tests these errors with errors.Is or errors.As, so %v gives the same answer as %w.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:52Z",
+      "digest": "sha256:b6c724774a7f98916942a5dbd664580fd15d21a88e8c8d93bc66141f31a5e432",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn nil, fmt.Errorf(\"reading an edge of the import: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 135,
+            "start": 58
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb6c724774a7f98916942a5dbd664580fd15d21a88e8c8d93bc66141f31a5e432",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 136,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn nil, fmt.Errorf(\"reading an edge of the import: %w\", err)\n\t\t}"
+      },
+      "reason": "The scan reads an int4, text and a nullable text column the query selects by name into matching Go types; it cannot fail on rows the query returned.",
+      "run": "api-mutation-20261211-094240-f279"
     },
     {
       "date": "2026-12-10T15:02:17Z",
@@ -15269,6 +15665,138 @@
       "run": "api-mutation-20261210-144052-e236"
     },
     {
+      "date": "2026-12-11T11:12:35Z",
+      "digest": "sha256:df73c1f7fdaf1be24555961fede0873d9d09bedb5b5c0cc791c70372c3cb9c09",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "p.Closes[pos] = state",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 25,
+            "line": 139,
+            "start": 4
+          },
+          "replacement": "_ = state",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdf73c1f7fdaf1be24555961fede0873d9d09bedb5b5c0cc791c70372c3cb9c09",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 140,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = state",
+        "source": "p.Closes[pos] = state"
+      },
+      "reason": "The current execution and continuation paths read the persisted item and manifest-edge progress. The close-target map is written and cloned but no caller uses its entries to decide behavior.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:53Z",
+      "digest": "sha256:8e61f1dc3cf5434e390192e87e8c8d12d9e1efbeac7a880fadbdc41aca56d4f0",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "continue",
+          "gaps": [],
+          "mutator": "INVERT_LOOP_CTRL",
+          "position": {
+            "end": 12,
+            "line": 140,
+            "start": 4
+          },
+          "replacement": "break",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8e61f1dc3cf5434e390192e87e8c8d12d9e1efbeac7a880fadbdc41aca56d4f0",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 141,
+        "mutator": "INVERT_LOOP_CTRL",
+        "replacement": "break",
+        "source": "continue"
+      },
+      "reason": "The rows come ordered by origin descending, so the close-target rows come after every edge row: break and continue both end the edges. Progress.Closes is never read by the pass or the dry run, so the close rows skipped do not change any answer.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:52Z",
+      "digest": "sha256:4a139b42cd9bdbd121c0b1d387ef41292b266169499c5d02cc6a6926023471e4",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"reading the edges of the import: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 147,
+            "start": 35
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "LoadProgress",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4a139b42cd9bdbd121c0b1d387ef41292b266169499c5d02cc6a6926023471e4",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 148,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"reading the edges of the import: %w\", err)\n\t}"
+      },
+      "reason": "pgx returns the error of a failed Query again from rows.Err after Next reports no rows, and each pair of checks wraps it with the same message: dropping either check of a pair gives the same cause.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
       "date": "2026-12-10T15:11:31Z",
       "digest": "sha256:42f67c8fec6db8a038a5981b28218f95274bcab63d37fdf33a34fa395b826540",
       "fingerprint": {
@@ -15313,6 +15841,50 @@
       "run": "api-mutation-20261210-144630-0e6b"
     },
     {
+      "date": "2026-12-11T11:12:35Z",
+      "digest": "sha256:24fe01204d8796c0e94522c598abfa5ba4225328f986c8dc665f348c561c9616",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "it.CloseTarget == \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 74,
+            "line": 222,
+            "start": 54
+          },
+          "replacement": "false",
+          "scope": "(*passView).ready",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r24fe01204d8796c0e94522c598abfa5ba4225328f986c8dc665f348c561c9616",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 223,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "it.CloseTarget == \"\""
+      },
+      "reason": "An accepted import may name a close target by key only for a close outcome that has a link type. An item without such an outcome already has no close target, so the remaining empty-target check skips it.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
       "date": "2026-12-10T15:07:37Z",
       "digest": "sha256:64f95a49443f6d462e24f904c57ff4a459aa259cc233aebc02e793e643bfe43a",
       "fingerprint": {
@@ -15355,6 +15927,94 @@
       },
       "reason": "The placeholder for an external target stays negative. For internal targets the unit overwrites it before using it, so neither branch of edge selection changes.",
       "run": "api-mutation-20261210-144745-5bc4"
+    },
+    {
+      "date": "2026-12-11T11:12:36Z",
+      "digest": "sha256:202d4afb663d5a6913a2c88b0f23dc9e548c335884d4a9b6d0762451c5177773",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 20,
+            "line": 246,
+            "start": 19
+          },
+          "replacement": "2",
+          "scope": "(*passView).unitEdges",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r202d4afb663d5a6913a2c88b0f23dc9e548c335884d4a9b6d0762451c5177773",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 247,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "The placeholder for an external target stays negative. For internal targets the unit overwrites it before using it, so neither branch of edge selection changes.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:53Z",
+      "digest": "sha256:6179a36511f5d89537ec66c5426a459616af036dd7b2d1ddee0364321ff83020",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 20,
+            "line": 246,
+            "start": 19
+          },
+          "replacement": "0",
+          "scope": "(*passView).unitEdges",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6179a36511f5d89537ec66c5426a459616af036dd7b2d1ddee0364321ff83020",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 247,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "0",
+        "source": "1"
+      },
+      "reason": "With to = 0 an edge by toId is chosen only when item 0 is in the unit and its from item is applied; an edge whose from item is applied was decided in the unit of that item and is no longer waiting, so it is never chosen again.",
+      "run": "api-mutation-20261211-094240-f279"
     },
     {
       "date": "2026-12-10T15:24:54Z",
@@ -15443,6 +16103,50 @@
       },
       "reason": "The only negative target index is the external-target sentinel. The current unit contains only nonnegative item indexes, so a lookup at the sentinel is already false.",
       "run": "api-mutation-20261210-145445-57c9"
+    },
+    {
+      "date": "2026-12-11T11:12:36Z",
+      "digest": "sha256:4e13f75b21361326d3d2ead8d170f86b0e29438df545d03c78061dfe248310e0",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 27,
+            "line": 251,
+            "start": 26
+          },
+          "replacement": "-1",
+          "scope": "(*passView).unitEdges",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4e13f75b21361326d3d2ead8d170f86b0e29438df545d03c78061dfe248310e0",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 252,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The only negative target index is the external-target sentinel. The current unit contains only nonnegative item indexes, so a lookup at the sentinel is already false.",
+      "run": "api-mutation-20261211-094240-f279"
     },
     {
       "date": "2026-12-10T15:25:00Z",
@@ -15577,6 +16281,94 @@
       "run": "api-mutation-20261210-145445-57c9"
     },
     {
+      "date": "2026-12-11T11:12:36Z",
+      "digest": "sha256:f0bd3f2af2e8e3f25fcbf182a894334a27ab80bd9d7f7a1ba798e3a5bb664038",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{",
+          "gaps": [],
+          "mutator": "RANGE_BREAK",
+          "position": {
+            "end": 29,
+            "line": 276,
+            "start": 28
+          },
+          "replacement": " break;",
+          "scope": "(*passView).commit",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf0bd3f2af2e8e3f25fcbf182a894334a27ab80bd9d7f7a1ba798e3a5bb664038",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 277,
+        "mutator": "RANGE_BREAK",
+        "replacement": " break;",
+        "source": "{"
+      },
+      "reason": "The close-link state is persisted by the unit transaction. The current pass does not use this in-memory close-target map to decide any later action.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:12:37Z",
+      "digest": "sha256:946e1ca8bd4d997baa9cdd90ac75d69ef09dc13802952dcedd6354f310f484ee",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "v.pg.Edges[e] = s",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 20,
+            "line": 277,
+            "start": 3
+          },
+          "replacement": "_ = s",
+          "scope": "(*passView).commit",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r946e1ca8bd4d997baa9cdd90ac75d69ef09dc13802952dcedd6354f310f484ee",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 278,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = s",
+        "source": "v.pg.Edges[e] = s"
+      },
+      "reason": "The edge states are persisted by the unit transaction. Every selected edge has its endpoints in this unit, in units already applied, or outside the manifest. No later unit contains an endpoint that could make the edge eligible again.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
       "date": "2026-12-10T15:25:06Z",
       "digest": "sha256:fe713b7439c94be5324335c1bb9ac9ee9c0159267b3293215bb096191a415e31",
       "fingerprint": {
@@ -15619,6 +16411,270 @@
       },
       "reason": "The close-link state is persisted by the unit transaction. The current pass does not use this in-memory close-target map to decide any later action.",
       "run": "api-mutation-20261210-145445-57c9"
+    },
+    {
+      "date": "2026-12-11T11:12:36Z",
+      "digest": "sha256:246c1bdd734c6e1ccdb3d07defe2df1bce530501b3ca20f04b418c427018bfe5",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{",
+          "gaps": [],
+          "mutator": "RANGE_BREAK",
+          "position": {
+            "end": 32,
+            "line": 279,
+            "start": 31
+          },
+          "replacement": " break;",
+          "scope": "(*passView).commit",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r246c1bdd734c6e1ccdb3d07defe2df1bce530501b3ca20f04b418c427018bfe5",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 280,
+        "mutator": "RANGE_BREAK",
+        "replacement": " break;",
+        "source": "{"
+      },
+      "reason": "The close-link state is persisted by the unit transaction. The current pass does not use this in-memory close-target map to decide any later action.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:12:36Z",
+      "digest": "sha256:2cdf188aee86359e69615b25e689ba688af625fea1f74df9d33130e9d2420a17",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "v.pg.Closes[i] = EdgeWritten",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 31,
+            "line": 280,
+            "start": 3
+          },
+          "replacement": "_ = EdgeWritten",
+          "scope": "(*passView).commit",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2cdf188aee86359e69615b25e689ba688af625fea1f74df9d33130e9d2420a17",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 281,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = EdgeWritten",
+        "source": "v.pg.Closes[i] = EdgeWritten"
+      },
+      "reason": "The close-link state is persisted by the unit transaction. The current pass does not use this in-memory close-target map to decide any later action.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:52Z",
+      "digest": "sha256:2531ccb1da6459de0815619b86648f243aea0160073318046ae53db01946d3b3",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "%w",
+          "gaps": [],
+          "mutator": "ERRORF_WRAP",
+          "position": {
+            "end": 71,
+            "line": 291,
+            "start": 69
+          },
+          "replacement": "%v",
+          "scope": "(*Executor).runPerNode",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2531ccb1da6459de0815619b86648f243aea0160073318046ae53db01946d3b3",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 292,
+        "mutator": "ERRORF_WRAP",
+        "replacement": "%v",
+        "source": "%w"
+      },
+      "reason": "The cause is only reported as text; no caller tests these errors with errors.Is or errors.As, so %v gives the same answer as %w.",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:54Z",
+      "digest": "sha256:c5c6e6376fde728e30ebc5604064cccec85800bf854c4e1cedafb553cbeb83e6",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn ExecutionResult{}, fmt.Errorf(\"the pass stopped before unit %d: %w\", idx, context.Cause(ctx))\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 305,
+            "start": 23
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).runPerNode",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc5c6e6376fde728e30ebc5604064cccec85800bf854c4e1cedafb553cbeb83e6",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 306,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn ExecutionResult{}, fmt.Errorf(\"the pass stopped before unit %d: %w\", idx, context.Cause(ctx))\n\t\t}"
+      },
+      "reason": "Without the check, the next unit starts its transaction on the context Stop cancelled and fails; the execution sees the cause errStopping either way and ends the record with the same finding (TestPerNode_StopBetweenUnits).",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:54Z",
+      "digest": "sha256:cfba61d1672c34a6ff56e06fc0fed999d22a50960fd03cf788cbf156cbfd8397",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "%w",
+          "gaps": [],
+          "mutator": "ERRORF_WRAP",
+          "position": {
+            "end": 77,
+            "line": 306,
+            "start": 75
+          },
+          "replacement": "%v",
+          "scope": "(*Executor).runPerNode",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcfba61d1672c34a6ff56e06fc0fed999d22a50960fd03cf788cbf156cbfd8397",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 307,
+        "mutator": "ERRORF_WRAP",
+        "replacement": "%v",
+        "source": "%w"
+      },
+      "reason": "Without the check, the next unit starts its transaction on the context Stop cancelled and fails; the execution sees the cause errStopping either way and ends the record with the same finding (TestPerNode_StopBetweenUnits).",
+      "run": "api-mutation-20261211-094240-f279"
+    },
+    {
+      "date": "2026-12-11T11:15:54Z",
+      "digest": "sha256:d94787a32d6ce0305fbe44713c455741101c1869961d927edd5b3068435895f1",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\t\treturn x.failUnit(ctx, l, out, idx, u, ref.diags)\n\t\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 6,
+            "line": 336,
+            "start": 29
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).runUnit",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd94787a32d6ce0305fbe44713c455741101c1869961d927edd5b3068435895f1",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 337,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\t\treturn x.failUnit(ctx, l, out, idx, u, ref.diags)\n\t\t\t\t}"
+      },
+      "reason": "A refusal of the top plan comes only from the unit of the top items, the first unit of a first pass; when it is refused no other unit can become ready, so ending the pass with the same findings gives the same end. Not worth a test of its own.",
+      "run": "api-mutation-20261211-094240-f279"
     },
     {
       "date": "2026-12-10T15:27:45Z",
