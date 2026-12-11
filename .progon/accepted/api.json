@@ -32913,6 +32913,94 @@
       "run": "api-mutation-20261211-121706-96a0"
     },
     {
+      "date": "2026-12-11T22:31:25Z",
+      "digest": "sha256:b0c2bff65c94b49497fb6e8cb41a94a76ec6ba2b2f23ad50d534172f88109cd3",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7442781451791124d27035ae95d1779a7a3e88c2e042775576664af2975e4b3d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "<",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 17,
+            "line": 523,
+            "start": 16
+          },
+          "replacement": "<=",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb0c2bff65c94b49497fb6e8cb41a94a76ec6ba2b2f23ad50d534172f88109cd3",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 524,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": "<=",
+        "source": "<"
+      },
+      "reason": "Equivalent: with index[w] <= 0 (or < 1) only the first root, index 0, is visited again on an edge back to it. The second visit gives it a new index above 0, so it is never a root; the pop of its component's real root takes it in, and its stale stack entry lies below every later root and is never popped. The components and their numbering are unchanged.",
+      "run": "api-mutation-20261211-221923-2ca9"
+    },
+    {
+      "date": "2026-12-11T22:31:25Z",
+      "digest": "sha256:ef66ca5d0a641f3beeedc06a1a6417f540dd7bdee685e3bfca2e85e740da2d08",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7442781451791124d27035ae95d1779a7a3e88c2e042775576664af2975e4b3d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 19,
+            "line": 523,
+            "start": 18
+          },
+          "replacement": "1",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ref66ca5d0a641f3beeedc06a1a6417f540dd7bdee685e3bfca2e85e740da2d08",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 524,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "Equivalent: with index[w] <= 0 (or < 1) only the first root, index 0, is visited again on an edge back to it. The second visit gives it a new index above 0, so it is never a root; the pop of its component's real root takes it in, and its stale stack entry lies below every later root and is never popped. The components and their numbering are unchanged.",
+      "run": "api-mutation-20261211-221923-2ca9"
+    },
+    {
       "date": "2026-12-10T18:34:51Z",
       "digest": "sha256:a0a2efe623861121fa14ef21579f15b668e8fb180acd5d0341d83ec8c8cde89c",
       "fingerprint": {
