@@ -138,6 +138,16 @@ func TestPerNode_DryRunOfTheRest(t *testing.T) {
 		e.partialOf(t, data, "a", "c")
 		valid(t, data)
 	})
+	t.Run("an edge between two unplanned items of one unit", func(t *testing.T) {
+		// The unit of b failed in the first pass, so no id is planned for
+		// b2 and b3 under it; the dry run takes b as written, and the unit
+		// of b2 and b3 writes the edge between them.
+		data := tree("pdr-siblings", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("b2", `"parent":"b"`),
+			it("b3", `"parent":"b"`)},
+			[]string{edge(`"from":"b2","to":"b3","type":"blocks"`)})
+		e.partialOf(t, data, "a")
+		valid(t, data)
+	})
 	t.Run("a unit under a refused unit", func(t *testing.T) {
 		// The unit of b is refused (its parent closed), so the unit of c
 		// is never ready: its edges x → c → y, with y blocking x live,

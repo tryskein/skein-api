@@ -138,14 +138,37 @@ SELECT count(*) FROM (SELECT pg_terminate_backend(pid) FROM pg_stat_activity
 // read: the record is not continued with no file.
 func TestPerNode_CopyOfTheUploadUnread(t *testing.T) {
 	e := newPNEnv(t)
-	first, _, up, _ := e.partialRecord("pcu-copy", true)
-	_, err := failRead(t, e.pool, "upload copy", []string{"import_pin_attempts"}, func() (Outcome, error) {
-		return e.answerIn(e.ctx, e.intake, e.byUpload(up))
-	})
-	if err == nil || !strings.Contains(err.Error(), "reading the copy of the upload") {
-		t.Errorf("the call answered %v, want the failed read of the copy", err)
+	for _, tc := range []struct{ name, table, cause string }{
+		{name: "the upload", table: "import_uploads", cause: "loading the upload"},
+		{name: "the pin attempt", table: "import_pin_attempts", cause: "reading the copy of the upload"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			importID := "pcu-" + strings.ReplaceAll(tc.name, " ", "-")
+			first, _, up, _ := e.partialRecord(importID, true)
+			_, err := failRead(t, e.pool, "upload copy", []string{tc.table}, func() (Outcome, error) {
+				return e.answerIn(e.ctx, e.intake, e.byUpload(up))
+			})
+			if err == nil || !strings.Contains(err.Error(), tc.cause) {
+				t.Errorf("the call answered %v, want the cause %q", err, tc.cause)
+			}
+			e.unchanged(tc.name, first, importID)
+		})
 	}
-	e.unchanged("the copy unread", first, "pcu-copy")
+}
+
+// TestPerNode_CopyOfTheUploadGone — a call by the used upload of a partial
+// record whose copy is no longer kept (the winning pin attempt that holds
+// it was removed) answers the outcome the record stored: there is no file
+// to continue with.
+func TestPerNode_CopyOfTheUploadGone(t *testing.T) {
+	e := newPNEnv(t)
+	first, _, up, _ := e.partialRecord("pcg-gone", true)
+	e.exec(`DELETE FROM import_pin_attempts WHERE upload_id = $1 AND state = 'won'`, up)
+	out, err := e.answerIn(e.ctx, e.intake, e.byUpload(up))
+	if err != nil || out.Kind != OutcomeResult || out.RecordID != first.RecordID {
+		t.Errorf("the call answered %+v, %v; want the stored outcome of %s", out, err, first.RecordID)
+	}
+	e.unchanged("the copy gone", first, "pcg-gone")
 }
 
 // TestPerNode_ProgressOfTheRecordUnread — a continuation whose read of the
