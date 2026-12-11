@@ -30,14 +30,18 @@ import (
 // current body. missing answers GET with NoSuchKey. partial, when positive,
 // cuts a partial answer to that many bytes (RFC 9110 §15.3.7), with the
 // total size in Content-Range. whole ignores Range and returns 200 with
-// the whole body and no Content-Range.
+// the whole body and no Content-Range. contentRange, when set, replaces the
+// Content-Range of a partial answer; cut declares a Content-Length longer
+// than the body served, so the read of the body breaks off.
 type rangeStub struct {
-	statSize  int64
-	body      []byte
-	missing   bool
-	partial   int
-	whole     bool
-	bytesRead int
+	statSize     int64
+	body         []byte
+	missing      bool
+	partial      int
+	whole        bool
+	contentRange string
+	cut          bool
+	bytesRead    int
 
 	mu      sync.Mutex
 	ranges  []string
@@ -83,8 +87,16 @@ func (s *rangeStub) handler(w http.ResponseWriter, r *http.Request) {
 			served = served[:s.partial]
 		}
 		h.Set("Content-Type", "application/json")
-		h.Set("Content-Length", strconv.Itoa(len(served)))
-		h.Set("Content-Range", "bytes 0-"+strconv.Itoa(len(served)-1)+"/"+strconv.Itoa(len(s.body)))
+		declared := len(served)
+		if s.cut {
+			declared += 5
+		}
+		h.Set("Content-Length", strconv.Itoa(declared))
+		cr := "bytes 0-" + strconv.Itoa(len(served)-1) + "/" + strconv.Itoa(len(s.body))
+		if s.contentRange != "" {
+			cr = s.contentRange
+		}
+		h.Set("Content-Range", cr)
 		w.WriteHeader(http.StatusPartialContent)
 		_, _ = w.Write(served)
 	default:
