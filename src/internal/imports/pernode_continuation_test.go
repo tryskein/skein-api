@@ -156,6 +156,25 @@ func TestPerNode_CopyOfTheUploadUnread(t *testing.T) {
 	}
 }
 
+// TestPerNode_PrecheckOfTheContinuationFails — a precheck of the rest of
+// a partial record that fails for a reason other than its window answers
+// that failure: the record is not continued.
+func TestPerNode_PrecheckOfTheContinuationFails(t *testing.T) {
+	e := newPNEnv(t)
+	first, _, up, _ := e.partialRecord("pcp-fails", true)
+	_, err := failAt(t, e.pool, "precheck", []string{"projects"}, func(hold func()) {
+		var once sync.Once
+		setSeam(t, &precheckSeam, func(context.Context) { once.Do(hold) })
+	}, func() (Outcome, error) {
+		return e.answerIn(e.ctx, e.intake, e.byUpload(up))
+	})
+	precheckSeam = nil
+	if err == nil || errors.Is(err, ErrPrecheckTimeout) {
+		t.Errorf("the call answered %v, want the failure of the precheck", err)
+	}
+	e.unchanged("the precheck failed", first, "pcp-fails")
+}
+
 // TestPerNode_CopyOfTheUploadGone — a call by the used upload of a partial
 // record whose copy is no longer kept (the winning pin attempt that holds
 // it was removed) answers the outcome the record stored: there is no file
