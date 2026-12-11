@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"log/slog"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -425,5 +426,20 @@ SELECT count(*) FROM (SELECT pg_terminate_backend(pid) FROM pg_stat_activity
 	}
 	if ids := e.imported("xf-close-link"); len(ids) != 0 {
 		t.Errorf("the failed pass left the issues %v", ids)
+	}
+}
+
+// TestExecutor_CloseTargetCountsForTheAuthority — a close target by id is
+// one of the existing issues whose projects the authority of each write
+// attempt is checked against, as a toId or root.parentId is.
+func TestExecutor_CloseTargetCountsForTheAuthority(t *testing.T) {
+	e := newPNEnv(t)
+	q, qPrefix := e.withQ(t)
+	far := e.issue(q, qPrefix, "xco", "open")
+	out := e.accept(tree("x-close-far", e.p, "", []string{it("a", ""),
+		it("d", `"status":"closed","closeOutcome":"duplicate","closeTargetId":`+quote(far))}, nil))
+	projects, err := visibleExternalProjects(e.ctx, e.pool, out.Manifest, e.alice)
+	if want := []uuid.UUID{q}; err != nil || !slices.Equal(projects, want) {
+		t.Errorf("the close target in q gave authority projects %v (%v), want %v", projects, err, want)
 	}
 }
