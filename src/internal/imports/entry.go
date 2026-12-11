@@ -849,6 +849,7 @@ func (e *Intake) windowTx(ctx, window context.Context, fn func(context.Context, 
 	if err := fn(window, tx); err != nil {
 		return timedOut(err)
 	}
+	windowRead(window, "commit")
 	if err := window.Err(); err != nil {
 		return timedOut(err)
 	}
