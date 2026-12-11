@@ -189,6 +189,8 @@ type importRig struct {
 	project  uuid.UUID
 	prefix   string
 	parent   string
+	// imp are the import services the router of the rig is built with.
+	imp publicapi.ImportDeps
 }
 
 func newImportRig(t *testing.T) *importRig {
@@ -219,10 +221,6 @@ func newImportRig(t *testing.T) *importRig {
 	projectsStore := projects.NewStore(pool)
 	issuesStore := issues.NewStore(pool)
 	depsStore := dependencies.NewStore(pool)
-	searchSvc, err := search.NewService(search.NewStore(pool), nil, 0)
-	if err != nil {
-		t.Fatalf("search.NewService: %v", err)
-	}
 	const linkTTL = 10 * time.Minute
 	executor := imports.NewExecutor(pool, issuesStore, apikeys.New(pool), imports.SystemClock{})
 	t.Cleanup(func() {
@@ -246,7 +244,29 @@ func newImportRig(t *testing.T) *importRig {
 	resultSrv := httptest.NewServer(handler.AgentImportResult{Results: results})
 	t.Cleanup(resultSrv.Close)
 
-	chain := publicapi.NewChain(publicapi.ChainOptions{
+	imp := publicapi.ImportDeps{Uploads: uploads, Intake: intake, ResultURL: resultSrv.URL + imports.ResultPath}
+	h := importRouter(t, pool, store, publicapi.RouterOptions{OperationTimeout: 30 * time.Second,
+		ImportReadLimit: imports.MultipartReadLimit, ReadTimeout: publicapi.ReadTimeout}, imp)
+	return &importRig{t: t, pool: pool, h: h, store: store, intake: intake, executor: executor, imp: imp,
+		user: user, key: rigKey(t, pool, user, impGrant(apikeys.LevelWrite)), project: project, prefix: prefix,
+		parent: parent}
+}
+
+// importRouter is the router of the product route table over pool and
+// store, with the import services imp and the timeouts of opts; the request
+// chain, the version provider and the Idempotency middleware are the ones of
+// the product.
+func importRouter(t *testing.T, pool *pgxpool.Pool, store *impStorage, opts publicapi.RouterOptions,
+	imp publicapi.ImportDeps) http.Handler {
+	t.Helper()
+	projectsStore := projects.NewStore(pool)
+	issuesStore := issues.NewStore(pool)
+	depsStore := dependencies.NewStore(pool)
+	searchSvc, err := search.NewService(search.NewStore(pool), nil, 0)
+	if err != nil {
+		t.Fatalf("search.NewService: %v", err)
+	}
+	opts.Chain = publicapi.NewChain(publicapi.ChainOptions{
 		Authenticator: auth.NewAPIKeyAuthenticator(pool, auth.MinBcryptCost),
 		Executors:     publicapi.PoolExecutors{Pool: pool},
 		ClientIP:      publicapi.NewClientIP(nil),
@@ -254,30 +274,24 @@ func newImportRig(t *testing.T) *importRig {
 		AuthFailures:  publicapi.NewWindowLimiter(100000, time.Minute, 100, time.Now),
 		Requests:      publicapi.NewWindowLimiter(100000, time.Minute, 100, time.Now),
 	})
+	opts.Versions = publicapi.IssueVersions{Pool: pool, Issues: issuesStore}
+	opts.Idempotency = idempotency.NewMiddleware(pool, 30*time.Second)
 	doc, err := publicapi.NewOpenAPIDocument("")
 	if err != nil {
 		t.Fatalf("NewOpenAPIDocument: %v", err)
 	}
-	h := publicapi.NewRouter(publicapi.RouterOptions{OperationTimeout: 30 * time.Second, Chain: chain,
-		ImportReadLimit: imports.MultipartReadLimit, ReadTimeout: publicapi.ReadTimeout,
-		Versions:    publicapi.IssueVersions{Pool: pool, Issues: issuesStore},
-		Idempotency: idempotency.NewMiddleware(pool, 30*time.Second)},
-		publicapi.ProductRoutes(publicapi.Deps{
-			Doc: doc, Pool: pool, Projects: projectsStore,
-			Users:             users.NewStore(pool, auth.MinBcryptCost, apikeys.New(pool), "local", "", nil),
-			DefaultVisibility: spaces.VisibilityMembers,
-			Issues:            issuesStore, Dependencies: depsStore, Search: searchSvc,
-			Outcomes:      idempotency.Hooks{},
-			Notifications: notifications.NewStore(pool),
-			Reminders:     reminders.NewStore(pool),
-			Spaces:        spaces.NewService(pool, spaces.Options{Creation: spaces.CreationAll}),
-			Attachments:   issueopsAttachments(pool, store),
-			Imports: publicapi.ImportDeps{Uploads: uploads, Intake: intake,
-				ResultURL: resultSrv.URL + imports.ResultPath},
-		}))
-	return &importRig{t: t, pool: pool, h: h, store: store, intake: intake, executor: executor,
-		user: user, key: rigKey(t, pool, user, impGrant(apikeys.LevelWrite)), project: project, prefix: prefix,
-		parent: parent}
+	return publicapi.NewRouter(opts, publicapi.ProductRoutes(publicapi.Deps{
+		Doc: doc, Pool: pool, Projects: projectsStore,
+		Users:             users.NewStore(pool, auth.MinBcryptCost, apikeys.New(pool), "local", "", nil),
+		DefaultVisibility: spaces.VisibilityMembers,
+		Issues:            issuesStore, Dependencies: depsStore, Search: searchSvc,
+		Outcomes:      idempotency.Hooks{},
+		Notifications: notifications.NewStore(pool),
+		Reminders:     reminders.NewStore(pool),
+		Spaces:        spaces.NewService(pool, spaces.Options{Creation: spaces.CreationAll}),
+		Attachments:   issueopsAttachments(pool, store),
+		Imports:       imp,
+	}))
 }
 
 func impGrant(l apikeys.Level) apikeys.Grant {

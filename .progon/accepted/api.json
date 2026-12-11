@@ -31153,6 +31153,94 @@
       "run": "api-mutation-20261210-182052-c89a"
     },
     {
+      "date": "2026-12-11T18:01:38Z",
+      "digest": "sha256:6a8c89c2c2ee7d9622cbbb94e441b4c98e327ca3615e787812b76e6aabd6fcf5",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "3",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 26,
+            "line": 39,
+            "start": 25
+          },
+          "replacement": "4",
+          "scope": null,
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6a8c89c2c2ee7d9622cbbb94e441b4c98e327ca3615e787812b76e6aabd6fcf5",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 40,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "4",
+        "source": "3"
+      },
+      "reason": "Not worth a test: renderingInsertTries bounds the retries of a rendering insert that lost a unique race to a concurrent insert of the same digest. Telling 2, 3 or 4 tries apart needs a seam inside the retry loop that loses the race a chosen number of times; the product has no such seam and adding one only for this count is not justified.",
+      "run": "api-mutation-20261211-121711-a075"
+    },
+    {
+      "date": "2026-12-11T18:01:38Z",
+      "digest": "sha256:c886a774c9fde433834d160ecd662b691b38ba706d3ced8e4a0cf6310a8ff8ed",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "3",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 26,
+            "line": 39,
+            "start": 25
+          },
+          "replacement": "2",
+          "scope": null,
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc886a774c9fde433834d160ecd662b691b38ba706d3ced8e4a0cf6310a8ff8ed",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 40,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "2",
+        "source": "3"
+      },
+      "reason": "Not worth a test: renderingInsertTries bounds the retries of a rendering insert that lost a unique race to a concurrent insert of the same digest. Telling 2, 3 or 4 tries apart needs a seam inside the retry loop that loses the race a chosen number of times; the product has no such seam and adding one only for this count is not justified.",
+      "run": "api-mutation-20261211-121711-a075"
+    },
+    {
       "date": "2026-12-10T18:39:34Z",
       "digest": "sha256:5cef85f886e9aa247645781f37b420227c5c9991214bf23726d42b4743af5cab",
       "fingerprint": {
@@ -31195,6 +31283,50 @@
       },
       "reason": "The rendering contains JSON-compatible primitive fields, slices, structs, string-keyed maps, and UUIDs. It has no unsupported values or reference cycles, so marshaling the document does not return this error.",
       "run": "api-mutation-20261210-182437-0e01"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:cd4749f9703a92814d5ab6a8263fb03f2a0df33f2a6417559c43a96238f9cda0",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn err\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 154,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Results).Issue",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcd4749f9703a92814d5ab6a8263fb03f2a0df33f2a6417559c43a96238f9cda0",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 155,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn err\n\t\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-150552-0e02"
     },
     {
       "date": "2026-12-10T18:39:49Z",
@@ -31241,6 +31373,94 @@
       "run": "api-mutation-20261210-182437-0e01"
     },
     {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:7d2174027b2f2fab630ccc5b48526c33ff796184afc7a842801962f1dcb60c8b",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"issuing the result token: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 164,
+            "start": 92
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Results).Issue",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7d2174027b2f2fab630ccc5b48526c33ff796184afc7a842801962f1dcb60c8b",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 165,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"issuing the result token: %w\", err)\n\t\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-150552-0e02"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:8342ea7ac2464741bd0de3dcd34065db58b8074da570a484aa9770af3d6995d7",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn Snapshot{}, uuid.Nil, time.Time{}, fmt.Errorf(\"reading snapshot %s: %w\", src.SnapshotID, err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 203,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "loadSource",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8342ea7ac2464741bd0de3dcd34065db58b8074da570a484aa9770af3d6995d7",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 204,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn Snapshot{}, uuid.Nil, time.Time{}, fmt.Errorf(\"reading snapshot %s: %w\", src.SnapshotID, err)\n\t\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-150552-0e02"
+    },
+    {
       "date": "2026-12-10T18:46:44Z",
       "digest": "sha256:d572cdb51caa831894546b68f3994da09a9f9e319ace401688e49f679436903a",
       "fingerprint": {
@@ -31283,6 +31503,50 @@
       },
       "reason": "uuid.Nil is the all-zero UUID and the generated replacement is its identical zero value. An attempt already has a nonzero AttemptID, which independently sets its lifetime, so the local rejected state assignment does not affect the returned snapshot or deadline.",
       "run": "api-mutation-20261210-183224-0036"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:b840a7329608516bd69bd9d092877e50380f83d31f03a5fb9e063f5d5215d231",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn Snapshot{}, uuid.Nil, time.Time{}, fmt.Errorf(\"reading attempt %s: %w\", src.AttemptID, err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 213,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "loadSource",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb840a7329608516bd69bd9d092877e50380f83d31f03a5fb9e063f5d5215d231",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 214,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn Snapshot{}, uuid.Nil, time.Time{}, fmt.Errorf(\"reading attempt %s: %w\", src.AttemptID, err)\n\t\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-150552-0e02"
     },
     {
       "date": "2026-12-10T18:46:44Z",
@@ -31373,6 +31637,50 @@
       "run": "api-mutation-20261210-183224-0036"
     },
     {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:5c95d98e87a8b104b89b14f06e608de1583bd8e3bcb06e5d4ec62dba72d00ef3",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\t\treturn uuid.Nil, nil, false, err\n\t\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 6,
+            "line": 254,
+            "start": 77
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "storeRendering",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5c95d98e87a8b104b89b14f06e608de1583bd8e3bcb06e5d4ec62dba72d00ef3",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 255,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\t\treturn uuid.Nil, nil, false, err\n\t\t\t\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-150552-0e02"
+    },
+    {
       "date": "2026-12-10T19:03:56Z",
       "digest": "sha256:dda4a38c88c4daec6679dcd5497fd39f632ea365da3cf618f072936c4b91d293",
       "fingerprint": {
@@ -31415,6 +31723,138 @@
       },
       "reason": "On the supported Go runtime, crypto/rand.Read fills the buffer or terminates the process on an entropy failure. It does not return an error to this branch.",
       "run": "api-mutation-20261210-183602-899d"
+    },
+    {
+      "date": "2026-12-11T18:01:35Z",
+      "digest": "sha256:358fc52d88e6e43909bb36fc251e06f56350ad88e0340ceba150396e2d933052",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, ErrResultTokenInvalid\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 291,
+            "start": 86
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Results).Read",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r358fc52d88e6e43909bb36fc251e06f56350ad88e0340ceba150396e2d933052",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 292,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, ErrResultTokenInvalid\n\t}"
+      },
+      "reason": "Without the shape check a malformed token goes on to the digest lookup: its sha256 matches no stored token, so Read answers ErrResultTokenInvalid as the check does. The first operand short-circuits before the slice, so a short token cannot panic under these mutants.",
+      "run": "api-mutation-20261211-150552-0e02"
+    },
+    {
+      "date": "2026-12-11T18:01:35Z",
+      "digest": "sha256:a4d9ee86d8600ce00880d069ed6b5400542ffb18c64d86db7a7badb2665a519b",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "token[:len(ResultTokenTag)] != ResultTokenTag",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 85,
+            "line": 291,
+            "start": 40
+          },
+          "replacement": "false",
+          "scope": "(*Results).Read",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra4d9ee86d8600ce00880d069ed6b5400542ffb18c64d86db7a7badb2665a519b",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 292,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "token[:len(ResultTokenTag)] != ResultTokenTag"
+      },
+      "reason": "Without the shape check a malformed token goes on to the digest lookup: its sha256 matches no stored token, so Read answers ErrResultTokenInvalid as the check does. The first operand short-circuits before the slice, so a short token cannot panic under these mutants.",
+      "run": "api-mutation-20261211-150552-0e02"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:dc38dec214ae811e4c9f79d97d920fad50aa6896f75a556b011c703a324d4c89",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn 0, fmt.Errorf(\"selecting idle renderings: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 325,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "SweepRenderings",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdc38dec214ae811e4c9f79d97d920fad50aa6896f75a556b011c703a324d4c89",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 326,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn 0, fmt.Errorf(\"selecting idle renderings: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-150552-0e02"
     },
     {
       "date": "2026-12-10T18:56:19Z",
@@ -31503,6 +31943,138 @@
       },
       "reason": "With no idle rendering IDs, the extra DELETE targets an empty array, produces no refund rows, and returns zero. The change only adds database work to an empty sweep.",
       "run": "api-mutation-20261210-183804-0d97"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:f3b9cbf3a3a471fa920559280d11d1419c86773b25a6b9e91801f04975747c3f",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn 0, fmt.Errorf(\"removing idle renderings: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 354,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "SweepRenderings",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf3b9cbf3a3a471fa920559280d11d1419c86773b25a6b9e91801f04975747c3f",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 355,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn 0, fmt.Errorf(\"removing idle renderings: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-150552-0e02"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:0a1b958a91b493def3cc6281c6c94e19154a4521a434c3c9c7c9d0725a600c01",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn 0, err\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 363,
+            "start": 82
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "SweepRenderings",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0a1b958a91b493def3cc6281c6c94e19154a4521a434c3c9c7c9d0725a600c01",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 364,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn 0, err\n\t\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-150552-0e02"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:0dc4359e8666a054b3aec13894fa14ce4b0bb25000e31b6bcaed02410171de69",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn ResultDocument{}, err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 469,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "Render",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0dc4359e8666a054b3aec13894fa14ce4b0bb25000e31b6bcaed02410171de69",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 470,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn ResultDocument{}, err\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-121716-a649"
     },
     {
       "date": "2026-12-10T19:01:56Z",
@@ -31899,6 +32471,226 @@
       },
       "reason": "Repeated target tuples produce identical visibility rows and map values. The separately seeded snapshot project is not needed for a lookup because every actual edge or finding lookup is added from that edge or finding itself.",
       "run": "api-mutation-20261210-184448-515d"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:97c267f8259a5b0b1a661343b74c1e2afeb8f5e5d95cf2cee39a49b358aecd27",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn horizon{}, fmt.Errorf(\"binding the reader's horizon: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 611,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "newHorizon",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r97c267f8259a5b0b1a661343b74c1e2afeb8f5e5d95cf2cee39a49b358aecd27",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 612,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn horizon{}, fmt.Errorf(\"binding the reader's horizon: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-121716-a649"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:a20ac782988dfddcf3190c157a3403528661f4f64c49e03855282908b987846f",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn horizon{}, fmt.Errorf(\"binding the reader's spaces: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 615,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "newHorizon",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra20ac782988dfddcf3190c157a3403528661f4f64c49e03855282908b987846f",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 616,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn horizon{}, fmt.Errorf(\"binding the reader's spaces: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-121716-a649"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:cec92dde7ed4498b12efe25d057c5ec2a9f679dfe2464c80b5627cd37a02de8c",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn horizon{}, fmt.Errorf(\"evaluating the reader's horizon: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 655,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "newHorizon",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcec92dde7ed4498b12efe25d057c5ec2a9f679dfe2464c80b5627cd37a02de8c",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 656,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn horizon{}, fmt.Errorf(\"evaluating the reader's horizon: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-121716-a649"
+    },
+    {
+      "date": "2026-12-11T18:01:35Z",
+      "digest": "sha256:1c8d38274435f40fbd6a72c6409a7960c49d5cc68744ddf0854a0ac169b312a4",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn horizon{}, fmt.Errorf(\"evaluating the reader's horizon: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 664,
+            "start": 94
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "newHorizon",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1c8d38274435f40fbd6a72c6409a7960c49d5cc68744ddf0854a0ac169b312a4",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 665,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn horizon{}, fmt.Errorf(\"evaluating the reader's horizon: %w\", err)\n\t\t}"
+      },
+      "reason": "The horizon query selects uuid, text and three boolean expressions into a uuid, a string and three bools; the column types are fixed by the query, so rows.Scan cannot fail on a row it returns, and a failed row read is reported by rows.Err after the loop.",
+      "run": "api-mutation-20261211-121716-a649"
+    },
+    {
+      "date": "2026-12-11T18:01:31Z",
+      "digest": "sha256:cf09713b4d8857d40fa1c6f21137cf96e436ae31eac4dab2f455cfd1fde2511e",
+      "fingerprint": {
+        "file": "internal/imports/render.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3916ab8adca79660d2d99aef3f36571e4f5a2a62028d3f5707d1a30936da228d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn horizon{}, fmt.Errorf(\"evaluating the reader's horizon: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 670,
+            "start": 35
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "newHorizon",
+          "tree": "src/internal/imports/render.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/render.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcf09713b4d8857d40fa1c6f21137cf96e436ae31eac4dab2f455cfd1fde2511e",
+      "readable": {
+        "file": "internal/imports/render.go",
+        "line": 671,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn horizon{}, fmt.Errorf(\"evaluating the reader's horizon: %w\", err)\n\t}"
+      },
+      "reason": "The failed statement runs inside the transaction that issues or sweeps renderings (Results.Issue, SweepRenderings, Render through newHorizon). A failed statement aborts a PostgreSQL transaction, so with the branch emptied the next statement or the commit fails and the call still returns an error with nothing stored; only the wording of the error differs. A failed horizon query also leaves rows.Err set, which the check after the loop returns.",
+      "run": "api-mutation-20261211-121716-a649"
     },
     {
       "date": "2026-12-10T19:02:07Z",
@@ -39893,6 +40685,50 @@
       "run": "api-mutation-20261210-094221-1c4d-p1"
     },
     {
+      "date": "2026-12-11T17:55:32Z",
+      "digest": "sha256:a3b9d9e5d9e74fae574c934955da216761cea30a2260bfb4a5f8b19ae80b1a77",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:65f8e0c1495af154dec3654f360aa2449b494945b0711a99dde14f5949f66849",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "a.deps.Intake == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 25,
+            "line": 314,
+            "start": 5
+          },
+          "replacement": "false",
+          "scope": "(*importsAPI).importIssues",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra3b9d9e5d9e74fae574c934955da216761cea30a2260bfb4a5f8b19ae80b1a77",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 315,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "a.deps.Intake == nil"
+      },
+      "reason": "Equivalent. Removing the first operand of `a.deps.Intake == nil || a.deps.Intake.Results == nil` (importIssues and retryImport) only changes the case where Intake is nil: the remaining `a.deps.Intake.Results` then dereferences a nil pointer, the panic is recovered by recoverProblem, and the answer is the same 500 internal_error problem notWired writes. With Intake set the condition is unchanged.",
+      "run": "api-mutation-20261211-145251-272f"
+    },
+    {
       "date": "2026-12-10T12:33:41Z",
       "digest": "sha256:bc1e94e8710647a72a400ebb9597791e4d506d3ccc6b041b39b9bfaa19e1d138",
       "fingerprint": {
@@ -39935,6 +40771,50 @@
       },
       "reason": "The missing multipart file still answers validation_error with status 400. Only the diagnostic detail changes.",
       "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
+      "date": "2026-12-11T17:55:32Z",
+      "digest": "sha256:ea6fafb9b24417fab08e1c7ade74a00960cec767f0a819678625ce10062a55df",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:65f8e0c1495af154dec3654f360aa2449b494945b0711a99dde14f5949f66849",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn true\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 481,
+            "start": 44
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "isReadTimeout",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rea6fafb9b24417fab08e1c7ade74a00960cec767f0a819678625ce10062a55df",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 482,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn true\n\t}"
+      },
+      "reason": "Equivalent. os.ErrDeadlineExceeded is *poll.DeadlineExceededError, which implements net.Error with Timeout() true, so the errors.As check that follows recognises every error the removed errors.Is branch did; TestImportGaps_BodyReadFailure passes with and without the branch.",
+      "run": "api-mutation-20261211-145251-272f"
     },
     {
       "date": "2026-12-10T12:33:44Z",
@@ -40067,6 +40947,50 @@
       },
       "reason": "The release is still attempted. The branch only logs a release error.",
       "run": "api-mutation-20261210-122429-01bf"
+    },
+    {
+      "date": "2026-12-11T17:55:32Z",
+      "digest": "sha256:a14e94e249e9beafdc7a5f0082a546e7fac9606c8b7543a9d0fdfc9b66b24a4d",
+      "fingerprint": {
+        "file": "internal/publicapi/imports.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:65f8e0c1495af154dec3654f360aa2449b494945b0711a99dde14f5949f66849",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "a.deps.Intake == nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 25,
+            "line": 594,
+            "start": 5
+          },
+          "replacement": "false",
+          "scope": "(*importsAPI).retryImport",
+          "tree": "src/internal/publicapi/imports.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/imports.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra14e94e249e9beafdc7a5f0082a546e7fac9606c8b7543a9d0fdfc9b66b24a4d",
+      "readable": {
+        "file": "internal/publicapi/imports.go",
+        "line": 595,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "a.deps.Intake == nil"
+      },
+      "reason": "Equivalent. Removing the first operand of `a.deps.Intake == nil || a.deps.Intake.Results == nil` (importIssues and retryImport) only changes the case where Intake is nil: the remaining `a.deps.Intake.Results` then dereferences a nil pointer, the panic is recovered by recoverProblem, and the answer is the same 500 internal_error problem notWired writes. With Intake set the condition is unchanged.",
+      "run": "api-mutation-20261211-145251-272f"
     },
     {
       "date": "2026-12-10T11:39:59Z",
@@ -40465,6 +41389,50 @@
       "run": "api-mutation-20261210-122432-2c51"
     },
     {
+      "date": "2026-12-11T17:55:33Z",
+      "digest": "sha256:088d517980ff44a5e9e2b1cd16cb51afe66943fd34182a4aabcd9b4d1b24cc64",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "u.ResponseWriter",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 85,
+            "line": 365,
+            "start": 69
+          },
+          "replacement": "*new(http.ResponseWriter)",
+          "scope": "(*unreadRefusalWriter).Unwrap",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r088d517980ff44a5e9e2b1cd16cb51afe66943fd34182a4aabcd9b4d1b24cc64",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 366,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(http.ResponseWriter)",
+        "source": "u.ResponseWriter"
+      },
+      "reason": "Equivalent. Unwrap of unreadRefusalWriter is reached only by EnableFullDuplex on a multipart import route (Flush and the connection deadlines use the inner writer directly). Without full duplex the answers do not change: the handler never reads the body after it writes, and a refusal on an unread body carries Connection: close, so the server skips draining the body.",
+      "run": "api-mutation-20261211-145253-ce03"
+    },
+    {
       "date": "2026-12-10T12:33:52Z",
       "digest": "sha256:262fe7778bbcb32e82c87d3bf68f5adc1433b1e3f23c625d26a6f35d4e4593b8",
       "fingerprint": {
@@ -40685,6 +41653,50 @@
       "run": "api-mutation-20261210-120644-ee85"
     },
     {
+      "date": "2026-12-11T17:55:32Z",
+      "digest": "sha256:4acecbea3ffca88c34ea62cf193e8a1bb0edd73097f0d264b7aeb1d57877f6ae",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "+",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 41,
+            "line": 400,
+            "start": 40
+          },
+          "replacement": "-",
+          "scope": "importDeadlines",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4acecbea3ffca88c34ea62cf193e8a1bb0edd73097f0d264b7aeb1d57877f6ae",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 401,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "-",
+        "source": "+"
+      },
+      "reason": "Not worth a test. Turning `+ issues.ReadBackTimeout` into `-` shortens the write deadline of an import from read + window + 8 s to read + window + 2 s. Telling them apart needs an operation that really runs more than 2 s past its window, a live-time stall the test guidelines rule out as a timing proof.",
+      "run": "api-mutation-20261211-145253-ce03"
+    },
+    {
       "date": "2026-12-10T12:26:14Z",
       "digest": "sha256:474a258fc2070c436ad27d7d9804e0a40f4d9e3b39aad187dda141f44debea98",
       "fingerprint": {
@@ -40771,6 +41783,50 @@
       },
       "reason": "The write deadline is still attempted. Only diagnostic logging of an error from the controller changes.",
       "run": "api-mutation-20261210-121055-a936"
+    },
+    {
+      "date": "2026-12-11T17:55:33Z",
+      "digest": "sha256:6938c288758cf347a93ad29c46c5cc15d10d251b5161513e51830275f6eab7bc",
+      "fingerprint": {
+        "file": "internal/publicapi/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f5372dc88a14c15714f16fa84bd4a7f2ade1ef12cae4a74310b932af61ba29a8",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "read",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 13,
+            "line": 405,
+            "start": 9
+          },
+          "replacement": "*new(time.Duration)",
+          "scope": "importDeadlines",
+          "tree": "src/internal/publicapi/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/publicapi/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6938c288758cf347a93ad29c46c5cc15d10d251b5161513e51830275f6eab7bc",
+      "readable": {
+        "file": "internal/publicapi/router.go",
+        "line": 406,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(time.Duration)",
+        "source": "read"
+      },
+      "reason": "Not worth a test. importDeadlines returning zero drops the read time from the request budget, leaving window + ReadBackTimeout (at least 3 s). Telling them apart needs a body that really takes longer than that to arrive within the read limit, a live-time stall the test guidelines rule out as a timing proof.",
+      "run": "api-mutation-20261211-145253-ce03"
     }
   ],
   "format": 1
