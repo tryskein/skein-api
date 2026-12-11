@@ -486,3 +486,74 @@ func TestPerNode_TargetsOutOfReach(t *testing.T) {
 		}
 	})
 }
+
+// TestPerNode_WriteOfAUnit — the write of a unit: it stops at its first
+// statement when the record is no longer the execution's; a child of a
+// parent the import created closed is written under it; the top items go
+// under root.parentId of another project; an item of a later pass whose
+// planned id is missing ends the pass with that cause.
+func TestPerNode_WriteOfAUnit(t *testing.T) {
+	t.Run("the record taken before the write", func(t *testing.T) {
+		e := newPNEnv(t)
+		out := e.acceptPN(tree("pnw-taken", e.p, "", []string{it("a", "")}, nil))
+		setSeam(t, &writeAttemptSeam, func(id uuid.UUID, _ int) error {
+			e.exec(`UPDATE imports SET executor_token = gen_random_uuid() WHERE id = $1`, id)
+			return nil
+		})
+		writes := 0
+		setSeam(t, &unitWritesSeam, func(context.Context, uuid.UUID, int, Unit) error { writes++; return nil })
+		res := e.wait(e.x.Start(e.ctx, out))
+		if !res.Lost || writes != 0 {
+			t.Errorf("the pass ended %+v after %d unit writes, want lost before any", res, writes)
+		}
+	})
+	t.Run("a child of a parent created closed", func(t *testing.T) {
+		e := newPNEnv(t)
+		s := e.snap(e.file(tree("pnw-closed", e.p, "", []string{
+			it("p", `"status":"closed","closeOutcome":"done"`), it("c", `"parent":"p"`)}, nil)).SnapshotID)
+		if s.State != ResultSucceeded {
+			t.Fatalf("the pass ended %s with %+v, want the child under its closed parent", s.State, s.Errors)
+		}
+		if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'parent-child'`,
+			idOf(t, s, "c"), idOf(t, s, "p")); n != 1 {
+			t.Errorf("c is not under p")
+		}
+	})
+	t.Run("under root.parentId of another project", func(t *testing.T) {
+		e := newPNEnv(t)
+		q, qPrefix := e.withQ(t)
+		root := e.issue(q, qPrefix, "pnw", "open")
+		s := e.snap(e.file(tree("pnw-root", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", "")}, nil)).SnapshotID)
+		if s.State != ResultSucceeded {
+			t.Fatalf("the pass ended %s with %+v", s.State, s.Errors)
+		}
+		if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'parent-child'`,
+			idOf(t, s, "a"), root); n != 1 {
+			t.Errorf("a is not under the root parent %s", root)
+		}
+	})
+	t.Run("no id planned for a child", func(t *testing.T) {
+		e := newPNEnv(t)
+		data := tree("pnw-unplanned", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+		setSeam(t, &unitWritesSeam, func(_ context.Context, _ uuid.UUID, passNo int, u Unit) error {
+			if passNo == 1 && u.Parent == "a" {
+				return issues.ErrSerializationRetry
+			}
+			return nil
+		})
+		first := e.file(data)
+		e.exec(`UPDATE import_items i SET planned_issue_id = NULL FROM imports r
+ WHERE r.id = i.import_record_id AND r.import_id = 'pnw-unplanned' AND r.project_id = $1 AND i.item_index = 1`, e.p)
+		log := captureLog(t)
+		out, err := e.answerIn(e.ctx, e.intake, e.byBytes(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(log.String(), "no id is planned for item 1") {
+			t.Errorf("the log does not name the missing planned id:\n%s", log.String())
+		}
+		if ids := e.imported("pnw-unplanned"); len(ids) != 1 {
+			t.Errorf("the import holds %v after %+v (first %+v), want only a", ids, out, first)
+		}
+	})
+}
