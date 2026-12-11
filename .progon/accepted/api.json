@@ -21561,6 +21561,50 @@
       "run": "api-mutation-20261210-150820-8e37"
     },
     {
+      "date": "2026-12-11T12:50:24Z",
+      "digest": "sha256:2188213e3c3ac13c52276b8b40dc52ea598cf577252af19a20d18e7a77a93549",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "c.section == sectionEdges",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 31,
+            "line": 585,
+            "start": 6
+          },
+          "replacement": "true",
+          "scope": "failedItems",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r2188213e3c3ac13c52276b8b40dc52ea598cf577252af19a20d18e7a77a93549",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 586,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "c.section == sectionEdges"
+      },
+      "reason": "Without the section check a finding of another section with the key of the item would match; every finding that carries the key of an item is at the item or one of its members, or at an edge of edges[] that leaves it, so the item gets the same finding.",
+      "run": "api-mutation-20261211-121546-d5d8"
+    },
+    {
       "date": "2026-12-10T15:39:49Z",
       "digest": "sha256:cf049833f0da569403a8c8ef891486c4d8fd08e2ad5b539d28a517943ead94d5",
       "fingerprint": {
@@ -24597,6 +24641,94 @@
       "run": "api-mutation-20261211-094246-47a4"
     },
     {
+      "date": "2026-12-11T12:50:24Z",
+      "digest": "sha256:7dd5374557b01963b3ef3c23cd4fa51b8a3af7cba1ae135830bb636caca144ef",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "%w",
+          "gaps": [],
+          "mutator": "ERRORF_WRAP",
+          "position": {
+            "end": 62,
+            "line": 1086,
+            "start": 60
+          },
+          "replacement": "%v",
+          "scope": "(*Intake).uploadCopy",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7dd5374557b01963b3ef3c23cd4fa51b8a3af7cba1ae135830bb636caca144ef",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1087,
+        "mutator": "ERRORF_WRAP",
+        "replacement": "%v",
+        "source": "%w"
+      },
+      "reason": "The wrap is only reported as text; no caller uses errors.Is or errors.As on the cause of this read (TestPerNode_CopyOfTheUploadUnread checks the text).",
+      "run": "api-mutation-20261211-122525-3ff1"
+    },
+    {
+      "date": "2026-12-11T12:50:31Z",
+      "digest": "sha256:b170a411854ba56eb5e44cdedb0ec374896715b936485f116046af755892b40e",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, ErrUploadSnapshotGone\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 1092,
+            "start": 27
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Intake).uploadCopy",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb170a411854ba56eb5e44cdedb0ec374896715b936485f116046af755892b40e",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1093,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, ErrUploadSnapshotGone\n\t}"
+      },
+      "reason": "A used upload always has its snapshot key and sum (CHECK import_uploads_pinned_has_snapshot), and FindUpload drops the key only when the stored sum is not 32 bytes, which the pin never writes; the branch never decides.",
+      "run": "api-mutation-20261211-122525-3ff1"
+    },
+    {
       "date": "2026-12-11T11:11:54Z",
       "digest": "sha256:e3afd8d7b7794f94fef282bd69b355fb47950b85fc21368072ba7edc5bfc0a43",
       "fingerprint": {
@@ -25167,6 +25299,50 @@
       },
       "reason": "A validated child unit names a parent in the manifest, so the loop always overwrites the initial index. The root unit returns before the index is initialized.",
       "run": "api-mutation-20261210-154736-ce2d"
+    },
+    {
+      "date": "2026-12-11T12:50:25Z",
+      "digest": "sha256:344ce4fe4908873ec3f763e2a195943dd3c63068281d39818cc104f51e10c7a6",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.place(out)",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 1199,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Intake).remainingUnitFindings",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r344ce4fe4908873ec3f763e2a195943dd3c63068281d39818cc104f51e10c7a6",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1200,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "m.place(out)"
+      },
+      "reason": "The dry run of the rest gives two findings of one element only for the first item of a unit: parent_closed or nested_standing_forbidden at the item, then id_taken at its id, in that order; SortDiagnostics is stable, so without the offsets of place the order is the same.",
+      "run": "api-mutation-20261211-122525-3ff1"
     },
     {
       "date": "2026-12-10T16:34:15Z",

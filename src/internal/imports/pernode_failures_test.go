@@ -4,6 +4,7 @@ import (
 	"context"
 	"maps"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/google/uuid"
@@ -512,6 +513,25 @@ func TestPerNode_TargetsOutOfReach(t *testing.T) {
 		}
 		if want := map[string]string{"a": "edges[1].toId", "b": "edges[0].toId"}; !maps.Equal(got, want) {
 			t.Errorf("the failed items by origin %v, want %v", got, want)
+		}
+	})
+	t.Run("root.parentId after the top items", func(t *testing.T) {
+		// Only the unit of the top items links to root.parentId: once it is
+		// written, the root parent going out of reach refuses no unit under
+		// it.
+		e := newPNEnv(t)
+		q, qPrefix := e.withQ(t)
+		root := e.issue(q, qPrefix, "pnr", "open")
+		out := e.acceptPN(tree("pno-under", e.p, `"root":{"parentId":`+quote(root)+`}`,
+			[]string{it("a", ""), it("b", `"parent":"a"`)}, nil))
+		var once sync.Once
+		setSeam(t, &unitCommitSeam, func(uuid.UUID, Unit) { once.Do(func() { e.narrowToP(t) }) })
+		e.wait(e.x.Start(e.ctx, out))
+		if s := e.state(out.RecordID); s != RecordSucceeded {
+			t.Errorf("the record is %s, want %s", s, RecordSucceeded)
+		}
+		if ids := e.imported("pno-under"); len(ids) != 2 {
+			t.Errorf("imported %v, want both items", ids)
 		}
 	})
 	t.Run("root.parentId of the top items", func(t *testing.T) {
