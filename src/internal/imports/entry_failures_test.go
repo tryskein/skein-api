@@ -252,6 +252,17 @@ func TestEntry_Classification(t *testing.T) {
 		if !errors.Is(err, ErrNoFile) || out.Kind != 0 {
 			t.Errorf("both sources: %+v, %v; want ErrNoFile", out, err)
 		}
+		// A dry run with both sources has a file: it is refused for the two
+		// sources, not for a missing file.
+		adm, err = Admit(e.ctx, e.pool, e.alice)
+		if err != nil {
+			t.Fatalf("Admit: %v", err)
+		}
+		out, err = e.intake.Enter(e.ctx, adm, Call{UserID: e.alice, UploadID: up, Bytes: data, Actor: e.actor,
+			Window: ResponseWindow, Options: defaults(), DryRun: true})
+		if !errors.Is(err, ErrNoFile) || out.Kind != 0 {
+			t.Errorf("a dry run with both sources: %+v, %v; want ErrNoFile", out, err)
+		}
 		if n := slotsOf(t, e.pool, e.alice); n != slots {
 			t.Errorf("the refused call holds %d slots, want %d", n, slots)
 		}
@@ -389,6 +400,48 @@ func TestEntry_Classification(t *testing.T) {
 		}
 		if n := slotsOf(t, e.pool, e.alice); n != slots {
 			t.Errorf("the failed call holds %d slots, want %d", n, slots)
+		}
+	})
+
+	t.Run("a used upload answers its record without a second read of its link", func(t *testing.T) {
+		up, record := e.usedUpload("ef-used-once")
+		var removed bool
+		setSeam(t, &windowReadSeam, func(_ context.Context, read string) {
+			// The link of a used upload is read once, by its pin: a call
+			// that read it again would meet the record removed here.
+			if read == "used by" && !removed {
+				removed = true
+				e.exec(`DELETE FROM imports WHERE id = $1`, record)
+			}
+		})
+		out, err := e.run(e.byUpload(up))
+		windowReadSeam = nil
+		if err != nil || out.RecordID != record || removed {
+			t.Errorf("the call by the used upload: %+v, %v (link read again: %v); want the repeat of record %s",
+				out, err, removed, record)
+		}
+	})
+
+	t.Run("a failed pin is answered for itself, not by a record of the upload", func(t *testing.T) {
+		_, record := e.usedUpload("ef-pin-failed-other")
+		up := e.projectUpload(e.docP("ef-pin-failed", "a"))
+		wrong := sha256.Sum256([]byte("other"))
+		var looked bool
+		setSeam(t, &windowReadSeam, func(_ context.Context, read string) {
+			// After a failed pin the call does not look for a record of
+			// the upload: one that took it here would answer otherwise.
+			if read == "used by" && !looked {
+				looked = true
+				e.exec(`UPDATE import_uploads SET state = 'used', import_record_id = $2 WHERE id = $1`, up, record)
+			}
+		})
+		c := e.byUpload(up)
+		c.ExpectedSha256 = &wrong
+		out, err := e.run(c)
+		windowReadSeam = nil
+		if err != nil || out.Kind != OutcomeRejected || out.Code != errcode.Sha256Mismatch.String() || looked {
+			t.Errorf("the call with a wrong sha256: %+v, %v (record looked up: %v); want the report of the mismatch",
+				out, err, looked)
 		}
 	})
 
