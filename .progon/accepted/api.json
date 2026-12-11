@@ -19977,6 +19977,50 @@
       "run": "api-mutation-20261211-094242-9e5c"
     },
     {
+      "date": "2026-12-11T16:28:28Z",
+      "digest": "sha256:380793b8a9b0cf7e0fab8b88f8d59fd80a5a41f4a6a8b68a3393cd400297885c",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.RootParentID != \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 43,
+            "line": 422,
+            "start": 23
+          },
+          "replacement": "true",
+          "scope": "unitTargets",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r380793b8a9b0cf7e0fab8b88f8d59fd80a5a41f4a6a8b68a3393cd400297885c",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 423,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "m.RootParentID != \"\""
+      },
+      "reason": "With no root.parentId the mutant gives the unit of the top items a target with an empty id; no issue has an empty id, so unreachedTargets finds no project for it and skips it, as it skips an issue that no longer exists.",
+      "run": "api-mutation-20261211-125512-b5ec"
+    },
+    {
       "date": "2026-12-11T12:15:25Z",
       "digest": "sha256:06c9436b59362b4a4099ec0107b4236ab298544cdddec6df510e416fed57351f",
       "fingerprint": {

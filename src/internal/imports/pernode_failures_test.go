@@ -534,6 +534,20 @@ func TestPerNode_TargetsOutOfReach(t *testing.T) {
 			t.Errorf("imported %v, want both items", ids)
 		}
 	})
+	t.Run("a link of a later unit after the key narrows", func(t *testing.T) {
+		// The key narrows between two units of one pass: the unit after it
+		// is checked with the narrowed key, and its link out of reach
+		// refuses it.
+		e := newPNEnv(t)
+		q, qPrefix := e.withQ(t)
+		target := e.issue(q, qPrefix, "pnl", "open")
+		out := e.acceptPN(tree("pno-later", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)},
+			[]string{edge(`"from":"b","toId":` + quote(target) + `,"type":"related"`)}))
+		var once sync.Once
+		setSeam(t, &unitCommitSeam, func(uuid.UUID, Unit) { once.Do(func() { e.narrowToP(t) }) })
+		e.wait(e.x.Start(e.ctx, out))
+		refusedAt(t, e, out, errcode.ImportGrantRevoked.String(), "edges[0].toId")
+	})
 	t.Run("root.parentId of the top items", func(t *testing.T) {
 		e := newPNEnv(t)
 		q, qPrefix := e.withQ(t)
