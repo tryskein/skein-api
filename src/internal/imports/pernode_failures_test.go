@@ -1,12 +1,15 @@
 package imports
 
 import (
+	"context"
+	"maps"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"skein-api/internal/errcode"
+	"skein-api/internal/issues"
 	"skein-api/internal/testsupport"
 )
 
@@ -271,6 +274,120 @@ func TestPerNode_PlannedIDTaken(t *testing.T) {
 		}
 		if f := findings(t, out); len(f) != 1 || f[0].Code != errcode.IDTaken.String() || f[0].Path != "items[2]" {
 			t.Errorf("the findings %+v, want id_taken of c only", f)
+		}
+	})
+}
+
+// TestPerNode_UnitStepFailures — a statement of the transaction of a unit
+// that fails ends the pass with the unit rolled back: the cause is the
+// failed statement (in the log of the executor), and no issue of the unit
+// exists.
+func TestPerNode_UnitStepFailures(t *testing.T) {
+	e := newPNEnv(t)
+	target := e.issue(e.p, e.pPrefix, "pnu", "open")
+	for _, tc := range []struct {
+		name   string
+		tables []string
+		cause  string
+		items  []string
+		edges  []string
+	}{
+		{name: "the items applied", tables: []string{"import_items"}, cause: "recording the items applied",
+			items: []string{it("a", "")}},
+		{name: "the edges written", tables: []string{"import_edges"}, cause: "recording the edges written",
+			items: []string{it("a", "")}, edges: []string{edge(`"from":"a","toId":` + quote(target) + `,"type":"related"`)}},
+		{name: "the close links written", tables: []string{"import_edges"}, cause: "recording the close links written",
+			items: []string{it("a", ""), it("d", `"status":"closed","closeOutcome":"duplicate","closeTarget":"a"`)}},
+		{name: "the contribution of the unit", tables: []string{"import_unit_contributions"},
+			cause: "recording the contribution of the unit", items: []string{it("a", "")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			importID := "pnu-" + strings.ReplaceAll(tc.name, " ", "-")
+			out := e.acceptPN(tree(importID, e.p, "", tc.items, tc.edges))
+			log := captureLog(t)
+			var res ExecutionResult
+			_, _ = failAt(t, e.pool, tc.name, tc.tables,
+				armAt(t, &writeAttemptSeam, func(hold func()) func(uuid.UUID, int) error {
+					return func(uuid.UUID, int) error { hold(); return nil }
+				}),
+				func() (Outcome, error) {
+					res = e.wait(e.x.Start(e.ctx, out))
+					return Outcome{}, nil
+				})
+			if !strings.Contains(log.String(), tc.cause) {
+				t.Errorf("the log of the execution does not name the failed step %q:\n%s", tc.cause, log.String())
+			}
+			if res.State != ResultFailed {
+				t.Errorf("the execution ended %+v, want failed", res)
+			}
+			if ids := e.imported(importID); len(ids) != 0 {
+				t.Errorf("the rolled back unit left the issues %v", ids)
+			}
+		})
+	}
+}
+
+// TestPerNode_EdgesOfADeletedEnd — a unit of a later pass refuses for good
+// (target_deleted) each waiting edge whose end an earlier pass created and
+// people deleted, whichever end it is, and writes its other edges; a
+// failure to record the refusal ends the pass with its cause.
+func TestPerNode_EdgesOfADeletedEnd(t *testing.T) {
+	e := newPNEnv(t)
+	// The top unit {a, c, d} commits; the unit of the children of c {b}
+	// fails in the first pass and writes in the second, after a is gone.
+	items := []string{it("a", ""), it("c", ""), it("d", ""), it("b", `"parent":"c"`)}
+	edges := []string{
+		edge(`"from":"a","to":"b","type":"related"`),
+		edge(`"from":"b","to":"d","type":"related"`),
+		edge(`"from":"b","to":"a","type":"blocks"`),
+	}
+	firstPass := func(t *testing.T, importID string, edges []string) {
+		t.Helper()
+		setSeam(t, &unitWritesSeam, func(_ context.Context, _ uuid.UUID, passNo int, u Unit) error {
+			if passNo == 1 && u.Parent == "c" {
+				return issues.ErrSerializationRetry
+			}
+			return nil
+		})
+		s := e.snap(e.file(tree(importID, e.p, "", items, edges)).SnapshotID)
+		if s.State != ResultPartial {
+			t.Fatalf("the first pass ended %s, want partial", s.State)
+		}
+		e.deleteIssue(idOf(t, s, "a"))
+	}
+
+	t.Run("refused for good, the others written", func(t *testing.T) {
+		firstPass(t, "pnd-edges", edges)
+		s := e.snap(e.file(tree("pnd-edges", e.p, "", items, edges)).SnapshotID)
+		got := map[string]string{}
+		for _, d := range s.Errors {
+			got[d.Path] = d.Code
+		}
+		want := map[string]string{"edges[0]": errcode.TargetDeleted.String(), "edges[2]": errcode.TargetDeleted.String()}
+		if !maps.Equal(got, want) {
+			t.Errorf("the findings %+v, want target_deleted of edges[0] and edges[2]", s.Errors)
+		}
+		if n := countOf(t, e.pool, `SELECT count(*) FROM dependencies WHERE from_id = $1 AND to_id = $2 AND type = 'related'`,
+			idOf(t, s, "b"), idOf(t, s, "d")); n != 1 {
+			t.Errorf("the edge b -> d: %d rows, want written", n)
+		}
+	})
+	t.Run("the refusal not recorded", func(t *testing.T) {
+		// Only refused edges: the record of the refusal is the first
+		// statement of the unit on the edges of the import.
+		edges := []string{edges[0], edges[2]}
+		firstPass(t, "pnd-record", edges)
+		log := captureLog(t)
+		_, _ = failAt(t, e.pool, "the edges refused", []string{"import_edges"},
+			armAt(t, &writeAttemptSeam, func(hold func()) func(uuid.UUID, int) error {
+				return func(uuid.UUID, int) error { hold(); return nil }
+			}),
+			func() (Outcome, error) {
+				_, err := e.answerIn(e.ctx, e.intake, e.byBytes(tree("pnd-record", e.p, "", items, edges)))
+				return Outcome{}, err
+			})
+		if !strings.Contains(log.String(), "recording the edges refused") {
+			t.Errorf("the log does not name the record of the refused edges:\n%s", log.String())
 		}
 	})
 }
