@@ -106,3 +106,18 @@ SELECT count(*) FROM (SELECT pg_terminate_backend(pid) FROM pg_stat_activity
 		}
 	})
 }
+
+// TestPerNode_CopyOfTheUploadUnread — a call by the used upload of a
+// partial record whose copy cannot be read fails with the cause of the
+// read: the record is not continued with no file.
+func TestPerNode_CopyOfTheUploadUnread(t *testing.T) {
+	e := newPNEnv(t)
+	first, _, up, _ := e.partialRecord("pcu-copy", true)
+	_, err := failRead(t, e.pool, "upload copy", []string{"import_pin_attempts"}, func() (Outcome, error) {
+		return e.answerIn(e.ctx, e.intake, e.byUpload(up))
+	})
+	if err == nil || !strings.Contains(err.Error(), "reading the copy of the upload") {
+		t.Errorf("the call answered %v, want the failed read of the copy", err)
+	}
+	e.unchanged("the copy unread", first, "pcu-copy")
+}

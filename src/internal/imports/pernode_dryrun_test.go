@@ -156,3 +156,23 @@ func TestPerNode_DryRunOfTheRestReadFailures(t *testing.T) {
 		})
 	}
 }
+
+// TestPerNode_DryRunAgainstAPartialRecord — a dry run of the file of a
+// partial record keeps the findings of the check of the file when the
+// units left would meet nothing more.
+func TestPerNode_DryRunAgainstAPartialRecord(t *testing.T) {
+	e := newPNEnv(t)
+
+	t.Run("a finding of the check of the file", func(t *testing.T) {
+		target := e.issue(e.p, e.pPrefix, "pda-target", "open")
+		data := tree("pda-check", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)},
+			[]string{edge(`"from":"b","toId":` + quote(target) + `,"type":"related"`)})
+		e.partialOf(t, data, "a")
+		e.deleteIssue(target)
+		out, s := e.dryRunReport(t, data)
+		if out.Kind != OutcomeRejected || len(s.Errors) == 0 {
+			t.Errorf("the dry run past a deleted target: kind %d, findings %v; want the finding of the check",
+				out.Kind, findingsAt(s))
+		}
+	})
+}
