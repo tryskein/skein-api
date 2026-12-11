@@ -375,8 +375,12 @@ type ResultDocument struct {
 	Schema string `json:"schema"`
 	// ImportID is the importId of the manifest; empty when it was not read.
 	ImportID string `json:"importId"`
-	// Project is the project of the import.
-	Project uuid.UUID `json:"project"`
+	// Project is the project of the import; absent from the report of a
+	// file sent in the call itself and refused before its project was read
+	// (too large, unreadable, of an unknown schema, without importId or
+	// project, past the count of items or edges, or naming a project the
+	// caller does not reach).
+	Project *uuid.UUID `json:"project,omitempty"`
 	// State is succeeded, partial, failed, rejected or valid (a dry run that
 	// found nothing).
 	State string `json:"state" enums:"succeeded,partial,failed,rejected,valid"`
@@ -467,9 +471,13 @@ func Render(ctx context.Context, q pgx.Tx, s Snapshot, scope authz.Scope) (Resul
 		return ResultDocument{}, err
 	}
 	d := ResultDocument{
-		Schema: s.Schema, ImportID: s.ImportID, Project: s.Project, State: s.State, Sha256: s.Sha256,
+		Schema: s.Schema, ImportID: s.ImportID, State: s.State, Sha256: s.Sha256,
 		Options: s.Options, Warnings: []ReportDiagnostic{},
 		Summary: ResultSummary{Edges: map[string]int{}},
+	}
+	if s.Project != uuid.Nil {
+		project := s.Project
+		d.Project = &project
 	}
 	// A partial per-node pass counts what it wrote: it leaves items
 	// without an id and edges waiting or refused (sk-1203). Every other

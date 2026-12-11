@@ -354,7 +354,7 @@ func TestResult_TokenTermAndForm(t *testing.T) {
 
 	t.Run("form of the file", func(t *testing.T) {
 		d := e.render(e.snapshot(in), reader.Scope)
-		if d.Schema != ResultSchema || d.ImportID != "res-import" || d.Project != e.p || d.State != ResultSucceeded || len(d.Sha256) != 64 {
+		if d.Schema != ResultSchema || d.ImportID != "res-import" || d.Project == nil || *d.Project != e.p || d.State != ResultSucceeded || len(d.Sha256) != 64 {
 			t.Errorf("head of the file: %+v", d)
 		}
 		if len(d.Items) != 2 || d.Items[0].Key != "second" || d.Items[0].ID != second || d.Items[0].Status != issues.StatusInProgress ||

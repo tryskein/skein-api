@@ -81,6 +81,48 @@ SELECT report->>'importId', jsonb_array_length(report->'items'), jsonb_array_len
 	}
 }
 
+// TestIntake_CountRefusalNamesKnownProject — sk-1216: the result file of a
+// file refused for the count of its items or of its edges names the project
+// the call is known to import into — the project of its upload — and, for a
+// file sent in the call itself, whose project is not read, has no project
+// at all: never the nil UUID.
+func TestIntake_CountRefusalNamesKnownProject(t *testing.T) {
+	e := newTEnv(t)
+	items := make([]string, MaxItems+1)
+	for i := range items {
+		items[i] = okItem(fmt.Sprintf("k%d", i))
+	}
+	served := func(t *testing.T, out Outcome, err error) map[string]json.RawMessage {
+		t.Helper()
+		wantRejected(t, "past the limit", out, err, errcode.ImportRejected.String())
+		link := e.present(out).Link
+		doc, err := e.intake.Results.Read(context.Background(), link.Token)
+		if err != nil {
+			t.Fatalf("reading the result link: %v", err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(doc, &fields); err != nil {
+			t.Fatalf("the result file: %v", err)
+		}
+		return fields
+	}
+	t.Run("by upload", func(t *testing.T) {
+		data := []byte(manifest(`"importId":"count.project.upload","project":`+quote(e.p.String()), items, nil))
+		out, err := e.run(e.byUpload(e.projectUpload(data)))
+		fields := served(t, out, err)
+		if string(fields["project"]) != quote(e.p.String()) {
+			t.Errorf("the result file names project %s, want the project of the upload %s", fields["project"], e.p)
+		}
+	})
+	t.Run("in the call", func(t *testing.T) {
+		data := []byte(manifest(`"importId":"count.project.bytes","project":`+quote(e.p.String()), items, nil))
+		out, err := e.run(e.byBytes(data))
+		if p, ok := served(t, out, err)["project"]; ok {
+			t.Errorf("the result file names project %s of a file whose project was not read, want no project", p)
+		}
+	})
+}
+
 // present is the answer of out to alice, through results issued by the
 // intake of the test.
 func (e *tEnv) present(out Outcome) Presentation {

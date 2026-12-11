@@ -918,8 +918,15 @@ func (e *Intake) storeAttempt(ctx, window context.Context, adm Admission, row at
 	if row.state == "dry_run" && len(findings) == 0 {
 		report.State = ResultValid
 	}
-	if row.project != nil {
+	// The project of the report is the project the attempt is keyed by, or,
+	// for an attempt without a key, the project of its upload: a file sent
+	// in the call itself and refused before its project was read names
+	// none (the nil UUID, which the rendering leaves out).
+	switch {
+	case row.project != nil:
 		report.Project = *row.project
+	case row.owner != nil:
+		report.Project = *row.owner
 	}
 	if m := row.manifest; m != nil {
 		report.ImportID = m.ImportID
