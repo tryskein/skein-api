@@ -16413,6 +16413,974 @@
       "run": "api-mutation-20261210-133104-a10c"
     },
     {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:196ab638d1adf8e1cceee4638243ae45f993b6e59f097cbc8e3a2ddb7e63c438",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "30",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 72,
+            "line": 33,
+            "start": 70
+          },
+          "replacement": "29",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r196ab638d1adf8e1cceee4638243ae45f993b6e59f097cbc8e3a2ddb7e63c438",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "29",
+        "source": "30"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:1f2e0cab4baa497d95bb9beb2787316082bc65e6d3827ab573390b003745593e",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0.01",
+          "gaps": [],
+          "mutator": "FLOAT_DECREMENT",
+          "position": {
+            "end": 27,
+            "line": 33,
+            "start": 23
+          },
+          "replacement": "-0.99",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1f2e0cab4baa497d95bb9beb2787316082bc65e6d3827ab573390b003745593e",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "FLOAT_DECREMENT",
+        "replacement": "-0.99",
+        "source": "0.01"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:224525300c570039e21d70936e40d1b2800774782980cb0a73034438b65e99c6",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "120",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 81,
+            "line": 33,
+            "start": 78
+          },
+          "replacement": "119",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r224525300c570039e21d70936e40d1b2800774782980cb0a73034438b65e99c6",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "119",
+        "source": "120"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:375d0d164ae15ad6b42c1292f422249521e7b02d23575185aadad7faaefb8f90",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "60",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 76,
+            "line": 33,
+            "start": 74
+          },
+          "replacement": "61",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r375d0d164ae15ad6b42c1292f422249521e7b02d23575185aadad7faaefb8f90",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "61",
+        "source": "60"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:40f79ebfdabd8685f60f36558f773de818f19983a9434ae4574d0b06bc7b6034",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 60,
+            "line": 33,
+            "start": 59
+          },
+          "replacement": "4",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r40f79ebfdabd8685f60f36558f773de818f19983a9434ae4574d0b06bc7b6034",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "4",
+        "source": "5"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:42bfb96904735f2d296024ec84b57f2a90fc2c61e3d3f9685c7f669331eb2e7d",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "5",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 60,
+            "line": 33,
+            "start": 59
+          },
+          "replacement": "6",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r42bfb96904735f2d296024ec84b57f2a90fc2c61e3d3f9685c7f669331eb2e7d",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "6",
+        "source": "5"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:5a7d3e67daaa2266a91b9f7011c087b267c86a2c746a47af2c3117d95a7b17ef",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "2.5",
+          "gaps": [],
+          "mutator": "FLOAT_INCREMENT",
+          "position": {
+            "end": 57,
+            "line": 33,
+            "start": 54
+          },
+          "replacement": "3.5",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5a7d3e67daaa2266a91b9f7011c087b267c86a2c746a47af2c3117d95a7b17ef",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "FLOAT_INCREMENT",
+        "replacement": "3.5",
+        "source": "2.5"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:5d6bc21d2a0558a6638daf8d951b715a9c2d930e382b0a9447d310159d5e56ec",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "120",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 81,
+            "line": 33,
+            "start": 78
+          },
+          "replacement": "121",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5d6bc21d2a0558a6638daf8d951b715a9c2d930e382b0a9447d310159d5e56ec",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "121",
+        "source": "120"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:6597306e89942e68526d73845cc322a78d9c62228a667fef3fc8bb587ae8fbc4",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "10",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 64,
+            "line": 33,
+            "start": 62
+          },
+          "replacement": "9",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6597306e89942e68526d73845cc322a78d9c62228a667fef3fc8bb587ae8fbc4",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "9",
+        "source": "10"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:6718e8dc8d20c23c3e217a0753fac4592f4277755697d07a78b56a301a3abb98",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "2.5",
+          "gaps": [],
+          "mutator": "FLOAT_DECREMENT",
+          "position": {
+            "end": 57,
+            "line": 33,
+            "start": 54
+          },
+          "replacement": "1.5",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6718e8dc8d20c23c3e217a0753fac4592f4277755697d07a78b56a301a3abb98",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "FLOAT_DECREMENT",
+        "replacement": "1.5",
+        "source": "2.5"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:71a82d16780fd761cd2e0a808d0fcbcd815e1a0942f49886854dccd2477fd011",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "30",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 72,
+            "line": 33,
+            "start": 70
+          },
+          "replacement": "31",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r71a82d16780fd761cd2e0a808d0fcbcd815e1a0942f49886854dccd2477fd011",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "31",
+        "source": "30"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:79d9ea4b253280664d868ffaf8fc06cd671cb9deb6b365d46066ce431c161f5f",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 52,
+            "line": 33,
+            "start": 51
+          },
+          "replacement": "2",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r79d9ea4b253280664d868ffaf8fc06cd671cb9deb6b365d46066ce431c161f5f",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "2",
+        "source": "1"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:90c60c0602b03a24fe729d1a03b79b0db94d05a15e7bcf6edfd5837d5e9f47b4",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "20",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 68,
+            "line": 33,
+            "start": 66
+          },
+          "replacement": "21",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r90c60c0602b03a24fe729d1a03b79b0db94d05a15e7bcf6edfd5837d5e9f47b4",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "21",
+        "source": "20"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:92f35466ad1098dff607ffa63b323bf91505bb27849603f8323d32e1cd5064df",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "60",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 76,
+            "line": 33,
+            "start": 74
+          },
+          "replacement": "59",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r92f35466ad1098dff607ffa63b323bf91505bb27849603f8323d32e1cd5064df",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "59",
+        "source": "60"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:9b4898e7fc4127759a234d9da2fd5297d9f3d6877f71e11d764060e91ee34b1e",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "10",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 64,
+            "line": 33,
+            "start": 62
+          },
+          "replacement": "11",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9b4898e7fc4127759a234d9da2fd5297d9f3d6877f71e11d764060e91ee34b1e",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "11",
+        "source": "10"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:b896801e2579ceb48c2b67d799cee84536c7b7b1027908ab92a11d31ac17a2ed",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "20",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 68,
+            "line": 33,
+            "start": 66
+          },
+          "replacement": "19",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb896801e2579ceb48c2b67d799cee84536c7b7b1027908ab92a11d31ac17a2ed",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 34,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "19",
+        "source": "20"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:18d3394f2f62c924fa628d26be4bfb7166a634ee8e50aaf8aa0f3610901b08b6",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "8",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 53,
+            "line": 44,
+            "start": 52
+          },
+          "replacement": "7",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r18d3394f2f62c924fa628d26be4bfb7166a634ee8e50aaf8aa0f3610901b08b6",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 45,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "7",
+        "source": "8"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:1a8be0b79312e4996b8b46123324009dd6411de9e7304c1c5032779f0a5080d8",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1024",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 47,
+            "line": 44,
+            "start": 43
+          },
+          "replacement": "1025",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1a8be0b79312e4996b8b46123324009dd6411de9e7304c1c5032779f0a5080d8",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 45,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1025",
+        "source": "1024"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:3b373e8c47b5771ff45701b7046f1fb8a6c61024b8559b0249ee6c1ea8c38c26",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "4",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 50,
+            "line": 44,
+            "start": 49
+          },
+          "replacement": "5",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3b373e8c47b5771ff45701b7046f1fb8a6c61024b8559b0249ee6c1ea8c38c26",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 45,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "5",
+        "source": "4"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:9ee0434e8715ddb30f04ac0e6798ac9d56c5adce057592f0c010f3f6b53a6c67",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "1024",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 47,
+            "line": 44,
+            "start": 43
+          },
+          "replacement": "1023",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9ee0434e8715ddb30f04ac0e6798ac9d56c5adce057592f0c010f3f6b53a6c67",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 45,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "1023",
+        "source": "1024"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:aa25eb2aed6390bdbdc21d13eb3666841e4c13f36fd0a8c7f122380c69adf276",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "4",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 50,
+            "line": 44,
+            "start": 49
+          },
+          "replacement": "3",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "raa25eb2aed6390bdbdc21d13eb3666841e4c13f36fd0a8c7f122380c69adf276",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 45,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "3",
+        "source": "4"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
+      "date": "2026-12-11T18:59:25Z",
+      "digest": "sha256:cb32e25cc02d064e2f760c578a9f64f0623caa33bd7d1a97c652cd7c0e31b697",
+      "fingerprint": {
+        "file": "internal/imports/metrics.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:4e3e8ddb4adadd13bac5d6a1899725adb5d90bd3f97bbef80954a3f65962144f",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "8",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 53,
+            "line": 44,
+            "start": 52
+          },
+          "replacement": "9",
+          "scope": null,
+          "tree": "src/internal/imports/metrics.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/metrics.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcb32e25cc02d064e2f760c578a9f64f0623caa33bd7d1a97c652cd7c0e31b697",
+      "readable": {
+        "file": "internal/imports/metrics.go",
+        "line": 45,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "9",
+        "source": "8"
+      },
+      "reason": "Histogram bucket bounds are not named by any spec, dashboard or alert; a test could only copy the literal bounds, and the observation count is unchanged.",
+      "run": "api-mutation-20261211-164511-f00d"
+    },
+    {
       "date": "2026-12-10T14:13:02Z",
       "digest": "sha256:3ac24d1a41aa943692709230ac3eb94293f84b7e62a0d4612506871b2c75a4f5",
       "fingerprint": {
@@ -16455,6 +17423,50 @@
       },
       "reason": "Only the string arm of the parser populates the node string field. For any other kind the empty value already differs from the supported schema name.",
       "run": "api-mutation-20261210-133410-f93a"
+    },
+    {
+      "date": "2026-12-11T18:57:25Z",
+      "digest": "sha256:5ed469c5e623a8a9937f0a779b4be6cdc239e408e71f1a26e943a40e1de7533c",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3cbec6a8cea8f456808a187e55826cb6464e78b3a5fb77194607e37545361852",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, []Diagnostic{{Code: errcode.SchemaUnsupported.String(), Path: \"schema\",\n\t\t\tReason: \"the manifest is not a JSON object\"}}\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 192,
+            "start": 29
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "Parse",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5ed469c5e623a8a9937f0a779b4be6cdc239e408e71f1a26e943a40e1de7533c",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 193,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, []Diagnostic{{Code: errcode.SchemaUnsupported.String(), Path: \"schema\",\n\t\t\tReason: \"the manifest is not a JSON object\"}}\n\t}"
+      },
+      "reason": "Changes only the reason text of the schema_unsupported finding for a non-object root; code and path stay the same, and reasons carry no machine code to assert.",
+      "run": "api-mutation-20261211-164453-4c6f"
     },
     {
       "date": "2026-12-10T13:57:19Z",
@@ -16939,6 +17951,94 @@
       },
       "reason": "All production callers pass a path starting with a member name after trimming the section prefix and delimiter. A separator cannot occupy the first position of that path.",
       "run": "api-mutation-20261210-133626-5fab"
+    },
+    {
+      "date": "2026-12-11T18:57:25Z",
+      "digest": "sha256:6498e121ba4f6ad4ded8ea54a28c0cd5bb82f19195d96056efb310e19643f8a1",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3cbec6a8cea8f456808a187e55826cb6464e78b3a5fb77194607e37545361852",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "at = m.atTop",
+          "gaps": [],
+          "mutator": "BRANCH_CASE",
+          "position": {
+            "end": 16,
+            "line": 276,
+            "start": 4
+          },
+          "replacement": "_ = 0",
+          "scope": "(*Manifest).place",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6498e121ba4f6ad4ded8ea54a28c0cd5bb82f19195d96056efb310e19643f8a1",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 277,
+        "mutator": "BRANCH_CASE",
+        "replacement": "_ = 0",
+        "source": "at = m.atTop"
+      },
+      "reason": "Equivalent: the only top-level finding ordered through place is a single root.parentId, and dup_check_degraded goes to a separate warnings list, so the top-level member offsets can never reorder two findings.",
+      "run": "api-mutation-20261211-164453-4c6f"
+    },
+    {
+      "date": "2026-12-11T18:57:25Z",
+      "digest": "sha256:8ff4cc46237a4c4c43ea943fdf908ad7a1503f87e44a417f9b87302f628c4226",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3cbec6a8cea8f456808a187e55826cb6464e78b3a5fb77194607e37545361852",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "at = m.atTop",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 16,
+            "line": 276,
+            "start": 4
+          },
+          "replacement": "_ = m.atTop",
+          "scope": "(*Manifest).place",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8ff4cc46237a4c4c43ea943fdf908ad7a1503f87e44a417f9b87302f628c4226",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 277,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = m.atTop",
+        "source": "at = m.atTop"
+      },
+      "reason": "Equivalent: the only top-level finding ordered through place is a single root.parentId, and dup_check_degraded goes to a separate warnings list, so the top-level member offsets can never reorder two findings.",
+      "run": "api-mutation-20261211-164453-4c6f"
     },
     {
       "date": "2026-12-10T14:03:40Z",
@@ -17953,6 +19053,50 @@
       "run": "api-mutation-20261210-140143-0b06"
     },
     {
+      "date": "2026-12-11T18:57:25Z",
+      "digest": "sha256:375cc22b97d1ad052fab2970b1a7756a4cd1247f9bb3df6e89098b7affe9a07e",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3cbec6a8cea8f456808a187e55826cb6464e78b3a5fb77194607e37545361852",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "m.atTop = offsets(root)",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 25,
+            "line": 731,
+            "start": 2
+          },
+          "replacement": "_ = offsets(root)",
+          "scope": "(*parser).readTop",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r375cc22b97d1ad052fab2970b1a7756a4cd1247f9bb3df6e89098b7affe9a07e",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 732,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = offsets(root)",
+        "source": "m.atTop = offsets(root)"
+      },
+      "reason": "Equivalent: the only top-level finding ordered through place is a single root.parentId, and dup_check_degraded goes to a separate warnings list, so the top-level member offsets can never reorder two findings.",
+      "run": "api-mutation-20261211-164453-4c6f"
+    },
+    {
       "date": "2026-12-10T14:43:52Z",
       "digest": "sha256:f51aa221ae8c595867d72722ebf51802a564b71b809e3ad5c0518477b7c6f39b",
       "fingerprint": {
@@ -18347,6 +19491,138 @@
       },
       "reason": "ValidateTitle only returns structured validation errors. The prose scanner also converts every reported finding into that same error type.",
       "run": "api-mutation-20261210-141717-1592"
+    },
+    {
+      "date": "2026-12-11T18:57:26Z",
+      "digest": "sha256:3d32b7f062e1fa32c8e44b14d3f23e7095bc9c851c61f3f04ef0031086a7939c",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3cbec6a8cea8f456808a187e55826cb6464e78b3a5fb77194607e37545361852",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ve.Code == \"invalid_title\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 78,
+            "line": 904,
+            "start": 52
+          },
+          "replacement": "true",
+          "scope": "titleReason",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r3d32b7f062e1fa32c8e44b14d3f23e7095bc9c851c61f3f04ef0031086a7939c",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 905,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ve.Code == \"invalid_title\""
+      },
+      "reason": "Changes only the reason text of the title finding (length versus text format); code and path stay the same, and reasons carry no machine code to assert.",
+      "run": "api-mutation-20261211-164502-0d1c"
+    },
+    {
+      "date": "2026-12-11T18:57:26Z",
+      "digest": "sha256:db793f39745051b794d02697fac1e7e3b73a04f725753b39bd1d2e77fd4de3dd",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3cbec6a8cea8f456808a187e55826cb6464e78b3a5fb77194607e37545361852",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "&&",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 51,
+            "line": 904,
+            "start": 49
+          },
+          "replacement": "||",
+          "scope": "titleReason",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rdb793f39745051b794d02697fac1e7e3b73a04f725753b39bd1d2e77fd4de3dd",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 905,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "||",
+        "source": "&&"
+      },
+      "reason": "Changes only the reason text of the title finding (length versus text format); code and path stay the same, and reasons carry no machine code to assert.",
+      "run": "api-mutation-20261211-164502-0d1c"
+    },
+    {
+      "date": "2026-12-11T18:57:26Z",
+      "digest": "sha256:792d7a47347748caa9897825af399c7f7bd775ae47d4cd32dde4db6923869aea",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3cbec6a8cea8f456808a187e55826cb6464e78b3a5fb77194607e37545361852",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "el.kind != kindString",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 27,
+            "line": 922,
+            "start": 6
+          },
+          "replacement": "false",
+          "scope": "(field).labels",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r792d7a47347748caa9897825af399c7f7bd775ae47d4cd32dde4db6923869aea",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 923,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "el.kind != kindString"
+      },
+      "reason": "Changes only the reason text for a non-string label; the same validation_error with the same path is still reported.",
+      "run": "api-mutation-20261211-164502-0d1c"
     },
     {
       "date": "2026-12-10T14:44:08Z",
@@ -20019,6 +21295,94 @@
       },
       "reason": "Slice allocation does not change the order or content of cycle keys. The empty cycle remains omitted in the JSON reply whether its slice was initialized or left nil.",
       "run": "api-mutation-20261210-143839-756d"
+    },
+    {
+      "date": "2026-12-11T18:57:26Z",
+      "digest": "sha256:336770acce23909d6938ba408d7e1f48bfaaa9c77c2286e3030a849273031329",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3cbec6a8cea8f456808a187e55826cb6464e78b3a5fb77194607e37545361852",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "b.Truncated = b.Truncated || c",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 34,
+            "line": 1233,
+            "start": 4
+          },
+          "replacement": "_ = b.Truncated || c",
+          "scope": "(Diagnostic).brief",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r336770acce23909d6938ba408d7e1f48bfaaa9c77c2286e3030a849273031329",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1234,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = b.Truncated || c",
+        "source": "b.Truncated = b.Truncated || c"
+      },
+      "reason": "Equivalent: an uncut key is the same at every rune budget and a form showing a cut cycle key is always larger than the form without the cycle, so a cut cycle key is only returned when Truncated is already set by the key, cycleMore or the final fallback.",
+      "run": "api-mutation-20261211-164502-0d1c"
+    },
+    {
+      "date": "2026-12-11T18:57:26Z",
+      "digest": "sha256:42064556a048718f21734c8174af482e80ded166804926654c2880a00934bb5b",
+      "fingerprint": {
+        "file": "internal/imports/parse.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:3cbec6a8cea8f456808a187e55826cb6464e78b3a5fb77194607e37545361852",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "c",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 34,
+            "line": 1233,
+            "start": 33
+          },
+          "replacement": "false",
+          "scope": "(Diagnostic).brief",
+          "tree": "src/internal/imports/parse.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/parse.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r42064556a048718f21734c8174af482e80ded166804926654c2880a00934bb5b",
+      "readable": {
+        "file": "internal/imports/parse.go",
+        "line": 1234,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "c"
+      },
+      "reason": "Equivalent: an uncut key is the same at every rune budget and a form showing a cut cycle key is always larger than the form without the cycle, so a cut cycle key is only returned when Truncated is already set by the key, cycleMore or the final fallback.",
+      "run": "api-mutation-20261211-164502-0d1c"
     },
     {
       "date": "2026-12-10T15:02:35Z",

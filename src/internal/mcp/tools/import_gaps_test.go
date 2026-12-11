@@ -2,6 +2,8 @@ package tools
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -458,6 +460,14 @@ func TestImportTool_ExpectedSha256OfAnotherFile(t *testing.T) {
 	}
 	if after := issueCount(t, f.pool, f.project); after != before {
 		t.Errorf("the refused import wrote %d issues", after-before)
+	}
+
+	// The sum of the file itself, in upper case: the import goes through.
+	data := f.formsManifest("gaps-sha-match", []string{task("a", "")}, nil)
+	sum := sha256.Sum256(data)
+	text, isErr = f.importOf(f.upload(data), map[string]any{"expectedSha256": strings.ToUpper(hex.EncodeToString(sum[:]))})
+	if isErr {
+		t.Errorf("an import with the sum of its own file answered %s, want a success", text)
 	}
 }
 
