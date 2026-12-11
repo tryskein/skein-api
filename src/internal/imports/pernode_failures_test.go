@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"skein-api/internal/errcode"
+	"skein-api/internal/testsupport"
 )
 
 // acceptPN accepts data for a per-node pass without starting it.
@@ -19,6 +20,13 @@ func (e *pnEnv) acceptPN(data []byte) Outcome {
 		e.t.Fatalf("the per-node call: %v %+v", err, out)
 	}
 	return out
+}
+
+// executePN accepts data for a per-node pass and runs it.
+func (e *pnEnv) executePN(data []byte) (Outcome, ExecutionResult) {
+	e.t.Helper()
+	out := e.acceptPN(data)
+	return out, e.wait(e.x.Start(e.ctx, out))
 }
 
 // TestPerNode_PassStepFailures — a statement of a per-node pass that fails
@@ -157,4 +165,112 @@ func slicesContainsCode(ds []SnapshotDiagnostic, code, reason string) bool {
 		}
 	}
 	return false
+}
+
+// TestPerNode_PlannedIDTaken — an issue that takes a planned id before the
+// write of its unit: only the generated id of a top item in a project of
+// hash ids is planned again, at most hashPlanAttempts times, after which
+// the unit is refused; a counter id, an id under root.parentId and the id
+// of a child refuse the unit at once, each item at its own id.
+func TestPerNode_PlannedIDTaken(t *testing.T) {
+	e := newPNEnv(t)
+	// seed takes id in project, keeping the counter of a project of hash
+	// ids where it was.
+	seed := func(t *testing.T, project uuid.UUID, hash bool, id string) {
+		var counter int
+		if err := e.pool.QueryRow(e.ctx, `SELECT counter FROM project_counters WHERE project_id = $1`, project).Scan(&counter); err != nil {
+			t.Fatal(err)
+		}
+		testsupport.SeedIssue(t, e.pool, project, e.alice, id, "taken", "open", 2)
+		if hash {
+			e.exec(`UPDATE project_counters SET counter = $2 WHERE project_id = $1`, project, counter)
+		}
+	}
+	// takeTops takes the first planned top id on the plans on names and
+	// counts the plans.
+	takeTops := func(t *testing.T, project uuid.UUID, hash bool, on func(plan int) bool) *int {
+		plans := 0
+		setSeam(t, &unitPlanSeam, func(_ uuid.UUID, tops []string) {
+			plans++
+			if on(plans) {
+				seed(t, project, hash, tops[0])
+			}
+		})
+		return &plans
+	}
+	once := func(plan int) bool { return plan == 1 }
+	findings := func(t *testing.T, out Outcome) []SnapshotDiagnostic {
+		return e.snap(e.lastSnapshot(out.RecordID)).Errors
+	}
+
+	t.Run("a hash id planned again", func(t *testing.T) {
+		hp, _ := e.project("hash")
+		plans := takeTops(t, hp, true, once)
+		_, res := e.executePN(tree("pnt-hash", hp, "", []string{it("a", "")}, nil))
+		if res.State != ResultSucceeded || *plans != 2 {
+			t.Errorf("the pass ended %+v after %d plans, want succeeded after 2", res, *plans)
+		}
+		if ids := e.imported("pnt-hash"); len(ids) != 1 {
+			t.Errorf("the pass created %v, want one issue", ids)
+		}
+	})
+	t.Run("every hash plan taken", func(t *testing.T) {
+		hp, _ := e.project("hash")
+		plans := takeTops(t, hp, true, func(int) bool { return true })
+		out, res := e.executePN(tree("pnt-hash-all", hp, "", []string{it("a", "")}, nil))
+		if *plans != hashPlanAttempts || res.State != ResultFailed {
+			t.Errorf("the pass ended %+v after %d plans, want failed after %d", res, *plans, hashPlanAttempts)
+		}
+		if f := findings(t, out); len(f) != 1 || f[0].Code != errcode.IDTaken.String() || f[0].Path != "items[0]" ||
+			!strings.Contains(f[0].Reason, "kept colliding") {
+			t.Errorf("the findings %+v, want the ids that kept colliding at items[0]", f)
+		}
+	})
+	for _, tc := range []struct {
+		name, mode string
+		root       bool
+	}{
+		{name: "a counter id", mode: ""},
+		{name: "an id under root.parentId", mode: "hash", root: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			project, prefix := e.project(tc.mode)
+			top := ""
+			if tc.root {
+				top = `"root":{"parentId":` + quote(e.issue(project, prefix, "1", "open")) + `}`
+			}
+			plans := takeTops(t, project, tc.mode == "hash", once)
+			importID := "pnt-" + strings.ReplaceAll(tc.name, " ", "-")
+			out, res := e.executePN(tree(importID, project, top, []string{it("a", "")}, nil))
+			if *plans != 1 || res.State != ResultFailed {
+				t.Errorf("the pass ended %+v after %d plans, want failed after 1", res, *plans)
+			}
+			if f := findings(t, out); len(f) != 1 || f[0].Code != errcode.IDTaken.String() || f[0].Path != "items[0]" {
+				t.Errorf("the findings %+v, want id_taken at items[0]", f)
+			}
+		})
+	}
+	t.Run("one of the children", func(t *testing.T) {
+		hp, _ := e.project("hash")
+		var out Outcome
+		setSeam(t, &unitCommitSeam, func(id uuid.UUID, u Unit) {
+			if id != out.RecordID || u.Parent != "" {
+				return
+			}
+			var planned string
+			if err := e.pool.QueryRow(e.ctx, `SELECT planned_issue_id FROM import_items WHERE import_record_id = $1 AND item_index = 2`,
+				id).Scan(&planned); err != nil {
+				t.Fatal(err)
+			}
+			seed(t, hp, true, planned)
+		})
+		out = e.acceptPN(tree("pnt-child", hp, "", []string{it("r", ""), it("b", `"parent":"r"`), it("c", `"parent":"r"`)}, nil))
+		res := e.wait(e.x.Start(e.ctx, out))
+		if res.State != ResultPartial {
+			t.Errorf("the pass ended %+v, want partial: the unit of the top items committed", res)
+		}
+		if f := findings(t, out); len(f) != 1 || f[0].Code != errcode.IDTaken.String() || f[0].Path != "items[2]" {
+			t.Errorf("the findings %+v, want id_taken of c only", f)
+		}
+	})
 }
