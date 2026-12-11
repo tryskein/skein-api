@@ -100,6 +100,15 @@ func TestResults_IssueSources(t *testing.T) {
 			t.Errorf("Issue answered %v, want ErrResultSourceNotFound", err)
 		}
 	})
+	t.Run("a failed read of the attempt", func(t *testing.T) {
+		_, err := failRead(t, e.pool, "", []string{"import_attempts"}, func() (Outcome, error) {
+			_, err := e.results.Issue(ctx, ResultSource{AttemptID: attempt}, alice)
+			return Outcome{}, err
+		})
+		if err == nil || errors.Is(err, ErrResultSourceNotFound) {
+			t.Errorf("Issue answered %v, want the error of the read", err)
+		}
+	})
 	t.Run("the attempt of its author", func(t *testing.T) {
 		tok, err := e.results.Issue(ctx, ResultSource{AttemptID: attempt}, alice)
 		if err != nil {
