@@ -10297,6 +10297,182 @@
       "run": "api-mutation-20261211-095407-5748"
     },
     {
+      "date": "2026-12-11T11:45:42Z",
+      "digest": "sha256:34b7d46053b60ad529ffc50b103989ba7bf7b33287b370328272e616c7050278",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn ExecutionResult{}, err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 682,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r34b7d46053b60ad529ffc50b103989ba7bf7b33287b370328272e616c7050278",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 683,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn ExecutionResult{}, err\n\t}"
+      },
+      "reason": "These errors come from a failed statement of the serializable write transaction, which aborts it: if the check is dropped, the next statement of the pass or its commit fails, the pass returns an error and ends with the same finding. Only the message in the log differs.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:42Z",
+      "digest": "sha256:12723531b39dcd43b126602ae34c594ab732f01486d890c07f5911ab6709dc5f",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn ExecutionResult{}, fmt.Errorf(\"reading the author of the import: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 690,
+            "start": 111
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r12723531b39dcd43b126602ae34c594ab732f01486d890c07f5911ab6709dc5f",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 691,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn ExecutionResult{}, fmt.Errorf(\"reading the author of the import: %w\", err)\n\t}"
+      },
+      "reason": "These errors come from a failed statement of the serializable write transaction, which aborts it: if the check is dropped, the next statement of the pass or its commit fails, the pass returns an error and ends with the same finding. Only the message in the log differs.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:43Z",
+      "digest": "sha256:b284f7b47b158483f90c2a9b6e1cb8b228d8012a348e1cac23cd9e1356bb912f",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\tactorRole = \"human\"\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 694,
+            "start": 43
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb284f7b47b158483f90c2a9b6e1cb8b228d8012a348e1cac23cd9e1356bb912f",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 695,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\tactorRole = \"human\"\n\t}"
+      },
+      "reason": "An import never runs with the kind human: MCP gives it only to a call without a key, which CaptureAuthority refuses, REST does not assign it, and the issue store refuses a key write with the source human (as accepted for terminalize.go:211).",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:42Z",
+      "digest": "sha256:61736b211452e801171ca0c929c84aa0ab69b5d5fa2961290a029fb01dfe52c8",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn ExecutionResult{}, err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 721,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r61736b211452e801171ca0c929c84aa0ab69b5d5fa2961290a029fb01dfe52c8",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 722,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn ExecutionResult{}, err\n\t}"
+      },
+      "reason": "These errors come from a failed statement of the serializable write transaction, which aborts it: if the check is dropped, the next statement of the pass or its commit fails, the pass returns an error and ends with the same finding. Only the message in the log differs.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
       "date": "2026-12-10T13:10:14Z",
       "digest": "sha256:6c7ecb45259c9ccdf600c5257e372c57755613d444b0ea830ecb011c8afc3d19",
       "fingerprint": {
@@ -10339,6 +10515,138 @@
       },
       "reason": "The insertion counter is only passed to an unset test hook while the application runs.",
       "run": "api-mutation-20261210-124839-d2a6"
+    },
+    {
+      "date": "2026-12-11T11:45:43Z",
+      "digest": "sha256:459b6924df5ffd957b0f13b49e191c4599572da8c4bd51d69e4c1d815b58ebd5",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "errors.Is(err, issues.ErrIDTaken)",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 40,
+            "line": 744,
+            "start": 7
+          },
+          "replacement": "true",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r459b6924df5ffd957b0f13b49e191c4599572da8c4bd51d69e4c1d815b58ebd5",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 745,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "errors.Is(err, issues.ErrIDTaken)"
+      },
+      "reason": "At the create, ErrIDTaken comes only for hash ids of top items: counter and child ids come from counters reserved in this transaction or before it, and a taken explicit id is refused first by recheckInTx. The removed operand never decides.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:44Z",
+      "digest": "sha256:59fd4c92b9bcb766f80228ed3466ef9e88d7232b401f542d9c90a2fafba708d1",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 747,
+            "start": 24
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r59fd4c92b9bcb766f80228ed3466ef9e88d7232b401f542d9c90a2fafba708d1",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 748,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}"
+      },
+      "reason": "A serialization failure is not an error MapCreateError knows: it maps it to internal_error, and the next check returns the error as is, so the attempt is run again the same way.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:44Z",
+      "digest": "sha256:f9ad4e3da290e6dc4e4da01ce503ff058bbb88d5254d5fe2f6024590f085ad0e",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 751,
+            "start": 47
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf9ad4e3da290e6dc4e4da01ce503ff058bbb88d5254d5fe2f6024590f085ad0e",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 752,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}"
+      },
+      "reason": "recheckInTx refuses a close target or create target that is gone or out of reach first in the same transaction, so the create and the close link meet no business error MapCreateError maps; an unknown error is a failed statement, which aborts the transaction, so the commit fails whichever way the error is passed on.",
+      "run": "api-mutation-20261211-095410-21ac"
     },
     {
       "date": "2026-12-10T13:22:42Z",
@@ -10427,6 +10735,138 @@
       },
       "reason": "The added work may initialize an empty child counter, without consuming a suffix or changing any issue id.",
       "run": "api-mutation-20261210-125152-e803"
+    },
+    {
+      "date": "2026-12-11T11:40:41Z",
+      "digest": "sha256:6b2c0c37adf97229b388ba6a7194780cc217af4db001df41b4131c9e2b39b2af",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 43,
+            "line": 756,
+            "start": 42
+          },
+          "replacement": ">=",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6b2c0c37adf97229b388ba6a7194780cc217af4db001df41b4131c9e2b39b2af",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 757,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "The added work may initialize an empty child counter, without consuming a suffix or changing any issue id.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:40:41Z",
+      "digest": "sha256:6f341894d64673bdf5a9e20df09f269775043541ae05316ea323eed03045e287",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 45,
+            "line": 756,
+            "start": 44
+          },
+          "replacement": "-1",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6f341894d64673bdf5a9e20df09f269775043541ae05316ea323eed03045e287",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 757,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "The added work may initialize an empty child counter, without consuming a suffix or changing any issue id.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:42Z",
+      "digest": "sha256:723488af6a42faca54a5bdc33a8ebd3c44a1ff877ad5a7d0aba1787c130dbd6f",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 758,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r723488af6a42faca54a5bdc33a8ebd3c44a1ff877ad5a7d0aba1787c130dbd6f",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 759,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}"
+      },
+      "reason": "These errors come from a failed statement of the serializable write transaction, which aborts it: if the check is dropped, the next statement of the pass or its commit fails, the pass returns an error and ends with the same finding. Only the message in the log differs.",
+      "run": "api-mutation-20261211-095410-21ac"
     },
     {
       "date": "2026-12-10T13:10:15Z",
@@ -10561,6 +11001,490 @@
       "run": "api-mutation-20261210-125352-0e3f"
     },
     {
+      "date": "2026-12-11T11:45:44Z",
+      "digest": "sha256:16bd75735763bd9e9a3dc9d2bac3b96ed345b593214908187ed3d82e452f31c1",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "(it.CloseTarget == \"\" && it.CloseTargetID == \"\")",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 102,
+            "line": 802,
+            "start": 54
+          },
+          "replacement": "false",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r16bd75735763bd9e9a3dc9d2bac3b96ed345b593214908187ed3d82e452f31c1",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 803,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "(it.CloseTarget == \"\" && it.CloseTargetID == \"\")"
+      },
+      "reason": "The check of the file pairs the outcomes duplicate and superseded with exactly one close target and refuses a close target with any other outcome (precheck_graph.go), so !ok and the absence of a target are always equal and every variant of the condition decides the same.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:44Z",
+      "digest": "sha256:52bda907d41e0acfeaadbdbd4d972e8bfb6620352063181220bf7f8c8f8b772e",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "||",
+          "gaps": [],
+          "mutator": "INVERT_LOGICAL",
+          "position": {
+            "end": 53,
+            "line": 802,
+            "start": 51
+          },
+          "replacement": "&&",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r52bda907d41e0acfeaadbdbd4d972e8bfb6620352063181220bf7f8c8f8b772e",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 803,
+        "mutator": "INVERT_LOGICAL",
+        "replacement": "&&",
+        "source": "||"
+      },
+      "reason": "The check of the file pairs the outcomes duplicate and superseded with exactly one close target and refuses a close target with any other outcome (precheck_graph.go), so !ok and the absence of a target are always equal and every variant of the condition decides the same.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:44Z",
+      "digest": "sha256:d3a49bbe22216872deb70fdfceb1e3647ee90b466d5d78278405e5b1dcf9ecdf",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 50,
+            "line": 802,
+            "start": 47
+          },
+          "replacement": "false",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd3a49bbe22216872deb70fdfceb1e3647ee90b466d5d78278405e5b1dcf9ecdf",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 803,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!ok"
+      },
+      "reason": "The check of the file pairs the outcomes duplicate and superseded with exactly one close target and refuses a close target with any other outcome (precheck_graph.go), so !ok and the absence of a target are always equal and every variant of the condition decides the same.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:45Z",
+      "digest": "sha256:d7038ec65deb4ef5e470b0bb118b76c7710e50959b009489e3e98f4f256d147c",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn ExecutionResult{}, refuse(errcode.CloseTargetConflict.String(), itemPath(i)+\".closeTarget\", it.Key, err.Error())\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 812,
+            "start": 33
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd7038ec65deb4ef5e470b0bb118b76c7710e50959b009489e3e98f4f256d147c",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 813,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn ExecutionResult{}, refuse(errcode.CloseTargetConflict.String(), itemPath(i)+\".closeTarget\", it.Key, err.Error())\n\t\t\t}"
+      },
+      "reason": "A close link conflicts only with an edge in the reverse direction between the item and its target. The item is created in this transaction, so only an edge of the file could be that edge, and the check of the file refuses an edge that runs against a close link (close_target_conflict at the edge). Verified with a dry run of such a file.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:44Z",
+      "digest": "sha256:28fbecfee0cef48266d88127d059556a8e8773066c94d801da20f9dcc0142466",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 815,
+            "start": 24
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r28fbecfee0cef48266d88127d059556a8e8773066c94d801da20f9dcc0142466",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 816,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}"
+      },
+      "reason": "A serialization failure is not an error MapCreateError knows: it maps it to internal_error, and the next check returns the error as is, so the attempt is run again the same way.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:44Z",
+      "digest": "sha256:c6c521239f082ce85901dcc19e220aaa753701d2c4655294e7433d284ea04279",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 819,
+            "start": 47
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc6c521239f082ce85901dcc19e220aaa753701d2c4655294e7433d284ea04279",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 820,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn ExecutionResult{}, err\n\t\t\t}"
+      },
+      "reason": "recheckInTx refuses a close target or create target that is gone or out of reach first in the same transaction, so the create and the close link meet no business error MapCreateError maps; an unknown error is a failed statement, which aborts the transaction, so the commit fails whichever way the error is passed on.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:44Z",
+      "digest": "sha256:c8b3e3e3144577f5cd7661c60a64d1cb6e9232983faa0a2154878d9963a9f4ca",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "==",
+          "gaps": [],
+          "mutator": "CONDITIONALS_NEGATION",
+          "position": {
+            "end": 16,
+            "line": 819,
+            "start": 14
+          },
+          "replacement": "!=",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc8b3e3e3144577f5cd7661c60a64d1cb6e9232983faa0a2154878d9963a9f4ca",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 820,
+        "mutator": "CONDITIONALS_NEGATION",
+        "replacement": "!=",
+        "source": "=="
+      },
+      "reason": "recheckInTx refuses a close target or create target that is gone or out of reach first in the same transaction, so the create and the close link meet no business error MapCreateError maps; an unknown error is a failed statement, which aborts the transaction, so the commit fails whichever way the error is passed on.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:44Z",
+      "digest": "sha256:a401c4a412dc466747823f95b2714dd80d5e99bd0b2fc6b6dc94762a5f24f32d",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "err",
+          "gaps": [],
+          "mutator": "RETURN_ERROR_NIL",
+          "position": {
+            "end": 34,
+            "line": 820,
+            "start": 31
+          },
+          "replacement": "nil",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra401c4a412dc466747823f95b2714dd80d5e99bd0b2fc6b6dc94762a5f24f32d",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 821,
+        "mutator": "RETURN_ERROR_NIL",
+        "replacement": "nil",
+        "source": "err"
+      },
+      "reason": "recheckInTx refuses a close target or create target that is gone or out of reach first in the same transaction, so the create and the close link meet no business error MapCreateError maps; an unknown error is a failed statement, which aborts the transaction, so the commit fails whichever way the error is passed on.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:45Z",
+      "digest": "sha256:45f2c86777beae474633d091783ee3a7777c878daab69b761aea434e99537296",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "%w",
+          "gaps": [],
+          "mutator": "ERRORF_WRAP",
+          "position": {
+            "end": 72,
+            "line": 833,
+            "start": 70
+          },
+          "replacement": "%v",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r45f2c86777beae474633d091783ee3a7777c878daab69b761aea434e99537296",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 834,
+        "mutator": "ERRORF_WRAP",
+        "replacement": "%v",
+        "source": "%w"
+      },
+      "reason": "The cause is only reported as text; no caller tests these errors with errors.Is or errors.As, so %v gives the same answer as %w.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:45Z",
+      "digest": "sha256:d9fdc0a3da912935a0492500fb688fcf8f3d54369d8ee791e9fba0633212fa31",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "%w",
+          "gaps": [],
+          "mutator": "ERRORF_WRAP",
+          "position": {
+            "end": 72,
+            "line": 836,
+            "start": 70
+          },
+          "replacement": "%v",
+          "scope": "(*Executor).writeAll",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd9fdc0a3da912935a0492500fb688fcf8f3d54369d8ee791e9fba0633212fa31",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 837,
+        "mutator": "ERRORF_WRAP",
+        "replacement": "%v",
+        "source": "%w"
+      },
+      "reason": "The cause is only reported as text; no caller tests these errors with errors.Is or errors.As, so %v gives the same answer as %w.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:40:41Z",
+      "digest": "sha256:0ff5cb2973149a7b0406653086f18ad1af414303676a920f9f137beaf011bd2c",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"reading the issues the import created: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 882,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r0ff5cb2973149a7b0406653086f18ad1af414303676a920f9f137beaf011bd2c",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 883,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"reading the issues the import created: %w\", err)\n\t}"
+      },
+      "reason": "The query returns only text columns and a nullable UUID, which match the scan destinations in the migrated schema.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
       "date": "2026-12-10T13:22:36Z",
       "digest": "sha256:874a6518c1f160fc9bb6c2afbd3bf202482dcb0618a5d82bedc9513a21e46ca3",
       "fingerprint": {
@@ -10603,6 +11527,94 @@
       },
       "reason": "The query returns only text columns and a nullable UUID, which match the scan destinations in the migrated schema.",
       "run": "api-mutation-20261210-125634-ad96"
+    },
+    {
+      "date": "2026-12-11T11:45:45Z",
+      "digest": "sha256:d7732b903769bffdf994b62d3a37427a9ef18b7cab17f6e98d1051f231f86ebd",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "%w",
+          "gaps": [],
+          "mutator": "ERRORF_WRAP",
+          "position": {
+            "end": 68,
+            "line": 883,
+            "start": 66
+          },
+          "replacement": "%v",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rd7732b903769bffdf994b62d3a37427a9ef18b7cab17f6e98d1051f231f86ebd",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 884,
+        "mutator": "ERRORF_WRAP",
+        "replacement": "%v",
+        "source": "%w"
+      },
+      "reason": "The cause is only reported as text; no caller tests these errors with errors.Is or errors.As, so %v gives the same answer as %w.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:42Z",
+      "digest": "sha256:fc38b71a8e3543ce60a17cbd3e8bc8cbe548b2b3519de509081397ed534cd3f2",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "fmt.Errorf(\"reading the issues the import created: %w\", err)",
+          "gaps": [],
+          "mutator": "RETURN_ERROR_NIL",
+          "position": {
+            "end": 75,
+            "line": 883,
+            "start": 15
+          },
+          "replacement": "nil",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfc38b71a8e3543ce60a17cbd3e8bc8cbe548b2b3519de509081397ed534cd3f2",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 884,
+        "mutator": "RETURN_ERROR_NIL",
+        "replacement": "nil",
+        "source": "fmt.Errorf(\"reading the issues the import created: %w\", err)"
+      },
+      "reason": "These errors come from a failed statement of the serializable write transaction, which aborts it: if the check is dropped, the next statement of the pass or its commit fails, the pass returns an error and ends with the same finding. Only the message in the log differs.",
+      "run": "api-mutation-20261211-095410-21ac"
     },
     {
       "date": "2026-12-10T13:22:37Z",
@@ -10693,6 +11705,50 @@
       "run": "api-mutation-20261210-125634-ad96"
     },
     {
+      "date": "2026-12-11T11:40:42Z",
+      "digest": "sha256:c8cca1edd75191111c9ff5508a35cfb2f5e080099c5f1322ab7484c6ce53e113",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\trows.Close()\n\t\t\treturn nil, fmt.Errorf(\"reading an issue the import created: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 895,
+            "start": 64
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rc8cca1edd75191111c9ff5508a35cfb2f5e080099c5f1322ab7484c6ce53e113",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 896,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\trows.Close()\n\t\t\treturn nil, fmt.Errorf(\"reading an issue the import created: %w\", err)\n\t\t}"
+      },
+      "reason": "This transaction selects the issue ids it just inserted and has not deleted.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
       "date": "2026-12-10T13:22:40Z",
       "digest": "sha256:aaa83d8454d9582b372bfc0a70f6f669caa0f4b72cca9345ca71b0015e77a11b",
       "fingerprint": {
@@ -10737,6 +11793,138 @@
       "run": "api-mutation-20261210-125634-ad96"
     },
     {
+      "date": "2026-12-11T11:45:45Z",
+      "digest": "sha256:b1388ce901dfe2274af85be8ad23ebb2e67ea9ece71b51f93a24d562dcac001f",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "rows.Close()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 14,
+            "line": 901,
+            "start": 2
+          },
+          "replacement": "_ = 0",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rb1388ce901dfe2274af85be8ad23ebb2e67ea9ece71b51f93a24d562dcac001f",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 902,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "rows.Close()"
+      },
+      "reason": "pgx Rows.Next closes the result set when it returns false; the loop is exhausted before this Close, so dropping it changes nothing.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:46Z",
+      "digest": "sha256:39e17c0ef8c7d5791a26c46afe532ac859a00d68a7aa22d6b2dca8353fc3b8ba",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 31,
+            "line": 905,
+            "start": 30
+          },
+          "replacement": "1",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r39e17c0ef8c7d5791a26c46afe532ac859a00d68a7aa22d6b2dca8353fc3b8ba",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 906,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "Only the capacity of a slice changes; append grows it as needed.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:46Z",
+      "digest": "sha256:e7cd1c4ade5f09389d4d2198fd89ff50bc2925fdb7faf65d8a779f5ec8bfdf17",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn nil, fmt.Errorf(\"the issue %s the import created is not found\", id)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 908,
+            "start": 10
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "createdIssues",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re7cd1c4ade5f09389d4d2198fd89ff50bc2925fdb7faf65d8a779f5ec8bfdf17",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 909,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn nil, fmt.Errorf(\"the issue %s the import created is not found\", id)\n\t\t}"
+      },
+      "reason": "The ids are those of issues created in this transaction, which reads them back; every id is found.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
       "date": "2026-12-10T13:22:41Z",
       "digest": "sha256:e9aad501e45b2a1a9e6a13d135cfd3852086cc0e321750749a0ffae159cbca6e",
       "fingerprint": {
@@ -10779,6 +11967,50 @@
       },
       "reason": "Without a default assignee the caller does not use any of the computed ancestor flags.",
       "run": "api-mutation-20261210-125634-ad96"
+    },
+    {
+      "date": "2026-12-11T11:45:47Z",
+      "digest": "sha256:846574512f3fd6c1bc020d74994801c3a0add67adea2eb3c2d0e41fd7073f45f",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn foreign, nil\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 926,
+            "start": 31
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "foreignAncestors",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r846574512f3fd6c1bc020d74994801c3a0add67adea2eb3c2d0e41fd7073f45f",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 927,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn foreign, nil\n\t}"
+      },
+      "reason": "foreign is read only by createInput, and only when the defaults give an assignee; without one, deciding every item gives values that are never read.",
+      "run": "api-mutation-20261211-095410-21ac"
     },
     {
       "date": "2026-12-10T12:25:55Z",
@@ -10867,6 +12099,314 @@
       },
       "reason": "The caller id is nonzero, so a zero resolved id already differs from the caller.",
       "run": "api-mutation-20261210-114755-700a"
+    },
+    {
+      "date": "2026-12-11T11:45:47Z",
+      "digest": "sha256:fcfe5508f6855a622842b4bdd8a5b52083b6540d05ecd3640e368c1776b9fe6a",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn nil\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 932,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "foreignAncestors",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rfcfe5508f6855a622842b4bdd8a5b52083b6540d05ecd3640e368c1776b9fe6a",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 933,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn nil\n\t\t}"
+      },
+      "reason": "Without the memo an ancestor chain is decided again for each descendant; the answers are the same, only the work grows with the depth of the tree.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:47Z",
+      "digest": "sha256:be860ecd2347236d9b626c95c039a19c4337a05a4f1c5b4911fc8818334c1f8e",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "*m.Items[keyIndex[it.Parent]].Assignee != \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 100,
+            "line": 939,
+            "start": 56
+          },
+          "replacement": "true",
+          "scope": "foreignAncestors",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbe860ecd2347236d9b626c95c039a19c4337a05a4f1c5b4911fc8818334c1f8e",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 940,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "*m.Items[keyIndex[it.Parent]].Assignee != \"\""
+      },
+      "reason": "The parser makes a blank assignee nil, so a non-nil assignee is never empty and the removed operand never decides.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:42Z",
+      "digest": "sha256:92130d553199522b09032a4438e9c4ef3f06d6f5f479d01fa1b59cbc7bd97201",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn fmt.Errorf(\"resolving the assignee of item %s: %w\", it.Parent, err)\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 941,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "foreignAncestors",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r92130d553199522b09032a4438e9c4ef3f06d6f5f479d01fa1b59cbc7bd97201",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 942,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn fmt.Errorf(\"resolving the assignee of item %s: %w\", it.Parent, err)\n\t\t\t}"
+      },
+      "reason": "These errors come from a failed statement of the serializable write transaction, which aborts it: if the check is dropped, the next statement of the pass or its commit fails, the pass returns an error and ends with the same finding. Only the message in the log differs.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:48Z",
+      "digest": "sha256:f53437ac9abeed00a403eb184d7350deab2d16c536b52b3aa9a725f284010c95",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "id == uuid.Nil",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 31,
+            "line": 944,
+            "start": 17
+          },
+          "replacement": "false",
+          "scope": "foreignAncestors",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf53437ac9abeed00a403eb184d7350deab2d16c536b52b3aa9a725f284010c95",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 945,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "id == uuid.Nil"
+      },
+      "reason": "An entry that resolves to no user gives uuid.Nil, which always differs from the user of the import, so id != a.UserID already makes it foreign; the removed operand never decides.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:42Z",
+      "digest": "sha256:9bb752c318fcf6c783b2f21a182a8b725056360176a6f5d3d43147c7ee7a2961",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\t\treturn err\n\t\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 5,
+            "line": 947,
+            "start": 36
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "foreignAncestors",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9bb752c318fcf6c783b2f21a182a8b725056360176a6f5d3d43147c7ee7a2961",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 948,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\t\treturn err\n\t\t\t}"
+      },
+      "reason": "These errors come from a failed statement of the serializable write transaction, which aborts it: if the check is dropped, the next statement of the pass or its commit fails, the pass returns an error and ends with the same finding. Only the message in the log differs.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:47Z",
+      "digest": "sha256:04660df687251d194c3ff25abbc399f0ceceba4c782f270930c9ad370d7d243d",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "decided[i] = true",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 20,
+            "line": 952,
+            "start": 3
+          },
+          "replacement": "_ = true",
+          "scope": "foreignAncestors",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r04660df687251d194c3ff25abbc399f0ceceba4c782f270930c9ad370d7d243d",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 953,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = true",
+        "source": "decided[i] = true"
+      },
+      "reason": "Without the memo an ancestor chain is decided again for each descendant; the answers are the same, only the work grows with the depth of the tree.",
+      "run": "api-mutation-20261211-095410-21ac"
+    },
+    {
+      "date": "2026-12-11T11:45:42Z",
+      "digest": "sha256:e514f9da06169a583d85263b6a6cebaecd1889d20da389b9956902b8566ff623",
+      "fingerprint": {
+        "file": "internal/imports/executor.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:33bd3f3ed0356ef090f542674297f0fd05ad4bd08b0e88443a2369f8652b8c4e",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn nil, err\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 956,
+            "start": 35
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "foreignAncestors",
+          "tree": "src/internal/imports/executor.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/executor.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re514f9da06169a583d85263b6a6cebaecd1889d20da389b9956902b8566ff623",
+      "readable": {
+        "file": "internal/imports/executor.go",
+        "line": 957,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn nil, err\n\t\t}"
+      },
+      "reason": "These errors come from a failed statement of the serializable write transaction, which aborts it: if the check is dropped, the next statement of the pass or its commit fails, the pass returns an error and ends with the same finding. Only the message in the log differs.",
+      "run": "api-mutation-20261211-095410-21ac"
     },
     {
       "date": "2026-12-10T09:59:03Z",
@@ -16941,6 +18481,50 @@
       "run": "api-mutation-20261211-094240-f279"
     },
     {
+      "date": "2026-12-11T11:40:35Z",
+      "digest": "sha256:7293f3175638f041bf7a7d393610f2ee17bce2fdff70634232aeb9c620bd7d57",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn ExecutionResult{}, err\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 301,
+            "start": 94
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Executor).runPerNode",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7293f3175638f041bf7a7d393610f2ee17bce2fdff70634232aeb9c620bd7d57",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 302,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn ExecutionResult{}, err\n\t}"
+      },
+      "reason": "Reaching it needs the resolution of a parent's assignee to fail alone: an import with a default assignee, a parent with an explicit assignee and a read of users cut after the reads before it in the pass. The error would end the pass as any other read failure does. Not worth a test.",
+      "run": "api-mutation-20261211-111559-b47a"
+    },
+    {
       "date": "2026-12-11T11:15:54Z",
       "digest": "sha256:c5c6e6376fde728e30ebc5604064cccec85800bf854c4e1cedafb553cbeb83e6",
       "fingerprint": {
@@ -17995,6 +19579,50 @@
       },
       "reason": "Without the hash collision the write goes on and the create of the top item meets the taken id, which asks for a new hash plan the same way: 'a hash id planned again' ends succeeded after 2 plans either way.",
       "run": "api-mutation-20261211-094244-befa"
+    },
+    {
+      "date": "2026-12-11T11:40:36Z",
+      "digest": "sha256:a75ab8dd88ed82238272e4bdc1b9fda12448134c44ff91886caaad42e33213a3",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\tpath += \".id\"\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 827,
+            "start": 18
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "takenIDs",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra75ab8dd88ed82238272e4bdc1b9fda12448134c44ff91886caaad42e33213a3",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 828,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\tpath += \".id\"\n\t\t}"
+      },
+      "reason": "The write transaction of a unit runs the check of the file again, whose checkExplicitID refuses a taken explicit id first with the same code and path (items[i].id); takenIDs meets only ids planned by the import, without an explicit id. TestPerNode_PlannedIDTaken 'an explicit id' covers the answer.",
+      "run": "api-mutation-20261211-112409-88eb"
     },
     {
       "date": "2026-12-11T11:24:00Z",
@@ -19183,6 +20811,50 @@
       },
       "reason": "The classification continues a record only with the bytes of its own file, already checked against its sha256; the same bytes parse as they did when the record was accepted, so neither guard can fail.",
       "run": "api-mutation-20261211-094244-befa"
+    },
+    {
+      "date": "2026-12-11T11:40:36Z",
+      "digest": "sha256:e7c043ff318d93cc3a90aeb840a479097373217e1b06a1e2e67129406897bc49",
+      "fingerprint": {
+        "file": "internal/imports/pernode.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d517a18a428013ae9677c012b84b9deea9c801932dae1ad005f4555be4ab3eeb",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 26,
+            "line": 1049,
+            "start": 21
+          },
+          "replacement": "true",
+          "scope": "(*Intake).continueFile",
+          "tree": "src/internal/imports/pernode.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pernode.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "re7c043ff318d93cc3a90aeb840a479097373217e1b06a1e2e67129406897bc49",
+      "readable": {
+        "file": "internal/imports/pernode.go",
+        "line": 1050,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "The boolean returned with an error is never read: every caller checks the error first.",
+      "run": "api-mutation-20261211-112409-88eb"
     },
     {
       "date": "2026-12-10T16:15:05Z",
