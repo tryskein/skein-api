@@ -261,6 +261,28 @@ func TestPerNode_PlannedIDTaken(t *testing.T) {
 			}
 		})
 	}
+	t.Run("two top items", func(t *testing.T) {
+		// Each item of the refused unit fails by its own finding, the one
+		// at its own path, not by the first finding of the unit.
+		project, _ := e.project("")
+		setSeam(t, &unitPlanSeam, func(_ uuid.UUID, tops []string) {
+			for _, id := range tops {
+				seed(t, project, false, id)
+			}
+		})
+		out, _ := e.executePN(tree("pnt-two", project, "", []string{it("a", ""), it("b", "")}, nil))
+		unitPlanSeam = nil
+		s := e.snap(e.lastSnapshot(out.RecordID))
+		got := map[string]string{}
+		if s.Partial != nil {
+			for _, f := range s.Partial.Failed {
+				got[f.Key] = f.Origin
+			}
+		}
+		if want := map[string]string{"a": "items[0]", "b": "items[1]"}; !maps.Equal(got, want) {
+			t.Errorf("the failed items by origin %v, want %v", got, want)
+		}
+	})
 	t.Run("one of the children", func(t *testing.T) {
 		hp, _ := e.project("hash")
 		var out Outcome
@@ -470,6 +492,36 @@ func TestPerNode_TargetsOutOfReach(t *testing.T) {
 		if len(s.Errors) != 1 || s.Errors[0].Code == errcode.ImportGrantRevoked.String() || s.Errors[0].Path != "edges[0].toId" {
 			t.Errorf("the findings %+v, want the missing issue at edges[0].toId, not a revoked grant", s.Errors)
 		}
+	})
+	t.Run("edges of two items", func(t *testing.T) {
+		// Each item fails by the finding of the edge that leaves it.
+		e := newPNEnv(t)
+		q, qPrefix := e.withQ(t)
+		t1, t2 := e.issue(q, qPrefix, "pne1", "open"), e.issue(q, qPrefix, "pne2", "open")
+		out := e.acceptPN(tree("pno-edges", e.p, "", []string{it("a", ""), it("b", "")}, []string{
+			edge(`"from":"b","toId":` + quote(t1) + `,"type":"related"`),
+			edge(`"from":"a","toId":` + quote(t2) + `,"type":"related"`)}))
+		e.narrowToP(t)
+		e.wait(e.x.Start(e.ctx, out))
+		s := e.snap(e.lastSnapshot(out.RecordID))
+		got := map[string]string{}
+		if s.Partial != nil {
+			for _, f := range s.Partial.Failed {
+				got[f.Key] = f.Origin
+			}
+		}
+		if want := map[string]string{"a": "edges[1].toId", "b": "edges[0].toId"}; !maps.Equal(got, want) {
+			t.Errorf("the failed items by origin %v, want %v", got, want)
+		}
+	})
+	t.Run("root.parentId of the top items", func(t *testing.T) {
+		e := newPNEnv(t)
+		q, qPrefix := e.withQ(t)
+		root := e.issue(q, qPrefix, "pnt", "open")
+		out := e.acceptPN(tree("pno-top", e.p, `"root":{"parentId":`+quote(root)+`}`, []string{it("a", "")}, nil))
+		e.narrowToP(t)
+		e.wait(e.x.Start(e.ctx, out))
+		refusedAt(t, e, out, errcode.ImportGrantRevoked.String(), rootParentPath)
 	})
 	t.Run("root.parentId for the top items only", func(t *testing.T) {
 		e := newPNEnv(t)
