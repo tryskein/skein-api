@@ -37357,6 +37357,182 @@
       "run": "api-mutation-20261210-122426-41d6"
     },
     {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:1a7617ea4a4a3baec2dc2be92b1763f490680db44e45c784cfa26a45f1188fcb",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 48,
+            "line": 139,
+            "start": 47
+          },
+          "replacement": "-1",
+          "scope": "handleImportPermit",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r1a7617ea4a4a3baec2dc2be92b1763f490680db44e45c784cfa26a45f1188fcb",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 140,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:26eebd48ff9a561412c1f02ddd9fa8d5184cbed98009518a8f671bb3333798fc",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 48,
+            "line": 139,
+            "start": 47
+          },
+          "replacement": "1",
+          "scope": "handleImportPermit",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r26eebd48ff9a561412c1f02ddd9fa8d5184cbed98009518a8f671bb3333798fc",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 140,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:84c1e8d41f79d92e2e77ab358c7c2aa6d792fd1f11c86f749848067641980d52",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 41,
+            "line": 141,
+            "start": 40
+          },
+          "replacement": "1",
+          "scope": "handleImportPermit",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r84c1e8d41f79d92e2e77ab358c7c2aa6d792fd1f11c86f749848067641980d52",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 142,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "1",
+        "source": "0"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:f0752d507f610209c3c645340f2ef98e5b18846b8f81d878080e6c5c8f7569e4",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 41,
+            "line": 141,
+            "start": 40
+          },
+          "replacement": "-1",
+          "scope": "handleImportPermit",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf0752d507f610209c3c645340f2ef98e5b18846b8f81d878080e6c5c8f7569e4",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 142,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
+    },
+    {
       "date": "2026-12-10T12:47:24Z",
       "digest": "sha256:403db3dd308b9e9b21b3c95de2ab2b3c7dcbe95e8beffea648fd6b99deaeeafe",
       "fingerprint": {
@@ -37399,6 +37575,50 @@
       },
       "reason": "The empty call is refused with upload_not_found before admission and returns the same tool error.",
       "run": "api-mutation-20261210-122426-41d6"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:ecb7582a8a7bda0ec8e83ae46992fa5b7ae4f13af828a03a3145e2b7a56f69c9",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "importRefusal(imports.Refusal{Code: errcode.UploadNotFound}, imports.ErrUploadNotFound.Error())",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 121,
+            "line": 218,
+            "start": 26
+          },
+          "replacement": "nil",
+          "scope": "importCall",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "recb7582a8a7bda0ec8e83ae46992fa5b7ae4f13af828a03a3145e2b7a56f69c9",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 219,
+        "mutator": "RETURN_ZERO",
+        "replacement": "nil",
+        "source": "importRefusal(imports.Refusal{Code: errcode.UploadNotFound}, imports.ErrUploadNotFound.Error())"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
     },
     {
       "date": "2026-12-10T12:47:25Z",
@@ -37445,6 +37665,50 @@
       "run": "api-mutation-20261210-122426-41d6"
     },
     {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:eab1274a83abd2d9ac3df46d6ef3c6c9aa5f2eca66d5def6a8f0af03dae9e512",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "ok",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 7,
+            "line": 262,
+            "start": 5
+          },
+          "replacement": "true",
+          "scope": "importKind",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "reab1274a83abd2d9ac3df46d6ef3c6c9aa5f2eca66d5def6a8f0af03dae9e512",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 263,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "true",
+        "source": "ok"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
+    },
+    {
       "date": "2026-12-10T12:25:57Z",
       "digest": "sha256:4ef48dea4703ed46b17c2cecf1ce562fcbd620619a27877e547cd2dff6868e3d",
       "fingerprint": {
@@ -37487,6 +37751,50 @@
       },
       "reason": "The refusal serializes primitive fields and the token expiry issued within the supported year range.",
       "run": "api-mutation-20261210-115833-85ac"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:196e61e5a9d6ab307dc7af5f40be06360f0daae832d087d28ba038d44eb75f6d",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn nil, fmt.Errorf(\"skein_import: encoding the refusal: %w\", err)\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 352,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "importOutcome",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r196e61e5a9d6ab307dc7af5f40be06360f0daae832d087d28ba038d44eb75f6d",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 353,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn nil, fmt.Errorf(\"skein_import: encoding the refusal: %w\", err)\n\t}"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
     },
     {
       "date": "2026-12-10T12:25:58Z",
@@ -37751,6 +38059,182 @@
       },
       "reason": "A refusal contains only JSON-encodable values, so the error branch is unreachable.",
       "run": "api-mutation-20261210-121217-5757"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:074f449bb92e16c1f1f29173ee5cbdd36b3d91398ce0c1b1e52f2eccfed8be8a",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "2",
+          "gaps": [],
+          "mutator": "INTEGER_INCREMENT",
+          "position": {
+            "end": 44,
+            "line": 441,
+            "start": 43
+          },
+          "replacement": "3",
+          "scope": "importRefusalSize",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r074f449bb92e16c1f1f29173ee5cbdd36b3d91398ce0c1b1e52f2eccfed8be8a",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 442,
+        "mutator": "INTEGER_INCREMENT",
+        "replacement": "3",
+        "source": "2"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:69aa24890d47ccf45790ebd362bc4301220dc221e63ed65b9360df51dec5d565",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "2",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 44,
+            "line": 441,
+            "start": 43
+          },
+          "replacement": "1",
+          "scope": "importRefusalSize",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r69aa24890d47ccf45790ebd362bc4301220dc221e63ed65b9360df51dec5d565",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 442,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "1",
+        "source": "2"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:83503ce8f7a3beb1802b45be655dbb236ef2d4d7d7b61a729c78c16d40431bae",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "+",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 43,
+            "line": 441,
+            "start": 42
+          },
+          "replacement": "-",
+          "scope": "importRefusalSize",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r83503ce8f7a3beb1802b45be655dbb236ef2d4d7d7b61a729c78c16d40431bae",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 442,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "-",
+        "source": "+"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:9e2eb43cf3ca23d743b573e10b8c8c3d6d71c9066b0c837eb1ff13cfd4ea5e5a",
+      "fingerprint": {
+        "file": "internal/mcp/tools/import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:677f6f6e5bd3990bd1a885376b46570e5c93f20df4260b9a3ce6a615aa51ee52",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t// The members are strings, numbers and candidates: they always\n\t\t// encode. Nothing fits an error.\n\t\treturn math.MaxInt\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 447,
+            "start": 16
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "importRefusalSize",
+          "tree": "src/internal/mcp/tools/import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcp/tools/import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r9e2eb43cf3ca23d743b573e10b8c8c3d6d71c9066b0c837eb1ff13cfd4ea5e5a",
+      "readable": {
+        "file": "internal/mcp/tools/import.go",
+        "line": 448,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t// The members are strings, numbers and candidates: they always\n\t\t// encode. Nothing fits an error.\n\t\treturn math.MaxInt\n\t}"
+      },
+      "reason": "import.go:140 and :142 change the default of an absent sizeBytes to -1 or 1 in one of the two reads: an absent size is then refused with validation_error by the fractional check or by Permit (ErrUploadSize), the same code as without the mutant. :219 RETURN_ZERO returns a zero Call without the refusal: Intake.admit refuses a call without an upload and without DryRun with ErrUploadNotFound before any database access, the same upload_not_found. :263 removing ok from `ok && mode == \"human\"`: CallerOriginMode returns \"\" when ok is false, so the condition is unchanged. :442 changes only the capacity hint of a map. :448 and :353 skip the error of json.Marshal of values made of strings, numbers, booleans, string maps and candidate structs, which cannot fail.",
+      "run": "api-mutation-20261211-145411-6d31"
     },
     {
       "date": "2026-12-06T11:39:20Z",
@@ -38281,6 +38765,94 @@
       "run": "api-mutation-20261206-100858-8263-p4"
     },
     {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:5788e3b3e90fd8594c6395aaf954ab5c40380d525e6febaee3be090bd7225189",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d2e6ea425ec0c1647af894fdfbcdc9b48f38c56010b5e3375f393d7640e4d0d2",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "panic(\"mcpentry.NewRouter: Pool is nil\")",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 43,
+            "line": 106,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5788e3b3e90fd8594c6395aaf954ab5c40380d525e6febaee3be090bd7225189",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 107,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "panic(\"mcpentry.NewRouter: Pool is nil\")"
+      },
+      "reason": "router.go:107 and :111: without the panic of the Pool or MonitorToken case NewRouter still panics during construction: auth.RequireMCPKey panics on a nil pool (\"RequireMCPKey: pool is nil\") and chi's With(nil middleware) calls the nil function when the monitor routes are mounted. A missing dependency still stops the start; only the panic message differs (TestNewRouter_RequiresEachDependency asserts the panic).",
+      "run": "api-mutation-20261211-161735-dd76"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:8d3120ae649559c22205a23c20356bc891aeb53d716f715ed7703a8f3da8eab2",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d2e6ea425ec0c1647af894fdfbcdc9b48f38c56010b5e3375f393d7640e4d0d2",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "panic(\"mcpentry.NewRouter: Pool is nil\")",
+          "gaps": [],
+          "mutator": "BRANCH_CASE",
+          "position": {
+            "end": 43,
+            "line": 106,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r8d3120ae649559c22205a23c20356bc891aeb53d716f715ed7703a8f3da8eab2",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 107,
+        "mutator": "BRANCH_CASE",
+        "replacement": "_ = 0",
+        "source": "panic(\"mcpentry.NewRouter: Pool is nil\")"
+      },
+      "reason": "router.go:107 and :111: without the panic of the Pool or MonitorToken case NewRouter still panics during construction: auth.RequireMCPKey panics on a nil pool (\"RequireMCPKey: pool is nil\") and chi's With(nil middleware) calls the nil function when the monitor routes are mounted. A missing dependency still stops the start; only the panic message differs (TestNewRouter_RequiresEachDependency asserts the panic).",
+      "run": "api-mutation-20261211-161735-dd76"
+    },
+    {
       "date": "2026-12-06T11:39:20Z",
       "digest": "sha256:c63cdf9879913b89f54cc99508d75e6797dd51c7cf5cc9ccf02c8e1581dbab0a",
       "fingerprint": {
@@ -38323,6 +38895,94 @@
       },
       "reason": "unproductive: responses do not change, only the number of database reads per request; checking it needs a fake pgx.Rows in the stub",
       "run": "api-mutation-20261206-100858-8263-p4"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:4624a1fd1c929dfddd5fdd733413573b0c8b5504cd1d669a3fabab4b843daedb",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d2e6ea425ec0c1647af894fdfbcdc9b48f38c56010b5e3375f393d7640e4d0d2",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "panic(\"mcpentry.NewRouter: MonitorToken is nil\")",
+          "gaps": [],
+          "mutator": "BRANCH_CASE",
+          "position": {
+            "end": 51,
+            "line": 110,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4624a1fd1c929dfddd5fdd733413573b0c8b5504cd1d669a3fabab4b843daedb",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 111,
+        "mutator": "BRANCH_CASE",
+        "replacement": "_ = 0",
+        "source": "panic(\"mcpentry.NewRouter: MonitorToken is nil\")"
+      },
+      "reason": "router.go:107 and :111: without the panic of the Pool or MonitorToken case NewRouter still panics during construction: auth.RequireMCPKey panics on a nil pool (\"RequireMCPKey: pool is nil\") and chi's With(nil middleware) calls the nil function when the monitor routes are mounted. A missing dependency still stops the start; only the panic message differs (TestNewRouter_RequiresEachDependency asserts the panic).",
+      "run": "api-mutation-20261211-161735-dd76"
+    },
+    {
+      "date": "2026-12-11T18:47:42Z",
+      "digest": "sha256:7b2e917669ab4174bdaa82698c91d8173dc7ad1cd6d1642988c4134cf2b6158e",
+      "fingerprint": {
+        "file": "internal/mcpentry/router.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:d2e6ea425ec0c1647af894fdfbcdc9b48f38c56010b5e3375f393d7640e4d0d2",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "panic(\"mcpentry.NewRouter: MonitorToken is nil\")",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 51,
+            "line": 110,
+            "start": 3
+          },
+          "replacement": "_ = 0",
+          "scope": "NewRouter",
+          "tree": "src/internal/mcpentry/router.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/mcpentry/router.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7b2e917669ab4174bdaa82698c91d8173dc7ad1cd6d1642988c4134cf2b6158e",
+      "readable": {
+        "file": "internal/mcpentry/router.go",
+        "line": 111,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "panic(\"mcpentry.NewRouter: MonitorToken is nil\")"
+      },
+      "reason": "router.go:107 and :111: without the panic of the Pool or MonitorToken case NewRouter still panics during construction: auth.RequireMCPKey panics on a nil pool (\"RequireMCPKey: pool is nil\") and chi's With(nil middleware) calls the nil function when the monitor routes are mounted. A missing dependency still stops the start; only the panic message differs (TestNewRouter_RequiresEachDependency asserts the panic).",
+      "run": "api-mutation-20261211-161735-dd76"
     },
     {
       "date": "2026-12-06T11:39:21Z",
@@ -40463,6 +41123,50 @@
       },
       "reason": "The flag is set only for imported issue.created events. Their other reason is issue_created, which has no push channel; mentions are delivered by a separate path.",
       "run": "api-mutation-20261210-094221-1c4d-p6"
+    },
+    {
+      "date": "2026-12-11T18:47:41Z",
+      "digest": "sha256:eb5fbdebbe4059157f5a1c0934acbecf7f44c2cac8c1fc05c6f9e58edeaea56e",
+      "fingerprint": {
+        "file": "internal/outbox/push_import.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:cf3cc2c9225144d661878b29e75c402f8196a61303b1eb43f22f6299e41b9770",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 20,
+            "line": 56,
+            "start": 15
+          },
+          "replacement": "true",
+          "scope": "(*PushRunner).buildImportSummary",
+          "tree": "src/internal/outbox/push_import.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/outbox/push_import.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "reb5fbdebbe4059157f5a1c0934acbecf7f44c2cac8c1fc05c6f9e58edeaea56e",
+      "readable": {
+        "file": "internal/outbox/push_import.go",
+        "line": 57,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "push_import.go:57 RETURN_TRUE after finalise in the no-summary branch: deliver then calls sendPayload with a nil payload on a row finalise has already set to final, and sendPayload re-takes the lease with holdLease, whose UPDATE requires push_state = 'leased', so it returns before any Send; the row stays final with the same outcome (TestPushRunner_ImportSummaryUnreadable asserts no send and the final outcome). Only extra reads differ.",
+      "run": "api-mutation-20261211-142829-d813"
     },
     {
       "date": "2026-12-10T10:19:14Z",
