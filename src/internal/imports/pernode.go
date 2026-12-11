@@ -51,6 +51,9 @@ var (
 	unitFenceSeam func(recordID uuid.UUID, u Unit)
 	// unitCommitSeam runs right after a unit committed.
 	unitCommitSeam func(recordID uuid.UUID, u Unit)
+	// unitPlanSeam runs after the ids of the top items of a unit are
+	// planned, before its transaction.
+	unitPlanSeam func(recordID uuid.UUID, tops []string)
 )
 
 // Progress is what the committed passes of a record left.
@@ -335,6 +338,9 @@ func (x *Executor) runUnit(ctx context.Context, l *lease, out Outcome, t allTarg
 					return x.failUnit(ctx, l, out, idx, u, ref.diags)
 				}
 				return err
+			}
+			if unitPlanSeam != nil {
+				unitPlanSeam(out.RecordID, plan.topIDs())
 			}
 		}
 		// The identity of the original call, for the transaction; the
