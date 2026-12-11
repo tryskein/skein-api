@@ -30757,6 +30757,94 @@
       "run": "api-mutation-20261210-163208-3ef3"
     },
     {
+      "date": "2026-12-11T21:57:43Z",
+      "digest": "sha256:02dadce1a416094f9c2a4ba5ea574ffd7c9884f3d09166e1f2834e5ded4bf74e",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 21,
+            "line": 86,
+            "start": 20
+          },
+          "replacement": "-1",
+          "scope": "writePlan",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r02dadce1a416094f9c2a4ba5ea574ffd7c9884f3d09166e1f2834e5ded4bf74e",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 87,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "Equivalent: with no origins the boundary and decrement mutants only run the INSERT of the origin rows with empty arrays, which writes no row; the rows written and the answer are the same.",
+      "run": "api-mutation-20261211-165949-2690"
+    },
+    {
+      "date": "2026-12-11T21:57:43Z",
+      "digest": "sha256:6e44a38ef54db956470d4d0d16cef1b1e55345e49478510480f0f4e5c63e5c69",
+      "fingerprint": {
+        "file": "internal/imports/plan_rows.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:52d8ff8070921f8330d7f0aefa80baec0a2f46467605218a0f7e845bd51d03f6",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": ">",
+          "gaps": [],
+          "mutator": "CONDITIONALS_BOUNDARY",
+          "position": {
+            "end": 19,
+            "line": 86,
+            "start": 18
+          },
+          "replacement": ">=",
+          "scope": "writePlan",
+          "tree": "src/internal/imports/plan_rows.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/plan_rows.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r6e44a38ef54db956470d4d0d16cef1b1e55345e49478510480f0f4e5c63e5c69",
+      "readable": {
+        "file": "internal/imports/plan_rows.go",
+        "line": 87,
+        "mutator": "CONDITIONALS_BOUNDARY",
+        "replacement": ">=",
+        "source": ">"
+      },
+      "reason": "Equivalent: with no origins the boundary and decrement mutants only run the INSERT of the origin rows with empty arrays, which writes no row; the rows written and the answer are the same.",
+      "run": "api-mutation-20261211-165949-2690"
+    },
+    {
       "date": "2026-12-10T16:56:46Z",
       "digest": "sha256:624fbf9c60c9d4cede6c36e1db96f780791cbffa3cd38856b73fd83d8eaaa79c",
       "fingerprint": {
