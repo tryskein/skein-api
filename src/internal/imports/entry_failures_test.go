@@ -171,6 +171,26 @@ func TestEntry_AcceptanceStageFailures(t *testing.T) {
 		})
 	}
 
+	t.Run("the record itself", func(t *testing.T) {
+		data := e.docP("ef-accept-record", "a")
+		slots := slotsOf(t, e.pool, e.alice)
+		out, err := failAt(t, e.pool, "the record", []string{"imports"}, func(hold func()) {
+			var once sync.Once
+			setSeam(t, &precheckSeam, func(context.Context) { once.Do(hold) })
+		}, func() (Outcome, error) { return e.run(e.byBytes(data)) })
+		precheckSeam = nil
+		wantReadFailure(t, "the record", out, err)
+		if err == nil || !strings.Contains(err.Error(), "accepting the import") {
+			t.Errorf("the failed insert answered %v, want its cause", err)
+		}
+		if n := e.records(e.p, "ef-accept-record"); n != 0 {
+			t.Errorf("the failed acceptance left %d records", n)
+		}
+		if n := slotsOf(t, e.pool, e.alice); n != slots {
+			t.Errorf("the failed acceptance holds %d slots, want %d", n, slots)
+		}
+	})
+
 	t.Run("the authority of the call", func(t *testing.T) {
 		// A call that carries no key has no identity to fix on the record.
 		ctx := auth.WithSessionID(auth.WithUserRole(auth.WithUserID(context.Background(), e.alice), "user"), "no-key")
@@ -278,6 +298,9 @@ func TestEntry_Classification(t *testing.T) {
 		c.ExpectedSha256 = &other
 		out, err := e.run(c)
 		wantRejected(t, "another sha256", out, err, errcode.Sha256Mismatch.String())
+		if out.Sha256 != sha256.Sum256(data) {
+			t.Errorf("the refusal names the sha256 %x, want the sha256 of the file", out.Sha256)
+		}
 		if n := e.records(e.p, "ef-sha-bytes"); n != 0 {
 			t.Errorf("the refused file left %d records", n)
 		}

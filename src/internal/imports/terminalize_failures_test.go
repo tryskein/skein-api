@@ -299,18 +299,18 @@ func TestTerminalize_LinksChangedSincePasses(t *testing.T) {
 }
 
 // TestTerminalize_CountersOfTheUnits — the end of a pass by Terminalize
-// sums the counters of the refusals of all its units: here two edges whose
-// targets, written by the pass before, people deleted since.
+// sums the counters of the refusals of all its units: here an edge of each
+// of two units whose target, written by the pass before, people deleted
+// since.
 func TestTerminalize_CountersOfTheUnits(t *testing.T) {
 	e := newPNEnv(t)
 	data := tree("tf-counters", e.p, "", []string{it("a", ""), it("x", ""), it("y", ""),
-		it("b", `"parent":"a"`), it("h", `"parent":"a"`)},
-		[]string{edge(`"from":"b","to":"x","type":"blocks"`), edge(`"from":"h","to":"y","type":"blocks"`)})
-	failUnits(t, "a")
+		it("b", `"parent":"a"`), it("h", `"parent":"x"`)},
+		[]string{edge(`"from":"b","to":"y","type":"blocks"`), edge(`"from":"h","to":"y","type":"blocks"`)})
+	failUnits(t, "a", "x")
 	first := e.file(data)
 	unitWritesSeam = nil
 	s := e.snap(first.SnapshotID)
-	e.deleteIssue(idOf(t, s, "x"))
 	e.deleteIssue(idOf(t, s, "y"))
 	c := e.byBytes(data)
 	c.Options = pnOptions()
@@ -371,5 +371,41 @@ func TestTerminalize_SnapshotOfAPassThatWroteNothing(t *testing.T) {
 	e.wait(ex)
 	if n := snapshots(); n != 2 {
 		t.Errorf("the pass that wrote one item left %d snapshots, want a new one", n)
+	}
+}
+
+// TestTerminalize_CloseLinkAfterAnItemWithout — the end of a pass compares
+// the close link of every item with the live graph, past the items before
+// it that draw none: a close link people removed is
+// link_changed_after_import, and the pass is partial.
+func TestTerminalize_CloseLinkAfterAnItemWithout(t *testing.T) {
+	e := newPNEnv(t)
+	data := tree("tf-close-after", e.p, "", []string{it("a", ""), it("t", ""),
+		it("d", `"status":"closed","closeOutcome":"duplicate","closeTarget":"t"`), it("b", `"parent":"a"`)}, nil)
+	failUnits(t, "a")
+	first := e.file(data)
+	unitWritesSeam = nil
+	s := e.snap(first.SnapshotID)
+	e.exec(`DELETE FROM dependencies WHERE from_id = $1 AND to_id = $2`, idOf(t, s, "d"), idOf(t, s, "t"))
+	c := e.byBytes(data)
+	c.Options = pnOptions()
+	out, err := e.run(c)
+	if err != nil || out.Kind != OutcomeAccepted || out.RecordID != first.RecordID {
+		t.Fatalf("the continuation answered %+v, %v", out, err)
+	}
+	ex, release := e.holdAfter(t, out, "of b", func(u Unit) bool { return slices.Contains(u.Items, 3) })
+	e.endByToken(t, out)
+	release()
+	e.wait(ex)
+	end := e.snap(e.lastSnapshot(out.RecordID))
+	wantState(t, "the end of the pass", end, ResultPartial)
+	var paths []string
+	for _, d := range end.Errors {
+		if d.Code == errcode.LinkChangedAfterImport.String() {
+			paths = append(paths, d.Path)
+		}
+	}
+	if !slices.Equal(paths, []string{"items[2].closeTarget"}) {
+		t.Errorf("the links changed: %v, want the close link of d", paths)
 	}
 }
