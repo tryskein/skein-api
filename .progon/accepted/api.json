@@ -5017,6 +5017,50 @@
       "run": "api-mutation-20261210-114633-7ad7"
     },
     {
+      "date": "2026-12-11T07:50:52Z",
+      "digest": "sha256:f09bdaf72767c47c92579571e503e3fd11d0876d988cff0def8d3988c457534f",
+      "fingerprint": {
+        "file": "internal/imports/entry.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:f95571fc93f15624bad62a98ac54971847df67709220f6acfb1ef8bd5f9837e7",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "timer.Stop()",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 16,
+            "line": 1036,
+            "start": 4
+          },
+          "replacement": "_ = 0",
+          "scope": "windowContext",
+          "tree": "src/internal/imports/entry.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/entry.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rf09bdaf72767c47c92579571e503e3fd11d0876d988cff0def8d3988c457534f",
+      "readable": {
+        "file": "internal/imports/entry.go",
+        "line": 1037,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_ = 0",
+        "source": "timer.Stop()"
+      },
+      "reason": "Equivalent: the window context is already done when this branch runs, and stopping the timer only releases it early; no answer, state or timing of the call depends on it.",
+      "run": "api-mutation-20261211-072530-9c2b"
+    },
+    {
       "date": "2026-12-10T12:52:22Z",
       "digest": "sha256:8415c5518af24b282ae93abb0d2e89f5ee4a4236f17eeb31cbad3b8a88b9493f",
       "fingerprint": {
@@ -20373,6 +20417,50 @@
       "run": "api-mutation-20261210-200233-9f35"
     },
     {
+      "date": "2026-12-11T08:04:22Z",
+      "digest": "sha256:539d12a741f49d5c1082966b6b13524cc36219c6f28c1509838ccf1778341434",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "*",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 21,
+            "line": 26,
+            "start": 20
+          },
+          "replacement": "/",
+          "scope": null,
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r539d12a741f49d5c1082966b6b13524cc36219c6f28c1509838ccf1778341434",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 27,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "/",
+        "source": "*"
+      },
+      "reason": "Unproductive: every test environment replaces waitPoll with its own interval, so the production constant is never read under test; integer division of the constant only changes the cadence of the poll, which no observable answer of the wait measures.",
+      "run": "api-mutation-20261211-070842-69f0"
+    },
+    {
       "date": "2026-12-10T20:32:19Z",
       "digest": "sha256:682ac7edcb74c45eb1b1fd6f3a931fffff64825d1034d8646f1adc5f6d026677",
       "fingerprint": {
@@ -20725,6 +20813,50 @@
       "run": "api-mutation-20261210-200902-6423"
     },
     {
+      "date": "2026-12-11T08:04:24Z",
+      "digest": "sha256:14c1b79e5e4e136e920ae700e5a8744f86e772cf74fc02de2627ad7e3bbac00c",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "out.Sha256, out.ImportID = rec.Sha256, rec.ImportID",
+          "gaps": [],
+          "mutator": "STATEMENT_REMOVE",
+          "position": {
+            "end": 55,
+            "line": 209,
+            "start": 4
+          },
+          "replacement": "_, _ = rec.Sha256, rec.ImportID",
+          "scope": "(*Intake).await",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r14c1b79e5e4e136e920ae700e5a8744f86e772cf74fc02de2627ad7e3bbac00c",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 210,
+        "mutator": "STATEMENT_REMOVE",
+        "replacement": "_, _ = rec.Sha256, rec.ImportID",
+        "source": "out.Sha256, out.ImportID = rec.Sha256, rec.ImportID"
+      },
+      "reason": "Equivalent: every caller of await passes a known outcome of the same record (its sha256 and importId set from the record it read or accepted), so copying them again from rec gives the same values.",
+      "run": "api-mutation-20261211-070842-69f0"
+    },
+    {
       "date": "2026-12-10T20:35:53Z",
       "digest": "sha256:9f0a13919b80922aa568235c31eab8ae6d4ca572e9e1701428d8408b0962355b",
       "fingerprint": {
@@ -20855,6 +20987,138 @@
       },
       "reason": "The only caller checks the error before reading the lease flag. Changing the flag beside that same error has no effect on the wait or on terminalization.",
       "run": "api-mutation-20261210-201021-daf5"
+    },
+    {
+      "date": "2026-12-11T08:04:37Z",
+      "digest": "sha256:4ab522242dfe4bdb4e472cc72eb87beb63e13b4187f8f7ca67cc5d5b52642e5d",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 320,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "liveFailedReport",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4ab522242dfe4bdb4e472cc72eb87beb63e13b4187f8f7ca67cc5d5b52642e5d",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 321,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "The zero value returned for a UUID is exactly uuid.Nil; the other results and the original error are unchanged.",
+      "run": "api-mutation-20261211-070842-69f0"
+    },
+    {
+      "date": "2026-12-11T08:04:36Z",
+      "digest": "sha256:145232f1eb50be3c4ba50ec47a010aa3939fb405ef4561ba5d6cd8010b0e6b6a",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "false",
+          "gaps": [],
+          "mutator": "RETURN_TRUE",
+          "position": {
+            "end": 38,
+            "line": 323,
+            "start": 33
+          },
+          "replacement": "true",
+          "scope": "liveFailedReport",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r145232f1eb50be3c4ba50ec47a010aa3939fb405ef4561ba5d6cd8010b0e6b6a",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 324,
+        "mutator": "RETURN_TRUE",
+        "replacement": "true",
+        "source": "false"
+      },
+      "reason": "The only caller checks the error before reading the flag returned beside it, so changing the flag on the error path has no effect.",
+      "run": "api-mutation-20261211-070842-69f0"
+    },
+    {
+      "date": "2026-12-11T08:04:37Z",
+      "digest": "sha256:7e89b85879270b3d09b1e2fd0b48908fa9beb40b4cfba22b62d4e65e251cca90",
+      "fingerprint": {
+        "file": "internal/imports/wait.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:a9dfd4400476c842d06b3f3d414ed4fdf546a0118011289e7b9b01ec1b2044db",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "uuid.Nil",
+          "gaps": [],
+          "mutator": "RETURN_ZERO",
+          "position": {
+            "end": 18,
+            "line": 323,
+            "start": 10
+          },
+          "replacement": "*new(uuid.UUID)",
+          "scope": "liveFailedReport",
+          "tree": "src/internal/imports/wait.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/wait.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7e89b85879270b3d09b1e2fd0b48908fa9beb40b4cfba22b62d4e65e251cca90",
+      "readable": {
+        "file": "internal/imports/wait.go",
+        "line": 324,
+        "mutator": "RETURN_ZERO",
+        "replacement": "*new(uuid.UUID)",
+        "source": "uuid.Nil"
+      },
+      "reason": "The zero value returned for a UUID is exactly uuid.Nil; the other results and the original error are unchanged.",
+      "run": "api-mutation-20261211-070842-69f0"
     },
     {
       "date": "2026-12-10T20:32:56Z",
