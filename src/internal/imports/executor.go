@@ -20,6 +20,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"sync"
 	"time"
 
@@ -538,10 +540,11 @@ func (h *hashCollision) Unwrap() error { return h.err }
 // topPlan is the id of each top item, by item index.
 type topPlan map[int]string
 
+// topIDs are the planned ids of the top items, in the order of the items.
 func (p topPlan) topIDs() []string {
 	out := make([]string, 0, len(p))
-	for _, id := range p {
-		out = append(out, id)
+	for _, i := range slices.Sorted(maps.Keys(p)) {
+		out = append(out, p[i])
 	}
 	return out
 }

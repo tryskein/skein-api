@@ -282,6 +282,25 @@ func TestExecutor_PlannedIDTaken(t *testing.T) {
 			t.Errorf("the pass left the issues %v", ids)
 		}
 	})
+	t.Run("every plan of the hash id of a later top item taken", func(t *testing.T) {
+		// The first top item is written and the second collides: the
+		// finding names the item whose id kept being taken.
+		hp, _ := e.project("hash")
+		second := func(tops []string) string { return tops[1] }
+		plans := take(t, hp, true, second, func(int) bool { return true })
+		out, res := e.execute(tree("xf-taken-later", hp, "", []string{it("a", ""), it("b", "")}, nil))
+		if *plans != hashPlanAttempts {
+			t.Errorf("%d plans, want %d", *plans, hashPlanAttempts)
+		}
+		wantFailed(t, "every plan of the later item taken", res, errcode.IDTaken.String())
+		if f := e.lastSnapshot(out.RecordID).Errors; len(f) != 1 || f[0].Code != errcode.IDTaken.String() ||
+			f[0].Path != "items[1]" || f[0].Key != "b" {
+			t.Errorf("the findings %+v, want id_taken at items[1] (key b)", f)
+		}
+		if ids := e.imported("xf-taken-later"); len(ids) != 0 {
+			t.Errorf("the pass left the issues %v", ids)
+		}
+	})
 	for _, tc := range []struct {
 		name, mode, top string
 		items           []string
