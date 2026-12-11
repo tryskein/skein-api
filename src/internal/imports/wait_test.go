@@ -13,6 +13,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/apikeys"
 	"skein-api/internal/authz"
@@ -1200,24 +1201,50 @@ func TestWait_ReclassifiedCallTimesItsPinOnce(t *testing.T) {
 // not the end of its window.
 func (e *wEnv) failInReadOn(t *testing.T, read string, tables []string, call func() (Outcome, error)) (Outcome, error) {
 	t.Helper()
-	locked := make(chan pgx.Tx, 1)
-	var once sync.Once
-	setSeam(t, &windowReadSeam, func(_ context.Context, r string) {
-		if r != read {
-			return
-		}
-		once.Do(func() {
-			tx, err := e.pool.Begin(context.Background())
-			if err == nil {
-				_, err = tx.Exec(context.Background(),
-					`LOCK TABLE `+strings.Join(tables, ", ")+` IN ACCESS EXCLUSIVE MODE`)
+	return failRead(t, e.pool, read, tables, call)
+}
+
+// failRead is failInReadOn against pool. An empty read holds the tables
+// before the call starts: the first read of the call that touches them
+// fails, for reads that have no seam of their own.
+func failRead(t *testing.T, pool *pgxpool.Pool, read string, tables []string, call func() (Outcome, error)) (Outcome, error) {
+	t.Helper()
+	if read == "" {
+		return failAt(t, pool, "of the held tables", tables, nil, call)
+	}
+	return failAt(t, pool, read, tables, func(hold func()) {
+		var once sync.Once
+		setSeam(t, &windowReadSeam, func(_ context.Context, r string) {
+			if r == read {
+				once.Do(hold)
 			}
-			if err != nil {
-				t.Errorf("holding the tables %v: %v", tables, err)
-			}
-			locked <- tx
 		})
-	})
+	}, call)
+}
+
+// failAt runs call and fails the first statement of it that waits on
+// tables: arm installs the seam that holds them (by calling hold) where the
+// step read of the call starts; a nil arm holds them before the call.
+func failAt(t *testing.T, pool *pgxpool.Pool, read string, tables []string, arm func(hold func()),
+	call func() (Outcome, error)) (Outcome, error) {
+	t.Helper()
+	locked := make(chan pgx.Tx, 1)
+	hold := func() {
+		tx, err := pool.Begin(context.Background())
+		if err == nil {
+			_, err = tx.Exec(context.Background(),
+				`LOCK TABLE `+strings.Join(tables, ", ")+` IN ACCESS EXCLUSIVE MODE`)
+		}
+		if err != nil {
+			t.Errorf("holding the tables %v: %v", tables, err)
+		}
+		locked <- tx
+	}
+	if arm == nil {
+		hold()
+	} else {
+		arm(hold)
+	}
 	answers := make(chan answered, 1)
 	go func() {
 		out, err := call()
@@ -1237,7 +1264,7 @@ func (e *wEnv) failInReadOn(t *testing.T, read string, tables []string, call fun
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	for deadline := time.Now().Add(30 * time.Second); ; {
 		var cancelled int
-		if err := e.pool.QueryRow(context.Background(), `
+		if err := pool.QueryRow(context.Background(), `
 SELECT count(*) FILTER (WHERE pg_cancel_backend(pid)) FROM (
   SELECT DISTINCT pid FROM pg_locks WHERE NOT granted
      AND relation = ANY (SELECT to_regclass(n) FROM unnest($1::text[]) AS n)) AS waiting`, tables).
