@@ -2834,7 +2834,7 @@
                         "description": "Partial details a per-node pass."
                     },
                     "project": {
-                        "description": "Project is the project of the import; absent from the report of a\nfile sent in the call itself and refused before its project was read\n(too large, unreadable, of an unknown schema, without importId or\nproject, past the count of items or edges, or naming a project the\ncaller does not reach).",
+                        "description": "Project is the project of the import. An answer 200 always names it:\nonly the report of a refusal (a 422, read by its link) may lack it.",
                         "type": "string"
                     },
                     "resultExpiresAt": {
@@ -2884,6 +2884,7 @@
                 "required": [
                     "importId",
                     "options",
+                    "project",
                     "resultExpiresAt",
                     "resultToken",
                     "resultUrl",

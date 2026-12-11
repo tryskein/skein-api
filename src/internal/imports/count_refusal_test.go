@@ -88,13 +88,26 @@ SELECT report->>'importId', jsonb_array_length(report->'items'), jsonb_array_len
 // at all: never the nil UUID.
 func TestIntake_CountRefusalNamesKnownProject(t *testing.T) {
 	e := newTEnv(t)
-	items := make([]string, MaxItems+1)
-	for i := range items {
-		items[i] = okItem(fmt.Sprintf("k%d", i))
+	keys := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = okItem(fmt.Sprintf("k%d", i))
+		}
+		return out
+	}
+	edges := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = edge(`"from":"k1","to":"k0","type":"related"`)
+		}
+		return out
 	}
 	served := func(t *testing.T, out Outcome, err error) map[string]json.RawMessage {
 		t.Helper()
 		wantRejected(t, "past the limit", out, err, errcode.ImportRejected.String())
+		if out.ErrorCodes[errcode.ImportTooLarge.String()] != 1 {
+			t.Errorf("the refusal has findings %v, want one %s", out.ErrorCodes, errcode.ImportTooLarge)
+		}
 		link := e.present(out).Link
 		doc, err := e.intake.Results.Read(context.Background(), link.Token)
 		if err != nil {
@@ -106,21 +119,30 @@ func TestIntake_CountRefusalNamesKnownProject(t *testing.T) {
 		}
 		return fields
 	}
-	t.Run("by upload", func(t *testing.T) {
-		data := []byte(manifest(`"importId":"count.project.upload","project":`+quote(e.p.String()), items, nil))
-		out, err := e.run(e.byUpload(e.projectUpload(data)))
-		fields := served(t, out, err)
-		if string(fields["project"]) != quote(e.p.String()) {
-			t.Errorf("the result file names project %s, want the project of the upload %s", fields["project"], e.p)
-		}
-	})
-	t.Run("in the call", func(t *testing.T) {
-		data := []byte(manifest(`"importId":"count.project.bytes","project":`+quote(e.p.String()), items, nil))
-		out, err := e.run(e.byBytes(data))
-		if p, ok := served(t, out, err)["project"]; ok {
-			t.Errorf("the result file names project %s of a file whose project was not read, want no project", p)
-		}
-	})
+	for _, tc := range []struct {
+		name         string
+		items, edges []string
+	}{
+		{"items", keys(MaxItems + 1), nil},
+		{"edges", keys(2), edges(MaxEdges + 1)},
+	} {
+		t.Run(tc.name+" by upload", func(t *testing.T) {
+			data := []byte(manifest(`"importId":"count.project.upload.`+tc.name+`","project":`+quote(e.p.String()),
+				tc.items, tc.edges))
+			out, err := e.run(e.byUpload(e.projectUpload(data)))
+			if p := served(t, out, err)["project"]; string(p) != quote(e.p.String()) {
+				t.Errorf("the result file names project %s, want the project of the upload %s", p, e.p)
+			}
+		})
+		t.Run(tc.name+" in the call", func(t *testing.T) {
+			data := []byte(manifest(`"importId":"count.project.bytes.`+tc.name+`","project":`+quote(e.p.String()),
+				tc.items, tc.edges))
+			out, err := e.run(e.byBytes(data))
+			if p, ok := served(t, out, err)["project"]; ok {
+				t.Errorf("the result file names project %s of a file whose project was not read, want no project", p)
+			}
+		})
+	}
 }
 
 // present is the answer of out to alice, through results issued by the

@@ -148,6 +148,9 @@ type retryImportBody struct {
 // the same document the link reads — plus the link.
 type ImportResult struct {
 	imports.ResultDocument
+	// Project is the project of the import. An answer 200 always names it:
+	// only the report of a refusal (a 422, read by its link) may lack it.
+	Project uuid.UUID `json:"project"`
 	// ResultURL is where the result file is read, with ResultToken in the
 	// header X-Skein-Import-Token.
 	ResultURL string `json:"resultUrl"`
