@@ -321,6 +321,9 @@ func TestEntry_Classification(t *testing.T) {
 		out, err := e.run(c)
 		wantRejected(t, "another sha256", out, err, errcode.Sha256Mismatch.String())
 		sum := sha256.Sum256(data)
+		if out.Sha256 != sum {
+			t.Errorf("the refusal of the dry run names the sha256 %x, want the sha256 of the upload", out.Sha256)
+		}
 		c.ExpectedSha256 = &sum
 		out, err = e.run(c)
 		wantKind(t, "the sha256 of the file", out, err, OutcomeValid)
