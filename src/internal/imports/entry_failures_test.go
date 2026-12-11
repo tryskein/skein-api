@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -419,13 +420,19 @@ func TestEntry_Classification(t *testing.T) {
 		data := e.docP("ef-no-snapshot", "a")
 		record := e.seedRecord(e.p, "ef-no-snapshot", RecordSucceeded, data)
 		e.exec(`DELETE FROM import_result_snapshots WHERE import_record_id = $1`, record)
-		slots := slotsOf(t, e.pool, e.alice)
+		// Slots of earlier calls may be freed meanwhile: count only the
+		// slots taken since the call began.
+		var began time.Time
+		if err := e.pool.QueryRow(e.ctx, `SELECT clock_timestamp()`).Scan(&began); err != nil {
+			t.Fatal(err)
+		}
 		out, err := e.run(e.byBytes(data))
 		if err == nil || !strings.Contains(err.Error(), "has no snapshot") || out.Kind != 0 || out.SnapshotID != uuid.Nil {
 			t.Errorf("the record without a snapshot: %+v, %v; want the loss reported", out, err)
 		}
-		if n := slotsOf(t, e.pool, e.alice); n != slots {
-			t.Errorf("the failed call holds %d slots, want %d", n, slots)
+		if n := countOf(t, e.pool, `SELECT count(*) FROM import_report_slots WHERE user_id = $1 AND created_at >= $2`,
+			e.alice, began); n != 0 {
+			t.Errorf("the failed call holds %d slots of its own, want none", n)
 		}
 	})
 
