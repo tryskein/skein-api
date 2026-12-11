@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"skein-api/internal/apikeys"
 	"skein-api/internal/authz"
@@ -1188,5 +1189,230 @@ func TestWait_ReclassifiedCallTimesItsPinOnce(t *testing.T) {
 	// One size for each of the two calls.
 	if n := moved["skein_import_manifest_bytes"]; n != 2 {
 		t.Errorf("the manifest size was observed %v times, want 2", n)
+	}
+}
+
+// failInReadOn runs call and fails its read named read with a database
+// error while its window lasts: the seam of the read takes ACCESS EXCLUSIVE
+// locks on tables before the read, the read waits for them, and the test
+// cancels the waiting statement (query_canceled). The window and the
+// caller's context stay live, so the call meets a failure of the database,
+// not the end of its window.
+func (e *wEnv) failInReadOn(t *testing.T, read string, tables []string, call func() (Outcome, error)) (Outcome, error) {
+	t.Helper()
+	locked := make(chan pgx.Tx, 1)
+	var once sync.Once
+	setSeam(t, &windowReadSeam, func(_ context.Context, r string) {
+		if r != read {
+			return
+		}
+		once.Do(func() {
+			tx, err := e.pool.Begin(context.Background())
+			if err == nil {
+				_, err = tx.Exec(context.Background(),
+					`LOCK TABLE `+strings.Join(tables, ", ")+` IN ACCESS EXCLUSIVE MODE`)
+			}
+			if err != nil {
+				t.Errorf("holding the tables %v: %v", tables, err)
+			}
+			locked <- tx
+		})
+	})
+	answers := make(chan answered, 1)
+	go func() {
+		out, err := call()
+		answers <- answered{out, err}
+	}()
+	var tx pgx.Tx
+	select {
+	case tx = <-locked:
+	case a := <-answers:
+		t.Fatalf("the call answered %+v, %v before its read %s", a.out, a.err, read)
+	case <-time.After(60 * time.Second):
+		t.Fatalf("the call did not come to its read %s", read)
+	}
+	if tx == nil {
+		t.FailNow()
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	for deadline := time.Now().Add(30 * time.Second); ; {
+		var cancelled int
+		if err := e.pool.QueryRow(context.Background(), `
+SELECT count(*) FILTER (WHERE pg_cancel_backend(pid)) FROM (
+  SELECT DISTINCT pid FROM pg_locks WHERE NOT granted
+     AND relation = ANY (SELECT to_regclass(n) FROM unnest($1::text[]) AS n)) AS waiting`, tables).
+			Scan(&cancelled); err != nil {
+			t.Fatalf("cancelling the reads waiting on %v: %v", tables, err)
+		}
+		if cancelled > 0 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the read %s did not come to the held tables %v", read, tables)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	select {
+	case a := <-answers:
+		return a.out, a.err
+	case <-time.After(60 * time.Second):
+		t.Fatalf("the call did not answer after its read %s failed", read)
+	}
+	return Outcome{}, nil
+}
+
+// wantReadFailure: the call answered the failure of its read itself — the
+// cancelled statement is the cause of its error — with no outcome, no link
+// and neither import_not_found nor import_precheck_timeout in its place.
+func wantReadFailure(t *testing.T, read string, out Outcome, err error) {
+	t.Helper()
+	var pgErr *pgconn.PgError
+	if !errors.As(err, &pgErr) || pgErr.Code != "57014" || errors.Is(err, ErrImportNotFound) ||
+		errors.Is(err, ErrPrecheckTimeout) {
+		t.Errorf("the read %s failed and the call answered %v; want the cancelled statement as its cause", read, err)
+	}
+	if out.Kind != 0 || out.SnapshotID != uuid.Nil || out.AttemptID != uuid.Nil {
+		t.Errorf("the read %s failed and the call answered the outcome %+v; want none", read, out)
+	}
+}
+
+// failedImport runs an import of importID whose pass fails at its first
+// insert: the record is failed and its report is stored.
+func (e *wEnv) failedImport(t *testing.T, importID string) Outcome {
+	t.Helper()
+	setSeam(t, &allInsertSeam, func(context.Context, uuid.UUID, int) error {
+		return errors.New("a failure forced at the first insert")
+	})
+	failed, err := e.answer(e.ctx, e.byBytes(tree(importID, e.p, "", []string{it("a", "")}, nil)))
+	allInsertSeam = nil
+	if err != nil || failed.Kind != OutcomeReport || failed.SnapshotID == uuid.Nil {
+		t.Fatalf("the failed import: %+v, %v", failed, err)
+	}
+	return failed
+}
+
+// TestWait_ReadFailuresOfARepeat — a repeat whose read fails while its
+// window lasts answers that failure, with its cause: the resolution of the
+// project, the right to create, the record of the pair, the report of a
+// failed record, the caller's own attempt, the lease of an awaited record.
+// No later read, no other report and no «not found» stands in for it.
+func TestWait_ReadFailuresOfARepeat(t *testing.T) {
+	e := newWEnv(t)
+	done, err := e.answer(e.ctx, e.byBytes(tree("w11-done", e.p, "", []string{it("a", "")}, nil)))
+	if err != nil || done.Kind != OutcomeResult {
+		t.Fatalf("the finished import: %+v, %v", done, err)
+	}
+	e.failedImport(t, "w11-failed")
+	e.accept(tree("w11-running", e.p, "", []string{it("a", "")}, nil))
+	for _, c := range []struct {
+		read, importID string
+		tables         []string
+	}{
+		{"again project", "w11-done", []string{"projects"}},
+		{"again may create", "w11-done", []string{"projects", "project_members"}},
+		{"again record", "w11-done", []string{"imports"}},
+		{"again failed report", "w11-failed", []string{"import_result_snapshots"}},
+		{"again own attempt", "w11-none", []string{"import_attempts"}},
+		{"await lease", "w11-running", []string{"import_leases"}},
+	} {
+		t.Run(c.read, func(t *testing.T) {
+			out, err := e.failInReadOn(t, c.read, c.tables, func() (Outcome, error) {
+				return e.again(e.ctx, e.alice, c.importID)
+			})
+			wantReadFailure(t, c.read, out, err)
+		})
+	}
+}
+
+// TestWait_RepeatChoosesTheNewerLiveReport — INV-25: a repeat of a free
+// importId answers the newer of the report of the last failed record and
+// the caller's own last attempt, each only within its term: the term of a
+// report less the least remainder. With neither, the importId is not
+// found.
+func TestWait_RepeatChoosesTheNewerLiveReport(t *testing.T) {
+	e := newWEnv(t)
+	life := ReportAvailable - MinReportRemainder
+	ageReport := func(t *testing.T, snapshot uuid.UUID, age time.Duration) {
+		t.Helper()
+		e.exec(`UPDATE import_result_snapshots SET created_at = now() - make_interval(secs => $2) WHERE id = $1`,
+			snapshot, age.Seconds())
+	}
+	ageAttempt := func(t *testing.T, attempt uuid.UUID, age time.Duration) {
+		t.Helper()
+		e.exec(`UPDATE import_attempts SET created_at = now() - make_interval(secs => $2) WHERE id = $1`,
+			attempt, age.Seconds())
+	}
+	rejected := func(t *testing.T, importID string) Outcome {
+		t.Helper()
+		out, err := e.answer(e.ctx, e.byBytes(tree(importID, e.p, "", []string{it("a", "")},
+			[]string{edge(`"from":"a","to":"nowhere","type":"blocks"`)})))
+		if err != nil || out.Kind != OutcomeRejected || out.AttemptID == uuid.Nil {
+			t.Fatalf("the rejected attempt: %+v, %v", out, err)
+		}
+		return out
+	}
+
+	t.Run("an older own attempt, a newer report", func(t *testing.T) {
+		attempt := rejected(t, "w12-newer-report")
+		ageAttempt(t, attempt.AttemptID, time.Hour)
+		failed := e.failedImport(t, "w12-newer-report")
+		out, err := e.again(e.ctx, e.alice, "w12-newer-report")
+		if err != nil || out.Kind != OutcomeReport || out.SnapshotID != failed.SnapshotID || out.AttemptID != uuid.Nil {
+			t.Errorf("the repeat answered %+v, %v; want the newer report of the failed record", out, err)
+		}
+	})
+	t.Run("a known project, an importId of nothing", func(t *testing.T) {
+		out, err := e.again(e.ctx, e.alice, "w12-nothing")
+		if !errors.Is(err, ErrImportNotFound) || out.Kind != 0 || out.SnapshotID != uuid.Nil || out.AttemptID != uuid.Nil {
+			t.Errorf("the repeat answered %+v, %v; want import_not_found and no report", out, err)
+		}
+	})
+	t.Run("a report within its term", func(t *testing.T) {
+		failed := e.failedImport(t, "w12-live")
+		ageReport(t, failed.SnapshotID, life-time.Minute)
+		out, err := e.again(e.ctx, e.alice, "w12-live")
+		if err != nil || out.Kind != OutcomeReport || out.SnapshotID != failed.SnapshotID {
+			t.Errorf("the repeat answered %+v, %v; want the report a minute within its term", out, err)
+		}
+	})
+	t.Run("a report past its term less the least remainder", func(t *testing.T) {
+		failed := e.failedImport(t, "w12-late")
+		ageReport(t, failed.SnapshotID, life+30*time.Second)
+		out, err := e.again(e.ctx, e.alice, "w12-late")
+		if !errors.Is(err, ErrImportNotFound) || out.SnapshotID != uuid.Nil {
+			t.Errorf("the repeat answered %+v, %v; want import_not_found for a report within the least remainder", out, err)
+		}
+	})
+	t.Run("an expired report and a live own attempt", func(t *testing.T) {
+		attempt := rejected(t, "w12-expired")
+		failed := e.failedImport(t, "w12-expired")
+		ageReport(t, failed.SnapshotID, ReportAvailable+time.Hour)
+		out, err := e.again(e.ctx, e.alice, "w12-expired")
+		if err != nil || out.Kind != OutcomeReport || out.AttemptID != attempt.AttemptID || out.SnapshotID != uuid.Nil {
+			t.Errorf("the repeat answered %+v, %v; want the own attempt, the report being expired", out, err)
+		}
+	})
+}
+
+// TestWait_RecordGoneWhileAwaited — a record that is gone (deleted with its
+// project) while a repeat awaits it ends the wait with an error, not with
+// an outcome and not with a crash.
+func TestWait_RecordGoneWhileAwaited(t *testing.T) {
+	e := newWEnv(t)
+	accepted := e.accept(tree("w13-gone", e.p, "", []string{it("a", "")}, nil))
+	var once sync.Once
+	setSeam(t, &awaitSeam, func(record uuid.UUID) {
+		once.Do(func() {
+			if _, err := e.pool.Exec(context.Background(), `DELETE FROM import_leases WHERE import_record_id = $1`, record); err != nil {
+				t.Errorf("deleting the lease: %v", err)
+			}
+			if _, err := e.pool.Exec(context.Background(), `DELETE FROM imports WHERE id = $1`, record); err != nil {
+				t.Errorf("deleting the record: %v", err)
+			}
+		})
+	})
+	out, err := e.again(e.ctx, e.alice, "w13-gone")
+	if err == nil || errors.Is(err, ErrImportNotFound) || errors.Is(err, ErrPrecheckTimeout) || out.Kind != 0 {
+		t.Errorf("the repeat answered %+v, %v; want an error for the record %s gone while awaited", out, err, accepted.RecordID)
 	}
 }
