@@ -1541,6 +1541,50 @@
       "run": "api-mutation-20261210-094758-281e"
     },
     {
+      "date": "2026-12-11T18:52:03Z",
+      "digest": "sha256:4821ed6beb8989a3853f5c26b87b84066951aad47153fee1def232a99a35a84e",
+      "fingerprint": {
+        "file": "internal/imports/authority.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8bef104ff12d61fe3c4b5a33dbed5304ddfd9bf964f0debcdbbd1fb67036abd3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "!okKey",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 22,
+            "line": 91,
+            "start": 16
+          },
+          "replacement": "false",
+          "scope": "CaptureAuthority",
+          "tree": "src/internal/imports/authority.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/authority.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4821ed6beb8989a3853f5c26b87b84066951aad47153fee1def232a99a35a84e",
+      "readable": {
+        "file": "internal/imports/authority.go",
+        "line": 92,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "!okKey"
+      },
+      "reason": "Equivalent: auth.APIKeyIDFrom returns the zero uuid whenever the key is absent (it is a plain type assertion on the context value), so !okKey implies keyID == uuid.Nil, which the same condition already refuses with ErrNoCallIdentity. Removing !okKey changes no outcome.",
+      "run": "api-mutation-20261211-165926-a3c3"
+    },
+    {
       "date": "2026-12-10T11:29:18Z",
       "digest": "sha256:76a6e8d44a51c5066c3631d86fe1beb14610461f45168cd0fd1ae4f9662a15e6",
       "fingerprint": {
@@ -1627,6 +1671,50 @@
       },
       "reason": "Defaults contains only strings and booleans and has no custom JSON marshaler. Marshaling a Defaults value cannot reach this error return.",
       "run": "api-mutation-20261210-094758-5a08"
+    },
+    {
+      "date": "2026-12-11T18:52:03Z",
+      "digest": "sha256:871bce317535e517462f0e242c6a8834121c07ed4b6981c15b6a8a87883b0ab0",
+      "fingerprint": {
+        "file": "internal/imports/authority.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:8bef104ff12d61fe3c4b5a33dbed5304ddfd9bf964f0debcdbbd1fb67036abd3",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "errors.Is(err, authz.ErrForbidden)",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 79,
+            "line": 202,
+            "start": 45
+          },
+          "replacement": "false",
+          "scope": "(Authority).Recheck",
+          "tree": "src/internal/imports/authority.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/authority.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r871bce317535e517462f0e242c6a8834121c07ed4b6981c15b6a8a87883b0ab0",
+      "readable": {
+        "file": "internal/imports/authority.go",
+        "line": 203,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "errors.Is(err, authz.ErrForbidden)"
+      },
+      "reason": "Equivalent: authz.Can with ActionWrite never returns ErrForbidden, because the write action is allowed for every access level of a visible project (actions.go, allowed). A visible project passes and a hidden one gives ErrNotVisible, so removing the ErrForbidden operand changes no outcome of Recheck.",
+      "run": "api-mutation-20261211-165926-a3c3"
     },
     {
       "date": "2026-12-10T11:03:20Z",
@@ -28337,6 +28425,50 @@
       "run": "api-mutation-20261211-094246-47a4"
     },
     {
+      "date": "2026-12-11T18:52:04Z",
+      "digest": "sha256:4f4fe46059e8891e2363bb2ac2d604ac5e5b905164623b875d9e74094ded07d4",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn Pinned{}, ErrPinTimeout\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 169,
+            "start": 23
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Pinner).pin",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r4f4fe46059e8891e2363bb2ac2d604ac5e5b905164623b875d9e74094ded07d4",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 170,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn Pinned{}, ErrPinTimeout\n\t\t}"
+      },
+      "reason": "Equivalent in the answer: without the early return the loop calls FindUpload again with the ended window; the pool returns ctx.Err() before any query, and callError turns it into ErrPinTimeout, the same answer as the removed branch. Only the wrapped cause in the error chain differs; no caller or code reads it.",
+      "run": "api-mutation-20261211-165931-45cb"
+    },
+    {
       "date": "2026-12-10T16:34:16Z",
       "digest": "sha256:6cdc94dc77fe78e1fffca473cac74ee716ddf7a5b0c18c663a44801efd5b55fa",
       "fingerprint": {
@@ -28513,6 +28645,50 @@
       "run": "api-mutation-20261210-162228-b5a6"
     },
     {
+      "date": "2026-12-11T18:52:04Z",
+      "digest": "sha256:5dfaf8de850e6b61148687f4631a13ef84a748db68ba21112f6e78a8a1c8d1f2",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "*",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 38,
+            "line": 397,
+            "start": 37
+          },
+          "replacement": "/",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r5dfaf8de850e6b61148687f4631a13ef84a748db68ba21112f6e78a8a1c8d1f2",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 398,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "/",
+        "source": "*"
+      },
+      "reason": "Not worth a test: these mutants change only the length of the pause between retries of the pin transaction; the outcome, the rows written and the answer are the same. Telling them apart needs a wall-clock measurement, which the testing guidelines forbid, and synctest cannot drive the network I/O of the database.",
+      "run": "api-mutation-20261211-165934-0ffc"
+    },
+    {
       "date": "2026-12-10T16:56:45Z",
       "digest": "sha256:64fc5c17bec03f84922c8a126387d5df44b95bd1f1cbbd1e6056504308de6219",
       "fingerprint": {
@@ -28555,6 +28731,50 @@
       },
       "reason": "A one-millisecond change to the backoff step, cap, or jitter preserves bounded increasing backoff and the same retryable failures and stopping condition. The exact internal timing is not part of the import contract.",
       "run": "api-mutation-20261210-162228-b5a6"
+    },
+    {
+      "date": "2026-12-11T18:52:04Z",
+      "digest": "sha256:7f948cc8feed3a163aa9aca256c81fc563046997a0fff16b3372ca8017c7b505",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "*",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 60,
+            "line": 397,
+            "start": 59
+          },
+          "replacement": "/",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r7f948cc8feed3a163aa9aca256c81fc563046997a0fff16b3372ca8017c7b505",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 398,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "/",
+        "source": "*"
+      },
+      "reason": "Not worth a test: these mutants change only the length of the pause between retries of the pin transaction; the outcome, the rows written and the answer are the same. Telling them apart needs a wall-clock measurement, which the testing guidelines forbid, and synctest cannot drive the network I/O of the database.",
+      "run": "api-mutation-20261211-165934-0ffc"
     },
     {
       "date": "2026-12-10T16:56:45Z",
@@ -28601,6 +28821,50 @@
       "run": "api-mutation-20261210-162228-b5a6"
     },
     {
+      "date": "2026-12-11T18:52:04Z",
+      "digest": "sha256:bce49aa4cc179ba8d375e105aa443609ea9563448d19d044b75cd9d6a783516b",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "+",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 79,
+            "line": 397,
+            "start": 78
+          },
+          "replacement": "-",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rbce49aa4cc179ba8d375e105aa443609ea9563448d19d044b75cd9d6a783516b",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 398,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "-",
+        "source": "+"
+      },
+      "reason": "Not worth a test: these mutants change only the length of the pause between retries of the pin transaction; the outcome, the rows written and the answer are the same. Telling them apart needs a wall-clock measurement, which the testing guidelines forbid, and synctest cannot drive the network I/O of the database.",
+      "run": "api-mutation-20261211-165934-0ffc"
+    },
+    {
       "date": "2026-12-10T16:56:45Z",
       "digest": "sha256:d220d1b0daca54223abbd3555889fdcfccb8d01c664061394f9f9e45cce4b1ce",
       "fingerprint": {
@@ -28643,6 +28907,50 @@
       },
       "reason": "A one-millisecond change to the backoff step, cap, or jitter preserves bounded increasing backoff and the same retryable failures and stopping condition. The exact internal timing is not part of the import contract.",
       "run": "api-mutation-20261210-162228-b5a6"
+    },
+    {
+      "date": "2026-12-11T18:52:04Z",
+      "digest": "sha256:de3e96ba2d406b2c2e2b19b73aa26e9a5f8573363d9e2d61dbb19827f42f4d7b",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "*",
+          "gaps": [],
+          "mutator": "ARITHMETIC_BASE",
+          "position": {
+            "end": 35,
+            "line": 397,
+            "start": 34
+          },
+          "replacement": "/",
+          "scope": "(*Pinner).winnerTx",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rde3e96ba2d406b2c2e2b19b73aa26e9a5f8573363d9e2d61dbb19827f42f4d7b",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 398,
+        "mutator": "ARITHMETIC_BASE",
+        "replacement": "/",
+        "source": "*"
+      },
+      "reason": "Not worth a test: these mutants change only the length of the pause between retries of the pin transaction; the outcome, the rows written and the answer are the same. Telling them apart needs a wall-clock measurement, which the testing guidelines forbid, and synctest cannot drive the network I/O of the database.",
+      "run": "api-mutation-20261211-165934-0ffc"
     },
     {
       "date": "2026-12-10T16:56:45Z",
@@ -28775,6 +29083,50 @@
       },
       "reason": "Pinned and used upload rows have a nonnull 32-byte snapshot digest by the schema. Callers ignore the snapshot reference for waiting and expired uploads.",
       "run": "api-mutation-20261210-162505-6063"
+    },
+    {
+      "date": "2026-12-11T18:52:04Z",
+      "digest": "sha256:46c48468791fe9e35455039ceb9123ec3b1503e9722718c0f417551983f94421",
+      "fingerprint": {
+        "file": "internal/imports/pin.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:b20f9035ec40222a6ad1a0095596dc429264d0c531b60a39c669e28f21d7c4c9",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\treturn\n\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 3,
+            "line": 452,
+            "start": 22
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*Pinner).settle",
+          "tree": "src/internal/imports/pin.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/pin.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "r46c48468791fe9e35455039ceb9123ec3b1503e9722718c0f417551983f94421",
+      "readable": {
+        "file": "internal/imports/pin.go",
+        "line": 453,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\treturn\n\t}"
+      },
+      "reason": "Equivalent: settle after the window has ended. Without the early return, Exec on the pool fails at once with ctx.Err() (the pool does not acquire a connection for a done context), no statement reaches the database and the failure is only logged; the attempt keeps its state either way and the answer of the call is unchanged.",
+      "run": "api-mutation-20261211-165934-0ffc"
     },
     {
       "date": "2026-12-10T16:41:25Z",
@@ -29569,6 +29921,50 @@
       "run": "api-mutation-20261210-165324-60ed"
     },
     {
+      "date": "2026-12-11T18:52:05Z",
+      "digest": "sha256:cb468004665a88cb2d29e92dacd0210aecd561bb2663659ab9a0446b3b6d1a7b",
+      "fingerprint": {
+        "file": "internal/imports/precheck_db.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:e5f966d7731a36c3dfa6a691fdc1a20d7d4c8ceacb9e244917a9feb10fda2617",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "{\n\t\t\treturn fmt.Errorf(\"matching externalRef: %w\", err)\n\t\t}",
+          "gaps": [],
+          "mutator": "BRANCH_IF",
+          "position": {
+            "end": 4,
+            "line": 396,
+            "start": 17
+          },
+          "replacement": "{ _ = 0 }",
+          "scope": "(*dbRun).matchExternalRefs",
+          "tree": "src/internal/imports/precheck_db.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_db.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rcb468004665a88cb2d29e92dacd0210aecd561bb2663659ab9a0446b3b6d1a7b",
+      "readable": {
+        "file": "internal/imports/precheck_db.go",
+        "line": 397,
+        "mutator": "BRANCH_IF",
+        "replacement": "{ _ = 0 }",
+        "source": "{\n\t\t\treturn fmt.Errorf(\"matching externalRef: %w\", err)\n\t\t}"
+      },
+      "reason": "Equivalent: when tx.Query fails, pgx returns rows that carry the same error, and pgx.CollectRows on the next line returns it, wrapped with the same text. Removing the first check changes neither the error nor the answer.",
+      "run": "api-mutation-20261211-165941-880d"
+    },
+    {
       "date": "2026-12-10T17:22:52Z",
       "digest": "sha256:3138b9f36eafa2f363f8b0f16b3edead8da0d85a565980b2351850c5294814fe",
       "fingerprint": {
@@ -30141,6 +30537,50 @@
       "run": "api-mutation-20261210-172130-2f41"
     },
     {
+      "date": "2026-12-11T18:52:06Z",
+      "digest": "sha256:a1b629d54c718fbf6f089fec7939ca90f840d626bd8c9900dec15656dce191f0",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7442781451791124d27035ae95d1779a7a3e88c2e042775576664af2975e4b3d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "it.Key == \"\"",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 53,
+            "line": 332,
+            "start": 41
+          },
+          "replacement": "false",
+          "scope": "(*graph).closeLink",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "ra1b629d54c718fbf6f089fec7939ca90f840d626bd8c9900dec15656dce191f0",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 333,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "it.Key == \"\""
+      },
+      "reason": "Equivalent: closeLink of a closed item without a key. Such an item exists only with a parse finding, its close target is never a key of the graph walk, and no edge or reverse link can name it, so removing the it.Key == \"\" operand writes a link no check can meet.",
+      "run": "api-mutation-20261211-165948-0d12"
+    },
+    {
       "date": "2026-12-10T17:41:27Z",
       "digest": "sha256:e729028e6b7120a954d80ae03919fb02f13735e908d4cdbe47b5929c7295d57b",
       "fingerprint": {
@@ -30271,6 +30711,50 @@
       },
       "reason": "Adding a self-loop to the adjacency list cannot change strongly connected components or a shortest path between different endpoints. The reporting loop independently excludes self-loops.",
       "run": "api-mutation-20261210-172726-78f5"
+    },
+    {
+      "date": "2026-12-11T18:52:06Z",
+      "digest": "sha256:ba764a78e2b102638435667274f150fa8212bbb7d2b0b1f396caea4708519470",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7442781451791124d27035ae95d1779a7a3e88c2e042775576664af2975e4b3d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "e.To == e.From",
+          "gaps": [],
+          "mutator": "EXPRESSION_REMOVE",
+          "position": {
+            "end": 54,
+            "line": 430,
+            "start": 40
+          },
+          "replacement": "false",
+          "scope": "(*graph).checkDependencyCycles",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rba764a78e2b102638435667274f150fa8212bbb7d2b0b1f396caea4708519470",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 431,
+        "mutator": "EXPRESSION_REMOVE",
+        "replacement": "false",
+        "source": "e.To == e.From"
+      },
+      "reason": "Equivalent: a self edge (to == from) added to the adjacency list is a loop on one vertex; Tarjan sees the vertex on the stack and does not lower its low link, so the component is the vertex alone either way, and the report loop and the shortest path skip such an edge. No cycle finding changes.",
+      "run": "api-mutation-20261211-121706-96a0"
     },
     {
       "date": "2026-12-10T17:48:27Z",
@@ -30843,6 +31327,50 @@
       },
       "reason": "Starting discovery indexes at one preserves their ordering and keeps them distinct from the negative unvisited sentinel. Shifting component labels preserves grouping because callers compare them only for equality or use them as map keys.",
       "run": "api-mutation-20261210-173233-4465"
+    },
+    {
+      "date": "2026-12-11T18:52:05Z",
+      "digest": "sha256:ce53f94d247627e17b2eefced770aa0df29c1cef6049f9ecc14b0c19c78748d3",
+      "fingerprint": {
+        "file": "internal/imports/precheck_graph.go",
+        "format": 1,
+        "kind": "mutation",
+        "place": {
+          "area": {
+            "digest": "sha256:7442781451791124d27035ae95d1779a7a3e88c2e042775576664af2975e4b3d",
+            "kind": "file"
+          },
+          "format": 1,
+          "fragment": "0",
+          "gaps": [],
+          "mutator": "INTEGER_DECREMENT",
+          "position": {
+            "end": 21,
+            "line": 515,
+            "start": 20
+          },
+          "replacement": "-1",
+          "scope": "stronglyConnected",
+          "tree": "src/internal/imports/precheck_graph.go"
+        },
+        "source": {
+          "dest": ".",
+          "name": "src/internal/imports/precheck_graph.go",
+          "repo": ".."
+        },
+        "tool": "gomutants",
+        "workdir": "src"
+      },
+      "id": "rce53f94d247627e17b2eefced770aa0df29c1cef6049f9ecc14b0c19c78748d3",
+      "readable": {
+        "file": "internal/imports/precheck_graph.go",
+        "line": 516,
+        "mutator": "INTEGER_DECREMENT",
+        "replacement": "-1",
+        "source": "0"
+      },
+      "reason": "Equivalent: with the Tarjan counter starting at -1 the first vertex looks unvisited; the first back edge to it visits it again with a non-negative index and the strongly connected component is closed at its first vertex on the stack as before; a vertex not on a cycle stays a component of its own. The partition into components, the only thing callers compare, does not change.",
+      "run": "api-mutation-20261211-121706-96a0"
     },
     {
       "date": "2026-12-10T18:34:51Z",
