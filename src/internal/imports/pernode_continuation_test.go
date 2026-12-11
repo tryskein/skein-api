@@ -105,6 +105,32 @@ SELECT count(*) FROM (SELECT pg_terminate_backend(pid) FROM pg_stat_activity
 			t.Errorf("the record is %s at pass %d, want partial at pass 1", s, n)
 		}
 	})
+
+	t.Run("the slot of the call gone", func(t *testing.T) {
+		first, data, _, _ := e.partialRecord("pcf-slot-gone", false)
+		var once sync.Once
+		setSeam(t, &continuedSeam, func(uuid.UUID, int) {
+			once.Do(func() {
+				e.exec(`DELETE FROM import_report_slots WHERE user_id = $1 AND state = 'admitted'`, e.alice)
+			})
+		})
+		_, err := e.answerIn(e.ctx, e.intake, e.byBytes(data))
+		continuedSeam = nil
+		if !errors.Is(err, ErrSlotGone) {
+			t.Errorf("the continuation without its slot answered %v, want %v", err, ErrSlotGone)
+		}
+		e.unchanged("the slot of the call gone", first, "pcf-slot-gone")
+	})
+
+	t.Run("the authority of the record unreadable", func(t *testing.T) {
+		first, data, _, _ := e.partialRecord("pcf-authority", false)
+		e.exec(`UPDATE imports SET defaults = '[]'::jsonb WHERE id = $1`, first.RecordID)
+		_, err := e.answerIn(e.ctx, e.intake, e.byBytes(data))
+		if err == nil || !strings.Contains(err.Error(), "decoding the defaults of import") {
+			t.Errorf("the continuation answered %v, want the cause of the authority", err)
+		}
+		e.unchanged("the authority of the record unreadable", first, "pcf-authority")
+	})
 }
 
 // TestPerNode_CopyOfTheUploadUnread — a call by the used upload of a

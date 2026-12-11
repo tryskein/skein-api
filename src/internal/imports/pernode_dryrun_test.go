@@ -119,13 +119,62 @@ func TestPerNode_DryRunOfTheRest(t *testing.T) {
 		found(t, data, errcode.ParentClosed.String()+"@items[1]", errcode.NestedStandingForbidden.String()+"@items[3]")
 	})
 	t.Run("a cycle already in the live graph", func(t *testing.T) {
-		data := tree("pdr-live", e.p, "", []string{it("a", ""), it("x", ""), it("y", ""), it("c", `"parent":"a"`)},
-			[]string{edge(`"from":"c","to":"x","type":"blocks"`)})
+		// The walk from w meets the cycle x ⇄ y past its start.
+		data := tree("pdr-live", e.p, "", []string{it("a", ""), it("w", ""), it("x", ""), it("y", ""), it("c", `"parent":"a"`)},
+			[]string{edge(`"from":"c","to":"w","type":"blocks"`)})
 		s1 := e.partialOf(t, data, "a")
-		x, y := idOf(t, s1, "x"), idOf(t, s1, "y")
+		w, x, y := idOf(t, s1, "w"), idOf(t, s1, "x"), idOf(t, s1, "y")
+		testsupport.SeedDep(t, e.pool, w, x, dependencies.DepBlocks, e.alice)
 		testsupport.SeedDep(t, e.pool, x, y, dependencies.DepBlocks, e.alice)
 		testsupport.SeedDep(t, e.pool, y, x, dependencies.DepBlocks, e.alice)
 		valid(t, data)
+	})
+	t.Run("an edge between two items no id is planned for", func(t *testing.T) {
+		// The units of b and d failed in the first pass; b2 and d2 under
+		// them were never reached, so no id is planned for either.
+		data := tree("pdr-unplanned", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("b2", `"parent":"b"`),
+			it("c", ""), it("d", `"parent":"c"`), it("d2", `"parent":"d"`)},
+			[]string{edge(`"from":"b2","to":"d2","type":"blocks"`)})
+		e.partialOf(t, data, "a", "c")
+		valid(t, data)
+	})
+	t.Run("a unit under a refused unit", func(t *testing.T) {
+		// The unit of b is refused (its parent closed), so the unit of c
+		// is never ready: its edges x → c → y, with y blocking x live,
+		// are not checked.
+		data := tree("pdr-notready", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`), it("c", `"parent":"b"`),
+			it("x", ""), it("y", "")},
+			[]string{edge(`"from":"x","to":"c","type":"blocks"`), edge(`"from":"c","to":"y","type":"blocks"`)})
+		s1 := e.partialOf(t, data, "a")
+		e.closeIssue(idOf(t, s1, "a"))
+		testsupport.SeedDep(t, e.pool, idOf(t, s1, "y"), idOf(t, s1, "x"), dependencies.DepBlocks, e.alice)
+		found(t, data, errcode.ParentClosed.String()+"@items[1]")
+	})
+	t.Run("a related edge before a blocking one", func(t *testing.T) {
+		data := tree("pdr-mixed", e.p, "", []string{it("a", ""), it("b", ""), it("c", `"parent":"a"`)},
+			[]string{edge(`"from":"c","to":"b","type":"related"`), edge(`"from":"b","to":"c","type":"waits-for"`),
+				edge(`"from":"c","to":"a","type":"blocks"`)})
+		s1 := e.partialOf(t, data, "a")
+		testsupport.SeedDep(t, e.pool, idOf(t, s1, "a"), idOf(t, s1, "b"), dependencies.DepBlocks, e.alice)
+		found(t, data, errcode.DependencyCycle.String()+"@edges[2]")
+	})
+	t.Run("findings in the order of the file", func(t *testing.T) {
+		// The unit of c meets its cycle before the unit of z meets its
+		// closed parent; the report gives the items first.
+		data := tree("pdr-order", e.p, "", []string{it("a", ""), it("b", ""), it("c", `"parent":"a"`), it("y", ""),
+			it("z", `"parent":"y"`)},
+			[]string{edge(`"from":"c","to":"a","type":"blocks"`), edge(`"from":"b","to":"c","type":"waits-for"`)})
+		s1 := e.partialOf(t, data, "a", "y")
+		testsupport.SeedDep(t, e.pool, idOf(t, s1, "a"), idOf(t, s1, "b"), dependencies.DepBlocks, e.alice)
+		e.closeIssue(idOf(t, s1, "y"))
+		found(t, data, errcode.ParentClosed.String()+"@items[4]", errcode.DependencyCycle.String()+"@edges[1]")
+	})
+	t.Run("a parent deleted since", func(t *testing.T) {
+		data := tree("pdr-gone", e.p, "", []string{it("a", ""), it("b", `"parent":"a"`)}, nil)
+		s1 := e.partialOf(t, data, "a")
+		e.deleteIssue(idOf(t, s1, "a"))
+		// The dry run answers: a parent that is gone is no read failure.
+		e.dryRunReport(t, data)
 	})
 }
 
