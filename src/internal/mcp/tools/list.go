@@ -458,7 +458,7 @@ func handleList(pool *pgxpool.Pool, issuesStore *issues.Store, projectsStore *pr
 			t, id, decErr := issues.DecodeCursor(cursor)
 			if decErr != nil {
 				return skmcp.ToolError(ErrCodeValidationError,
-					"invalid cursor: "+decErr.Error(), nil), nil
+					"invalid cursor: "+decErr.Error(), map[string]any{"field": "cursor"}), nil
 			}
 			args.CursorTime = &t
 			args.CursorID = &id

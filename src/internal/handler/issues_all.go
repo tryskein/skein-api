@@ -79,7 +79,7 @@ func NewIssuesAllHandler(pool *pgxpool.Pool, issuesStore *issues.Store, embedder
 // @Description
 // @Description Side effects: none — the call is a pure read and writes no events.
 // @Description
-// @Description Edge cases: a cursor the walk cannot continue is refused with 400 invalid_cursor — restart from the first page: a malformed or tampered cursor, a search cursor written by an earlier version that points into the semantic rows, or a cursor of a mixed walk for a search whose full-text match set has 20 rows or more (the match set may have grown since the first page). A well-formed cursor of another sort order is read as a position of this one. `limit` outside 1..500 is refused, omitted means 500.
+// @Description Edge cases: a cursor the walk cannot continue is refused with 400 invalid_cursor — restart from the first page: a malformed or tampered cursor (one without its time or its id included), a search cursor written by an earlier version that points into the semantic rows, or a cursor of a mixed walk for a search whose full-text match set has 20 rows or more (the match set may have grown since the first page). A well-formed cursor of another sort order is read as a position of this one. `limit` outside 1..500 is refused, omitted means 500.
 // @Description
 // @Description Visibility: rows of the projects the access relation grants the caller (sk-674.18). parentIdCurrent of a row is present only when the caller sees the parent's project — a row never names an inaccessible issue.
 // @Tags Issues
@@ -108,7 +108,7 @@ func NewIssuesAllHandler(pool *pgxpool.Pool, issuesStore *issues.Store, embedder
 // @Failure 400 {object} map[string]any "validation_error — origin, createdBy, acceptedAt or sortBy outside its set, assignee together with assigneeUserId, assigneeUserId not a UUID, a non-empty text (field text; use q); invalid_status / invalid_type / invalid_priority — unknown status, type or priority; invalid_pinned; invalid_isBlocked; invalid_limit; invalid_cursor — a cursor the walk cannot continue (see Edge cases)"
 // @Failure 401 {object} map[string]any "unauthenticated"
 // @Failure 422 {object} map[string]any "blocked_is_derived — status=blocked is a derived state and cannot be selected; use isBlocked=true"
-// @Failure 500 {object} map[string]any "internal_error"
+// @Failure 500 {object} map[string]any "internal_error — the issues could not be read: an unexpected database failure"
 // @Failure 503 {object} map[string]any "semantic_search_unavailable — a continued page of a search with q whose first page included the semantic layer, which could not be read now; retryable"
 // @Router /ui/v1/issues [get]
 func (h *IssuesAllHandler) List(w http.ResponseWriter, r *http.Request) {

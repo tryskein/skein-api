@@ -34,6 +34,8 @@ func TestIssuesAllREST_InvalidCursor(t *testing.T) {
 	}{
 		{"plain path, not base64", "", "%%%"},
 		{"plain path, not JSON", "", b64("not json")},
+		{"plain path, time missing", "", b64(`{"i":"a-1"}`)},
+		{"plain path, time null", "", b64(`{"t":null,"i":"a-1"}`)},
 		{"search, not base64", "q=wombatcursor", "%%%"},
 		{"search, unknown walk mode", "q=wombatcursor", b64(`{"t":"1970-01-01T00:00:00.5Z","i":"a-1","m":"bogus","k":0.5}`)},
 		{"search, position of the wrong type", "q=wombatcursor", b64(`{"t":"1970-01-01T00:00:00.5Z","i":"a-1","m":"fts","k":"x"}`)},

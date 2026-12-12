@@ -7,6 +7,7 @@ package publicapi_test
 
 import (
 	"encoding/base64"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"testing"
@@ -43,6 +44,55 @@ func TestListIssuesAcross_InvalidCursor(t *testing.T) {
 			a := rg.tool(key, "skein_list", map[string]any{"crossProject": true, "q": word, "cursor": tc.cursor})
 			if a.code != "validation_error" {
 				t.Errorf("MCP: %q %s, want validation_error", a.code, a.text)
+			}
+		})
+	}
+}
+
+// TestListIssues_CursorWithoutTime: a list cursor without its time — t
+// missing or null — is malformed on every path that reads it, not a
+// position at the zero time that answers an empty page. The MCP refusal
+// names the field in both modes of skein_list.
+func TestListIssues_CursorWithoutTime(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	rg := newResourceRigWithStorage(t, pool, rigStorage{})
+	owner, _ := testsupport.SeedUser(t, pool, "")
+	space, _ := seedOwnSpace(t, pool, owner)
+	p, pp := seedProject(t, pool, owner, space, "curt")
+	testsupport.SeedIssue(t, pool, p, owner, pp+"-1", "numbatcursor task", "open", 2)
+	key := projectsKey(t, pool, owner, apikeys.LevelRead)
+
+	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
+	field := func(t *testing.T, a toolAnswer) any {
+		t.Helper()
+		var m map[string]any
+		if err := json.Unmarshal([]byte(a.text), &m); err != nil {
+			t.Fatalf("MCP refusal is not JSON: %v (%s)", err, a.text)
+		}
+		return m["field"]
+	}
+	for _, tc := range []struct{ name, cursor string }{
+		{"time missing", b64(`{"i":"` + pp + `-1"}`)},
+		{"time null", b64(`{"t":null,"i":"` + pp + `-1"}`)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, path := range []string{
+				"/api/v1/issues?cursor=" + url.QueryEscape(tc.cursor),
+				"/api/v1/issues?project=" + p.String() + "&cursor=" + url.QueryEscape(tc.cursor),
+			} {
+				c := rg.rest(key, http.MethodGet, path, nil, nil)
+				if c.status != http.StatusBadRequest || c.code() != "validation_error" {
+					t.Errorf("public API %s: %d %s, want 400 validation_error", path, c.status, c.body)
+				}
+			}
+			for _, args := range []map[string]any{
+				{"crossProject": true, "cursor": tc.cursor},
+				{"project": p.String(), "cursor": tc.cursor},
+			} {
+				a := rg.tool(key, "skein_list", args)
+				if a.code != "validation_error" || field(t, a) != "cursor" {
+					t.Errorf("MCP %v: %q %s, want validation_error with field cursor", args, a.code, a.text)
+				}
 			}
 		})
 	}
