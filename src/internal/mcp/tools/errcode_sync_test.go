@@ -189,6 +189,9 @@ func TestErrCodes_ClassAndTransience(t *testing.T) {
 		"attachments_unavailable": {errcode.ClassUnavailable, true},
 		"preview_unavailable":     {errcode.ClassUnavailable, true},
 		"database_unavailable":    {errcode.ClassUnavailable, true},
+		// A continued page of a cross-project search without its semantic
+		// layer (503), transient.
+		"semantic_search_unavailable": {errcode.ClassUnavailable, true},
 		// Rate limit of the public API (429), transient: the window ends
 		// without the client.
 		"rate_limited": {errcode.ClassRateLimited, true},

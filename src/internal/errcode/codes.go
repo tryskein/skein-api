@@ -104,6 +104,11 @@ var (
 	// DatabaseUnavailable — the database could not be reached (a closed
 	// pool, a refused or broken connection).
 	DatabaseUnavailable = define("database_unavailable", ClassUnavailable, Transient)
+	// SemanticSearchUnavailable — a continued page of a cross-project
+	// issue search whose semantic layer takes part could not read that
+	// layer (the embedder or its query failed); without it the page would
+	// break the walk the earlier pages started.
+	SemanticSearchUnavailable = define("semantic_search_unavailable", ClassUnavailable, Transient)
 
 	// RateLimited — the key made more requests in the current minute than
 	// the public API allows, or the client address failed authentication

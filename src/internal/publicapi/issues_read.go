@@ -11,6 +11,7 @@ package publicapi
 import (
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"strconv"
@@ -236,7 +237,8 @@ type listIssuesFilters struct {
 // @Summary List issues
 // @Description Returns a page of issues — the same list as the MCP tool skein_list, in its two modes:
 // @Description - with project (a UUID, prefix, alias or name of a project within reach): the issues of that project, newest change first, with the filters statuses, priority, assignee, createdBy, acceptedAt, origin, parentId, pinned, source, text, labels, isBlocked;
-// @Description - without project: the issues of every project the key's owner sees within the key's scope, with q (full-text search over the title, the description, the acceptance criteria, the design and the notes, ordered by relevance), space, one status, type, priority, assignee, createdBy, acceptedAt, origin, parentId (children in any project within reach, including other projects of the parent's space), pinned, source, labels, isBlocked.
+// @Description - without project: the issues of every project the key's owner sees within the key's scope, with q (search over the title, the description, the acceptance criteria, the design and the notes, ordered by relevance — see below), space, one status, type, priority, assignee, createdBy, acceptedAt, origin, parentId (children in any project within reach, including other projects of the parent's space), pinned, source, labels, isBlocked.
+// @Description Search with q: full-text matches come first, ordered by their score (an id-shaped q puts that issue first). When the instance has an embedder and the whole full-text match set has fewer than 20 issues, the issues the meaning of q finds (up to 20 nearest, similarity at least 0.6) that are not full-text matches follow them, on every page of the walk. If that semantic layer cannot be read, the first page holds the full-text matches only, and a continued page (with cursor) is refused with 503 semantic_search_unavailable (retryable) rather than answered without it.
 // @Description A filter of the other mode is refused, never ignored: q, space and type with project; text without project (its refusal names it in field and points to q). Each item is the issue's summary: its fields, labels, components, assignee, its lock holder and whether it is blocked — counted over the blockers the caller sees and the hidden ones of his spaces, as everywhere (US-3). Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.
 // @Tags Issues
 // @Produce json
@@ -268,7 +270,7 @@ type listIssuesFilters struct {
 // @Failure 422 {object} ProblemDocument "The project of the filter is not within reach (code project_not_found) or ambiguous (code ambiguous_project)"
 // @Failure 429 {object} ProblemDocument "Rate limited (code rate_limited, Retry-After)"
 // @Failure 500 {object} ProblemDocument "Internal error (code internal_error)"
-// @Failure 503 {object} ProblemDocument "The database is unavailable (code database_unavailable)"
+// @Failure 503 {object} ProblemDocument "The database is unavailable (code database_unavailable); a continued page of a search with q whose semantic layer could not be read (code semantic_search_unavailable, retryable)"
 // @Router /api/v1/issues [get]
 // @ID listIssues
 func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
@@ -353,6 +355,13 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, err = a.issues.ListAllIssues(ctx, args)
+	}
+	if errors.Is(err, issues.ErrSemanticSearchUnavailable) {
+		slog.WarnContext(ctx, "public API: listing issues: semantic layer unavailable on a continued page",
+			"error", err.Error())
+		writeCode(w, errcode.SemanticSearchUnavailable, OriginDomain,
+			"the semantic layer of this search is unavailable; repeat the same request later", nil)
+		return
 	}
 	if err != nil {
 		WriteInternalError(w, r, "listing issues", err)

@@ -29,6 +29,14 @@ type QueryEmbedder interface {
 	Available() bool
 }
 
+// ErrSemanticSearchUnavailable is returned by ListAllIssues for a continued
+// page (a cursor is given) of a search the semantic layer takes part in,
+// when that layer cannot be read: the embedder is unavailable or fails, or
+// its query fails. The page would otherwise lack the semantic tier the
+// earlier pages paged through. Transient: the same request may succeed
+// later.
+var ErrSemanticSearchUnavailable = errors.New("semantic search unavailable")
+
 // listAllSemanticThreshold mirrors the projects-side cosine-similarity
 // floor: rows below this don't participate in the semantic merge.
 const listAllSemanticThreshold = 0.6
@@ -174,7 +182,8 @@ type ListAllIssuesArgs struct {
 //     available, on every page: the rows only the semantic layer finds
 //     follow the full-text hits, one rank key orders both tiers
 //     (semanticTierOffset), and the cursor pages through the merged list.
-//     Failure degrades to FTS-only.
+//     On the first page a failure of the layer degrades to FTS-only; on a
+//     continued page it returns ErrSemanticSearchUnavailable.
 //
 // Total is exact: SELECT COUNT(*) with the same WHERE clause as the row
 // query (sans cursor), plus the semantic rows when the semantic layer
@@ -388,7 +397,15 @@ func (s *Store) listAllIssuesWithSearch(ctx context.Context, args ListAllIssuesA
 	if err != nil {
 		return nil, err
 	}
-	semanticOn := ftsTotal < listAllFTSThinThreshold && args.Embedder != nil && args.Embedder.Available()
+	semanticWanted := ftsTotal < listAllFTSThinThreshold && args.Embedder != nil
+	semanticOn := semanticWanted && args.Embedder.Available()
+	// A continued page of a search the semantic layer takes part in pages
+	// through the merged list; read without the semantic tier it would end
+	// the walk early and change total and hasMore. Such a page is refused
+	// as retryable instead. The first page still falls back to full-text.
+	if semanticWanted && !semanticOn && cur != nil {
+		return nil, fmt.Errorf("%w: the embedder is not available", ErrSemanticSearchUnavailable)
+	}
 
 	rowParams := append([]any(nil), whereParams...)
 	addRowParam := func(v any) string {
@@ -479,6 +496,9 @@ SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
 		}
 		baseParams := whereParams[:len(whereParams)-matchParamCount]
 		semantic, semErr := s.semanticRerankAllIssues(ctx, args, q, baseClauses, baseParams)
+		if semErr != nil && cur != nil {
+			return nil, fmt.Errorf("%w: %w", ErrSemanticSearchUnavailable, semErr)
+		}
 		if semErr != nil {
 			slog.WarnContext(ctx, "all-issues semantic rerank failed; FTS-only result returned",
 				"queryLen", len(q), "error", semErr.Error())

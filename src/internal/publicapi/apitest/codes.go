@@ -128,6 +128,9 @@ var Codes = map[string]Expect{
 	"attachments_unavailable": every(503, true),
 	"preview_unavailable":     every(503, true),
 	"database_unavailable":    every(503, true),
+	// A continued page of listIssues with q whose semantic layer could not
+	// be read.
+	"semantic_search_unavailable": every(503, true),
 
 	// Rate limit or failed-authentication limit; the window ends without the
 	// client.

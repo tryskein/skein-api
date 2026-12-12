@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"errors"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -11,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/authz"
+	"skein-api/internal/errcode"
 	"skein-api/internal/issues"
 )
 
@@ -59,14 +61,17 @@ func NewIssuesAllHandler(pool *pgxpool.Pool, issuesStore *issues.Store, embedder
 //	limit          — 1..500, default 500
 //	sortBy         — "updated" (default) | "created"
 //
-// Response shape: issues.ListResult with the populated Total field
-// (exact COUNT(*) over the same WHERE clause). Every row carries `rowSeq`,
-// the row freshness order (sk-622.21, US-15) — see issues.IssueSummary.RowSeq.
+// Response shape: issues.ListResult with the populated Total field: the
+// number of rows a walk over every page yields (see ListAllIssues). Every
+// row carries `rowSeq`, the row freshness order (sk-622.21, US-15) — see
+// issues.IssueSummary.RowSeq.
 //
 // @Summary List issues across every visible project
 // @Description Returns a page of issues from every project the caller can see (admins: all projects), with the exact total. Business meaning: the cross-project task list — the "All projects" Tasks column of the web shell and the cross-project lenses (On me, Delegated, Inbox-style unaccepted); the selection is done on the server, the client never filters a wider answer down.
 // @Description
-// @Description Algorithm: authenticate -> load the caller's visible-project horizon (a non-admin with no visible project gets an empty page without querying issues) -> validate every query parameter (an unrecognised value is REFUSED with 400, never ignored) -> without `q`: one keyset-paginated query ordered by `sortBy` DESC, id DESC; with `q`: full-text search over title, description, acceptance criteria, design and notes, an exact-id boost for an id-shaped query, ordered by score, and on the first page an optional semantic rerank when FTS is thin and an embedder is configured (an embedder failure degrades to FTS only) -> exact COUNT(*) over the same filter without the cursor -> return the page, the total and the next cursor.
+// @Description Algorithm: authenticate -> load the caller's visible-project horizon (a non-admin with no visible project gets an empty page without querying issues) -> validate every query parameter (an unrecognised value is REFUSED with 400, never ignored) -> without `q`: one keyset-paginated query ordered by `sortBy` DESC, id DESC; with `q`: full-text search over title, description, acceptance criteria, design and notes, an exact-id boost for an id-shaped query, ordered by score; when an embedder is configured and the whole full-text match set has fewer than 20 rows, the semantic layer takes part on every page: the rows it finds (up to 20 nearest, similarity at least 0.6) that are not full-text matches follow the full-text matches, and the cursor pages through that merged list -> total: without the semantic layer COUNT(*) over the same filter without the cursor, with it the number of rows of the merged list (the rows a walk over every page yields) -> return the page, the total and the next cursor.
+// @Description
+// @Description Semantic layer unavailable: on the first page (no cursor) a failure of the embedder or of its query degrades to full-text only; on a continued page (with cursor) the request is refused with 503 semantic_search_unavailable, retryable, rather than answered without the rows the earlier pages counted.
 // @Description
 // @Description Rows: each row is the list shape issues.IssueSummary — reader-dependent fields `iAssigned` (the caller created it and delegated it to somebody else) and `isBlocked` (a blocks / waits-for blocker in a project the caller can see, sk-423), `epicProgress` on epic-typed rows, and `closeOutcome` on closed issues only (the key is absent otherwise).
 // @Description
@@ -104,6 +109,7 @@ func NewIssuesAllHandler(pool *pgxpool.Pool, issuesStore *issues.Store, embedder
 // @Failure 401 {object} map[string]any "unauthenticated"
 // @Failure 422 {object} map[string]any "blocked_is_derived — status=blocked is a derived state and cannot be selected; use isBlocked=true"
 // @Failure 500 {object} map[string]any "internal_error — includes a malformed cursor"
+// @Failure 503 {object} map[string]any "semantic_search_unavailable — a continued page of a search with q whose semantic layer could not be read; retryable"
 // @Router /ui/v1/issues [get]
 func (h *IssuesAllHandler) List(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
@@ -354,6 +360,13 @@ func (h *IssuesAllHandler) List(w http.ResponseWriter, r *http.Request) {
 	}
 
 	res, err := h.issuesStore.ListAllIssues(ctx, args)
+	if errors.Is(err, issues.ErrSemanticSearchUnavailable) {
+		slog.WarnContext(ctx, "list all issues: semantic layer unavailable on a continued page",
+			"userId", c.UserID.String(), "error", err.Error())
+		writeProblem(w, http.StatusServiceUnavailable, errcode.SemanticSearchUnavailable.String(),
+			"the semantic layer of this search is unavailable; repeat the same request later", nil)
+		return
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "list all issues failed",
 			"userId", c.UserID.String(), "error", err)
