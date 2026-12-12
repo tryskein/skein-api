@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"regexp"
-	"sort"
+	"slices"
 	"strings"
 	"time"
 
@@ -30,11 +30,11 @@ type QueryEmbedder interface {
 }
 
 // ErrSemanticSearchUnavailable is returned by ListAllIssues for a continued
-// page (a cursor is given) of a search the semantic layer takes part in,
-// when that layer cannot be read: the embedder is unavailable or fails, or
-// its query fails. The page would otherwise lack the semantic tier the
-// earlier pages paged through. Transient: the same request may succeed
-// later.
+// page of a mixed walk (its cursor says the semantic layer took part on the
+// first page) when that layer cannot be read: no embedder is configured,
+// the embedder is unavailable or fails, or its query fails. The page would
+// otherwise lack the semantic tier the earlier pages paged through.
+// Transient: the same request may succeed later.
 var ErrSemanticSearchUnavailable = errors.New("semantic search unavailable")
 
 // listAllSemanticThreshold mirrors the projects-side cosine-similarity
@@ -175,19 +175,22 @@ type ListAllIssuesArgs struct {
 // Two-phase when Q != "":
 //
 //  1. FTS layer over tsv_ru / tsv_en with ts_rank_cd scoring + alias-
-//     style boost for exact id match. Cursor pagination uses the (score,
-//     id) pair packed through the existing time+id cursor codec.
+//     style boost for exact id match, keyset-paged on (score, id).
 //  2. Optional semantic layer — when the whole full-text match set is
 //     thin (fewer than listAllFTSThinThreshold rows) and the embedder is
-//     available, on every page: the rows only the semantic layer finds
-//     follow the full-text hits, one rank key orders both tiers
-//     (semanticTierOffset), and the cursor pages through the merged list.
-//     On the first page a failure of the layer degrades to FTS-only; on a
-//     continued page it returns ErrSemanticSearchUnavailable.
+//     available on the first page, the walk is mixed: on every page the
+//     rows only the semantic layer finds follow the full-text hits, by
+//     cosine distance. Otherwise the walk is full text.
+//
+// The cursor carries the walk mode (search_cursor.go) and the exact
+// position, so a walk keeps its mode whatever the embedder does later: a
+// first page whose semantic layer fails falls back to a full-text walk,
+// which continues as full text; a continued page of a mixed walk that
+// cannot read the layer returns ErrSemanticSearchUnavailable.
 //
 // Total is exact: SELECT COUNT(*) with the same WHERE clause as the row
-// query (sans cursor), plus the semantic rows when the semantic layer
-// takes part — the number of rows a walk over every page yields. Cheap on
+// query (sans cursor), plus the semantic rows of a mixed walk — the
+// number of rows a walk over every page yields. Cheap on
 // typical visibility horizons (5-50 projects, a few thousand issues) —
 // revisit when datasets push past ~1M visible rows.
 func (s *Store) ListAllIssues(ctx context.Context, args ListAllIssuesArgs) (*ListResult, error) {
@@ -328,6 +331,7 @@ func (s *Store) listAllIssuesWithSearch(ctx context.Context, args ListAllIssuesA
 	}
 	sh := readerHorizon{unrestricted: scopeU, visible: scopeV}
 	whereClauses, whereParams := buildAllIssuesWhere(h, sh, args)
+	baseClauses := append([]string(nil), whereClauses...)
 
 	addWhereParam := func(v any) string {
 		whereParams = append(whereParams, v)
@@ -357,10 +361,6 @@ func (s *Store) listAllIssuesWithSearch(ctx context.Context, args ListAllIssuesA
 	matchClause := "(" + strings.Join(matchClauses, " OR ") + ")"
 	whereClauses = append(whereClauses, matchClause)
 
-	// Snapshot for COUNT before the cursor clause is appended.
-	countClauses := append([]string(nil), whereClauses...)
-	countParams := append([]any(nil), whereParams...)
-
 	// Score expression mirrors the projects list_search.go shape: sum
 	// of both language ts_rank_cd values plus a fixed boost for an
 	// exact id match. ts_rank_cd cannot range across a non-FTS row
@@ -377,59 +377,135 @@ func (s *Store) listAllIssuesWithSearch(ctx context.Context, args ListAllIssuesA
 	}
 	scoreExpr := "(" + strings.Join(scoreParts, " + ") + ")"
 
-	// The cursor carries the rank key and id of the last row of the
-	// previous page. We pack the key into a synthetic time.Time so
-	// EncodeCursor / DecodeCursor keep working without a schema change —
-	// identical trick to projects/list_search.go.
 	var cur *searchCursor
 	if args.Cursor != nil && *args.Cursor != "" {
-		t, idStr, err := DecodeCursor(*args.Cursor)
+		c, err := decodeSearchCursor(*args.Cursor)
 		if err != nil {
 			return nil, fmt.Errorf("decoding cursor: %w", err)
 		}
-		cur = &searchCursor{key: scoreFromCursorTime(t), id: idStr}
+		cur = c
 	}
 
-	// The full-text total decides whether the semantic layer takes part.
-	// It is the count of the whole match set, not of one page, so every
-	// page of one search decides the same way.
-	ftsTotal, err := s.countAllIssues(ctx, countClauses, countParams)
+	// The full-text total: the count of the whole match set, not of one
+	// page. It decides whether the semantic layer takes part in a new walk.
+	ftsTotal, err := s.countAllIssues(ctx, whereClauses, whereParams)
 	if err != nil {
 		return nil, err
 	}
 	semanticWanted := ftsTotal < listAllFTSThinThreshold && args.Embedder != nil
-	semanticOn := semanticWanted && args.Embedder.Available()
-	// A continued page of a search the semantic layer takes part in pages
-	// through the merged list; read without the semantic tier it would end
-	// the walk early and change total and hasMore. Such a page is refused
-	// as retryable instead. The first page still falls back to full-text.
-	if semanticWanted && !semanticOn && cur != nil {
-		return nil, fmt.Errorf("%w: the embedder is not available", ErrSemanticSearchUnavailable)
+
+	// The walk mode. A new walk (no cursor) takes the semantic layer when
+	// it is wanted and can be read, and falls back to full text when it
+	// cannot. A continued walk keeps the mode of its cursor, whatever the
+	// embedder does now: a full-text walk stays full text, a mixed walk
+	// needs its semantic layer on every page. A cursor written before the
+	// mode existed is decided as that version did, by the current state:
+	// it may come from either walk, and its key alone does not tell which.
+	mode := searchModeFTS
+	semanticRequired := false
+	switch {
+	case cur == nil:
+		if semanticWanted && args.Embedder.Available() {
+			mode = searchModeMixed
+		}
+	case cur.mode == searchModeMixed:
+		mode, semanticRequired = searchModeMixed, true
+	case cur.mode == "" && semanticWanted:
+		mode, semanticRequired = searchModeMixed, true
 	}
 
+	var semantic []scoredRow
+	if mode == searchModeMixed {
+		var semErr error
+		switch {
+		case args.Embedder == nil:
+			semErr = errors.New("no embedder is configured")
+		case !args.Embedder.Available():
+			semErr = errors.New("the embedder is not available")
+		default:
+			semantic, semErr = s.semanticRerankAllIssues(ctx, args, q, baseClauses, whereParams, matchClause)
+		}
+		if semErr != nil {
+			if semanticRequired {
+				return nil, fmt.Errorf("%w: %w", ErrSemanticSearchUnavailable, semErr)
+			}
+			slog.WarnContext(ctx, "all-issues semantic rerank failed; FTS-only result returned",
+				"queryLen", len(q), "error", semErr.Error())
+			mode, semantic = searchModeFTS, nil
+		}
+	}
+
+	// The full-text tier is paged by the database: keyset on (score, id)
+	// after the cursor. A cursor in the semantic tier is past every
+	// full-text row.
+	var scored []scoredRow
+	if cur == nil || !cur.pos.semantic {
+		scored, err = s.searchFTSPage(ctx, h, args, whereClauses, whereParams, scoreExpr, cur)
+		if err != nil {
+			return nil, err
+		}
+	}
+
+	total := ftsTotal
+	if mode == searchModeMixed {
+		total += len(semantic)
+		if len(scored) <= args.Limit {
+			for _, r := range semantic {
+				if cur == nil || cur.pos.before(r.pos) {
+					scored = append(scored, r)
+				}
+			}
+		}
+	}
+
+	hasMore := false
+	if len(scored) > args.Limit {
+		hasMore = true
+		scored = scored[:args.Limit]
+	}
+
+	items := make([]IssueSummary, len(scored))
+	for i, r := range scored {
+		items[i] = r.item
+	}
+
+	var nextCursor *string
+	if hasMore && len(scored) > 0 {
+		c := encodeSearchCursor(scored[len(scored)-1].pos, mode)
+		nextCursor = &c
+	}
+
+	return &ListResult{Items: items, Total: total, NextCursor: nextCursor, HasMore: hasMore}, nil
+}
+
+// searchFTSPage reads at most args.Limit+1 full-text matches after cur (a
+// position in the full-text tier, or nil), ordered by score descending,
+// then id descending. The cursor compares the exact score it carries.
+func (s *Store) searchFTSPage(
+	ctx context.Context,
+	h readerHorizon,
+	args ListAllIssuesArgs,
+	whereClauses []string,
+	whereParams []any,
+	scoreExpr string,
+	cur *searchCursor,
+) ([]scoredRow, error) {
 	rowParams := append([]any(nil), whereParams...)
 	addRowParam := func(v any) string {
 		rowParams = append(rowParams, v)
 		return fmt.Sprintf("$%d", len(rowParams))
 	}
 
-	// Without the semantic layer the database pages the full-text rows:
-	// keyset on (score, id). With it the whole full-text tier (fewer than
-	// listAllFTSThinThreshold rows) is read on every page and paged here,
-	// together with the semantic tier.
 	var cursorClause string
-	rowLimit := args.Limit + 1
-	if semanticOn {
-		rowLimit = listAllFTSThinThreshold
-	} else if cur != nil {
-		scorePh := addRowParam(cur.key)
-		idPh := addRowParam(cur.id)
+	if cur != nil {
+		scorePh := addRowParam(cur.pos.key)
+		idPh := addRowParam(cur.pos.id)
 		cursorClause = fmt.Sprintf(" AND (%[1]s < %[2]s OR (%[1]s = %[2]s AND i.id < %[3]s))",
 			scoreExpr, scorePh, idPh,
 		)
 	}
 
-	limitPh := addRowParam(rowLimit)
+	limitPh := addRowParam(args.Limit + 1)
 
 	callerPh := addRowParam(args.Caller)
 	iAssignedExpr := fmt.Sprintf(
@@ -475,160 +551,44 @@ SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
 		if err != nil {
 			return nil, fmt.Errorf("scanning all-issues row: %w", err)
 		}
-		scored = append(scored, scoredRow{item: item, score: score})
+		scored = append(scored, scoredRow{item: item, pos: searchPos{key: score, id: item.ID}})
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterating list-all search rows: %w", err)
 	}
-
-	total := ftsTotal
-	if semanticOn {
-		// Strip the FTS match clause from the where (last entry) for
-		// the semantic search — the whole point is to find rows the
-		// FTS layer missed. The trailing params we registered for the
-		// match clause (qPh always; qLowerPh only when exactIDMatch)
-		// also have to come off so the parameter indices in the
-		// remaining clauses still align.
-		baseClauses := whereClauses[:len(whereClauses)-1]
-		matchParamCount := 1
-		if exactIDMatch {
-			matchParamCount = 2
-		}
-		baseParams := whereParams[:len(whereParams)-matchParamCount]
-		semantic, semErr := s.semanticRerankAllIssues(ctx, args, q, baseClauses, baseParams)
-		if semErr != nil && cur != nil {
-			return nil, fmt.Errorf("%w: %w", ErrSemanticSearchUnavailable, semErr)
-		}
-		if semErr != nil {
-			slog.WarnContext(ctx, "all-issues semantic rerank failed; FTS-only result returned",
-				"queryLen", len(q), "error", semErr.Error())
-			semantic = nil
-		}
-		scored = mergeSearchTiers(scored, semantic)
-		total = len(scored)
-		scored = afterSearchCursor(scored, cur, args.Limit+1)
-	}
-
-	hasMore := false
-	if len(scored) > args.Limit {
-		hasMore = true
-		scored = scored[:args.Limit]
-	}
-
-	items := make([]IssueSummary, len(scored))
-	for i, r := range scored {
-		items[i] = r.item
-	}
-
-	var nextCursor *string
-	if hasMore && len(scored) > 0 {
-		last := scored[len(scored)-1]
-		c := EncodeCursor(scoreToCursorTime(last.score), last.item.ID)
-		nextCursor = &c
-	}
-
-	return &ListResult{Items: items, Total: total, NextCursor: nextCursor, HasMore: hasMore}, nil
+	return scored, nil
 }
 
-// scoredRow is one row of the search path with its rank key: the full-text
-// score of a full-text hit, or semanticTierKey(similarity) of a row only the
-// semantic layer found.
+// scoredRow is one row of the search path with its position in the walk
+// order.
 type scoredRow struct {
-	item  IssueSummary
-	score float64
+	item IssueSummary
+	pos  searchPos
 }
 
-// searchCursor is a decoded search cursor: the rank key and id of the last
-// row of the previous page.
-type searchCursor struct {
-	key float64
-	id  string
-}
-
-// semanticTierOffset puts the rank keys of the semantic tier below every
-// full-text key: a full-text score is ≥ 0 and a similarity is ≤ 1, so
-// similarity − 2 is < 0. One key orders both tiers, so a cursor taken in
-// either tier continues the walk where it stopped, and a full-text query
-// given a semantic-tier cursor finds nothing after it.
-const semanticTierOffset = 2.0
-
-func semanticTierKey(similarity float64) float64 {
-	return similarity - semanticTierOffset
-}
-
-// cursorKey is the rank key as the cursor carries it (rounded by the
-// cursor's time encoding), so rows and the cursor compare on equal terms.
-func cursorKey(key float64) float64 {
-	return scoreFromCursorTime(scoreToCursorTime(key))
-}
-
-// searchRowBefore reports whether a comes before b in the search order:
-// rank key descending, then id descending.
-func searchRowBefore(aKey float64, aID string, bKey float64, bID string) bool {
-	if aKey != bKey {
-		return aKey > bKey
-	}
-	return aID > bID
-}
-
-// mergeSearchTiers is the whole result of a search the semantic layer takes
-// part in: the full-text hits, then the semantic hits that are not
-// full-text hits, keyed by semanticTierKey. Both tiers are ordered here, by
-// searchRowBefore over cursorKey, the order afterSearchCursor pages by.
-func mergeSearchTiers(fts, semantic []scoredRow) []scoredRow {
-	out := make([]scoredRow, 0, len(fts)+len(semantic))
-	seen := make(map[string]bool, len(fts))
-	for _, r := range fts {
-		seen[r.item.ID] = true
-		out = append(out, r)
-	}
-	for _, r := range semantic {
-		if seen[r.item.ID] {
-			continue
-		}
-		seen[r.item.ID] = true
-		r.score = semanticTierKey(r.score)
-		out = append(out, r)
-	}
-	sort.SliceStable(out, func(i, j int) bool {
-		return searchRowBefore(cursorKey(out[i].score), out[i].item.ID, cursorKey(out[j].score), out[j].item.ID)
-	})
-	return out
-}
-
-// afterSearchCursor returns at most n rows of the ordered rows that come
-// after the cursor; a nil cursor starts at the first row.
-func afterSearchCursor(rows []scoredRow, cur *searchCursor, n int) []scoredRow {
-	start := 0
-	if cur != nil {
-		start = len(rows)
-		for i, r := range rows {
-			if searchRowBefore(cur.key, cur.id, cursorKey(r.score), r.item.ID) {
-				start = i
-				break
-			}
-		}
-	}
-	rows = rows[start:]
-	if len(rows) > n {
-		rows = rows[:n]
-	}
-	return rows
-}
+// errZeroQueryVector: the embedder returned a vector of zeros, whose
+// cosine distance to every row is undefined (NaN).
+var errZeroQueryVector = errors.New("zero query embedding vector")
 
 // semanticRerankAllIssues embeds the query and runs an HNSW cosine
 // scan against issues.embedding, filtered by the same visibility +
-// status/type/origin clauses as the FTS layer. The match clause is
-// dropped — semantic search exists to find rows the FTS layer missed.
+// status/type/origin clauses as the FTS layer (baseClauses; params are
+// the parameters of the full-text query, matchClause among them). The
+// match clause does not filter — semantic search exists to find rows the
+// FTS layer missed — but marks the full-text matches among the K nearest
+// rows, which are left out: the full-text tier lists them.
 //
-// Returns rows scored by (1 - cosine_distance) above
-// listAllSemanticThreshold.
+// Returns the rows of similarity (1 − cosine distance) at least
+// listAllSemanticThreshold that are not full-text matches, each keyed by
+// its exact distance, in the walk order (distance ascending, id
+// descending) — the same order the top K is cut in.
 func (s *Store) semanticRerankAllIssues(
 	ctx context.Context,
 	args ListAllIssuesArgs,
 	q string,
 	baseClauses []string,
-	baseParams []any,
+	params []any,
+	matchClause string,
 ) ([]scoredRow, error) {
 	h, hErr := s.horizon(ctx)
 	if hErr != nil {
@@ -643,8 +603,11 @@ func (s *Store) semanticRerankAllIssues(
 	if len(vec) == 0 {
 		return nil, errors.New("empty embedding vector")
 	}
+	if !slices.ContainsFunc(vec, func(x float32) bool { return x != 0 }) {
+		return nil, errZeroQueryVector
+	}
 
-	rowParams := append([]any(nil), baseParams...)
+	rowParams := append([]any(nil), params...)
 	addRowParam := func(v any) string {
 		rowParams = append(rowParams, v)
 		return fmt.Sprintf("$%d", len(rowParams))
@@ -664,24 +627,25 @@ func (s *Store) semanticRerankAllIssues(
 	epicProgressCols := epicProgressProjection(addRowParam(epicUnrestricted), addRowParam(epicCaller), addRowParam(h.spaces))
 	parentCol := parentIDForReader(h, addRowParam)
 
-	where := ""
-	if len(baseClauses) > 0 {
-		where = "WHERE " + strings.Join(baseClauses, " AND ") + " AND i.embedding IS NOT NULL"
-	} else {
-		where = "WHERE i.embedding IS NOT NULL"
-	}
+	// A stored vector of zeros has no cosine distance: pgvector answers
+	// NaN, which PostgreSQL sorts above every number and finds >= any
+	// threshold, so the row would pass the similarity floor. It is left
+	// out explicitly; the query vector is checked above.
+	where := strings.Join(append(append([]string(nil), baseClauses...),
+		"i.embedding IS NOT NULL",
+		fmt.Sprintf("(i.embedding <=> %s::halfvec) <> 'NaN'::float8", embedPh)), " AND ")
 
-	// The top-K set is taken in one total order — distance, then id
-	// descending — the order mergeSearchTiers and the cursor page the
-	// semantic tier by (similarity descending, id descending). Ordered by
-	// distance alone, rows tied at the K-th distance would make the set
-	// differ between the pages of one walk, and a row could be skipped.
+	// The top K is cut in the walk order of the semantic tier — exact
+	// distance ascending, then id descending byte by byte (COLLATE "C",
+	// as searchPos.before compares) — and the distance itself is the key
+	// the cursor carries, so the set every page reads is a prefix of the
+	// order the pages walk, ties at the K-th distance included.
 	sql := fmt.Sprintf(`
 WITH semantic_hits AS (
-    SELECT i.id, (1 - (i.embedding <=> %[1]s::halfvec))::float AS similarity
+    SELECT i.id, (i.embedding <=> %[1]s::halfvec) AS distance, %[8]s AS fts_hit
       FROM issues i
-      %[5]s
-     ORDER BY i.embedding <=> %[1]s::halfvec, i.id DESC
+     WHERE %[5]s
+     ORDER BY i.embedding <=> %[1]s::halfvec, i.id COLLATE "C" DESC
      LIMIT %[3]s
 )
 SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
@@ -693,14 +657,14 @@ SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
        %[4]s AS i_assigned,
        %[6]s AS is_blocked,
        %[7]s,
-       sh.similarity AS score
+       sh.distance AS score
   FROM semantic_hits sh
   JOIN issues i ON i.id = sh.id
   LEFT JOIN users uc ON uc.id = i.created_by
   `+assignee.LeftJoin("ua", "i")+`
- WHERE sh.similarity >= %[2]s
- ORDER BY sh.similarity DESC, i.id DESC`, embedPh, thresholdPh, limitPh, iAssignedExpr, where, readerBlockedBinder(h, addRowParam)(),
-		epicProgressCols)
+ WHERE (1 - sh.distance) >= %[2]s AND NOT sh.fts_hit
+ ORDER BY sh.distance, i.id COLLATE "C" DESC`, embedPh, thresholdPh, limitPh, iAssignedExpr, where, readerBlockedBinder(h, addRowParam)(),
+		epicProgressCols, matchClause)
 
 	// The visibility filter is applied to the HNSW candidates: the index
 	// scan must go on until it leaves enough rows (sk-674.3).
@@ -716,12 +680,12 @@ SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
 	defer rows.Close()
 	out := make([]scoredRow, 0, listAllSemanticTopK)
 	for rows.Next() {
-		var score float64
-		item, err := scanIssueSummaryRow(rows, &score)
+		var distance float64
+		item, err := scanIssueSummaryRow(rows, &distance)
 		if err != nil {
 			return nil, fmt.Errorf("scanning semantic rerank row: %w", err)
 		}
-		out = append(out, scoredRow{item: item, score: score})
+		out = append(out, scoredRow{item: item, pos: searchPos{semantic: true, key: distance, id: item.ID}})
 	}
 	return out, rows.Err()
 }
@@ -966,9 +930,9 @@ func (s *Store) countAllIssues(ctx context.Context, clauses []string, params []a
 // scoreToCursorTime / scoreFromCursorTime pack a float64 search score
 // into a time.Time so the existing EncodeCursor / DecodeCursor pair
 // keeps working without a schema change. Mirrors the helper in
-// internal/projects/list_search.go. A key may be negative: the semantic
-// tier's keys are (semanticTierKey), and a time before the epoch carries
-// them unchanged.
+// internal/projects/list_search.go. It is the legacy key of a search
+// cursor (searchPos.legacyKey), rounded to 1e-9: a key may be negative (a
+// semantic row), and a time before the epoch carries it.
 func scoreToCursorTime(score float64) time.Time {
 	const maxScore = 1e6
 	score = max(min(score, maxScore), -maxScore)

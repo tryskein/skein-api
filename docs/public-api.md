@@ -324,7 +324,7 @@ Statuses (`internal/publicapi/problem.go#Status`):
 | 422 | business refusal (`locked_by_other`, `cannot_claim_closed`, `duplicate_suspected`, …); a value the domain refuses (`validation_error`, its subcode in `validation`); a reference in the body to a missing or out-of-scope object, with the code MCP answers (`parent_not_found`, `issue_not_found`, …); `idempotency_key_reused` |
 | 428 | `If-Match` required and missing (`precondition_required`) |
 | 429 | a limit is exceeded (`rate_limited`), with `Retry-After` |
-| 500 / 503 | internal error (`internal_error`); a dependency unavailable (`database_unavailable`, `attachments_unavailable`); a continued page of `listIssues` with `q` whose semantic layer could not be read (`semantic_search_unavailable`) |
+| 500 / 503 | internal error (`internal_error`); a dependency unavailable (`database_unavailable`, `attachments_unavailable`); a continued page of `listIssues` with `q` whose first page included the semantic layer, which could not be read now (`semantic_search_unavailable`, retryable) |
 
 U+0000 cannot be stored, so a request that carries it anywhere — a string
 value or a member name of the body (JSON `\u0000`), a query parameter, the

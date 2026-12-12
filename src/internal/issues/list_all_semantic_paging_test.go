@@ -2,10 +2,16 @@ package issues
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+
+	"github.com/google/uuid"
 
 	"skein-api/internal/authz"
 )
@@ -256,6 +262,326 @@ func TestListAllIssues_SemanticTopKTiesAreOneSet(t *testing.T) {
 					Limit:    limit,
 					Cursor:   cursor,
 					Embedder: bhEmbedder{},
+				})
+				if err != nil {
+					t.Fatalf("page %d: %v", page, err)
+				}
+				if res.Total != len(want) {
+					t.Errorf("page %d: total = %d, want %d", page, res.Total, len(want))
+				}
+				for _, it := range res.Items {
+					got = append(got, it.ID)
+				}
+				if !res.HasMore {
+					break
+				}
+				cursor = res.NextCursor
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("walk = %v\nwant   %v", got, want)
+			}
+		})
+	}
+}
+
+// halfvecLiteral is a 1024-dim vector literal with the leading values
+// given and zeros after them.
+func halfvecLiteral(lead ...float64) string {
+	parts := make([]string, 1024)
+	for i := range parts {
+		parts[i] = "0"
+	}
+	for i, v := range lead {
+		parts[i] = strconv.FormatFloat(v, 'g', -1, 64)
+	}
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
+// wrongDimEmbedder is available and answers, but with a vector the column
+// cannot be compared to: the semantic query itself fails.
+type wrongDimEmbedder struct{}
+
+func (wrongDimEmbedder) Available() bool { return true }
+
+func (wrongDimEmbedder) EmbedSingle(context.Context, string) ([]float32, error) {
+	return []float32{1, 0, 0}, nil
+}
+
+// zeroEmbedder answers a vector of zeros, whose cosine distance to any row
+// is undefined.
+type zeroEmbedder struct{}
+
+func (zeroEmbedder) Available() bool { return true }
+
+func (zeroEmbedder) EmbedSingle(context.Context, string) ([]float32, error) {
+	return make([]float32, 1024), nil
+}
+
+// semanticWorld is a thin full-text match set (word matches 3 issues) and 4
+// issues only the semantic layer finds.
+type semanticWorld struct {
+	store  *Store
+	owner  uuid.UUID
+	word   string
+	ftsIDs map[string]bool
+	semIDs map[string]bool
+}
+
+func seedSemanticWorld(t *testing.T, word string) semanticWorld {
+	t.Helper()
+	pool := newTestPool(t)
+	ctx := context.Background()
+	owner := seedUser(t, pool)
+	pid, prefix := seedProject(t, pool, owner)
+	w := semanticWorld{store: NewStore(pool), owner: owner, word: word,
+		ftsIDs: map[string]bool{}, semIDs: map[string]bool{}}
+	for n := 1; n <= 3; n++ {
+		id := fmt.Sprintf("%s-%d", prefix, n)
+		seedIssue(t, pool, pid, owner, id, word+" task "+fmt.Sprint(n))
+		w.ftsIDs[id] = true
+	}
+	var embedded []string
+	for n := 10; n <= 13; n++ {
+		id := fmt.Sprintf("%s-%d", prefix, n)
+		seedIssue(t, pool, pid, owner, id, "unrelated wording "+fmt.Sprint(n))
+		w.semIDs[id] = true
+		embedded = append(embedded, id)
+	}
+	if _, err := pool.Exec(ctx,
+		`UPDATE issues SET embedding = $1::halfvec WHERE id = ANY($2)`, bhUnitVectorLiteral(), embedded); err != nil {
+		t.Fatalf("seed embeddings: %v", err)
+	}
+	return w
+}
+
+func (w semanticWorld) list(t *testing.T, limit int, cursor *string, e QueryEmbedder) (*ListResult, error) {
+	t.Helper()
+	return w.store.ListAllIssues(context.Background(), ListAllIssuesArgs{
+		Scope: authz.ForUser(w.owner), Caller: w.owner, Q: w.word,
+		Limit: limit, Cursor: cursor, Embedder: e,
+	})
+}
+
+// TestListAllIssues_FullTextWalkKeepsItsMode: a walk whose first page fell
+// back to full text (the semantic layer failed) stays a full-text walk.
+// Its continued pages are answered from the remaining full-text rows while
+// the embedder is still failing, and do not switch to the merged list when
+// it recovers: every page has the same total, and the walk yields each
+// full-text row once.
+//
+// Before the walk mode was carried by the cursor, the continued page was
+// refused while the embedder failed, and after recovery it switched to the
+// merged list with another total.
+func TestListAllIssues_FullTextWalkKeepsItsMode(t *testing.T) {
+	w := seedSemanticWorld(t, "pangolinharbor")
+	pages := []QueryEmbedder{
+		failingEmbedder{available: true}, // first page: falls back
+		failingEmbedder{available: true}, // still failing
+		bhEmbedder{},                     // recovered
+	}
+	seen := map[string]int{}
+	var cursor *string
+	for i, e := range pages {
+		res, err := w.list(t, 1, cursor, e)
+		if err != nil {
+			t.Fatalf("page %d: %v", i+1, err)
+		}
+		if res.Total != len(w.ftsIDs) {
+			t.Errorf("page %d: total = %d, want the %d full-text rows", i+1, res.Total, len(w.ftsIDs))
+		}
+		if len(res.Items) != 1 {
+			t.Fatalf("page %d: %d items, want 1", i+1, len(res.Items))
+		}
+		seen[res.Items[0].ID]++
+		if wantMore := i < len(pages)-1; res.HasMore != wantMore {
+			t.Fatalf("page %d: hasMore = %v, want %v", i+1, res.HasMore, wantMore)
+		}
+		cursor = res.NextCursor
+	}
+	for id := range w.ftsIDs {
+		if seen[id] != 1 {
+			t.Errorf("full-text row %s came %d times over the walk %v", id, seen[id], seen)
+		}
+	}
+}
+
+// TestListAllIssues_MixedWalkNeedsItsLayer: a walk whose first page
+// included the semantic layer refuses a continued page that cannot read
+// it, whatever the reason: no embedder on the instance answering, an
+// embedder that reports itself down or fails, a semantic query that fails,
+// a query vector of zeros. The first page of the same search in each of
+// these states is the full-text rows alone.
+func TestListAllIssues_MixedWalkNeedsItsLayer(t *testing.T) {
+	w := seedSemanticWorld(t, "ocelotmeridian")
+	first, err := w.list(t, 2, nil, bhEmbedder{})
+	if err != nil {
+		t.Fatalf("first page: %v", err)
+	}
+	if first.Total != len(w.ftsIDs)+len(w.semIDs) || first.NextCursor == nil {
+		t.Fatalf("first page: total=%d cursor=%v, want a mixed walk of %d rows",
+			first.Total, first.NextCursor, len(w.ftsIDs)+len(w.semIDs))
+	}
+	for _, tc := range []struct {
+		name     string
+		embedder QueryEmbedder
+	}{
+		{"no embedder", nil},
+		{"embedder unavailable", failingEmbedder{available: false}},
+		{"embedder call fails", failingEmbedder{available: true}},
+		{"semantic query fails", wrongDimEmbedder{}},
+		{"zero query vector", zeroEmbedder{}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := w.list(t, 2, first.NextCursor, tc.embedder)
+			if !errors.Is(err, ErrSemanticSearchUnavailable) {
+				t.Fatalf("continued page: err = %v, result = %+v; want ErrSemanticSearchUnavailable", err, res)
+			}
+			fb, err := w.list(t, 50, nil, tc.embedder)
+			if err != nil {
+				t.Fatalf("first page without the semantic layer: %v", err)
+			}
+			if fb.Total != len(w.ftsIDs) || len(fb.Items) != len(w.ftsIDs) || fb.HasMore {
+				t.Fatalf("first page without the semantic layer: total=%d items=%d hasMore=%v, want the %d full-text rows",
+					fb.Total, len(fb.Items), fb.HasMore, len(w.ftsIDs))
+			}
+			for _, it := range fb.Items {
+				if !w.ftsIDs[it.ID] {
+					t.Errorf("first page without the semantic layer holds %s, not a full-text row", it.ID)
+				}
+			}
+		})
+	}
+}
+
+// TestListAllIssues_LegacySearchCursor: a cursor written before the walk
+// mode (rank key packed into t, no mode) is decided as that version did,
+// by the current state: with the semantic layer wanted and readable it
+// continues the merged list exactly as the new cursor of the same row
+// does; wanted and unreadable it is refused; not wanted (no embedder) it
+// continues the full-text rows.
+func TestListAllIssues_LegacySearchCursor(t *testing.T) {
+	w := seedSemanticWorld(t, "tapirlighthouse")
+	first, err := w.list(t, 2, nil, bhEmbedder{})
+	if err != nil || first.NextCursor == nil {
+		t.Fatalf("first page: %v, %+v", err, first)
+	}
+	// The legacy form of the same position: the t and i fields alone.
+	raw, err := base64.RawURLEncoding.DecodeString(*first.NextCursor)
+	if err != nil {
+		t.Fatalf("cursor: %v", err)
+	}
+	var p cursorPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("cursor: %v", err)
+	}
+	legacy := EncodeCursor(p.T, p.I)
+
+	ids := func(r *ListResult) []string {
+		var out []string
+		for _, it := range r.Items {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+	viaNew, err := w.list(t, 50, first.NextCursor, bhEmbedder{})
+	if err != nil {
+		t.Fatalf("new cursor: %v", err)
+	}
+	viaLegacy, err := w.list(t, 50, &legacy, bhEmbedder{})
+	if err != nil {
+		t.Fatalf("legacy cursor: %v", err)
+	}
+	if !slices.Equal(ids(viaLegacy), ids(viaNew)) || viaLegacy.Total != viaNew.Total {
+		t.Errorf("legacy cursor: %v (total %d), new cursor: %v (total %d)",
+			ids(viaLegacy), viaLegacy.Total, ids(viaNew), viaNew.Total)
+	}
+	if _, err := w.list(t, 50, &legacy, failingEmbedder{available: true}); !errors.Is(err, ErrSemanticSearchUnavailable) {
+		t.Errorf("legacy cursor, layer down: err = %v, want ErrSemanticSearchUnavailable", err)
+	}
+	ftsOnly, err := w.list(t, 50, &legacy, nil)
+	if err != nil {
+		t.Fatalf("legacy cursor, no embedder: %v", err)
+	}
+	// The first page held two of the three full-text rows.
+	if got := ids(ftsOnly); len(got) != 1 || !w.ftsIDs[got[0]] || ftsOnly.Total != len(w.ftsIDs) {
+		t.Errorf("legacy cursor, no embedder: %v (total %d), want the last full-text row (total %d)",
+			got, ftsOnly.Total, len(w.ftsIDs))
+	}
+}
+
+// TestListAllIssues_SemanticZeroVectorRowLeftOut: a row stored with a
+// vector of zeros has no cosine distance to the query (NaN); it is not a
+// semantic hit, though NaN compares above the similarity floor.
+func TestListAllIssues_SemanticZeroVectorRowLeftOut(t *testing.T) {
+	pool := newTestPool(t)
+	store := NewStore(pool)
+	ctx := context.Background()
+	owner := seedUser(t, pool)
+	pid, prefix := seedProject(t, pool, owner)
+	hit, zero := prefix+"-1", prefix+"-2"
+	seedIssue(t, pool, pid, owner, hit, "plain wording one")
+	seedIssue(t, pool, pid, owner, zero, "plain wording two")
+	if _, err := pool.Exec(ctx, `UPDATE issues SET embedding = $1::halfvec WHERE id = $2`, bhUnitVectorLiteral(), hit); err != nil {
+		t.Fatalf("seed embedding: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE issues SET embedding = $1::halfvec WHERE id = $2`, halfvecLiteral(), zero); err != nil {
+		t.Fatalf("seed zero embedding: %v", err)
+	}
+	res, err := store.ListAllIssues(ctx, ListAllIssuesArgs{
+		Scope: authz.ForUser(owner), Caller: owner, Q: "zzzunmatchedword", Limit: 50, Embedder: bhEmbedder{},
+	})
+	if err != nil {
+		t.Fatalf("list: %v", err)
+	}
+	if res.Total != 1 || len(res.Items) != 1 || res.Items[0].ID != hit {
+		var got []string
+		for _, it := range res.Items {
+			got = append(got, it.ID)
+		}
+		t.Errorf("semantic rows = %v (total %d), want only %s", got, res.Total, hit)
+	}
+}
+
+// TestListAllIssues_SemanticTopKBoundary: 24 rows at four distances from
+// the query, six at each, so the K-th row (listAllSemanticTopK = 20) lies
+// inside the last group. The tier is the first K rows of the walk order —
+// distance ascending, then id descending — and a walk of any page size
+// yields exactly them, in that order, ending at the K-th row.
+func TestListAllIssues_SemanticTopKBoundary(t *testing.T) {
+	pool := newTestPool(t)
+	store := NewStore(pool)
+	ctx := context.Background()
+	owner := seedUser(t, pool)
+	pid, prefix := seedProject(t, pool, owner)
+
+	// Rows 1–6 at [1, 0], 7–12 at [1, 0.25], 13–18 at [1, 0.5], 19–24 at
+	// [1, 0.75]: the distance grows with the second value, every
+	// similarity is above 0.6.
+	for n := 1; n <= 24; n++ {
+		id := fmt.Sprintf("%s-%d", prefix, n)
+		seedIssue(t, pool, pid, owner, id, "plain wording "+fmt.Sprint(n))
+		second := []float64{0, 0.25, 0.5, 0.75}[(n-1)/6]
+		if _, err := pool.Exec(ctx, `UPDATE issues SET embedding = $1::halfvec WHERE id = $2`,
+			halfvecLiteral(1, second), id); err != nil {
+			t.Fatalf("seed embedding: %v", err)
+		}
+	}
+	var want []string
+	for _, n := range []int{6, 5, 4, 3, 2, 1, 9, 8, 7, 12, 11, 10, 18, 17, 16, 15, 14, 13, 24, 23} {
+		want = append(want, fmt.Sprintf("%s-%d", prefix, n))
+	}
+
+	for _, limit := range []int{1, 3, 7, 19, 50} {
+		t.Run(fmt.Sprintf("limit %d", limit), func(t *testing.T) {
+			var got []string
+			var cursor *string
+			for page := 1; ; page++ {
+				if page > len(want)+2 {
+					t.Fatalf("walk did not end after %d pages", page-1)
+				}
+				res, err := store.ListAllIssues(ctx, ListAllIssuesArgs{
+					Scope: authz.ForUser(owner), Caller: owner, Q: "zzzunmatchedword",
+					Limit: limit, Cursor: cursor, Embedder: bhEmbedder{},
 				})
 				if err != nil {
 					t.Fatalf("page %d: %v", page, err)
