@@ -84,9 +84,8 @@ func RegisterList(s *server.MCPServer, pool *pgxpool.Pool, issuesStore *issues.S
 				"filter of the project-scoped path except `text` (refused: "+
 				"use `q`); statuses takes one entry. Returns `total` (exact "+
 				"count) on every page so the caller knows the visible horizon. "+
-				"A continued page of a `q` search whose first page had semantic "+
-				"rows needs that layer again: if it is down the call answers "+
-				"semantic_search_unavailable with retryable: true — repeat it later.\n"+
+				"A mixed `q` search may answer semantic_search_unavailable: "+
+				"repeat the same call later.\n"+
 				"The `cursor` field from the response is opaque; echo it back "+
 				"unchanged on the next call.",
 		),
