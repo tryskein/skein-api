@@ -5,8 +5,10 @@ package handler
 // search path, instead of 500 internal_error.
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -56,5 +58,70 @@ func TestIssuesAllREST_InvalidCursor(t *testing.T) {
 				t.Fatalf("status %d body %v, want 400 invalid_cursor", rec.Code, body)
 			}
 		})
+	}
+}
+
+// unavailableEmbedder is a configured embedder that reports itself
+// unavailable, as when the embedding service is down.
+type unavailableEmbedder struct{}
+
+func (unavailableEmbedder) EmbedSingle(context.Context, string) ([]float32, error) {
+	return nil, errors.New("the embedder is not available")
+}
+func (unavailableEmbedder) Available() bool { return false }
+
+// TestIssuesAllREST_LegacyFullTextCursorWithoutEmbedder: a search cursor
+// written before the walk mode (t and i only) that points into the
+// full-text rows continues as a full-text walk while the configured
+// embedder is unavailable: 200 with the remaining full-text row. Before the
+// fix the thin match set made it require the semantic layer, and the page
+// was refused with 503 semantic_search_unavailable.
+func TestIssuesAllREST_LegacyFullTextCursorWithoutEmbedder(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	owner, _ := testsupport.SeedUser(t, pool, "user")
+	p, pref := testsupport.SeedProject(t, pool, owner, "ialeg")
+	const word = "pangolinbeacon"
+	testsupport.SeedIssue(t, pool, p, owner, pref+"-1", word+" row one", "open", 2)
+	testsupport.SeedIssue(t, pool, p, owner, pref+"-2", word+" row two", "open", 2)
+
+	h := NewIssuesAllHandler(pool, issues.NewStore(pool), unavailableEmbedder{})
+	get := func(cursor string) (int, issues.ListResult, string) {
+		v := url.Values{"q": {word}, "limit": {"1"}}
+		if cursor != "" {
+			v.Set("cursor", cursor)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/ui/v1/issues?"+v.Encode(), nil)
+		rctx := auth.WithUserRole(auth.WithUserID(req.Context(), owner), "user")
+		rec := httptest.NewRecorder()
+		h.List(rec, req.WithContext(rctx))
+		var res issues.ListResult
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		return rec.Code, res, rec.Body.String()
+	}
+
+	code, first, body := get("")
+	if code != http.StatusOK || len(first.Items) != 1 || first.NextCursor == nil {
+		t.Fatalf("first page: %d %s, want 200 with one row and a cursor", code, body)
+	}
+	// The legacy form of the same position: the t and i fields alone.
+	raw, err := base64.RawURLEncoding.DecodeString(*first.NextCursor)
+	if err != nil {
+		t.Fatalf("cursor: %v", err)
+	}
+	var pos struct {
+		T time.Time `json:"t"`
+		I string    `json:"i"`
+	}
+	if err := json.Unmarshal(raw, &pos); err != nil {
+		t.Fatalf("cursor: %v", err)
+	}
+	legacy := issues.EncodeCursor(pos.T, pos.I)
+
+	code, next, body := get(legacy)
+	if code != http.StatusOK {
+		t.Fatalf("legacy cursor: %d %s, want 200", code, body)
+	}
+	if len(next.Items) != 1 || next.Items[0].ID == first.Items[0].ID || next.Total != 2 || next.HasMore {
+		t.Errorf("legacy cursor: %s, want the other full-text row of 2", body)
 	}
 }

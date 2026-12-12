@@ -101,8 +101,8 @@ func encodeSearchCursor(pos searchPos, mode string) string {
 
 // decodeSearchCursor reads a search cursor. A cursor without a mode was
 // written before the mode existed: a non-negative legacy key is the score
-// of a full-text row, read as that position with the mode left "", for the
-// caller to decide as that version did. A negative legacy key points into
+// of a full-text row, read as that position with the mode left "", and the
+// walk continues as full text. A negative legacy key points into
 // the semantic tier and is refused: it holds the similarity rounded to
 // 1e-9, while the tier is now paged by the exact distance, so the row of
 // the cursor itself could be read as after it and listed again. The client

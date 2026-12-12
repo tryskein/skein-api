@@ -407,8 +407,10 @@ func (s *Store) listAllIssuesWithSearch(ctx context.Context, args ListAllIssuesA
 	// for a thin full-text match set, as on a first page, and a cursor
 	// naming it for any other search is refused (a mixed page costs an
 	// embedder call and a vector scan). A cursor written before the mode
-	// existed is decided as that version did, by the current state: it may
-	// come from either walk, and its key alone does not tell which.
+	// existed and positioned in the full-text tier (decodeSearchCursor
+	// refuses one in the semantic tier) continues as a full-text walk,
+	// whatever the embedder does now: its key alone does not tell which
+	// walk it came from, and a full-text page needs no semantic layer.
 	mode := searchModeFTS
 	semanticRequired := false
 	switch {
@@ -420,8 +422,6 @@ func (s *Store) listAllIssuesWithSearch(ctx context.Context, args ListAllIssuesA
 		if ftsTotal >= listAllFTSThinThreshold {
 			return nil, fmt.Errorf("%w: a mixed walk for a search of %d full-text matches", ErrInvalidCursor, ftsTotal)
 		}
-		mode, semanticRequired = searchModeMixed, true
-	case cur.mode == "" && semanticWanted:
 		mode, semanticRequired = searchModeMixed, true
 	}
 

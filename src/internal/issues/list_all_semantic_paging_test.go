@@ -365,16 +365,24 @@ func TestListAllIssues_MixedWalkNeedsItsLayer(t *testing.T) {
 }
 
 // TestListAllIssues_LegacySearchCursor: a cursor written before the walk
-// mode (rank key packed into t, no mode) is decided as that version did,
-// by the current state: with the semantic layer wanted and readable it
-// continues the merged list exactly as the new cursor of the same row
-// does; wanted and unreadable it is refused; not wanted (no embedder) it
-// continues the full-text rows.
+// mode (rank key packed into t, no mode) positioned in the full-text rows
+// continues as a full-text walk, whatever the embedder does now: the next
+// page holds the remaining full-text rows, total counts the full-text
+// matches, and a semantic layer that cannot be read does not refuse it.
+//
+// Before the fix such a cursor took the semantic layer whenever it was
+// wanted, and with the embedder down the page was refused with
+// ErrSemanticSearchUnavailable (503 at the API boundaries).
 func TestListAllIssues_LegacySearchCursor(t *testing.T) {
 	w := seedSemanticWorld(t, "tapirlighthouse")
 	first, err := w.list(t, 2, nil, bhEmbedder{})
 	if err != nil || first.NextCursor == nil {
 		t.Fatalf("first page: %v, %+v", err, first)
+	}
+	for _, it := range first.Items {
+		if !w.ftsIDs[it.ID] {
+			t.Fatalf("the first page holds %s, not a full-text row", it.ID)
+		}
 	}
 	// The legacy form of the same position: the t and i fields alone.
 	raw, err := base64.RawURLEncoding.DecodeString(*first.NextCursor)
@@ -387,36 +395,26 @@ func TestListAllIssues_LegacySearchCursor(t *testing.T) {
 	}
 	legacy := EncodeCursor(p.T, p.I)
 
-	ids := func(r *ListResult) []string {
-		var out []string
-		for _, it := range r.Items {
-			out = append(out, it.ID)
-		}
-		return out
-	}
-	viaNew, err := w.list(t, 50, first.NextCursor, bhEmbedder{})
-	if err != nil {
-		t.Fatalf("new cursor: %v", err)
-	}
-	viaLegacy, err := w.list(t, 50, &legacy, bhEmbedder{})
-	if err != nil {
-		t.Fatalf("legacy cursor: %v", err)
-	}
-	if !slices.Equal(ids(viaLegacy), ids(viaNew)) || viaLegacy.Total != viaNew.Total {
-		t.Errorf("legacy cursor: %v (total %d), new cursor: %v (total %d)",
-			ids(viaLegacy), viaLegacy.Total, ids(viaNew), viaNew.Total)
-	}
-	if _, err := w.list(t, 50, &legacy, failingEmbedder{available: true}); !errors.Is(err, ErrSemanticSearchUnavailable) {
-		t.Errorf("legacy cursor, layer down: err = %v, want ErrSemanticSearchUnavailable", err)
-	}
-	ftsOnly, err := w.list(t, 50, &legacy, nil)
-	if err != nil {
-		t.Fatalf("legacy cursor, no embedder: %v", err)
-	}
-	// The first page held two of the three full-text rows.
-	if got := ids(ftsOnly); len(got) != 1 || !w.ftsIDs[got[0]] || ftsOnly.Total != len(w.ftsIDs) {
-		t.Errorf("legacy cursor, no embedder: %v (total %d), want the last full-text row (total %d)",
-			got, ftsOnly.Total, len(w.ftsIDs))
+	for _, tc := range []struct {
+		name     string
+		embedder QueryEmbedder
+	}{
+		{"embedder available", bhEmbedder{}},
+		{"no embedder", nil},
+		{"embedder unavailable", failingEmbedder{available: false}},
+		{"embedder call fails", failingEmbedder{available: true}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := w.list(t, 50, &legacy, tc.embedder)
+			if err != nil {
+				t.Fatalf("legacy cursor: %v", err)
+			}
+			// The first page held two of the three full-text rows.
+			if len(res.Items) != 1 || !w.ftsIDs[res.Items[0].ID] || res.Total != len(w.ftsIDs) || res.HasMore {
+				t.Errorf("legacy cursor: %+v (total %d, hasMore %v), want the last full-text row (total %d)",
+					res.Items, res.Total, res.HasMore, len(w.ftsIDs))
+			}
+		})
 	}
 }
 
