@@ -17,6 +17,7 @@ import (
 	"skein-api/internal/assignee"
 	"skein-api/internal/authz"
 	"skein-api/internal/status"
+	"skein-api/internal/storage"
 )
 
 // listProjectsWithSearch is the FTS+semantic path of ListProjects.
@@ -557,6 +558,11 @@ SELECT p.id, p.name, p.id_prefix, p.default_id_mode, p.description,
 
 	out := make([]projectScoredRow, 0, searchSemanticTopK)
 	if err := s.readJITOff(ctx, func(tx pgx.Tx) error {
+		// The visibility filter is applied to the HNSW candidates: the
+		// index scan must go on until it leaves enough rows (sk-674.3).
+		if err := storage.SetVectorScan(ctx, tx); err != nil {
+			return err
+		}
 		rows, err := tx.Query(ctx, sql, rowParams...)
 		if err != nil {
 			return fmt.Errorf("semantic rerank query: %w", err)

@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/pgvector/pgvector-go"
+
+	"skein-api/internal/storage"
 )
 
 // duplicateTrigramThreshold is the floor for trigram similarity in the
@@ -654,10 +656,10 @@ func (s *Store) trigramDuplicates(
 // component scores stay separately readable so "which layer said this"
 // survives the merge.
 //
-// Runs inside a short read-only tx with `SET LOCAL hnsw.ef_search = 100`
-// so the HNSW probe widens the candidate graph (default 40 misses some
-// near-neighbours under the halfvec dimension reduction) — same knob
-// search.Store.executeQuery sets for the main RRF queries.
+// Runs inside the read-only tx of storage.BeginVectorScan, like every
+// HNSW query: a wider candidate list (hnsw.ef_search) and an index scan
+// that goes on until the project filter leaves enough rows
+// (hnsw.iterative_scan).
 //
 // Returns ErrEmbedderUnavailable (wrapped) when the embedder call fails,
 // so the caller can branch on it. Other errors propagate as-is — the
@@ -682,15 +684,11 @@ func (s *Store) vectorDuplicates(
 		return nil, fmt.Errorf("embedder returned empty vector")
 	}
 
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	tx, err := storage.BeginVectorScan(ctx, s.pool)
 	if err != nil {
 		return nil, fmt.Errorf("opening vec-duplicate tx: %w", err)
 	}
 	defer tx.Rollback(ctx)
-
-	if _, err := tx.Exec(ctx, "SET LOCAL hnsw.ef_search = 100"); err != nil {
-		return nil, fmt.Errorf("set hnsw.ef_search: %w", err)
-	}
 
 	hv := pgvector.NewHalfVector(vec)
 	rows, err := tx.Query(ctx, `

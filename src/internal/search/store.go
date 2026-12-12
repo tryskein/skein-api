@@ -17,6 +17,7 @@ import (
 	"github.com/pgvector/pgvector-go"
 
 	"skein-api/internal/authz"
+	"skein-api/internal/storage"
 )
 
 // candidateLimit is the per-CTE top-K used inside vec_candidates and
@@ -135,10 +136,9 @@ func (s *Store) visibilityFingerprint(ctx context.Context, callerID uuid.UUID) (
 //  5. final SELECT joins back to issues for the row content + project
 //     name + ts_headline snippet
 //
-// The whole thing runs inside a short read-only transaction with
-// `SET LOCAL hnsw.ef_search = 100` so the vector probe widens the
-// candidate graph (default 40 misses some near-neighbours under the
-// halfvec dimension reduction).
+// The whole thing runs inside the read-only transaction of
+// storage.BeginVectorScan: a wider HNSW candidate list and an index scan
+// that goes on until the visibility filter leaves enough rows.
 func (s *Store) SearchIssues(ctx context.Context, in SearchInput) ([]Item, error) {
 	args := make([]any, 0, 8)
 	addArg := func(v any) string {
@@ -669,7 +669,7 @@ SELECT c.id::text, c.project_id, p.name, c.name,
 
 // runItemsQuery executes a query that returns issue rows, scanning each
 // row into an Item. The boolean useTx is true for hybrid queries (vec is
-// not nil) and triggers the SET LOCAL hnsw.ef_search wrapper. FTS-only
+// not nil) and triggers the storage.BeginVectorScan wrapper. FTS-only
 // queries skip the transaction — they don't need the HNSW knob.
 func (s *Store) runItemsQuery(
 	ctx context.Context,
@@ -885,8 +885,8 @@ func (s *Store) runComponentsQuery(
 }
 
 // executeQuery is the shared transaction/no-tx scaffold. When useTx is
-// true it opens a short read-only transaction with `SET LOCAL
-// hnsw.ef_search = 100`, runs the query, and returns rows + a cleanup
+// true it opens the read-only transaction of storage.BeginVectorScan
+// (hnsw.ef_search, hnsw.iterative_scan), runs the query, and returns rows + a cleanup
 // closure that commits the tx after rows.Close(). When useTx is false
 // (FTS-only) it runs the query against the pool directly.
 func (s *Store) executeQuery(
@@ -903,14 +903,9 @@ func (s *Store) executeQuery(
 		return rows, func() { rows.Close() }, nil
 	}
 
-	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	tx, err := storage.BeginVectorScan(ctx, s.pool)
 	if err != nil {
-		return nil, nil, fmt.Errorf("begin search tx: %w", err)
-	}
-
-	if _, err := tx.Exec(ctx, "SET LOCAL hnsw.ef_search = 100"); err != nil {
-		_ = tx.Rollback(ctx)
-		return nil, nil, fmt.Errorf("set hnsw.ef_search: %w", err)
+		return nil, nil, err
 	}
 
 	rows, err := tx.Query(ctx, query, args...)

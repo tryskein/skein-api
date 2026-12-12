@@ -16,6 +16,7 @@ import (
 	"skein-api/internal/assignee"
 	"skein-api/internal/authz"
 	"skein-api/internal/delegation"
+	"skein-api/internal/storage"
 )
 
 // QueryEmbedder is the minimal embedder interface for the optional
@@ -676,7 +677,14 @@ SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
  ORDER BY sh.similarity DESC`, embedPh, thresholdPh, limitPh, iAssignedExpr, where, readerBlockedBinder(h, addRowParam)(),
 		epicProgressCols)
 
-	rows, err := s.pool.Query(ctx, sql, rowParams...)
+	// The visibility filter is applied to the HNSW candidates: the index
+	// scan must go on until it leaves enough rows (sk-674.3).
+	tx, err := storage.BeginVectorScan(ctx, s.pool)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, sql, rowParams...)
 	if err != nil {
 		return nil, fmt.Errorf("semantic rerank all issues: %w", err)
 	}
