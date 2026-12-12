@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"testing"
 
 	"skein-api/internal/authz"
@@ -208,3 +209,71 @@ func TestListAllIssues_SemanticLayerLostOnContinuedPage(t *testing.T) {
 	}
 }
 
+// TestListAllIssues_SemanticTopKTiesAreOneSet: more rows than the semantic
+// top-K (listAllSemanticTopK = 20) lie at the same distance from the query.
+// The tier is the first K rows of the order the list pages by — similarity
+// descending, then id descending — so every page of a walk reads the same
+// set and the walk yields each of its rows once, in that order.
+//
+// Before the fix the top-K was cut by distance alone; among tied rows the
+// database chose which K, independently of the order the pages walk.
+func TestListAllIssues_SemanticTopKTiesAreOneSet(t *testing.T) {
+	pool := newTestPool(t)
+	store := NewStore(pool)
+	ctx := context.Background()
+	owner := seedUser(t, pool)
+	pid, prefix := seedProject(t, pool, owner)
+
+	var embedded []string
+	for n := 1; n <= 25; n++ {
+		id := fmt.Sprintf("%s-%d", prefix, n)
+		seedIssue(t, pool, pid, owner, id, "plain wording "+fmt.Sprint(n))
+		embedded = append(embedded, id)
+	}
+	if _, err := pool.Exec(ctx,
+		`UPDATE issues SET embedding = $1::halfvec WHERE id = ANY($2)`, bhUnitVectorLiteral(), embedded); err != nil {
+		t.Fatalf("seed embeddings: %v", err)
+	}
+	// Ids descending as strings: <prefix>-9 … -3, -25 … -20, -2, -19 … -14.
+	// The five smallest (-1, -10 … -13) are past the K-th row.
+	var want []string
+	for _, n := range []int{9, 8, 7, 6, 5, 4, 3, 25, 24, 23, 22, 21, 20, 2, 19, 18, 17, 16, 15, 14} {
+		want = append(want, fmt.Sprintf("%s-%d", prefix, n))
+	}
+
+	for _, limit := range []int{1, 3, 7, 50} {
+		t.Run(fmt.Sprintf("limit %d", limit), func(t *testing.T) {
+			var got []string
+			var cursor *string
+			for page := 1; ; page++ {
+				if page > len(want)+2 {
+					t.Fatalf("walk did not end after %d pages", page-1)
+				}
+				res, err := store.ListAllIssues(ctx, ListAllIssuesArgs{
+					Scope:    authz.ForUser(owner),
+					Caller:   owner,
+					Q:        "zzzunmatchedword",
+					Limit:    limit,
+					Cursor:   cursor,
+					Embedder: bhEmbedder{},
+				})
+				if err != nil {
+					t.Fatalf("page %d: %v", page, err)
+				}
+				if res.Total != len(want) {
+					t.Errorf("page %d: total = %d, want %d", page, res.Total, len(want))
+				}
+				for _, it := range res.Items {
+					got = append(got, it.ID)
+				}
+				if !res.HasMore {
+					break
+				}
+				cursor = res.NextCursor
+			}
+			if !slices.Equal(got, want) {
+				t.Errorf("walk = %v\nwant   %v", got, want)
+			}
+		})
+	}
+}

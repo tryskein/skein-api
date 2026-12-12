@@ -671,12 +671,17 @@ func (s *Store) semanticRerankAllIssues(
 		where = "WHERE i.embedding IS NOT NULL"
 	}
 
+	// The top-K set is taken in one total order — distance, then id
+	// descending — the order mergeSearchTiers and the cursor page the
+	// semantic tier by (similarity descending, id descending). Ordered by
+	// distance alone, rows tied at the K-th distance would make the set
+	// differ between the pages of one walk, and a row could be skipped.
 	sql := fmt.Sprintf(`
 WITH semantic_hits AS (
     SELECT i.id, (1 - (i.embedding <=> %[1]s::halfvec))::float AS similarity
       FROM issues i
       %[5]s
-     ORDER BY i.embedding <=> %[1]s::halfvec
+     ORDER BY i.embedding <=> %[1]s::halfvec, i.id DESC
      LIMIT %[3]s
 )
 SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
@@ -694,7 +699,7 @@ SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
   LEFT JOIN users uc ON uc.id = i.created_by
   `+assignee.LeftJoin("ua", "i")+`
  WHERE sh.similarity >= %[2]s
- ORDER BY sh.similarity DESC`, embedPh, thresholdPh, limitPh, iAssignedExpr, where, readerBlockedBinder(h, addRowParam)(),
+ ORDER BY sh.similarity DESC, i.id DESC`, embedPh, thresholdPh, limitPh, iAssignedExpr, where, readerBlockedBinder(h, addRowParam)(),
 		epicProgressCols)
 
 	// The visibility filter is applied to the HNSW candidates: the index
