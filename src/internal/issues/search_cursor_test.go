@@ -36,28 +36,29 @@ func TestSearchCursor_ExactPosition(t *testing.T) {
 	}
 }
 
-// TestSearchCursor_Legacy: a cursor without a walk mode carries the rank
-// key of its row in t — the score of a full-text row, similarity − 2 of a
-// semantic row — and is read as that position, the mode left undecided.
+// TestSearchCursor_Legacy: a cursor without a walk mode whose t carries the
+// score of a full-text row is read as that position, the mode left
+// undecided.
 func TestSearchCursor_Legacy(t *testing.T) {
-	for _, tc := range []struct {
-		name string
-		key  float64
-		want searchPos
-	}{
-		{"full-text row", 0.5, searchPos{key: 0.5, id: "a-1"}},
-		// similarity 0.75 → distance 0.25.
-		{"semantic row", 0.75 - 2, searchPos{semantic: true, key: 0.25, id: "a-1"}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			cur, err := decodeSearchCursor(EncodeCursor(scoreToCursorTime(tc.key), "a-1"))
-			if err != nil {
-				t.Fatalf("decode: %v", err)
-			}
-			if cur.pos != tc.want || cur.mode != "" {
-				t.Errorf("decoded %+v mode %q, want %+v and no mode", cur.pos, cur.mode, tc.want)
-			}
-		})
+	cur, err := decodeSearchCursor(EncodeCursor(scoreToCursorTime(0.5), "a-1"))
+	if err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if want := (searchPos{key: 0.5, id: "a-1"}); cur.pos != want || cur.mode != "" {
+		t.Errorf("decoded %+v mode %q, want %+v and no mode", cur.pos, cur.mode, want)
+	}
+}
+
+// TestSearchCursor_LegacySemanticRefused: a cursor without a walk mode
+// whose t carries a semantic row (similarity − 2, rounded to 1e-9) is
+// refused. Its exact distance is lost: read back, the row of the cursor
+// itself, whose distance differs from the rounded one by less than 1e-9,
+// would be after the cursor and listed again.
+func TestSearchCursor_LegacySemanticRefused(t *testing.T) {
+	row := searchPos{semantic: true, key: 0.25 + 1e-12, id: "a-1"}
+	legacy := EncodeCursor(scoreToCursorTime(row.legacyKey()), row.id)
+	if cur, err := decodeSearchCursor(legacy); err == nil {
+		t.Fatalf("decoded as %+v mode %q, want a refusal", cur.pos, cur.mode)
 	}
 }
 

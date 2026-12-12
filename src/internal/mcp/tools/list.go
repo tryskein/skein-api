@@ -649,6 +649,10 @@ func handleListCrossProject(
 	}
 
 	res, err := issuesStore.ListAllIssues(ctx, args)
+	if errors.Is(err, issues.ErrInvalidCursor) {
+		return skmcp.ToolError(ErrCodeValidationError,
+			err.Error()+"; restart from the first page", map[string]any{"field": "cursor"}), nil
+	}
 	if errors.Is(err, issues.ErrSemanticSearchUnavailable) {
 		slog.WarnContext(ctx, "mcp tool error",
 			"tool", "skein_list",

@@ -16,6 +16,14 @@ type cursorPayload struct {
 	I string    `json:"i"`
 }
 
+// ErrInvalidCursor is returned by ListAllIssues for a cursor it cannot
+// continue: one it cannot decode, one whose fields contradict each other,
+// one from before the walk mode that points into the semantic tier, or one
+// that names a walk this search may not take. It is the client's error (400
+// at the API boundaries); the client starts the walk again from the first
+// page.
+var ErrInvalidCursor = errors.New("invalid cursor")
+
 // EncodeCursor base64url-encodes the keyset cursor for the next page.
 func EncodeCursor(t time.Time, id string) string {
 	p := cursorPayload{T: t.UTC(), I: id}

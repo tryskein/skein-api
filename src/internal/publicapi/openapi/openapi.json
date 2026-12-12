@@ -7796,7 +7796,7 @@
                                 }
                             }
                         },
-                        "description": "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a foreign cursor (code validation_error)"
+                        "description": "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)"
                     },
                     "401": {
                         "content": {

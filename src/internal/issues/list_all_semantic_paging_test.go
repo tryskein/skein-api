@@ -418,6 +418,80 @@ func TestListAllIssues_LegacySearchCursor(t *testing.T) {
 	}
 }
 
+// TestListAllIssues_LegacySemanticCursorRefused: a cursor written before the
+// walk mode that points into the semantic rows (its key a similarity rounded
+// to 1e-9) cannot be continued exactly and is refused with ErrInvalidCursor;
+// the client starts the walk again.
+func TestListAllIssues_LegacySemanticCursorRefused(t *testing.T) {
+	w := seedSemanticWorld(t, "civetlantern")
+	// Four rows: the three full-text ones, then the first semantic row.
+	first, err := w.list(t, len(w.ftsIDs)+1, nil, bhEmbedder{})
+	if err != nil || first.NextCursor == nil {
+		t.Fatalf("first page: %v, %+v", err, first)
+	}
+	if last := first.Items[len(first.Items)-1].ID; !w.semIDs[last] {
+		t.Fatalf("the last row of the first page %s is not a semantic row", last)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(*first.NextCursor)
+	if err != nil {
+		t.Fatalf("cursor: %v", err)
+	}
+	var p cursorPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("cursor: %v", err)
+	}
+	legacy := EncodeCursor(p.T, p.I)
+	if res, err := w.list(t, 50, &legacy, bhEmbedder{}); !errors.Is(err, ErrInvalidCursor) {
+		t.Fatalf("legacy semantic cursor: err = %v, result = %+v; want ErrInvalidCursor", err, res)
+	}
+}
+
+// TestListAllIssues_MixedCursorForThickMatchSetRefused: the walk mode of a
+// cursor is not signed, so a client can write mixed into the cursor of a
+// full-text walk. For a search whose full-text match set is not thin — where
+// a first page never takes the semantic layer — such a cursor is refused with
+// ErrInvalidCursor rather than paid for with an embedder call and a vector
+// scan. The genuine full-text cursor of the same walk continues.
+func TestListAllIssues_MixedCursorForThickMatchSetRefused(t *testing.T) {
+	pool := newTestPool(t)
+	store := NewStore(pool)
+	owner := seedUser(t, pool)
+	pid, prefix := seedProject(t, pool, owner)
+	const word = "axolotlfurnace"
+	for n := 1; n <= listAllFTSThinThreshold; n++ {
+		seedIssue(t, pool, pid, owner, fmt.Sprintf("%s-%d", prefix, n), word+" task "+fmt.Sprint(n))
+	}
+	list := func(cursor *string) (*ListResult, error) {
+		return store.ListAllIssues(context.Background(), ListAllIssuesArgs{
+			Scope: authz.ForUser(owner), Caller: owner, Q: word, Limit: 5, Cursor: cursor, Embedder: bhEmbedder{},
+		})
+	}
+	first, err := list(nil)
+	if err != nil || first.NextCursor == nil {
+		t.Fatalf("first page: %v, %+v", err, first)
+	}
+	if _, err := list(first.NextCursor); err != nil {
+		t.Fatalf("the full-text cursor: %v", err)
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(*first.NextCursor)
+	if err != nil {
+		t.Fatalf("cursor: %v", err)
+	}
+	var p searchCursorPayload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatalf("cursor: %v", err)
+	}
+	if p.M != searchModeFTS {
+		t.Fatalf("first page walk mode %q, want %q", p.M, searchModeFTS)
+	}
+	p.M = searchModeMixed
+	b, _ := json.Marshal(p)
+	forged := base64.RawURLEncoding.EncodeToString(b)
+	if res, err := list(&forged); !errors.Is(err, ErrInvalidCursor) {
+		t.Fatalf("forged mixed cursor: err = %v, result = %+v; want ErrInvalidCursor", err, res)
+	}
+}
+
 // TestListAllIssues_SemanticZeroVectorRowLeftOut: a row stored with a
 // vector of zeros has no cosine distance to the query (NaN); it is not a
 // semantic hit, though NaN compares above the similarity floor.

@@ -186,7 +186,10 @@ type ListAllIssuesArgs struct {
 // position, so a walk keeps its mode whatever the embedder does later: a
 // first page whose semantic layer fails falls back to a full-text walk,
 // which continues as full text; a continued page of a mixed walk that
-// cannot read the layer returns ErrSemanticSearchUnavailable.
+// cannot read the layer returns ErrSemanticSearchUnavailable. A cursor the
+// walk cannot continue — malformed, from before the walk mode and in the
+// semantic tier, or naming a mixed walk for a search whose full-text match
+// set is not thin — returns ErrInvalidCursor.
 //
 // Total is exact: SELECT COUNT(*) with the same WHERE clause as the row
 // query (sans cursor), plus the semantic rows of a mixed walk — the
@@ -240,7 +243,7 @@ func (s *Store) listAllIssuesPlain(ctx context.Context, args ListAllIssuesArgs) 
 	if args.Cursor != nil && *args.Cursor != "" {
 		t, idStr, err := DecodeCursor(*args.Cursor)
 		if err != nil {
-			return nil, fmt.Errorf("decoding cursor: %w", err)
+			return nil, fmt.Errorf("%w: %w", ErrInvalidCursor, err)
 		}
 		whereClauses = append(whereClauses, fmt.Sprintf(
 			"(i.%s, i.id) < (%s, %s)",
@@ -381,7 +384,7 @@ func (s *Store) listAllIssuesWithSearch(ctx context.Context, args ListAllIssuesA
 	if args.Cursor != nil && *args.Cursor != "" {
 		c, err := decodeSearchCursor(*args.Cursor)
 		if err != nil {
-			return nil, fmt.Errorf("decoding cursor: %w", err)
+			return nil, fmt.Errorf("%w: %w", ErrInvalidCursor, err)
 		}
 		cur = c
 	}
@@ -398,9 +401,13 @@ func (s *Store) listAllIssuesWithSearch(ctx context.Context, args ListAllIssuesA
 	// it is wanted and can be read, and falls back to full text when it
 	// cannot. A continued walk keeps the mode of its cursor, whatever the
 	// embedder does now: a full-text walk stays full text, a mixed walk
-	// needs its semantic layer on every page. A cursor written before the
-	// mode existed is decided as that version did, by the current state:
-	// it may come from either walk, and its key alone does not tell which.
+	// needs its semantic layer on every page. The cursor is not signed, so
+	// the server decides whether its mode may be taken: a mixed walk only
+	// for a thin full-text match set, as on a first page, and a cursor
+	// naming it for any other search is refused (a mixed page costs an
+	// embedder call and a vector scan). A cursor written before the mode
+	// existed is decided as that version did, by the current state: it may
+	// come from either walk, and its key alone does not tell which.
 	mode := searchModeFTS
 	semanticRequired := false
 	switch {
@@ -409,6 +416,9 @@ func (s *Store) listAllIssuesWithSearch(ctx context.Context, args ListAllIssuesA
 			mode = searchModeMixed
 		}
 	case cur.mode == searchModeMixed:
+		if ftsTotal >= listAllFTSThinThreshold {
+			return nil, fmt.Errorf("%w: a mixed walk for a search of %d full-text matches", ErrInvalidCursor, ftsTotal)
+		}
 		mode, semanticRequired = searchModeMixed, true
 	case cur.mode == "" && semanticWanted:
 		mode, semanticRequired = searchModeMixed, true

@@ -264,7 +264,7 @@ type listIssuesFilters struct {
 // @Param cursor query string false "The nextCursor of the previous page"
 // @Param fields query string false "Comma-separated fields of each item to return (plus id)"
 // @Success 200 {object} List[issues.IssueSummary] "A page of issues"
-// @Failure 400 {object} ProblemDocument "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a foreign cursor (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
 // @Failure 422 {object} ProblemDocument "The project of the filter is not within reach (code project_not_found) or ambiguous (code ambiguous_project)"
@@ -355,6 +355,10 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		res, err = a.issues.ListAllIssues(ctx, args)
+	}
+	if errors.Is(err, issues.ErrInvalidCursor) {
+		WriteParseError(w, ErrBadCursor)
+		return
 	}
 	if errors.Is(err, issues.ErrSemanticSearchUnavailable) {
 		slog.WarnContext(ctx, "public API: listing issues: semantic layer unavailable on a continued page",
