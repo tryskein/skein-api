@@ -217,6 +217,9 @@ func Setup(pool *pgxpool.Pool, heartbeatInterval time.Duration, registerTools fu
 		// and the monitor all key on that header. A client that asks for the
 		// stateless revision gets the supported list and negotiates down.
 		server.WithStreamableHTTPProtocolVersions(mcp.LegacyProtocolVersions()...),
+		// The same bound jsonRPCSessionErrors keeps a copy of the body
+		// under (session_errors.go#maxRequestBodyBytes).
+		server.WithMaxRequestBodyBytes(maxRequestBodyBytes),
 		// Copy auth values from the http.Request context onto the per-RPC
 		// context that mcp-go threads through to tool handlers. Without
 		// this, the handlers see a fresh ctx with no user identity.

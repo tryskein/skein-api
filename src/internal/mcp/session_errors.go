@@ -4,11 +4,13 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"strings"
 
 	"github.com/mark3labs/mcp-go/mcp"
+	"github.com/mark3labs/mcp-go/server"
 )
 
 // mcpSessionErrorCode is the JSON-RPC error code jsonRPCSessionErrors uses
@@ -45,12 +47,17 @@ const mcpSessionErrorCode = -32001
 // "missing" vs "invalid id" vs "terminated" vs "no active session"
 // distinction is not lost.
 //
-// Response id is always null. mcp-go has decoded the request's id by the
-// time it rejects the session, but it writes a plain-text body and does not
-// hand the id to this wrapper, which sees only the response; echoing the id
-// would mean reading and replaying the request body here. JSON-RPC 2.0 §5
-// asks for the request's id whenever it can be detected, so a client that
-// matches answers by id cannot match this one to its call.
+// Response id: the id of the request, when the POST body is a JSON-RPC
+// request (a method and an id), as JSON-RPC 2.0 §5 asks, so a client that
+// matches answers by id can tie the error to its call. mcp-go decodes that
+// id too, but writes a plain-text body and does not hand the id to this
+// wrapper, so the wrapper keeps its own copy of the body: bodyCapture
+// records the bytes as mcp-go reads them, and the body mcp-go reads is
+// the client's, unchanged. The id is null for anything else: a
+// notification (no id), a client's response to a server request (its id
+// names the server's request, not a call of the client's), a body that is
+// not one JSON object, or a body longer than maxRequestBodyBytes, which
+// mcp-go refuses itself before any session check.
 //
 // Scoped to POST only: a POST is a call that waits for a JSON-RPC answer.
 // GET opens the notification stream and DELETE ends a session; neither
@@ -75,9 +82,69 @@ func jsonRPCSessionErrors(next http.Handler) http.Handler {
 			return
 		}
 		rw := &sessionErrorRewriter{ResponseWriter: w}
+		if r.Body != nil && r.Body != http.NoBody {
+			rw.body = &bodyCapture{ReadCloser: r.Body, limit: maxRequestBodyBytes}
+			r.Body = rw.body
+		}
 		next.ServeHTTP(rw, r)
 		rw.flush()
 	})
+}
+
+// maxRequestBodyBytes bounds the body of a POST to /mcp. Setup passes it to
+// mcp-go (server.WithMaxRequestBodyBytes), which refuses a longer body with
+// 413, and bodyCapture keeps at most this many bytes, so the copy a request
+// holds is never larger than the body mcp-go accepts.
+const maxRequestBodyBytes = server.DefaultMaxRequestBodyBytes
+
+// bodyCapture is the request body as mcp-go reads it, with a copy of the
+// bytes read kept for sessionErrorRewriter: it passes every Read through
+// unchanged and only records what went by. A body longer than limit is not
+// kept (overflow): mcp-go answers it with 413 before any session check.
+//
+// mcp-go reads the whole body in ServeHTTP before it handles the request,
+// and the rewriter reads the copy only after next.ServeHTTP has returned,
+// so the two never run at the same time.
+type bodyCapture struct {
+	io.ReadCloser
+	limit    int64
+	buf      bytes.Buffer
+	overflow bool
+}
+
+func (c *bodyCapture) Read(p []byte) (int, error) {
+	n, err := c.ReadCloser.Read(p)
+	if n > 0 && !c.overflow {
+		if int64(c.buf.Len()+n) > c.limit {
+			c.overflow = true
+			c.buf = bytes.Buffer{}
+		} else {
+			c.buf.Write(p[:n])
+		}
+	}
+	return n, err
+}
+
+// requestID is the id of the JSON-RPC request in the captured body, or the
+// null id when there is none to echo: see jsonRPCSessionErrors' doc comment
+// ("Response id"). It decodes the id as mcp-go does (mcp.RequestId: a
+// string or a number).
+func (c *bodyCapture) requestID() mcp.RequestId {
+	if c == nil || c.overflow {
+		return mcp.NewRequestId(nil)
+	}
+	var msg struct {
+		ID     json.RawMessage `json:"id"`
+		Method string          `json:"method"`
+	}
+	if err := json.Unmarshal(c.buf.Bytes(), &msg); err != nil || msg.Method == "" || len(msg.ID) == 0 {
+		return mcp.NewRequestId(nil)
+	}
+	var id mcp.RequestId
+	if err := json.Unmarshal(msg.ID, &id); err != nil {
+		return mcp.NewRequestId(nil)
+	}
+	return id
 }
 
 // knownSessionErrors is the exact, closed set of text/plain error bodies,
@@ -141,6 +208,8 @@ type sessionErrorRewriter struct {
 	wroteHeader bool
 	intercept   bool
 	buf         bytes.Buffer
+	// body is the request body mcp-go reads; nil for a POST without one.
+	body *bodyCapture
 }
 
 // Compile-time guarantee that the interface-promotion gap above can't
@@ -253,7 +322,7 @@ func (w *sessionErrorRewriter) flush() {
 	}
 
 	errResp := mcp.NewJSONRPCError(
-		mcp.NewRequestId(nil),
+		w.body.requestID(),
 		mcpSessionErrorCode,
 		"mcp session error: "+detail,
 		map[string]string{"detail": detail},
