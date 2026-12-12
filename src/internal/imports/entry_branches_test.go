@@ -114,6 +114,39 @@ func TestEntry_ProjectAndRecordBranches(t *testing.T) {
 		}
 	})
 
+	t.Run("the project finding keeps the place of its member", func(t *testing.T) {
+		// INV-22: top-level findings follow the members in the file, so the
+		// finding of the project sits between the unknown member written
+		// before "project" and the one written after it.
+		data := []byte(manifest(`"importId":"eb-order","before":1,"project":`+quote(e.hidden.String())+`,"after":2`,
+			[]string{okItem("a")}, nil))
+		out, err := e.run(e.byBytes(data))
+		if err != nil || out.Kind != OutcomeRejected || out.Code != errcode.ProjectNotFound.String() {
+			t.Fatalf("the file of a hidden project: %+v, %v; want project_not_found", out, err)
+		}
+		var raw []byte
+		if err := e.pool.QueryRow(e.ctx, `SELECT report FROM import_attempts WHERE id = $1`, out.AttemptID).Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var report Snapshot
+		if err := json.Unmarshal(raw, &report); err != nil {
+			t.Fatal(err)
+		}
+		want := []struct{ code, path string }{
+			{"unknown_field", "before"},
+			{"project_not_found", "project"},
+			{"unknown_field", "after"},
+		}
+		if len(report.Errors) != len(want) {
+			t.Fatalf("the findings %+v, want %v", report.Errors, want)
+		}
+		for i, w := range want {
+			if got := report.Errors[i]; got.Code != w.code || got.Path != w.path {
+				t.Errorf("finding %d is %s at %s, want %s at %s", i, got.Code, got.Path, w.code, w.path)
+			}
+		}
+	})
+
 	t.Run("a running record frees the slot of the call", func(t *testing.T) {
 		data := e.docP("eb-running", "a")
 		record := e.seedRecord(e.p, "eb-running", RecordRunning, data)

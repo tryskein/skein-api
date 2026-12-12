@@ -389,7 +389,12 @@ func (e *Intake) enter(ctx, window context.Context, adm Admission, call Call) (O
 		}
 		row := attemptOf(nil, owner, uploadID, sum, call)
 		row.manifest = m
-		findings := append(parsed, Diagnostic{Code: f.Code, Path: "project", Reason: f.Message})
+		// The finding goes at the place of the member "project" in the
+		// file, among the findings of the parse (INV-22); those are
+		// placed already and are not placed again.
+		found := []Diagnostic{{Code: f.Code, Path: "project", Reason: f.Message}}
+		m.place(found)
+		findings := append(parsed, found...)
 		SortDiagnostics(findings)
 		return e.reject(ctx, window, adm, row, f.Code, findings)
 	}
