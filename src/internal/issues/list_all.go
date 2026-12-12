@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"regexp"
 	"slices"
 	"strings"
@@ -576,9 +577,20 @@ type scoredRow struct {
 	pos  searchPos
 }
 
-// errZeroQueryVector: the embedder returned a vector of zeros, whose
-// cosine distance to every row is undefined (NaN).
+// errZeroQueryVector: the embedder returned a vector that is all zeros in
+// half precision, whose cosine distance to every row is undefined (NaN).
 var errZeroQueryVector = errors.New("zero query embedding vector")
+
+// halfPrecisionZero reports whether x becomes zero in the halfvec the
+// distance is computed in. The query is sent as float32 text and the
+// database rounds each value to the nearest half-precision value, ties to
+// even: the smallest non-zero one is 2^-24, so a magnitude up to half of
+// it (2^-25, the tie included) becomes zero. A vector whose every value
+// does would have a NaN distance to every row, and the NaN predicate of
+// the query would drop the whole semantic tier without a word.
+func halfPrecisionZero(x float32) bool {
+	return math.Abs(float64(x)) <= 0x1p-25
+}
 
 // semanticRerankAllIssues embeds the query and runs an HNSW cosine
 // scan against issues.embedding, filtered by the same visibility +
@@ -613,7 +625,7 @@ func (s *Store) semanticRerankAllIssues(
 	if len(vec) == 0 {
 		return nil, errors.New("empty embedding vector")
 	}
-	if !slices.ContainsFunc(vec, func(x float32) bool { return x != 0 }) {
+	if !slices.ContainsFunc(vec, func(x float32) bool { return !halfPrecisionZero(x) }) {
 		return nil, errZeroQueryVector
 	}
 

@@ -318,8 +318,9 @@ func TestListAllIssues_FullTextWalkKeepsItsMode(t *testing.T) {
 // included the semantic layer refuses a continued page that cannot read
 // it, whatever the reason: no embedder on the instance answering, an
 // embedder that reports itself down or fails, a semantic query that fails,
-// a query vector of zeros. The first page of the same search in each of
-// these states is the full-text rows alone.
+// a query vector of zeros, as float32 or only in half precision. The first
+// page of the same search in each of these states is the full-text rows
+// alone.
 func TestListAllIssues_MixedWalkNeedsItsLayer(t *testing.T) {
 	w := seedSemanticWorld(t, "ocelotmeridian")
 	first, err := w.list(t, 2, nil, bhEmbedder{})
@@ -339,6 +340,7 @@ func TestListAllIssues_MixedWalkNeedsItsLayer(t *testing.T) {
 		{"embedder call fails", failingEmbedder{available: true}},
 		{"semantic query fails", wrongDimEmbedder{}},
 		{"zero query vector", zeroEmbedder{}},
+		{"query vector zero in half precision", tinyEmbedder{lead: 0x1p-25}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			res, err := w.list(t, 2, first.NextCursor, tc.embedder)
@@ -489,6 +491,46 @@ func TestListAllIssues_MixedCursorForThickMatchSetRefused(t *testing.T) {
 	forged := base64.RawURLEncoding.EncodeToString(b)
 	if res, err := list(&forged); !errors.Is(err, ErrInvalidCursor) {
 		t.Fatalf("forged mixed cursor: err = %v, result = %+v; want ErrInvalidCursor", err, res)
+	}
+}
+
+// tinyEmbedder answers a vector whose only non-zero value is lead, in the
+// direction of the seeded unit vectors.
+type tinyEmbedder struct{ lead float32 }
+
+func (tinyEmbedder) Available() bool { return true }
+
+func (e tinyEmbedder) EmbedSingle(context.Context, string) ([]float32, error) {
+	v := make([]float32, 1024)
+	v[0] = e.lead
+	return v, nil
+}
+
+// TestListAllIssues_QueryVectorZeroInHalfPrecision: the distance is computed
+// in half precision, whose smallest non-zero value is 2^-24; the database
+// rounds to the nearest, ties to even. A query vector whose only value is
+// 2^-25 is non-zero as float32 but zero there: a first page takes no
+// semantic layer (the full-text rows alone). A value of 1.5 × 2^-25 rounds
+// to 2^-24 and keeps its direction: the first page is the mixed walk.
+func TestListAllIssues_QueryVectorZeroInHalfPrecision(t *testing.T) {
+	w := seedSemanticWorld(t, "quollbeacon")
+	for _, tc := range []struct {
+		name  string
+		lead  float32
+		total int
+	}{
+		{"rounds to zero", 0x1p-25, len(w.ftsIDs)},
+		{"rounds to the smallest non-zero", 0x1.8p-25, len(w.ftsIDs) + len(w.semIDs)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res, err := w.list(t, 50, nil, tinyEmbedder{lead: tc.lead})
+			if err != nil {
+				t.Fatalf("first page: %v", err)
+			}
+			if res.Total != tc.total || len(res.Items) != tc.total {
+				t.Errorf("first page: total=%d items=%d, want %d", res.Total, len(res.Items), tc.total)
+			}
+		})
 	}
 }
 
