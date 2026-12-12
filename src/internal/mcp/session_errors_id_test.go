@@ -64,8 +64,11 @@ func TestSetup_POSTSessionError_EchoesRequestID(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 				t.Fatalf("response is not valid JSON: %v\nbody: %s", err, rec.Body.String())
 			}
-			if body.Error.Code != mcpSessionErrorCode {
-				t.Fatalf("error.code = %d, want %d", body.Error.Code, mcpSessionErrorCode)
+			// -32001 is the code clients see on the wire, a contract value:
+			// it is compared as a literal, not with the constant that
+			// produces it.
+			if body.Error.Code != -32001 {
+				t.Fatalf("error.code = %d, want -32001", body.Error.Code)
 			}
 			if got := string(bytes.TrimSpace(body.ID)); got != tc.wantID {
 				t.Fatalf("id = %s, want %s", got, tc.wantID)
