@@ -65,6 +65,13 @@ func newResourceRig(t *testing.T, pool *pgxpool.Pool) *resourceRig {
 // attachments; nil — storage not configured, on both channels.
 func newResourceRigWithStorage(t *testing.T, pool *pgxpool.Pool, s3 attachments.S3Access) *resourceRig {
 	t.Helper()
+	return newResourceRigWith(t, pool, s3, nil)
+}
+
+// newResourceRigWith is newResourceRigWithStorage with the embedder of the
+// issue search on both channels; nil — full-text only.
+func newResourceRigWith(t *testing.T, pool *pgxpool.Pool, s3 attachments.S3Access, embedder issues.QueryEmbedder) *resourceRig {
+	t.Helper()
 	attStore := attachments.NewStore(pool)
 	notifStore := notifications.NewStore(pool)
 	remindersStore := reminders.NewStore(pool)
@@ -97,6 +104,7 @@ func newResourceRigWithStorage(t *testing.T, pool *pgxpool.Pool, s3 attachments.
 			Doc: doc, Pool: pool, Projects: projectsStore, Users: usersStore,
 			DefaultVisibility: spaces.VisibilityMembers,
 			Issues:            issuesStore, Dependencies: depsStore, Search: searchSvc,
+			IssuesEmbedder: embedder,
 			// As publicAPIServer wires it: without the hooks an outcome of
 			// an operation with a target is not kept.
 			Outcomes:      idempotency.Hooks{},
@@ -114,7 +122,7 @@ func newResourceRigWithStorage(t *testing.T, pool *pgxpool.Pool, s3 attachments.
 		tools.RegisterProjectMembers(s, pool, projectsStore, usersStore)
 		tools.RegisterComponent(s, pool, projectsStore)
 		tools.RegisterShow(s, pool, issuesStore, depsStore)
-		tools.RegisterList(s, pool, issuesStore, projectsStore, nil)
+		tools.RegisterList(s, pool, issuesStore, projectsStore, embedder)
 		tools.RegisterReady(s, pool, depsStore, projectsStore)
 		tools.RegisterSearch(s, pool, searchSvc, projectsStore)
 		tools.RegisterMove(s, pool, issuesStore, projectsStore)

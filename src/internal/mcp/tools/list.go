@@ -15,6 +15,7 @@ import (
 	"github.com/mark3labs/mcp-go/server"
 
 	"skein-api/internal/authz"
+	"skein-api/internal/errcode"
 	"skein-api/internal/issueops"
 	"skein-api/internal/issues"
 	skmcp "skein-api/internal/mcp"
@@ -82,7 +83,10 @@ func RegisterList(s *server.MCPServer, pool *pgxpool.Pool, issuesStore *issues.S
 				"semantic rerank when the embedder is available), plus every "+
 				"filter of the project-scoped path except `text` (refused: "+
 				"use `q`); statuses takes one entry. Returns `total` (exact "+
-				"count) on every page so the caller knows the visible horizon.\n"+
+				"count) on every page so the caller knows the visible horizon. "+
+				"A continued page of a `q` search whose first page had semantic "+
+				"rows needs that layer again: if it is down the call answers "+
+				"semantic_search_unavailable with retryable: true — repeat it later.\n"+
 				"The `cursor` field from the response is opaque; echo it back "+
 				"unchanged on the next call.",
 		),
@@ -645,6 +649,13 @@ func handleListCrossProject(
 	}
 
 	res, err := issuesStore.ListAllIssues(ctx, args)
+	if errors.Is(err, issues.ErrSemanticSearchUnavailable) {
+		slog.WarnContext(ctx, "mcp tool error",
+			"tool", "skein_list",
+			"reason", "semantic layer unavailable on a continued page",
+			"userId", userID.String(), "error", err.Error())
+		return semanticSearchUnavailable(), nil
+	}
 	if err != nil {
 		slog.ErrorContext(ctx, "mcp tool error",
 			"tool", "skein_list",
@@ -679,6 +690,18 @@ func handleListCrossProject(
 		"count", len(payload.Items), "total", res.Total,
 		"latencyMs", time.Since(start).Milliseconds())
 	return skmcp.ToolJSON(payload)
+}
+
+// semanticSearchUnavailable is the refusal of a continued page of a mixed
+// search walk whose semantic layer cannot be read. retryable is set as for
+// every transient code of the catalogue (importRefusal does the same).
+func semanticSearchUnavailable() *mcpgo.CallToolResult {
+	fields := map[string]any{}
+	if errcode.SemanticSearchUnavailable.Transient() {
+		fields["retryable"] = true
+	}
+	return skmcp.ToolError(ErrCodeSemanticSearchUnavailable,
+		"the semantic layer of this search is unavailable; repeat the same call later", fields)
 }
 
 // projectErrorResult maps the typed errors from ResolveProjectHandle into

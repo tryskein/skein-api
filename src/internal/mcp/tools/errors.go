@@ -370,3 +370,12 @@ const ErrCodeLockRequiredSessionID = "lock_required_session_id"
 // whole package — but a single declaration site is what makes "the closed
 // set" a readable claim rather than a grep.)
 const ErrCodePreviewUnavailable = "preview_unavailable"
+
+// ErrCodeSemanticSearchUnavailable — skein_list in cross-project mode was
+// asked for a continued page of a search whose first page included the
+// semantic layer (meaning-based rows after the full-text matches), and that
+// layer cannot be read now (embedder down or failing, its query failing).
+// Nothing is listed: the page would lack rows the earlier pages counted.
+// Transient: the answer carries retryable: true; repeat the same call
+// later. Mirrors issues.ErrSemanticSearchUnavailable.
+const ErrCodeSemanticSearchUnavailable = "semantic_search_unavailable"

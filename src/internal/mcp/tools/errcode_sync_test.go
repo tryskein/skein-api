@@ -99,6 +99,7 @@ func TestErrCodes_MatchErrcode(t *testing.T) {
 		{ErrCodeInsufficientScope, errcode.InsufficientScope},
 		{ErrCodeLockRequiredSessionID, errcode.LockRequiredSessionID},
 		{ErrCodePreviewUnavailable, errcode.PreviewUnavailable},
+		{ErrCodeSemanticSearchUnavailable, errcode.SemanticSearchUnavailable},
 	}
 	if len(pairs) == 0 {
 		t.Fatal("no pairs to compare")

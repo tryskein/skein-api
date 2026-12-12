@@ -246,8 +246,9 @@ var knownErrCodes = map[string]struct{}{
 	ErrCodeAPIKeyRequired:  {},
 	ErrCodeCommentNotFound: {},
 
-	ErrCodeLockRequiredSessionID: {},
-	ErrCodePreviewUnavailable:    {},
+	ErrCodeLockRequiredSessionID:     {},
+	ErrCodePreviewUnavailable:        {},
+	ErrCodeSemanticSearchUnavailable: {},
 
 	ErrCodeReviewForbidden: {},
 
