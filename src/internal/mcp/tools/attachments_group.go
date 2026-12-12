@@ -74,7 +74,7 @@ func RegisterAttachments(s *server.MCPServer, deps attachmentDeps) {
 			mcpgo.Description("Original filename, kept as Content-Disposition on download. Required for upload_url."),
 		),
 		mcpgo.WithString("contentType",
-			mcpgo.Description("MIME type of the upload (e.g. \"image/png\"). Re-checked at confirm time. Required for upload_url."),
+			mcpgo.Description("MIME type of the upload (e.g. \"image/png\"); the upload policy binds it. Required for upload_url."),
 		),
 		mcpgo.WithNumber("sizeBytes",
 			mcpgo.Description("Exact file size in bytes. The presigned policy binds this value — uploads of a different size are rejected by S3. Required for upload_url."),

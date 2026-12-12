@@ -232,9 +232,10 @@ type Config struct {
 	// and the operator configures it.
 	S3CORSAllowedOrigins []string `env:"S3_CORS_ALLOWED_ORIGINS" envSeparator:","`
 
-	// AttachmentMaxSizeBytes caps the per-file size enforced by the
-	// PresignedPostPolicy and re-checked at confirm time (defence in
-	// depth). 500 MB matches the R4.2 plan G-5 decision (a). Tune at
+	// AttachmentMaxSizeBytes caps the per-file size an upload may declare.
+	// The PresignedPostPolicy binds the exact declared size, so the storage
+	// refuses a file of another size; confirm checks only that the object
+	// exists. 500 MB matches the R4.2 plan G-5 decision (a). Tune at
 	// deploy time without code change.
 	AttachmentMaxSizeBytes int64 `env:"SKEIN_ATTACHMENT_MAX_SIZE_BYTES" envDefault:"524288000"`
 

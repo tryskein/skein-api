@@ -465,8 +465,9 @@ rows present, `auth.Bootstrap` creates nothing regardless of what is set here
 
 #### `SKEIN_ATTACHMENT_MAX_SIZE_BYTES`
 
-- **Purpose:** per-file size cap, enforced in the presigned POST policy and
-  re-checked when the upload is confirmed.
+- **Purpose:** per-file size cap on the size an upload declares. The presigned
+  POST policy binds the exact declared size, so the storage refuses a file of
+  another size; confirming the upload checks only that the file is in storage.
 - **Required:** no · **Default:** `524288000` (500 MB) · **Format:** integer
   bytes.
 - **If unset:** 500 MB.

@@ -34,8 +34,8 @@ const (
 type attachmentUploadBody struct {
 	// Filename, kept as Content-Disposition on download. Required.
 	Filename *string `json:"filename,omitempty"`
-	// ContentType, the MIME type of the file; re-checked when the upload is
-	// confirmed. Required.
+	// ContentType, the MIME type of the file: the upload policy binds it.
+	// Required.
 	ContentType *string `json:"contentType,omitempty"`
 	// SizeBytes, the exact size of the file: the upload policy binds it.
 	// Required, 1..the instance limit.

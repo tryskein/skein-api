@@ -4043,7 +4043,7 @@
                         "type": "string"
                     },
                     "contentType": {
-                        "description": "ContentType, the MIME type of the file; re-checked when the upload is\nconfirmed. Required.",
+                        "description": "ContentType, the MIME type of the file: the upload policy binds it.\nRequired.",
                         "type": "string"
                     },
                     "filename": {
