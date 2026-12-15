@@ -178,7 +178,7 @@ func TestMeasurePublicSync(t *testing.T) {
 		for _, s := range []struct {
 			name  string
 			query string
-			want  []string
+			want  []measureRow
 		}{{b.name + "_first", q1, first}, {b.name + "_continued", q2, cont}} {
 			want := s.want
 			durations := h.series(s.name, "/api/v1/issues?"+s.query, func(body []byte) error { return pageIs(body, want) })
@@ -420,28 +420,35 @@ SELECT id FROM api_keys WHERE user_id = $1 AND prefix = $2 AND revoked_at IS NUL
 	return plain, c.ID
 }
 
-// expectedPages are the ids of the first and the continued page of a pass,
-// read from the database: the slice in the horizon ordered by (updatedAt,
-// id), the largest project only when project is set.
-func (m *measurement) expectedPages(t *testing.T, ctx context.Context, pool *pgxpool.Pool, project bool) ([]string, []string) {
+// measureRow is a row the series expects: its id and its stored updatedAt.
+type measureRow struct {
+	ID        string
+	UpdatedAt time.Time
+}
+
+// expectedPages are the rows of the first and the continued page of a
+// pass, read from the database before the series: the slice in the
+// horizon ordered by (updatedAt, id), the largest project only when
+// project is set.
+func (m *measurement) expectedPages(t *testing.T, ctx context.Context, pool *pgxpool.Pool, project bool) ([]measureRow, []measureRow) {
 	t.Helper()
 	only := m.projects
 	if project {
 		only = m.projects[:1]
 	}
 	r, err := pool.Query(ctx, `
-SELECT id FROM issues
+SELECT id, updated_at FROM issues
  WHERE project_id = ANY($1) AND updated_at >= $2 AND updated_at < $3
  ORDER BY updated_at, id
  LIMIT $4`, only, sliceStart, passEnd, 2*measurePage)
 	if err != nil {
 		t.Fatalf("expected pages: %v", err)
 	}
-	ids, err := pgx.CollectRows(r, pgx.RowTo[string])
-	if err != nil || len(ids) != 2*measurePage {
-		t.Fatalf("expected pages: %d rows, want %d (%v); the series would be invalid", len(ids), 2*measurePage, err)
+	rows, err := pgx.CollectRows(r, pgx.RowToStructByPos[measureRow])
+	if err != nil || len(rows) != 2*measurePage {
+		t.Fatalf("expected pages: %d rows, want %d (%v); the series would be invalid", len(rows), 2*measurePage, err)
 	}
-	return ids[:measurePage], ids[measurePage:]
+	return rows[:measurePage], rows[measurePage:]
 }
 
 // lsWindow is the window of the measured pass.
@@ -493,7 +500,8 @@ func (h *measureClient) get(path string) (int, []byte, time.Duration) {
 
 type measureList struct {
 	Items []struct {
-		ID string `json:"id"`
+		ID        string    `json:"id"`
+		UpdatedAt time.Time `json:"updatedAt"`
 	} `json:"items"`
 	NextCursor *string `json:"nextCursor"`
 	HasMore    bool    `json:"hasMore"`
@@ -521,8 +529,10 @@ func (h *measureClient) page(query string) ([]string, string) {
 	return ids, next
 }
 
-// pageIs is nil when body is a page of exactly the ids of want, in order.
-func pageIs(body []byte, want []string) error {
+// pageIs is nil when body is a page of exactly the rows of want, in order:
+// each id with the updatedAt stored for it, inside the pass's interval
+// [sliceStart, passEnd).
+func pageIs(body []byte, want []measureRow) error {
 	var l measureList
 	if err := json.Unmarshal(body, &l); err != nil {
 		return fmt.Errorf("list body: %w", err)
@@ -531,8 +541,16 @@ func pageIs(body []byte, want []string) error {
 		return fmt.Errorf("the page has %d rows, want %d", len(l.Items), len(want))
 	}
 	for i, it := range l.Items {
-		if it.ID != want[i] {
-			return fmt.Errorf("row %d is %s, want %s", i, it.ID, want[i])
+		if it.ID != want[i].ID {
+			return fmt.Errorf("row %d is %s, want %s", i, it.ID, want[i].ID)
+		}
+		if !it.UpdatedAt.Equal(want[i].UpdatedAt) {
+			return fmt.Errorf("row %d (%s) has updatedAt %s, stored %s", i, it.ID,
+				it.UpdatedAt.Format(time.RFC3339Nano), want[i].UpdatedAt.Format(time.RFC3339Nano))
+		}
+		if it.UpdatedAt.Before(sliceStart) || !it.UpdatedAt.Before(passEnd) {
+			return fmt.Errorf("row %d (%s) has updatedAt %s outside [%s, %s)", i, it.ID,
+				it.UpdatedAt.Format(time.RFC3339Nano), sliceStart.Format(time.RFC3339), passEnd.Format(time.RFC3339))
 		}
 	}
 	return nil
