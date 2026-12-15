@@ -328,7 +328,7 @@ SELECT project_id, name
 		for _, section := range []agenda.Section{agenda.InProgress, agenda.Ready, agenda.Blocked, agenda.Activity} {
 			if err := res.Err(section); err != nil {
 				slog.WarnContext(ctx, "skein_prime: "+section.String()+" section failed",
-					"userId", userID.String(), "error", err.Error())
+					"section", section.String(), "userId", userID.String(), "error", err.Error())
 			}
 		}
 		myInProgress, readyForMe, blocked, recentActivity := res.InProgress, res.Ready, res.Blocked, res.Activity

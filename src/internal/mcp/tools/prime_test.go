@@ -751,15 +751,25 @@ func (h *primeLog) Handle(_ context.Context, r slog.Record) error {
 func (h *primeLog) WithAttrs([]slog.Attr) slog.Handler { return h }
 func (h *primeLog) WithGroup(string) slog.Handler      { return h }
 
-func (h *primeLog) has(level slog.Level, msg string) bool {
+// sections is the value of the attribute section of each record of level,
+// in the order logged.
+func (h *primeLog) sections(level slog.Level) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	var out []string
 	for _, r := range h.records {
-		if r.Level == level && r.Message == msg {
-			return true
+		if r.Level != level {
+			continue
 		}
+		r.Attrs(func(a slog.Attr) bool {
+			if a.Key == "section" {
+				out = append(out, a.Value.String())
+				return false
+			}
+			return true
+		})
 	}
-	return false
+	return out
 }
 
 var errPrimeInjected = errors.New("injected failure")
@@ -844,22 +854,22 @@ func TestPrime_FailedSectionDegradesToEmpty(t *testing.T) {
 
 	for _, c := range []struct {
 		section string
-		warning string
+		failed  agenda.Section
 		wrap    func(agenda.Deps) agenda.Deps
 	}{
-		{"myInProgress", "skein_prime: in-progress section failed", func(d agenda.Deps) agenda.Deps {
+		{"myInProgress", agenda.InProgress, func(d agenda.Deps) agenda.Deps {
 			d.Assigned = primeFailAssigned{d.Assigned, false}
 			return d
 		}},
-		{"readyForMe", "skein_prime: ready section failed", func(d agenda.Deps) agenda.Deps {
+		{"readyForMe", agenda.Ready, func(d agenda.Deps) agenda.Deps {
 			d.Ready = primeFailReady{d.Ready}
 			return d
 		}},
-		{"blocked", "skein_prime: blocked section failed", func(d agenda.Deps) agenda.Deps {
+		{"blocked", agenda.Blocked, func(d agenda.Deps) agenda.Deps {
 			d.Assigned = primeFailAssigned{d.Assigned, true}
 			return d
 		}},
-		{"recentActivity", "skein_prime: recent events section failed", func(d agenda.Deps) agenda.Deps {
+		{"recentActivity", agenda.Activity, func(d agenda.Deps) agenda.Deps {
 			d.Events = primeFailEvents{d.Events}
 			return d
 		}},
@@ -876,8 +886,9 @@ func TestPrime_FailedSectionDegradesToEmpty(t *testing.T) {
 			if !reflect.DeepEqual(got, wantHere) {
 				t.Errorf("sections = %v, want %v", got, wantHere)
 			}
-			if !logged.has(slog.LevelWarn, c.warning) {
-				t.Errorf("no warning %q logged", c.warning)
+			// One warning, naming the failed section in its attribute.
+			if got := logged.sections(slog.LevelWarn); !slices.Equal(got, []string{c.failed.String()}) {
+				t.Errorf("warnings for the sections %v, want one for %s", got, c.failed)
 			}
 		})
 	}

@@ -411,30 +411,26 @@ func TestCompute_FailedSectionStaysInIt(t *testing.T) {
 		blocked:    []string{n(15), n(7), n(5)},
 		activity:   []string{w.c1, n(2), m(1), n(1)},
 	}
-	latest := fmt.Sprintf(" Latest activity: issue.updated on %s (agenda %s) by %s at 2024-03-01T00:01:00Z.",
-		w.c1, w.c1, w.otherName)
-
 	for _, c := range []struct {
 		section agenda.Section
 		wrap    func(agenda.Deps) agenda.Deps
-		summary string
 	}{
 		{agenda.InProgress, func(d agenda.Deps) agenda.Deps {
 			d.Assigned = failAssigned{d.Assigned, false}
 			return d
-		}, "You have 0 in-progress, 4 ready, 3 blocked." + latest},
+		}},
 		{agenda.Ready, func(d agenda.Deps) agenda.Deps {
 			d.Ready = failReady{d.Ready}
 			return d
-		}, "You have 3 in-progress, 0 ready, 3 blocked." + latest},
+		}},
 		{agenda.Blocked, func(d agenda.Deps) agenda.Deps {
 			d.Assigned = failAssigned{d.Assigned, true}
 			return d
-		}, "You have 3 in-progress, 4 ready, 0 blocked." + latest},
+		}},
 		{agenda.Activity, func(d agenda.Deps) agenda.Deps {
 			d.Events = failEvents{d.Events}
 			return d
-		}, "You have 3 in-progress, 4 ready, 3 blocked. No recent activity."},
+		}},
 	} {
 		t.Run(c.section.String(), func(t *testing.T) {
 			r := agenda.Compute(ctx, c.wrap(w.deps()), w.input(10))
@@ -463,8 +459,12 @@ func TestCompute_FailedSectionStaysInIt(t *testing.T) {
 			wantIDs(t, "ready", got.ready, want.ready)
 			wantIDs(t, "blocked", got.blocked, want.blocked)
 			wantIDs(t, "activity", got.activity, want.activity)
-			if r.Summary != c.summary {
-				t.Errorf("summary = %q, want %q", r.Summary, c.summary)
+			// The summary counts the rows given out — the failed section
+			// as 0 — and names the latest activity left: it is the one
+			// Summarize makes of the sections compared above, not of the
+			// rows a failure would have hidden.
+			if want := agenda.Summarize(len(want.inProgress), len(want.ready), len(want.blocked), r.Activity); r.Summary != want {
+				t.Errorf("summary = %q, want the summary of the sections given out %q", r.Summary, want)
 			}
 		})
 	}

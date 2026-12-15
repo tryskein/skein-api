@@ -659,9 +659,15 @@ func TestGetAgenda_ReadyRowRevokedAfterChoice(t *testing.T) {
 	if got, want := s.ids(t, "readyForMe"), []string{b, a}; !slices.Equal(got, want) {
 		t.Errorf("readyForMe = %v, want %v", got, want)
 	}
+	// The summary counts the rows given out — the two ready rows, not the
+	// three the source found — and names the latest event of the answer.
 	var summary string
+	var activity []issues.UserEventDTO
 	_ = json.Unmarshal(top["summary"], &summary)
-	if !strings.HasPrefix(summary, "You have 0 in-progress, 2 ready, 0 blocked.") {
-		t.Errorf("summary = %q, want it to count the two ready rows given out", summary)
+	if err := json.Unmarshal(top["recentActivity"], &activity); err != nil {
+		t.Fatalf("recentActivity: %v", err)
+	}
+	if want := agenda.Summarize(len(s.ids(t, "myInProgress")), 2, len(s.ids(t, "blocked")), activity); summary != want {
+		t.Errorf("summary = %q, want the summary of the rows given out %q", summary, want)
 	}
 }
