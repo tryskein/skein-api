@@ -786,10 +786,11 @@ func TestThemes_DescribeStatementsDoNotGrow(t *testing.T) {
 	}
 }
 
-// waitBlockedBy waits until n backends wait for a lock that holder's
-// transaction holds: they are tied to the fixture through
-// pg_blocking_pids, so a statement of another test of the same database
-// is never counted.
+// waitBlockedBy waits until n backends wait, directly or through the
+// queue, for a lock that holder's transaction holds: the second waiter for
+// a row is blocked by the first one (it queues on the tuple lock), so the
+// count follows pg_blocking_pids from the holder transitively. A statement
+// of another test of the same database is never counted.
 func waitBlockedBy(t *testing.T, pool *pgxpool.Pool, holder pgx.Tx, n int) {
 	t.Helper()
 	pid := int32(holder.Conn().PgConn().PID())
@@ -797,7 +798,12 @@ func waitBlockedBy(t *testing.T, pool *pgxpool.Pool, holder pgx.Tx, n int) {
 	for {
 		var waiting int
 		if err := pool.QueryRow(context.Background(),
-			`SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, pid).Scan(&waiting); err != nil {
+			`WITH RECURSIVE w(pid) AS (
+   SELECT pid FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))
+ UNION
+   SELECT a.pid FROM pg_stat_activity a JOIN w ON w.pid = ANY(pg_blocking_pids(a.pid))
+)
+SELECT count(*) FROM w`, pid).Scan(&waiting); err != nil {
 			t.Fatalf("read the backends blocked by the fixture: %v", err)
 		}
 		if waiting >= n {
