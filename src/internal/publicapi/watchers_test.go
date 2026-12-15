@@ -95,6 +95,7 @@ func (w *watchersWorld) projectPath(id uuid.UUID) string {
 // watcherItem is one item of a page, its marks included.
 type watcherItem struct {
 	UserID    uuid.UUID `json:"userId"`
+	Reasons   []string  `json:"reasons"`
 	Since     time.Time `json:"since"`
 	Departed  bool      `json:"departed"`
 	Deleted   bool      `json:"deleted"`
@@ -177,12 +178,20 @@ func TestListWatchers_DefaultLimitAndRange(t *testing.T) {
 
 // TestListWatchers_PassEqualsTheUIList — row 98: a pass by cursor, at a
 // page size that splits watchers of one moment, gives every watcher of the
-// list the web UI shows once, ordered by since and then user id.
+// list the web UI shows once, ordered by since and then user id, with the
+// reasons of a seeded subscription.
 func TestListWatchers_PassEqualsTheUIList(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
 	rg := newResourceRig(t, pool)
 	w := newWatchersWorld(t, pool)
-	w.watch(w.a1, w.a, 11)
+	known := w.watch(w.a1, w.a, 11)[0]
+	// One subscription with several reasons, checked against what was
+	// seeded rather than against the web UI list, which reads the same
+	// statement.
+	if _, err := pool.Exec(context.Background(), `UPDATE issue_watchers SET reasons = ARRAY['creator', 'manual']::text[] WHERE issue_id = $1 AND user_id = $2`,
+		w.a1, known); err != nil {
+		t.Fatalf("set the reasons of a subscription: %v", err)
+	}
 	store := notifications.NewStore(pool)
 	issueUI, err := store.ListIssueWatchers(context.Background(), w.a1)
 	if err != nil {
@@ -193,12 +202,20 @@ func TestListWatchers_PassEqualsTheUIList(t *testing.T) {
 		t.Fatalf("ListProjectWatchers: %v", err)
 	}
 	for _, c := range []struct {
-		path string
-		ui   []notifications.WatcherDTO
-	}{{w.issuePath(w.a1), issueUI}, {w.projectPath(w.a), projectUI}} {
+		path    string
+		ui      []notifications.WatcherDTO
+		reasons []string
+	}{
+		{w.issuePath(w.a1), issueUI, []string{"creator", "manual"}},
+		{w.projectPath(w.a), projectUI, []string{"manual"}},
+	} {
 		got := pass(t, rg, w.key, c.path, 2)
 		if len(got) != len(c.ui) || len(got) != 11 {
 			t.Fatalf("%s: %d watchers over the pages, the UI lists %d, want 11", c.path, len(got), len(c.ui))
+		}
+		i := slices.IndexFunc(got, func(it watcherItem) bool { return it.UserID == known })
+		if i < 0 || !slices.Equal(slices.Sorted(slices.Values(got[i].Reasons)), c.reasons) {
+			t.Errorf("%s: the seeded subscription of %s is missing or has other reasons than %v: %+v", c.path, known, c.reasons, got)
 		}
 		uiIDs := make([]uuid.UUID, 0, len(c.ui))
 		for _, u := range c.ui {

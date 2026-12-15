@@ -33,7 +33,9 @@ type watcherSeed struct {
 // seedWatchers makes users watch the issue and the project: three at t0
 // (ties), two at t1, one at t2, and the last of them a deleted account. A
 // project subscription that was sticky-unwatched is added at t0 as well.
-func seedWatchers(t *testing.T, pool *pgxpool.Pool, issueID string, projectID uuid.UUID) (unwatched uuid.UUID) {
+// Every subscription has the reason manual, except the issue subscription
+// of the first user (known), which has creator and manual.
+func seedWatchers(t *testing.T, pool *pgxpool.Pool, issueID string, projectID uuid.UUID) (known, unwatched uuid.UUID) {
 	t.Helper()
 	ctx := context.Background()
 	t0 := time.Date(2026, 3, 1, 10, 0, 0, 0, time.UTC)
@@ -47,9 +49,14 @@ func seedWatchers(t *testing.T, pool *pgxpool.Pool, issueID string, projectID uu
 		}
 		seeds = append(seeds, watcherSeed{u, at})
 	}
+	known = seeds[0].user
 	for _, s := range seeds {
-		if _, err := pool.Exec(ctx, `INSERT INTO issue_watchers (issue_id, user_id, reasons, since) VALUES ($1, $2, ARRAY['manual']::text[], $3)`,
-			issueID, s.user, s.since); err != nil {
+		reasons := []string{"manual"}
+		if s.user == known {
+			reasons = []string{"creator", "manual"}
+		}
+		if _, err := pool.Exec(ctx, `INSERT INTO issue_watchers (issue_id, user_id, reasons, since) VALUES ($1, $2, $4::text[], $3)`,
+			issueID, s.user, s.since, reasons); err != nil {
 			t.Fatalf("seed an issue watcher: %v", err)
 		}
 		if _, err := pool.Exec(ctx, `INSERT INTO project_watchers (project_id, user_id, reasons, since) VALUES ($1, $2, ARRAY['manual']::text[], $3)`,
@@ -62,7 +69,18 @@ func seedWatchers(t *testing.T, pool *pgxpool.Pool, issueID string, projectID uu
 		projectID, unwatched, t0); err != nil {
 		t.Fatalf("seed an unwatched subscription: %v", err)
 	}
-	return unwatched
+	return known, unwatched
+}
+
+// watcherReasons returns the sorted reasons of user in list, and whether user is
+// there.
+func watcherReasons(list []notifications.WatcherDTO, user uuid.UUID) ([]string, bool) {
+	for _, w := range list {
+		if w.UserID == user {
+			return slices.Sorted(slices.Values(w.Reasons)), true
+		}
+	}
+	return nil, false
 }
 
 // pager reads one page of a watcher list.
@@ -125,7 +143,7 @@ func TestWatchersPage_MatchesTheUIList(t *testing.T) {
 	owner, _ := testsupport.SeedUser(t, pool, "user")
 	projectID, prefix := testsupport.SeedProject(t, pool, owner, "wpg")
 	issueID := testsupport.SeedIssue(t, pool, projectID, owner, prefix+"-1", "watched", "open", 2)
-	unwatched := seedWatchers(t, pool, issueID, projectID)
+	known, unwatched := seedWatchers(t, pool, issueID, projectID)
 
 	issueUI, err := store.ListIssueWatchers(ctx, issueID)
 	if err != nil {
@@ -143,18 +161,24 @@ func TestWatchersPage_MatchesTheUIList(t *testing.T) {
 	}
 
 	for _, c := range []struct {
-		name string
-		ui   []notifications.WatcherDTO
-		page pager
+		name        string
+		ui          []notifications.WatcherDTO
+		page        pager
+		knownReason []string
 	}{
 		{"issue", issueUI, func(after *notifications.WatcherPosition, limit int) ([]notifications.WatcherDTO, bool, error) {
 			return store.IssueWatchersPage(ctx, issueID, after, limit)
-		}},
+		}, []string{"creator", "manual"}},
 		{"project", projectUI, func(after *notifications.WatcherPosition, limit int) ([]notifications.WatcherDTO, bool, error) {
 			return store.ProjectWatchersPage(ctx, projectID, after, limit)
-		}},
+		}, []string{"manual"}},
 	} {
 		want := inKeyOrder(c.ui)
+		// The reasons against the seeded ones, not only against the web UI
+		// list, which reads the same statement.
+		if got, ok := watcherReasons(walk(t, c.page, 2), known); !ok || !slices.Equal(got, c.knownReason) {
+			t.Errorf("%s: the reasons of the seeded subscription %v (listed %v), want %v", c.name, got, ok, c.knownReason)
+		}
 		// Limits 2 and 4 put a page boundary among the three watchers of t0
 		// (after the second) and between the two of t1.
 		for _, limit := range []int{1, 2, 4, 5, 6, 7} {
