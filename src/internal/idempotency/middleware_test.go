@@ -555,7 +555,7 @@ func membersOf(t *testing.T, body []byte) ([]string, map[string]any) {
 // the same answer.
 func repeatMembers(t *testing.T, rec *httptest.ResponseRecorder) ([]string, map[string]any) {
 	t.Helper()
-	got := oneRequestID(t, rec.Body.Bytes())
+	got := oneRequestID(t, rec)
 	keys, vals := membersOf(t, rec.Body.Bytes())
 	if id := rec.Result().Header.Get(publicapi.RequestIDHeader); id == "" || got != id {
 		t.Errorf("requestId %q of the repeat, X-Request-Id %q", got, id)
@@ -570,7 +570,7 @@ func repeatMembers(t *testing.T, rec *httptest.ResponseRecorder) ([]string, map[
 // requestId must equal its X-Request-Id.
 func bodyWithoutID(t *testing.T, rec *httptest.ResponseRecorder, repeat bool) string {
 	t.Helper()
-	oneRequestID(t, rec.Body.Bytes())
+	oneRequestID(t, rec)
 	dec := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		t.Fatalf("not a JSON object: %s", rec.Body.String())
@@ -614,10 +614,17 @@ func bodyWithoutID(t *testing.T, rec *httptest.ResponseRecorder, repeat bool) st
 	return out.String()
 }
 
-// oneRequestID is the requestId of body, which must be exactly one valid
-// JSON object with one requestId member, a string.
-func oneRequestID(t *testing.T, body []byte) string {
+// oneRequestID is the requestId of the body of rec, which must be exactly
+// one valid JSON object with one requestId member, a string, when rec
+// carries an X-Request-Id, and none when it carries no X-Request-Id (an
+// answer of the rig outside the request chain).
+func oneRequestID(t *testing.T, rec *httptest.ResponseRecorder) string {
 	t.Helper()
+	body := rec.Body.Bytes()
+	want := 0
+	if rec.Result().Header.Get(publicapi.RequestIDHeader) != "" {
+		want = 1
+	}
 	if !json.Valid(body) {
 		t.Fatalf("not valid JSON: %s", body)
 	}
@@ -648,8 +655,8 @@ func oneRequestID(t *testing.T, body []byte) string {
 	if _, err := dec.Token(); err != io.EOF {
 		t.Fatalf("more than one JSON value: %s", body)
 	}
-	if ids != 1 {
-		t.Fatalf("%d requestId members, want 1: %s", ids, body)
+	if ids != want {
+		t.Fatalf("%d requestId members, want %d: %s", ids, want, body)
 	}
 	return id
 }
