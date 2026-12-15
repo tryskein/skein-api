@@ -228,6 +228,120 @@ func openExtraPool(t *testing.T) *pgxpool.Pool {
 
 // TestAuthChain_Credentials — row 61 (US-4, SC-004 REST, SC-024, OST-2-3,
 // OST-3-4).
+// withoutRequestID is the body of a problem without its requestId member,
+// the other members in order and compacted, and the requestId.
+func withoutRequestID(t *testing.T, rec *httptest.ResponseRecorder) ([]byte, string) {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		t.Fatalf("not a JSON object: %s", rec.Body.String())
+	}
+	var out bytes.Buffer
+	out.WriteByte('{')
+	id, n := "", 0
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		k, _ := tok.(string)
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			t.Fatalf("decode %s: %v", k, err)
+		}
+		if k == "requestId" {
+			_ = json.Unmarshal(raw, &id)
+			continue
+		}
+		if n > 0 {
+			out.WriteByte(',')
+		}
+		n++
+		name, _ := json.Marshal(k)
+		out.Write(name)
+		out.WriteByte(':')
+		if err := json.Compact(&out, raw); err != nil {
+			t.Fatalf("compact %s: %v", k, err)
+		}
+	}
+	out.WriteByte('}')
+	return out.Bytes(), id
+}
+
+// TestAuthChain_LimitSnapshotOfEachRequest — row 112 (US-7, ИНВ-10): the
+// RateLimit headers of an answer are the snapshot of its own count. A
+// request held in its operation while the test moves the clock and passes
+// the next request of the same key still answers the remaining count and
+// reset of its own count, the next one its own; a route that panics after
+// the count answers 500 with the headers of its count and the requestId of
+// its header.
+func TestAuthChain_LimitSnapshotOfEachRequest(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	owner, _ := testsupport.SeedUser(t, pool, "user")
+	key, _ := mintKey(t, pool, owner, level(apikeys.LevelRead))
+	const n = 10
+	clock := newFakeClock()
+	chain := publicapi.NewChain(publicapi.ChainOptions{
+		Authenticator: auth.NewAPIKeyAuthenticator(pool, auth.MinBcryptCost),
+		Executors:     publicapi.PoolExecutors{Pool: pool},
+		ClientIP:      publicapi.NewClientIP(nil),
+		WarmKeys:      publicapi.NewWarmKeys(15*time.Minute, 100, clock.Now),
+		AuthFailures:  publicapi.NewWindowLimiter(100, time.Minute, 100, clock.Now),
+		Requests:      publicapi.NewWindowLimiter(n, time.Minute, 100, clock.Now),
+	})
+	entered, release := make(chan struct{}), make(chan struct{})
+	route := func(id, path string, h http.HandlerFunc) publicapi.Route {
+		return publicapi.Route{OperationID: id, Method: http.MethodGet, Path: path, Auth: publicapi.AuthKey,
+			Key: authz.KeyRequirement{Right: authz.KeyRightRead}, Handler: h}
+	}
+	h := publicapi.NewRouter(publicapi.RouterOptions{OperationTimeout: 30 * time.Second, Chain: chain}, []publicapi.Route{
+		route("testHeld", "/api/v1/test-held", func(w http.ResponseWriter, _ *http.Request) {
+			close(entered)
+			<-release
+			w.WriteHeader(http.StatusNoContent)
+		}),
+		route("testQuick", "/api/v1/test-quick", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }),
+		route("testPanics", "/api/v1/test-panics", func(http.ResponseWriter, *http.Request) { panic("after the count") }),
+	})
+	send := func(path string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodGet, path, nil)
+		r.RemoteAddr = "198.51.100.7:40000"
+		r.Header.Set(auth.HeaderAPIKey, key)
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec
+	}
+	want := func(what string, rec *httptest.ResponseRecorder, status, remaining, reset int) {
+		t.Helper()
+		if rec.Code != status {
+			t.Fatalf("%s: %d %s, want %d", what, rec.Code, rec.Body.String(), status)
+		}
+		got := [3]string{rec.Header().Get("RateLimit-Limit"), rec.Header().Get("RateLimit-Remaining"), rec.Header().Get("RateLimit-Reset")}
+		if exp := [3]string{strconv.Itoa(n), strconv.Itoa(remaining), strconv.Itoa(reset)}; got != exp {
+			t.Errorf("%s: RateLimit-Limit/Remaining/Reset %v, want %v", what, got, exp)
+		}
+	}
+
+	held := make(chan *httptest.ResponseRecorder, 1)
+	go func() { held <- send("/api/v1/test-held") }() // counted at t0: 9 left, 60 s
+	select {
+	case <-entered:
+	case <-time.After(20 * time.Second):
+		t.Fatal("the held request did not reach its operation")
+	}
+	clock.Advance(20*time.Second + 500*time.Millisecond) // 39.5 s left: 40
+	want("the next request", send("/api/v1/test-quick"), http.StatusNoContent, n-2, 40)
+	close(release)
+	want("the held request", <-held, http.StatusNoContent, n-1, 60)
+
+	clock.Advance(10 * time.Second) // 29.5 s left: 30
+	rec := send("/api/v1/test-panics")
+	want("the panicking request", rec, http.StatusInternalServerError, n-3, 30)
+	if id := rec.Header().Get(publicapi.RequestIDHeader); id == "" || problem(t, rec)["requestId"] != id {
+		t.Errorf("the 500: requestId %v, X-Request-Id %q", problem(t, rec)["requestId"], id)
+	}
+}
+
 func TestAuthChain_Credentials(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
 	owner, _ := testsupport.SeedUser(t, pool, "user")
@@ -259,6 +373,7 @@ func TestAuthChain_Credentials(t *testing.T) {
 		wrong := valid[:len(valid)-1] + last
 
 		var first []byte
+		ids := map[string]string{}
 		for i, tc := range []struct{ name, key string }{
 			{"no key", ""},
 			{"not a key", "not-a-key"},
@@ -273,13 +388,23 @@ func TestAuthChain_Credentials(t *testing.T) {
 				t.Errorf("%s: status %d, want 401", tc.name, rec.Code)
 				continue
 			}
+			// The bodies are one apart from requestId, which names each
+			// response: it equals its X-Request-Id and differs between them.
+			body, id := withoutRequestID(t, rec)
+			if header := rec.Header().Get(publicapi.RequestIDHeader); id == "" || id != header {
+				t.Errorf("%s: requestId %q, X-Request-Id %q", tc.name, id, header)
+			}
+			if other, dup := ids[id]; dup {
+				t.Errorf("%s: requestId %q of %s again", tc.name, id, other)
+			}
+			ids[id] = tc.name
 			if first == nil {
-				first = append([]byte(nil), rec.Body.Bytes()...)
+				first = body
 				if code := problem(t, rec)["code"]; code != "unauthenticated" {
 					t.Errorf("%s: code %v, want unauthenticated", tc.name, code)
 				}
-			} else if !bytes.Equal(first, rec.Body.Bytes()) {
-				t.Errorf("%s: body %q differs from %q", tc.name, rec.Body.String(), first)
+			} else if !bytes.Equal(first, body) {
+				t.Errorf("%s: body %q differs from %q apart from requestId", tc.name, body, first)
 			}
 		}
 		if rig.calls.Load() != 0 {
