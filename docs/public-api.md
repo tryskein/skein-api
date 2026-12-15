@@ -504,7 +504,7 @@ or taken from other objects, so they change without the issue's
 | `parentIdCurrent` | the parent is hidden from a reader who cannot see it, and a child is detached when its parent's space is deleted; a reparent itself is tracked |
 | `createdByUsername`, `assigneeUserId` | resolved from the user accounts: a rename, a new account matching the assignee's name, an anonymised account |
 | `assignee` | tracked, except when the assignee's account is anonymised |
-| `assigneeStatus`, `createdByStatus` | the state of the accounts (deactivated, deleted, external) |
+| `assigneeStatus`, `createdByStatus` | the marks of the person: `departed` (the person left the context of the issue's project), `deleted` (the account was deleted) with its permanent `pseudonym`; they change with membership and accounts, not with the issue |
 | `spaceId` | the space of the issue's project |
 
 `id`, `projectId`, `createdBy` and `createdAt` never change for an issue.
