@@ -1044,6 +1044,11 @@ func TestMCPTheme_ForeignThemeIsNonexistent(t *testing.T) {
 		if !gotErr || gotErr != wantErr || got["error"] != want["error"] || got["message"] != want["message"] {
 			t.Errorf("fork of a foreign theme: %v (error %v), of a nonexistent one: %v (error %v)", got, gotErr, want, wantErr)
 		}
+		// The refusal itself is the one fork gave a missing source before:
+		// validation_error naming the source, not an internal failure.
+		if want["error"] != ErrCodeValidationError || want["source"] != missing {
+			t.Errorf("fork of a nonexistent theme: %v, want %s with source %s", want, ErrCodeValidationError, missing)
+		}
 		if countMine() != before || pub.Count() != 0 {
 			t.Errorf("a refused fork wrote %d theme(s) or published %d event(s)", countMine()-before, pub.Count())
 		}
