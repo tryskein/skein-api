@@ -14,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -618,18 +619,75 @@ func (a *issuesAPI) listReadyIssues(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, r, http.StatusOK, out)
 }
 
+// includeDepsCounts is the value of include= that adds the counters of
+// links and children to getIssue.
+const includeDepsCounts = "depsCounts"
+
+// IssueWithCounts is the answer of getIssue with include=depsCounts: the
+// issue and the counters the MCP tool skein_show gives by default. The
+// counters are pointers so the schema marks them optional — they are
+// absent without include — while a zero count is still sent as 0.
+type IssueWithCounts struct {
+	issues.IssueDetail
+	// DepsCounts are the issue's links by direction (up — the issue's
+	// parent side, down — its children side), type and the status of the
+	// other side. A link whose other side the caller cannot see — out of
+	// the owner's reach or of the key's scope — is counted only in the
+	// unavailable bucket of its cell, and only when that side lies in a
+	// space of the caller's own that is not a personal one; otherwise it
+	// is in no bucket.
+	DepsCounts *dependencies.DependencyCounts `json:"depsCounts,omitempty"`
+	// ChildrenCount is the number of children the caller sees, standing
+	// ones excepted.
+	ChildrenCount *int `json:"childrenCount,omitempty"`
+	// UnclosedChildrenCount is the number of children the caller sees in
+	// open, in_progress or deferred.
+	UnclosedChildrenCount *int `json:"unclosedChildrenCount,omitempty"`
+}
+
+// parseInclude reads include=: one occurrence, a comma-separated list of
+// the allowed values. An unknown value, an empty element or a repeat is
+// 400 with field include.
+func parseInclude(q *query, allowed ...string) map[string]bool {
+	vals, present := q.r.URL.Query()["include"]
+	if !present {
+		return nil
+	}
+	if len(vals) != 1 {
+		q.failField("include", "include must be given once")
+		return nil
+	}
+	out := map[string]bool{}
+	for _, v := range strings.Split(vals[0], ",") {
+		v = strings.TrimSpace(v)
+		if v == "" {
+			q.failField("include", "include must not hold an empty element")
+			return nil
+		}
+		if !slices.Contains(allowed, v) {
+			q.failField("include", "include must be a comma-separated list of: "+strings.Join(allowed, ", "))
+			return nil
+		}
+		out[v] = true
+	}
+	return out
+}
+
 // getIssue reads one issue.
 //
 // @Summary Get an issue
 // @Description Returns the issue named by the path — its hierarchical id — with every field, its labels, components, commits, its lock holder (the MCP session or the REST executor api:<keyId>[:<workerId>] holding it) and its blockers as the caller sees them. The ETag header is the issue's version: send it as If-Match with a change. The ETag validates the version, not the representation — labels and the review flag change without a new version — so no 304 is ever answered. The same issue as the MCP tool skein_show; an issue out of reach answers as a missing one. Read-only.
+// @Description
+// @Description include=depsCounts adds the counters skein_show gives: depsCounts (links by direction, type and the other side's status; a link whose other side is out of the caller's reach or the key's scope counts only in the unavailable bucket of its cell, and only when that side is in a non-personal space of the caller's own), childrenCount (children seen, standing ones excepted) and unclosedChildrenCount (children seen in open, in_progress or deferred), all within the owner's reach narrowed by the key's scope. Without include the answer and its ETag are the same as before; with it the ETag is still the version and the other members do not change. fields= may name a counter only together with include=depsCounts.
 // @Tags Issues
 // @Produce json
 // @Security SkeinApiKey[read]
 // @Param issue path string true "The issue's hierarchical id, e.g. sk-42"
+// @Param include query string false "Comma-separated additions to the issue, given once: depsCounts — the counters of links and children"
 // @Param fields query string false "Comma-separated fields to return (plus id)"
-// @Success 200 {object} issues.IssueDetail "The issue; ETag is its version"
+// @Success 200 {object} IssueWithCounts "The issue; ETag is its version. depsCounts, childrenCount and unclosedChildrenCount are present only with include=depsCounts"
 // @Header 200 {string} ETag "The version of the issue, as a strong entity tag"
-// @Failure 400 {object} ProblemDocument "Unknown parameter or field (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Unknown parameter or field, an include that is repeated, empty or unknown (field include), a counter in fields without include=depsCounts (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
 // @Failure 404 {object} ProblemDocument "No such issue within reach (code issue_not_found)"
@@ -639,7 +697,12 @@ func (a *issuesAPI) listReadyIssues(w http.ResponseWriter, r *http.Request) {
 // @Router /api/v1/issues/{issue} [get]
 // @ID getIssue
 func (a *issuesAPI) getIssue(w http.ResponseWriter, r *http.Request) {
-	if !CheckQuery(w, r) {
+	if !CheckQuery(w, r, "include") {
+		return
+	}
+	q := &query{w: w, r: r}
+	include := parseInclude(q, includeDepsCounts)
+	if q.bad {
 		return
 	}
 	issue, ok := a.visibleIssue(w, r)
@@ -647,7 +710,28 @@ func (a *issuesAPI) getIssue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	SetETag(w, issue.Version)
-	WriteJSON(w, r, http.StatusOK, issue)
+	if !include[includeDepsCounts] {
+		WriteJSON(w, r, http.StatusOK, issue)
+		return
+	}
+	ctx := r.Context()
+	scope := authz.FromContext(ctx)
+	deps, err := a.deps.CountDependencies(ctx, issue.ID, scope)
+	if err != nil {
+		WriteInternalError(w, r, "counting an issue's links", err)
+		return
+	}
+	children, err := a.issues.CountChildren(ctx, issue.ID, scope)
+	if err != nil {
+		WriteInternalError(w, r, "counting an issue's children", err)
+		return
+	}
+	WriteJSON(w, r, http.StatusOK, IssueWithCounts{
+		IssueDetail:           *issue,
+		DepsCounts:            deps,
+		ChildrenCount:         &children.Total,
+		UnclosedChildrenCount: &children.Unclosed,
+	})
 }
 
 // eventCursor is the position of a page of events: the id of its last

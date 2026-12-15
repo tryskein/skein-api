@@ -216,6 +216,14 @@ keys.
   `updateComponent` and `archiveComponent` take no `If-Match`, and the last
   write wins. Read the resource again before changing it if another client
   may write it too.
+- `getIssue?include=depsCounts` adds the counters of `skein_show`:
+  `depsCounts`, `childrenCount` and `unclosedChildrenCount`, within the
+  owner's reach narrowed by the key's scope. They are computed only on
+  request: without `include` the body and the `ETag` are unchanged, and with
+  it the `ETag` is still the version. `include` is given once, as a
+  comma-separated list of known values; a repeat, an empty element or an
+  unknown value is 400 with `field: "include"`. `fields=` may name a counter
+  only together with `include=depsCounts`.
 - Batches carry the expected version in each item; a conflict is that item's
   `version_conflict` in the 207 answer.
 

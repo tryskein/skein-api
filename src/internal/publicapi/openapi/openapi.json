@@ -111,6 +111,59 @@
                 ],
                 "type": "object"
             },
+            "dependencies.DepStatusCounts": {
+                "properties": {
+                    "closed": {
+                        "type": "integer"
+                    },
+                    "deferred": {
+                        "type": "integer"
+                    },
+                    "in_progress": {
+                        "type": "integer"
+                    },
+                    "open": {
+                        "type": "integer"
+                    },
+                    "standing": {
+                        "type": "integer"
+                    },
+                    "unavailable": {
+                        "description": "Unavailable counts edges whose other side is in a project the\ncaller is not a member of. Deliberately NOT split by status.",
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "closed",
+                    "deferred",
+                    "in_progress",
+                    "open",
+                    "standing",
+                    "unavailable"
+                ],
+                "type": "object"
+            },
+            "dependencies.DependencyCounts": {
+                "properties": {
+                    "down": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/dependencies.DepStatusCounts"
+                        },
+                        "type": "object"
+                    },
+                    "up": {
+                        "additionalProperties": {
+                            "$ref": "#/components/schemas/dependencies.DepStatusCounts"
+                        },
+                        "type": "object"
+                    }
+                },
+                "required": [
+                    "down",
+                    "up"
+                ],
+                "type": "object"
+            },
             "dependencies.DuplicateCandidate": {
                 "properties": {
                     "id": {
@@ -3309,6 +3362,287 @@
                 "required": [
                     "issueId",
                     "watching"
+                ],
+                "type": "object"
+            },
+            "publicapi.IssueWithCounts": {
+                "properties": {
+                    "acceptanceCriteria": {
+                        "type": "string"
+                    },
+                    "acceptedAt": {
+                        "description": "AcceptedAt records when the current assignee explicitly accepted\nthe task. nil = \"not yet accepted\" (Inbox surfaces it as \"needs\nacceptance\"). Reset to nil whenever the assignee changes; auto-\npopulated when the creator self-assigns. Phase 2 introduces\nskein_accept + issue.accepted event for the explicit positive\ntransition.",
+                        "type": "string"
+                    },
+                    "acceptedBy": {
+                        "description": "AcceptedBy is the user UUID that produced the latest acceptance\n(FK → users(id) ON DELETE SET NULL — the timestamp survives a\nhard-delete of the user record). nil iff AcceptedAt is nil.",
+                        "type": "string"
+                    },
+                    "acceptedByUsername": {
+                        "description": "AcceptedByUsername is the username for AcceptedBy, joined via\nLEFT JOIN users so a deleted accepter surfaces as nil. Optional\nin the wire shape.",
+                        "type": "string"
+                    },
+                    "assignee": {
+                        "type": "string"
+                    },
+                    "assigneeStatus": {
+                        "$ref": "#/components/schemas/person.Status",
+                        "description": "AssigneeStatus / CreatedByStatus — the person marks of the assignee\nand the author in the issue's space (sk-674.18 T027,\nspaces/contract.go): departed, or deleted with the pseudonym. Absent\nwhen there is nothing to mark, or when the assignee is free text."
+                    },
+                    "assigneeUserId": {
+                        "type": "string"
+                    },
+                    "blockers": {
+                        "description": "Blockers is the populated list backing IsBlocked: one entry per gating\nblocker (neither closed nor standing, on the TO-side of an outgoing\nblocks / waits-for edge) whose project is inside the reader's horizon,\nordered by id. Every entry is {id, title, status}. Always non-nil\n(empty array when not blocked) so JS clients don't have to\nspecial-case absence.\n\nsk-423: the redacted form {id, redacted:true} that sk-421.1 put here\nfor a blocker outside the reader's horizon is gone — its mere presence\nsaid that the hidden issue was not closed. Such edges are counted in\nUnavailableBlockingLinks.",
+                        "items": {
+                            "$ref": "#/components/schemas/issues.BlockerRef"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "canForceUnlock": {
+                        "description": "CanForceUnlock — sk-674.18 T034 (US-16, K-28): the reader may release\nanother holder's claim on this issue (force_unlock: the project\nowner, the space owner, the instance admin). Set by the card read\n(GET …/issues/{id}) and the unlock action, which answer per reader;\nabsent on every other surface that returns a card.",
+                        "type": "boolean"
+                    },
+                    "childrenCount": {
+                        "description": "ChildrenCount is the number of children the caller sees, standing\nones excepted.",
+                        "type": "integer"
+                    },
+                    "closeOutcome": {
+                        "description": "CloseOutcome — the close outcome (sk-489, US-1): one of four values\nfrom close_outcome.go, answering \"how did it end\", unlike the free\ntext of ClosedReason. It sits next to ClosedAt / ClosedReason because\nit is a property of the same event — the close — while the wire name is taken from\nthe action (`closeOutcome`, like the \"close\" argument), not from the state.\n\nPresent if and only if the issue is closed (INV-1): an unclosed issue\nhas no key at all, a closed one always has it. Hence *string and\nomitempty: the invariant is held by storage (the CHECK and the trigger of migration\n000050), and the wire only repeats it — \"no key\" reads as \"not\nclosed\", and no value of the field can contradict that.\n\nA client that receives a value outside the four prints it as is and does not\ncount it as done or as dropped out (INV-2) — it takes the numbers from\nthe server and does not derive them from the row.",
+                        "type": "string"
+                    },
+                    "closedAt": {
+                        "type": "string"
+                    },
+                    "closedReason": {
+                        "type": "string"
+                    },
+                    "commentsCount": {
+                        "type": "integer"
+                    },
+                    "commitRefs": {
+                        "description": "populated from issue_commits (R3.4 commit-on-close).",
+                        "items": {
+                            "$ref": "#/components/schemas/issues.CommitRef"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "componentIds": {
+                        "description": "Aggregates — joined / counted in GetIssue.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "type": "string"
+                    },
+                    "createdByStatus": {
+                        "$ref": "#/components/schemas/person.Status"
+                    },
+                    "createdByUsername": {
+                        "type": "string"
+                    },
+                    "deferUntil": {
+                        "type": "string"
+                    },
+                    "depsCounts": {
+                        "$ref": "#/components/schemas/dependencies.DependencyCounts",
+                        "description": "DepsCounts are the issue's links by direction (up — the issue's\nparent side, down — its children side), type and the status of the\nother side. A link whose other side the caller cannot see — out of\nthe owner's reach or of the key's scope — is counted only in the\nunavailable bucket of its cell, and only when that side lies in a\nspace of the caller's own that is not a personal one; otherwise it\nis in no bucket."
+                    },
+                    "description": {
+                        "type": "string"
+                    },
+                    "design": {
+                        "type": "string"
+                    },
+                    "dismissedBy": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "dismissedByUsernames": {
+                        "description": "DismissedByUsernames is the username projection of\nDismissedBy in matching order. Same missing-user semantics\nas PreviousAssigneeUsernames.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "dueAt": {
+                        "type": "string"
+                    },
+                    "epic": {
+                        "$ref": "#/components/schemas/issues.EpicRollup",
+                        "description": "sk-32: Epic rollup — populated only when issue.type == 'epic'.\nnil for every other type (and JSON-omitted via omitempty). The\nchild set is sourced from the dependencies graph (parent-child\nedges). sk-35 restored this as canonical.\n\nEligibleForClose is true when TotalChildren > 0 AND\nClosedChildren == TotalChildren. Empty epics never become\neligible — they would be a false signal (\"0 of 0 closed\" is not\na meaningful \"done\" state)."
+                    },
+                    "estimatedMinutes": {
+                        "type": "integer"
+                    },
+                    "externalRef": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "inheritedComponentIds": {
+                        "description": "InheritedComponentIDs is the transient \"echo what happened on\nthis call\" channel populated exclusively by CreateIssue when the\ncaller omitted componentIds AND a parent was supplied AND the\nparent (same project) had components attached. The store copies\nthe parent's set into ComponentIDs at INSERT time and mirrors\nthe inherited slice here so the caller can surface a warning\n(\"inherited foo, bar from parent — override via skein_update if\nwrong\"). GetIssue / Patch / List paths never populate this field;\nomitempty keeps it absent on every non-create read.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "isBlocked": {
+                        "description": "IsBlocked is the derived \"this issue is blocked\" flag (sk-31), FOR THE\nREADER (sk-423): true when at least one outgoing blocks / waits-for\nedge points at a target issue whose status is neither 'closed' nor\n'standing' AND whose project is inside the reader's horizon. A blocker\noutside the horizon never makes this true — it is reported as a link in\nUnavailableBlockingLinks instead. Agents never write it and the UI never\ncaches it across edge mutations.\n\nINV-11 (sk-421.1, restated by sk-423): on the detail it is DERIVED FROM\nBlockers of the same response — true if and only if Blockers is\nnon-empty — so the flag and the list always describe one state of the\ngraph.",
+                        "type": "boolean"
+                    },
+                    "labels": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "lockedAt": {
+                        "type": "string"
+                    },
+                    "lockedBy": {
+                        "type": "string"
+                    },
+                    "lockedByUsername": {
+                        "description": "LockedByUsername is the username of the user who PERFORMED the claim\nthat holds the lock now (sk-421.1, US-15) — derived on read from that\nclaim's issue.claimed event, never stored. Present only while the\nissue is locked AND that event is found; absent (not empty) otherwise,\nso it disappears with the lock on unclaim, close, auto-release or a\nforced release. For an admin who claimed on behalf of another user it\nis the admin, not the assignee. A request that does not change the\nlock cannot change it, whichever session it presents. LockedBy keeps\nthe MCP session id; this field never repeats it.",
+                        "type": "string"
+                    },
+                    "mentions": {
+                        "description": "R4.3 — resolved @username mentions across description / notes /\nacceptance_criteria / design. Frontend renderer substitutes the\n<UserMention> component for `@username` matches whose username is\nin this list; unresolved `@foo` stays plain text. Always non-nil\n(`[]` rather than `null`) so JS clients don't have to special-\ncase absence.",
+                        "items": {
+                            "$ref": "#/components/schemas/issues.MentionRef"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "metadata": {
+                        "additionalProperties": {},
+                        "type": "object"
+                    },
+                    "notes": {
+                        "type": "string"
+                    },
+                    "parentIdCurrent": {
+                        "description": "ParentID is the current parent id derived from the dependencies\ngraph (parent-child edge, first by created_at). Wire field is\n`parentIdCurrent` since sk-35 — the `issues.parent_id` column is\nfrozen for backward-compat reads but no longer authoritative.\nAbsent when the parent's project is not visible to the reader\n(sk-674.18 T009).",
+                        "type": "string"
+                    },
+                    "pinned": {
+                        "type": "boolean"
+                    },
+                    "previousAssigneeUsernames": {
+                        "description": "PreviousAssigneeUsernames is the username projection of\nPreviousAssignees in matching order. Surfaced so the UI can\nrender a human-readable delegation chain without an extra\nper-uuid resolve. Missing users (deleted accounts) project\nas empty strings — the UI should treat empty slots as\n\"unknown\" and skip them when rendering.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "previousAssignees": {
+                        "description": "sk-34 — delegation chain. PreviousAssignees lists every user UUID\nthat was ever this issue's assignee (with no duplicates), append-\nordered by reassignment timestamp. PatchIssue's assignee-change\nbranch appends the old assignee on each reassign and prunes the\nnew assignee when they \"come back\" (the array tracks PAST\nassignees only — the current assignee is never present).\n\nDismissedBy lists users who explicitly opted out of this issue's\nDelegated lens via the \"Drop from Delegated\" affordance\n(skein_drop_delegated MCP tool / POST /issues/{id}/dismiss). Sticky\n— entries clear only when the user becomes the current assignee\nagain. The Delegated lens predicate is:\n\n  created_by = me\n  OR (me ∈ previous_assignees\n      AND me ∉ dismissed_by\n      AND assignee != me)\n\nBoth arrays are wire-omitempty — older clients that don't know the\nfields simply see nothing extra. JSON shape is always []uuid (empty\narrays normalise to absence via omitempty + nil slice).",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "priority": {
+                        "type": "integer"
+                    },
+                    "projectId": {
+                        "type": "string"
+                    },
+                    "reviewRequired": {
+                        "description": "--- sk-303.14, contract C1 — the author's private\nbookkeeping (INV-2, SC-028). ---\n\nThree review-mechanic fields. They land on the card ONLY when the\ncaller is the issue author (issues.CreatedBy), and they are filled\nin EXACTLY one place — applyReviewVisibility (review_visibility.go).\nOther readers have no keys in the object at all: not `null`, not\n`false`, not zero — absence, because \"no field\" and \"no mark\" must\nbe indistinguishable to the assignee.\n\nHence pointers and `omitempty` on all three, including the flag: on\na flat bool `omitempty` strips `false` and keeps `true`, which would\ndisclose exactly half the state; a nil pointer removes the key at\nany value, and a non-nil pointer to false gives\n`\"reviewRequired\":false` to the author.\n\nThere is NO username projection of the mark author here on purpose:\ncontract C1 is three fields, and only the issue author may set the\nmark (INV-4), so reviewedBy is always equal to createdBy, whose\nname is already on the card as createdByUsername. A fourth key\nwould add no information and would widen the contract the frontend\nconsumes.",
+                        "type": "boolean"
+                    },
+                    "reviewedAt": {
+                        "type": "string"
+                    },
+                    "reviewedBy": {
+                        "type": "string"
+                    },
+                    "rowSeq": {
+                        "description": "RowSeq is the row freshness order of the issue (sk-622.21, US-15,\ndecision K16) — the same value and the same rule as\n[IssueSummary.RowSeq]: an open card takes a phase-2 event row\n([NeutralRow]) only if the row's RowSeq is greater than this one.\n\nRead in ONE statement with the issue's own columns AND the card's\nlabels and components (issueRowSelect, rowComponentsLabelsCols —\ndecision R26 item 2): the card is one snapshot, exactly the state its\nRowSeq names. A separate later read of the labels could show labels\nnewer than RowSeq, and an intermediate event row with a greater RowSeq\nwould then roll them back under the strict-greater rule. Zero (key absent) — the issue row has not been written\nsince the phase-2 rollout (migration 000064), order unknown; see\n[IssueSummary.RowSeq].",
+                        "type": "integer"
+                    },
+                    "source": {
+                        "type": "string"
+                    },
+                    "sourceContext": {
+                        "type": "string"
+                    },
+                    "spaceId": {
+                        "description": "SpaceID is the short id of the space of the issue's project\n(sk-674.18 T032), not of its id prefix.",
+                        "type": "string"
+                    },
+                    "startedAt": {
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "unavailableBlockingLinks": {
+                        "description": "UnavailableBlockingLinks is the number of outgoing blocks / waits-for\nedges of this issue whose target lives in a project outside the\nreader's horizon — counted WHATEVER the target's status, closed and\nstanding included (sk-423). It is the fact of the link, never a claim\nthat the link blocks: it does not depend on the hidden issue's status,\nso it cannot reveal it (the same rule as depsCounts' `unavailable`\nbucket and epic.unavailableChildren). Always present; 0 when there is\nnone, and always 0 for a reader who sees every project.\n\nReadiness (skein_ready) keeps counting every blocker, so an issue with\nisBlocked=false and UnavailableBlockingLinks > 0 may be absent from the\nready list: whether such a link still blocks is not knowable from here.",
+                        "type": "integer"
+                    },
+                    "unclosedChildrenCount": {
+                        "description": "UnclosedChildrenCount is the number of children the caller sees in\nopen, in_progress or deferred.",
+                        "type": "integer"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "acceptanceCriteria",
+                    "blockers",
+                    "commentsCount",
+                    "commitRefs",
+                    "componentIds",
+                    "createdAt",
+                    "createdBy",
+                    "description",
+                    "design",
+                    "id",
+                    "isBlocked",
+                    "labels",
+                    "mentions",
+                    "metadata",
+                    "notes",
+                    "pinned",
+                    "priority",
+                    "projectId",
+                    "source",
+                    "status",
+                    "title",
+                    "type",
+                    "unavailableBlockingLinks",
+                    "updatedAt",
+                    "version"
                 ],
                 "type": "object"
             },
@@ -11014,7 +11348,7 @@
         },
         "/api/v1/issues/{issue}": {
             "get": {
-                "description": "Returns the issue named by the path — its hierarchical id — with every field, its labels, components, commits, its lock holder (the MCP session or the REST executor api:<keyId>[:<workerId>] holding it) and its blockers as the caller sees them. The ETag header is the issue's version: send it as If-Match with a change. The ETag validates the version, not the representation — labels and the review flag change without a new version — so no 304 is ever answered. The same issue as the MCP tool skein_show; an issue out of reach answers as a missing one. Read-only.",
+                "description": "Returns the issue named by the path — its hierarchical id — with every field, its labels, components, commits, its lock holder (the MCP session or the REST executor api:<keyId>[:<workerId>] holding it) and its blockers as the caller sees them. The ETag header is the issue's version: send it as If-Match with a change. The ETag validates the version, not the representation — labels and the review flag change without a new version — so no 304 is ever answered. The same issue as the MCP tool skein_show; an issue out of reach answers as a missing one. Read-only.\n\ninclude=depsCounts adds the counters skein_show gives: depsCounts (links by direction, type and the other side's status; a link whose other side is out of the caller's reach or the key's scope counts only in the unavailable bucket of its cell, and only when that side is in a non-personal space of the caller's own), childrenCount (children seen, standing ones excepted) and unclosedChildrenCount (children seen in open, in_progress or deferred), all within the owner's reach narrowed by the key's scope. Without include the answer and its ETag are the same as before; with it the ETag is still the version and the other members do not change. fields= may name a counter only together with include=depsCounts.",
                 "operationId": "getIssue",
                 "parameters": [
                     {
@@ -11022,6 +11356,14 @@
                         "in": "path",
                         "name": "issue",
                         "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated additions to the issue, given once: depsCounts — the counters of links and children",
+                        "in": "query",
+                        "name": "include",
                         "schema": {
                             "type": "string"
                         }
@@ -11043,11 +11385,11 @@
                         "content": {
                             "application/json": {
                                 "schema": {
-                                    "$ref": "#/components/schemas/issues.IssueDetail"
+                                    "$ref": "#/components/schemas/publicapi.IssueWithCounts"
                                 }
                             }
                         },
-                        "description": "The issue; ETag is its version",
+                        "description": "The issue; ETag is its version. depsCounts, childrenCount and unclosedChildrenCount are present only with include=depsCounts",
                         "headers": {
                             "ETag": {
                                 "description": "The version of the issue, as a strong entity tag",
@@ -11077,7 +11419,7 @@
                                 }
                             }
                         },
-                        "description": "Unknown parameter or field (code validation_error)",
+                        "description": "Unknown parameter or field, an include that is repeated, empty or unknown (field include), a counter in fields without include=depsCounts (code validation_error)",
                         "headers": {
                             "X-Request-Id": {
                                 "$ref": "#/components/headers/X-Request-Id"
