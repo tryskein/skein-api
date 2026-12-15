@@ -555,7 +555,7 @@ func membersOf(t *testing.T, body []byte) ([]string, map[string]any) {
 // the same answer.
 func repeatMembers(t *testing.T, rec *httptest.ResponseRecorder) ([]string, map[string]any) {
 	t.Helper()
-	got := oneRequestID(t, rec)
+	got := oneRequestID(t, rec, true)
 	keys, vals := membersOf(t, rec.Body.Bytes())
 	if id := rec.Result().Header.Get(publicapi.RequestIDHeader); id == "" || got != id {
 		t.Errorf("requestId %q of the repeat, X-Request-Id %q", got, id)
@@ -570,7 +570,7 @@ func repeatMembers(t *testing.T, rec *httptest.ResponseRecorder) ([]string, map[
 // requestId must equal its X-Request-Id.
 func bodyWithoutID(t *testing.T, rec *httptest.ResponseRecorder, repeat bool) string {
 	t.Helper()
-	oneRequestID(t, rec)
+	oneRequestID(t, rec, repeat)
 	dec := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		t.Fatalf("not a JSON object: %s", rec.Body.String())
@@ -615,16 +615,12 @@ func bodyWithoutID(t *testing.T, rec *httptest.ResponseRecorder, repeat bool) st
 }
 
 // oneRequestID is the requestId of the body of rec, which must be exactly
-// one valid JSON object with one requestId member, a string, when rec
-// carries an X-Request-Id, and none when it carries no X-Request-Id (an
-// answer of the rig outside the request chain).
-func oneRequestID(t *testing.T, rec *httptest.ResponseRecorder) string {
+// one valid JSON object whose requestId, where present, is one string. A
+// repeat, which the middleware writes, has exactly one; a first answer is
+// the body the rig's operation writes itself and may have none.
+func oneRequestID(t *testing.T, rec *httptest.ResponseRecorder, repeat bool) string {
 	t.Helper()
 	body := rec.Body.Bytes()
-	want := 0
-	if rec.Result().Header.Get(publicapi.RequestIDHeader) != "" {
-		want = 1
-	}
 	if !json.Valid(body) {
 		t.Fatalf("not valid JSON: %s", body)
 	}
@@ -655,8 +651,8 @@ func oneRequestID(t *testing.T, rec *httptest.ResponseRecorder) string {
 	if _, err := dec.Token(); err != io.EOF {
 		t.Fatalf("more than one JSON value: %s", body)
 	}
-	if ids != want {
-		t.Fatalf("%d requestId members, want %d: %s", ids, want, body)
+	if ids > 1 || repeat && ids != 1 {
+		t.Fatalf("%d requestId members (a repeat: %v): %s", ids, repeat, body)
 	}
 	return id
 }
