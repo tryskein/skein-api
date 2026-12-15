@@ -13,6 +13,8 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -24,6 +26,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/agents"
@@ -196,7 +199,7 @@ func level(l apikeys.Level) apikeys.Grant {
 // problem decodes the code and the members of a problem response.
 func problem(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
-	if ct := rec.Header().Get("Content-Type"); ct != publicapi.ProblemContentType {
+	if ct := rec.Result().Header.Get("Content-Type"); ct != publicapi.ProblemContentType {
 		t.Fatalf("Content-Type %q, want %s (status %d, body %q)", ct, publicapi.ProblemContentType, rec.Code, rec.Body.String())
 	}
 	var m map[string]any
@@ -208,9 +211,9 @@ func problem(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 
 func wantRetryAfter(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
-	s, err := strconv.Atoi(rec.Header().Get("Retry-After"))
+	s, err := strconv.Atoi(rec.Result().Header.Get("Retry-After"))
 	if err != nil || s < 1 {
-		t.Errorf("Retry-After %q, want whole seconds >= 1", rec.Header().Get("Retry-After"))
+		t.Errorf("Retry-After %q, want whole seconds >= 1", rec.Result().Header.Get("Retry-After"))
 	}
 }
 
@@ -226,19 +229,22 @@ func openExtraPool(t *testing.T) *pgxpool.Pool {
 	return p
 }
 
-// TestAuthChain_Credentials — row 61 (US-4, SC-004 REST, SC-024, OST-2-3,
-// OST-3-4).
 // withoutRequestID is the body of a problem without its requestId member,
-// the other members in order and compacted, and the requestId.
+// the other members in order and compacted, and the requestId. The body
+// must be exactly one valid JSON object whose requestId is one string.
 func withoutRequestID(t *testing.T, rec *httptest.ResponseRecorder) ([]byte, string) {
 	t.Helper()
-	dec := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
+	body := rec.Body.Bytes()
+	if !json.Valid(body) {
+		t.Fatalf("not valid JSON: %s", body)
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
-		t.Fatalf("not a JSON object: %s", rec.Body.String())
+		t.Fatalf("not a JSON object: %s", body)
 	}
 	var out bytes.Buffer
 	out.WriteByte('{')
-	id, n := "", 0
+	id, ids, n := "", 0, 0
 	for dec.More() {
 		tok, err := dec.Token()
 		if err != nil {
@@ -250,7 +256,10 @@ func withoutRequestID(t *testing.T, rec *httptest.ResponseRecorder) ([]byte, str
 			t.Fatalf("decode %s: %v", k, err)
 		}
 		if k == "requestId" {
-			_ = json.Unmarshal(raw, &id)
+			ids++
+			if err := json.Unmarshal(raw, &id); err != nil {
+				t.Fatalf("requestId is not a string: %s", raw)
+			}
 			continue
 		}
 		if n > 0 {
@@ -264,6 +273,15 @@ func withoutRequestID(t *testing.T, rec *httptest.ResponseRecorder) ([]byte, str
 			t.Fatalf("compact %s: %v", k, err)
 		}
 	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		t.Fatalf("the object does not end: %v %v", tok, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		t.Fatalf("more than one JSON value: %s", body)
+	}
+	if ids != 1 {
+		t.Fatalf("%d requestId members, want 1: %s", ids, body)
+	}
 	out.WriteByte('}')
 	return out.Bytes(), id
 }
@@ -272,9 +290,10 @@ func withoutRequestID(t *testing.T, rec *httptest.ResponseRecorder) ([]byte, str
 // RateLimit headers of an answer are the snapshot of its own count. A
 // request held in its operation while the test moves the clock and passes
 // the next request of the same key still answers the remaining count and
-// reset of its own count, the next one its own; a route that panics after
-// the count answers 500 with the headers of its count and the requestId of
-// its header.
+// reset of its own count, the next one its own; routes that fail after the
+// count — a panic, a returned internal error (500) and an unreachable
+// database (503) — answer with the headers of their count and the
+// requestId of their header (OST-4-10).
 func TestAuthChain_LimitSnapshotOfEachRequest(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
 	owner, _ := testsupport.SeedUser(t, pool, "user")
@@ -290,18 +309,31 @@ func TestAuthChain_LimitSnapshotOfEachRequest(t *testing.T) {
 		Requests:      publicapi.NewWindowLimiter(n, time.Minute, 100, clock.Now),
 	})
 	entered, release := make(chan struct{}), make(chan struct{})
+	var enterOnce sync.Once
+	open := sync.OnceFunc(func() { close(release) })
+	// The held operation is let go however the test ends.
+	t.Cleanup(open)
 	route := func(id, path string, h http.HandlerFunc) publicapi.Route {
 		return publicapi.Route{OperationID: id, Method: http.MethodGet, Path: path, Auth: publicapi.AuthKey,
 			Key: authz.KeyRequirement{Right: authz.KeyRightRead}, Handler: h}
 	}
 	h := publicapi.NewRouter(publicapi.RouterOptions{OperationTimeout: 30 * time.Second, Chain: chain}, []publicapi.Route{
-		route("testHeld", "/api/v1/test-held", func(w http.ResponseWriter, _ *http.Request) {
-			close(entered)
-			<-release
+		route("testHeld", "/api/v1/test-held", func(w http.ResponseWriter, r *http.Request) {
+			enterOnce.Do(func() { close(entered) })
+			select {
+			case <-release:
+			case <-r.Context().Done():
+			}
 			w.WriteHeader(http.StatusNoContent)
 		}),
 		route("testQuick", "/api/v1/test-quick", func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) }),
 		route("testPanics", "/api/v1/test-panics", func(http.ResponseWriter, *http.Request) { panic("after the count") }),
+		route("testFails", "/api/v1/test-fails", func(w http.ResponseWriter, r *http.Request) {
+			publicapi.WriteInternalError(w, r, "the test operation", errors.New("failed after the count"))
+		}),
+		route("testUnavailable", "/api/v1/test-unavailable", func(w http.ResponseWriter, r *http.Request) {
+			publicapi.WriteInternalError(w, r, "the test operation", &pgconn.PgError{Code: "57P01"})
+		}),
 	})
 	send := func(path string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodGet, path, nil)
@@ -316,9 +348,20 @@ func TestAuthChain_LimitSnapshotOfEachRequest(t *testing.T) {
 		if rec.Code != status {
 			t.Fatalf("%s: %d %s, want %d", what, rec.Code, rec.Body.String(), status)
 		}
-		got := [3]string{rec.Header().Get("RateLimit-Limit"), rec.Header().Get("RateLimit-Remaining"), rec.Header().Get("RateLimit-Reset")}
+		sent := rec.Result().Header
+		got := [3]string{sent.Get("RateLimit-Limit"), sent.Get("RateLimit-Remaining"), sent.Get("RateLimit-Reset")}
 		if exp := [3]string{strconv.Itoa(n), strconv.Itoa(remaining), strconv.Itoa(reset)}; got != exp {
 			t.Errorf("%s: RateLimit-Limit/Remaining/Reset %v, want %v", what, got, exp)
+		}
+	}
+	wantProblem := func(what string, rec *httptest.ResponseRecorder, code string) {
+		t.Helper()
+		_, id := withoutRequestID(t, rec)
+		if sent := rec.Result().Header.Get(publicapi.RequestIDHeader); sent == "" || id != sent {
+			t.Errorf("%s: requestId %q, X-Request-Id %q", what, id, sent)
+		}
+		if got := problem(t, rec)["code"]; got != code {
+			t.Errorf("%s: code %v, want %s", what, got, code)
 		}
 	}
 
@@ -331,17 +374,25 @@ func TestAuthChain_LimitSnapshotOfEachRequest(t *testing.T) {
 	}
 	clock.Advance(20*time.Second + 500*time.Millisecond) // 39.5 s left: 40
 	want("the next request", send("/api/v1/test-quick"), http.StatusNoContent, n-2, 40)
-	close(release)
+	open()
 	want("the held request", <-held, http.StatusNoContent, n-1, 60)
 
 	clock.Advance(10 * time.Second) // 29.5 s left: 30
 	rec := send("/api/v1/test-panics")
 	want("the panicking request", rec, http.StatusInternalServerError, n-3, 30)
-	if id := rec.Header().Get(publicapi.RequestIDHeader); id == "" || problem(t, rec)["requestId"] != id {
-		t.Errorf("the 500: requestId %v, X-Request-Id %q", problem(t, rec)["requestId"], id)
-	}
+	wantProblem("the panicking request", rec, "internal_error")
+
+	rec = send("/api/v1/test-fails")
+	want("the internal error", rec, http.StatusInternalServerError, n-4, 30)
+	wantProblem("the internal error", rec, "internal_error")
+
+	rec = send("/api/v1/test-unavailable")
+	want("the unreachable database", rec, http.StatusServiceUnavailable, n-5, 30)
+	wantProblem("the unreachable database", rec, "database_unavailable")
 }
 
+// TestAuthChain_Credentials — row 61 (US-4, SC-004 REST, SC-024, OST-2-3,
+// OST-3-4).
 func TestAuthChain_Credentials(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
 	owner, _ := testsupport.SeedUser(t, pool, "user")
@@ -391,7 +442,7 @@ func TestAuthChain_Credentials(t *testing.T) {
 			// The bodies are one apart from requestId, which names each
 			// response: it equals its X-Request-Id and differs between them.
 			body, id := withoutRequestID(t, rec)
-			if header := rec.Header().Get(publicapi.RequestIDHeader); id == "" || id != header {
+			if header := rec.Result().Header.Get(publicapi.RequestIDHeader); id == "" || id != header {
 				t.Errorf("%s: requestId %q, X-Request-Id %q", tc.name, id, header)
 			}
 			if other, dup := ids[id]; dup {
