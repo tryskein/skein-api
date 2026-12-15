@@ -653,6 +653,41 @@ func TestMCPThemePreviewVariables_DoesNotPersist(t *testing.T) {
 	}
 }
 
+// TestMCPThemePreviewVariables_RejectsInvalidInput: variables the input
+// check refuses are answered with validation_error and nothing is
+// published — the preview does not reach the caller's tabs. A value the
+// theme rules refuse carries their code (invalid_variables) in `code`; an
+// empty map has no rule code and no `code` member. Both as preview answered
+// before the shared input check (themes.CheckVariablesInput).
+func TestMCPThemePreviewVariables_RejectsInvalidInput(t *testing.T) {
+	userID := uuid.New()
+	for _, c := range []struct {
+		name      string
+		variables map[string]any
+		code      any // nil: no code member
+	}{
+		{"empty map", map[string]any{}, nil},
+		{"forbidden character in a value", map[string]any{"--primary": "red; color: blue"}, "invalid_variables"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			pub := themes.NewRecordingPublisher()
+			res := callToolDirect(withCtx(t, userID, "user"), t, handleThemePreviewVariables(pub), map[string]any{
+				"variables": c.variables,
+			})
+			body := extractToolJSON(t, res)
+			if !res.IsError || body["error"] != ErrCodeValidationError {
+				t.Fatalf("preview of %v: error %v, body %v; want %s", c.variables, res.IsError, body, ErrCodeValidationError)
+			}
+			if code, ok := body["code"]; code != c.code || ok != (c.code != nil) {
+				t.Errorf("code = %v (present %v), want %v", code, ok, c.code)
+			}
+			if pub.Count() != 0 {
+				t.Errorf("a refused preview published %d event(s)", pub.Count())
+			}
+		})
+	}
+}
+
 // TestMCPThemePreviewVariables_NATSDisabledReturnsCleanError covers the
 // degraded case — no NATS connection means the noopPublisher returns
 // ErrNATSDisabled which the tool maps to preview_unavailable. The agent
