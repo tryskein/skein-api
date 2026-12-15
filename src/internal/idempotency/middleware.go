@@ -464,6 +464,8 @@ func (m *Middleware) replay(w http.ResponseWriter, r *http.Request, rt publicapi
 		w.Header().Set("Preference-Applied", "return=minimal")
 	}
 	w.Header().Set("Content-Type", contentType)
+	// As publicapi.WriteJSON states it on the first answer.
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(s.Status)
 	if _, err := w.Write(body); err != nil {
 		slog.DebugContext(ctx, "idempotency: writing a stored response failed", "error", err.Error())

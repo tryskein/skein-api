@@ -4,9 +4,11 @@ package publicapi
 // mapping of an errcode code to an HTTP status.
 
 import (
+	"bytes"
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"strconv"
 
 	"skein-api/internal/authz"
 	"skein-api/internal/dependencies"
@@ -249,9 +251,16 @@ func WriteProblem(w http.ResponseWriter, p Problem) {
 		slog.Error("public API: a problem response without a request id",
 			"code", p.Code.String(), "status", status)
 	}
+	var buf bytes.Buffer
+	if err := json.NewEncoder(&buf).Encode(body); err != nil {
+		slog.Error("public API: encoding a problem response failed",
+			"code", p.Code.String(), "status", status, "error", err.Error(), RequestIDAttr, requestID)
+	}
 	w.Header().Set("Content-Type", ProblemContentType)
+	// The length is stated for a body of any size, as WriteJSON states it.
+	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
 	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(body); err != nil {
+	if _, err := w.Write(buf.Bytes()); err != nil {
 		slog.Error("public API: writing a problem response failed",
 			"code", p.Code.String(), "status", status, "error", err.Error(), RequestIDAttr, requestID)
 	}
