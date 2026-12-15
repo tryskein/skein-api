@@ -313,7 +313,9 @@ func (a *themesAPI) updateThemeVariables(w http.ResponseWriter, r *http.Request)
 		writeNotFoundOfPath(w, errcode.ThemeNotFound, "theme does not exist or is not yours", "themeId", raw)
 		return
 	}
-	if r.Header.Get("If-Match") != "" {
+	// Present at all, even empty: Get reads only the first value, so an
+	// empty first of two would let the condition through unread.
+	if _, sent := r.Header["If-Match"]; sent {
 		WriteProblem(w, Problem{Code: errcode.ValidationError, Origin: OriginParse,
 			Detail: "a theme has no version: If-Match is not accepted"})
 		return

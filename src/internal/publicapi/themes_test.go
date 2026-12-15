@@ -6,12 +6,14 @@ package publicapi_test
 // domain the MCP tool skein_theme runs on.
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"sync"
@@ -528,6 +530,25 @@ func TestThemes_UpdateThemeVariables(t *testing.T) {
 	wantProblem(t, "If-Match", patch(map[string]any{roles[0]: "#fafafa"}, map[string]string{"If-Match": `"1"`}),
 		http.StatusBadRequest, "validation_error")
 	nothing("If-Match")
+	// The header present without a value is refused as well, alone or as
+	// the empty first of two values.
+	wantProblem(t, "an empty If-Match", patch(map[string]any{roles[0]: "#fafafa"}, map[string]string{"If-Match": ""}),
+		http.StatusBadRequest, "validation_error")
+	nothing("an empty If-Match")
+	twice := func() restCall {
+		t.Helper()
+		raw, _ := json.Marshal(map[string]any{"variables": map[string]any{roles[0]: "#fafafa"}})
+		req := httptest.NewRequest(http.MethodPatch, path, bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(auth.HeaderAPIKey, tr.key)
+		req.Header.Add("If-Match", "")
+		req.Header.Add("If-Match", `"1"`)
+		rec := httptest.NewRecorder()
+		tr.restH.ServeHTTP(rec, req)
+		return restCall{status: rec.Code, header: rec.Header(), body: rec.Body.Bytes()}
+	}
+	wantProblem(t, "If-Match with an empty first value", twice(), http.StatusBadRequest, "validation_error")
+	nothing("If-Match with an empty first value")
 
 	for _, bus := range []error{errors.New("bus down"), themes.ErrNATSDisabled} {
 		tr.pub.failWith(bus)
