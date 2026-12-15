@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"slices"
 	"strconv"
@@ -83,15 +84,20 @@ func sameAnswer(t *testing.T, what string, first, again answer) {
 
 // splitRequestID reads a problem body: its requestId, checked against the
 // X-Request-Id of the same answer, and its other members in order, each as
-// name=value with the value compacted.
+// name=value with the value compacted. The body must be exactly one valid
+// JSON object with one requestId, a string.
 func splitRequestID(t *testing.T, what string, a answer) (string, []string) {
 	t.Helper()
+	if !json.Valid(a.body) {
+		t.Fatalf("%s: not valid JSON: %s", what, a.body)
+	}
 	dec := json.NewDecoder(bytes.NewReader(a.body))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		t.Fatalf("%s: not a JSON object: %s", what, a.body)
 	}
 	var id string
 	var rest []string
+	ids := 0
 	for dec.More() {
 		tok, err := dec.Token()
 		if err != nil {
@@ -103,6 +109,7 @@ func splitRequestID(t *testing.T, what string, a answer) (string, []string) {
 			t.Fatalf("%s: %v", what, err)
 		}
 		if name == "requestId" {
+			ids++
 			if err := json.Unmarshal(raw, &id); err != nil {
 				t.Fatalf("%s: requestId %s: %v", what, raw, err)
 			}
@@ -113,6 +120,15 @@ func splitRequestID(t *testing.T, what string, a answer) (string, []string) {
 			t.Fatalf("%s: %v", what, err)
 		}
 		rest = append(rest, name+"="+compact.String())
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		t.Fatalf("%s: the object does not end: %v %v", what, tok, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		t.Fatalf("%s: more than one JSON value: %s", what, a.body)
+	}
+	if ids != 1 {
+		t.Fatalf("%s: %d requestId members, want 1: %s", what, ids, a.body)
 	}
 	if header := a.header.Get("X-Request-Id"); id == "" || id != header {
 		t.Errorf("%s: requestId %q, X-Request-Id %q", what, id, header)
