@@ -5725,18 +5725,22 @@
             "publicapi.forkThemeBody": {
                 "properties": {
                     "name": {
-                        "description": "Name is the name of the copy, 1..100 characters after trimming, unique among the\ncaller's themes regardless of case. Required.",
+                        "description": "Name is the name of the copy: not empty and at most 100 bytes\n(UTF-8) after trimming, unique among the caller's themes regardless\nof case. Required.",
                         "example": "Night shift",
-                        "maxLength": 100,
                         "type": "string"
                     },
                     "source": {
-                        "description": "Source is what to copy: \"active\" (the caller's active theme, or the\nbuilt-in theme of the chosen base when none is active),\n\"builtin-light\", \"builtin-dark\", or the UUID of one of the caller's\nthemes. Required.",
+                        "description": "Source is what to copy: \"active\" (the caller's active theme, or the\nbuilt-in theme of the chosen base when none is active),\n\"builtin-light\", \"builtin-dark\", or the UUID of one of the caller's\nthemes. Required. The body has these two members only.",
                         "example": "builtin-dark",
                         "type": "string"
                     }
                 },
-                "type": "object"
+                "required": [
+                    "name",
+                    "source"
+                ],
+                "type": "object",
+                "additionalProperties": false
             },
             "publicapi.gitRepoInput": {
                 "properties": {
@@ -5905,11 +5909,16 @@
                         "additionalProperties": {
                             "type": "string"
                         },
-                        "description": "Variables maps role names of the current dictionary (describeThemes)\nto CSS values; at least one. Required.",
-                        "type": "object"
+                        "description": "Variables maps role names of the current dictionary (describeThemes)\nto CSS values; at least one. Required. The body has this member only.",
+                        "type": "object",
+                        "minProperties": 1
                     }
                 },
-                "type": "object"
+                "required": [
+                    "variables"
+                ],
+                "type": "object",
+                "additionalProperties": false
             },
             "publicapi.unclaimBody": {
                 "properties": {
@@ -20200,7 +20209,7 @@
                                 }
                             }
                         },
-                        "description": "Malformed body, a member other than source and name, unknown parameter, a malformed Idempotency-Key; name missing, not a string, empty or over 100 characters (field name); source missing, empty, not a string or none of active, builtin-light, builtin-dark or a UUID (field source) (code validation_error)",
+                        "description": "Malformed body, a member other than source and name, unknown parameter, a malformed Idempotency-Key; name missing, not a string, empty or over 100 bytes (UTF-8) after trimming (field name); source missing, empty, not a string or none of active, builtin-light, builtin-dark or a UUID (field source) (code validation_error)",
                         "headers": {
                             "X-Request-Id": {
                                 "$ref": "#/components/headers/X-Request-Id"

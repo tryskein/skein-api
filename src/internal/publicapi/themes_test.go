@@ -889,3 +889,24 @@ func TestThemes_MergeFailureLeavesNothing(t *testing.T) {
 		t.Errorf("publications %+v, want none", recs)
 	}
 }
+
+// TestThemes_ForkNameBytes: the name limit is 100 bytes (UTF-8) after
+// trimming. 50 two-byte letters fit with spaces around them; 51 do not.
+func TestThemes_ForkNameBytes(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	tr := newThemeRig(t, pool, themes.DefaultInspectLimits())
+	fits := strings.Repeat("ж", 50)
+	got := tr.fork(map[string]any{"source": "builtin-light", "name": "  " + fits + "\t"}, nil)
+	if got.status != http.StatusCreated {
+		t.Fatalf("50 two-byte letters with spaces around: %d %s, want 201", got.status, got.body)
+	}
+	if m := got.json(t); m["name"] != fits {
+		t.Errorf("the stored name %v, want it trimmed to %q", m["name"], fits)
+	}
+	before := tr.themeCount(tr.owner)
+	over := tr.fork(map[string]any{"source": "builtin-light", "name": " " + strings.Repeat("ж", 51) + " "}, nil)
+	wantThemeField(t, "51 two-byte letters", over, http.StatusBadRequest, "name")
+	if n := tr.themeCount(tr.owner); n != before {
+		t.Errorf("a refused name created a theme: %d themes, want %d", n, before)
+	}
+}

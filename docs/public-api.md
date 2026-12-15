@@ -782,7 +782,8 @@ text of `action=instructions`; `fields` is 400), `describeThemes`,
   (`builtin-light`, `builtin-dark`). MCP and the web UI keep their own codes.
 - **`forkTheme`** takes exactly `{source, name}` and copies the source's
   variables and base; change the copy with `updateThemeVariables`. The checks
-  run in the order body, `name` (400, `field: "name"`), `source` (400,
+  run in the order body, `name` (400, `field: "name"`: missing, not a string,
+  empty or over 100 bytes (UTF-8) after trimming), `source` (400,
   `field: "source"`; 404 for a UUID), then the name taken among the caller's
   themes, case ignored (422 `validation_error`, `field: "name"`). The theme is
   created and made active in one transaction; 201 means it was active when the

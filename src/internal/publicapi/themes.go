@@ -57,11 +57,12 @@ type forkThemeBody struct {
 	// Source is what to copy: "active" (the caller's active theme, or the
 	// built-in theme of the chosen base when none is active),
 	// "builtin-light", "builtin-dark", or the UUID of one of the caller's
-	// themes. Required.
-	Source string `json:"source" example:"builtin-dark"`
-	// Name is the name of the copy, 1..100 characters after trimming, unique among the
-	// caller's themes regardless of case. Required.
-	Name string `json:"name" maxLength:"100" example:"Night shift"`
+	// themes. Required. The body has these two members only.
+	Source string `json:"source" binding:"required" example:"builtin-dark" extensions:"x-closed-body"`
+	// Name is the name of the copy: not empty and at most 100 bytes
+	// (UTF-8) after trimming, unique among the caller's themes regardless
+	// of case. Required.
+	Name string `json:"name" binding:"required" example:"Night shift"`
 }
 
 // forkThemeRaw is forkThemeBody as read: each member is checked in the
@@ -76,8 +77,8 @@ type forkThemeRaw struct {
 // previewThemeVariables.
 type themeVariablesBody struct {
 	// Variables maps role names of the current dictionary (describeThemes)
-	// to CSS values; at least one. Required.
-	Variables map[string]string `json:"variables"`
+	// to CSS values; at least one. Required. The body has this member only.
+	Variables map[string]string `json:"variables" binding:"required" extensions:"x-min-properties=1,x-closed-body"`
 }
 
 // themeVariablesRaw is themeVariablesBody as read: the shape of the map is
@@ -180,7 +181,7 @@ func (a *themesAPI) describeThemes(w http.ResponseWriter, r *http.Request) {
 // @Param body body forkThemeBody true "What to copy and the name of the copy"
 // @Success 201 {object} themes.ThemeDTO "The theme created, now active"
 // @Header 201 {string} Location "The path of the theme"
-// @Failure 400 {object} ProblemDocument "Malformed body, a member other than source and name, unknown parameter, a malformed Idempotency-Key; name missing, not a string, empty or over 100 characters (field name); source missing, empty, not a string or none of active, builtin-light, builtin-dark or a UUID (field source) (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Malformed body, a member other than source and name, unknown parameter, a malformed Idempotency-Key; name missing, not a string, empty or over 100 bytes (UTF-8) after trimming (field name); source missing, empty, not a string or none of active, builtin-light, builtin-dark or a UUID (field source) (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks write (code insufficient_scope)"
 // @Failure 404 {object} ProblemDocument "source names no theme of the caller (code theme_not_found, themeId); on a repeat, the theme created was deleted (code theme_not_found)"

@@ -79,7 +79,7 @@ func ValidateName(raw string) (string, error) {
 	if len(name) > nameMaxLen {
 		return "", &ValidationError{
 			Code:    "invalid_name",
-			Message: fmt.Sprintf("name must be at most %d characters", nameMaxLen),
+			Message: fmt.Sprintf("name must be at most %d bytes (UTF-8) after trimming", nameMaxLen),
 		}
 	}
 	return name, nil

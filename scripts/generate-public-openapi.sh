@@ -48,6 +48,13 @@ go run ./internal/publicapi/openapi/requiredgen "$tmp_dir/public_swagger.json"
 # property gets null as well. x-nullable with a value other than true, or on
 # any other shape, stops the script: the tag would otherwise be silently lost.
 #
+# swag v2 has no tag for minProperties nor for an object that refuses
+# members it does not describe. A map property tagged
+# extensions:"x-min-properties=<n>" gets "minProperties": <n>; a member tagged
+# extensions:"x-closed-body" makes its component schema
+# "additionalProperties": false (the decoder of the body refuses unknown
+# members). Any other shape, value or place of these tags stops the script.
+#
 # A schema served on its own is carried whole as a component, not restated in
 # Go: SCHEMA_FILES names each (the manifest of the import, the same bytes the
 # agent listener serves). Its $schema and $id are dropped and its internal
@@ -109,6 +116,39 @@ def walk(node, where):
 walk(doc, "#")
 
 schemas = doc["components"]["schemas"]
+
+for name, schema in schemas.items():
+    closed = False
+    for member, prop in (schema.get("properties") or {}).items():
+        where = f"#/components/schemas/{name}/properties/{member}"
+        if "x-min-properties" in prop:
+            n = prop.pop("x-min-properties")
+            if prop.get("type") != "object" or not isinstance(n, str) or not n.isdigit() or int(n) < 1:
+                sys.exit(f"x-min-properties on {where} is {n!r}: the tag is x-min-properties=<n>, n >= 1, on a map")
+            prop["minProperties"] = int(n)
+        if "x-closed-body" in prop:
+            if prop.pop("x-closed-body") is not True:
+                sys.exit(f"x-closed-body on {where} has a value: the tag is extensions:\"x-closed-body\"")
+            closed = True
+    if closed:
+        if "additionalProperties" in schema:
+            sys.exit(f"x-closed-body on #/components/schemas/{name}: the schema already declares additionalProperties")
+        schema["additionalProperties"] = False
+
+
+def leftover(node, where):
+    if isinstance(node, dict):
+        for k in ("x-min-properties", "x-closed-body"):
+            if k in node:
+                sys.exit(f"{k} on {where}: only a member of a component schema takes it")
+        for k, v in node.items():
+            leftover(v, f"{where}/{k}")
+    elif isinstance(node, list):
+        for i, v in enumerate(node):
+            leftover(v, f"{where}/{i}")
+
+
+leftover(doc, "#")
 
 
 def rebase(node, base):

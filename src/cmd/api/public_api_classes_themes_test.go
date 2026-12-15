@@ -7,7 +7,9 @@ package main
 // the bodies of the writes.
 
 import (
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
 
 	"github.com/google/uuid"
@@ -78,10 +80,18 @@ func TestPublicAPIClasses_ThemesDocument(t *testing.T) {
 	if r := guide.Responses.Status(http.StatusOK); r == nil || r.Value == nil || r.Value.Content.Get("text/markdown") == nil {
 		t.Error("getThemeGuide does not declare 200 text/markdown")
 	}
-	for _, c := range []struct{ method, path string }{
-		{http.MethodPost, "/api/v1/me/themes"},
-		{http.MethodPatch, "/api/v1/me/themes/{theme}"},
-		{http.MethodPost, "/api/v1/me/themes/preview"},
+	// The bodies are exactly what the decoder takes: the members required,
+	// no other member, and variables with at least one role. name has no
+	// maxLength: its limit is bytes after trimming, which a length of the
+	// raw string cannot state.
+	for _, c := range []struct {
+		method, path string
+		required     []string
+		minProps     string // the member that must declare minProperties 1
+	}{
+		{http.MethodPost, "/api/v1/me/themes", []string{"name", "source"}, ""},
+		{http.MethodPatch, "/api/v1/me/themes/{theme}", []string{"variables"}, "variables"},
+		{http.MethodPost, "/api/v1/me/themes/preview", []string{"variables"}, "variables"},
 	} {
 		op := documentOperation(doc, c.method, c.path)
 		if op == nil {
@@ -90,6 +100,30 @@ func TestPublicAPIClasses_ThemesDocument(t *testing.T) {
 		}
 		if op.RequestBody == nil || op.RequestBody.Value == nil || op.RequestBody.Value.Content.Get("application/json") == nil {
 			t.Errorf("%s %s declares no JSON body", c.method, c.path)
+			continue
+		}
+		ref := op.RequestBody.Value.Content.Get("application/json").Schema
+		if ref == nil || ref.Value == nil {
+			t.Errorf("%s %s: the body has no schema", c.method, c.path)
+			continue
+		}
+		body := ref.Value
+		if got := slices.Sorted(slices.Values(body.Required)); !slices.Equal(got, c.required) {
+			t.Errorf("%s %s: required %v, want %v", c.method, c.path, got, c.required)
+		}
+		if ap := body.AdditionalProperties; ap.Has == nil || *ap.Has || ap.Schema != nil {
+			t.Errorf("%s %s: the body does not refuse other members (additionalProperties %+v)", c.method, c.path, ap)
+		}
+		if got := slices.Sorted(maps.Keys(body.Properties)); !slices.Equal(got, c.required) {
+			t.Errorf("%s %s: members %v, want %v", c.method, c.path, got, c.required)
+		}
+		if c.minProps != "" {
+			if m := body.Properties[c.minProps]; m == nil || m.Value == nil || m.Value.MinProps != 1 {
+				t.Errorf("%s %s: %s does not declare minProperties 1", c.method, c.path, c.minProps)
+			}
+		}
+		if n := body.Properties["name"]; n != nil && n.Value != nil && n.Value.MaxLength != nil {
+			t.Errorf("%s %s: name declares maxLength %d", c.method, c.path, *n.Value.MaxLength)
 		}
 	}
 }
