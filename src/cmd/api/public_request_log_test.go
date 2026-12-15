@@ -188,17 +188,29 @@ func useProductLogger(t *testing.T, cfg *config.Config) *logSink {
 // snapshotGate holds the first write of a pinned snapshot to the object
 // storage, then refuses it.
 type snapshotGate struct {
-	mu      sync.Mutex
-	armed   bool
-	arrived chan struct{}
-	release chan struct{}
+	mu          sync.Mutex
+	armed       bool
+	arrived     chan struct{}
+	release     chan struct{}
+	releaseOnce *sync.Once
 }
 
-// arm makes the next snapshot write wait for release and fail.
+// arm makes the next snapshot write wait for open and fail.
 func (g *snapshotGate) arm() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	g.armed, g.arrived, g.release = true, make(chan struct{}), make(chan struct{})
+	g.armed, g.arrived, g.release, g.releaseOnce = true, make(chan struct{}), make(chan struct{}), &sync.Once{}
+}
+
+// open lets the held snapshot write go on; it may be called any number of
+// times, and also when nothing was armed.
+func (g *snapshotGate) open() {
+	g.mu.Lock()
+	release, once := g.release, g.releaseOnce
+	g.mu.Unlock()
+	if once != nil {
+		once.Do(func() { close(release) })
+	}
 }
 
 func (g *snapshotGate) take() (arrived, release chan struct{}, ok bool) {
@@ -226,7 +238,11 @@ func newGatedS3(t *testing.T, stub *s3Stub) (*s3Stub, *snapshotGate) {
 		if r.Method == http.MethodPut && strings.Contains(r.URL.Path, "/"+imports.SnapshotKeyPrefix) {
 			if arrived, release, ok := gate.take(); ok {
 				close(arrived)
-				<-release
+				select {
+				case <-release:
+				case <-r.Context().Done():
+					return
+				}
 				w.Header().Set("Content-Type", "application/xml")
 				w.WriteHeader(http.StatusForbidden)
 				_, _ = w.Write([]byte(`<?xml version="1.0" encoding="UTF-8"?><Error><Code>AccessDenied</Code><Message>refused by the test</Message></Error>`))
@@ -236,6 +252,9 @@ func newGatedS3(t *testing.T, stub *s3Stub) (*s3Stub, *snapshotGate) {
 		proxy.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
+	// Runs before srv.Close (cleanups run last first): a held write is let
+	// go whatever the test did.
+	t.Cleanup(gate.open)
 	return &s3Stub{srv: srv}, gate
 }
 
@@ -318,7 +337,7 @@ func (s *windowStand) doFailing(c opCall, headers map[string]string) (int, http.
 	}
 	rec := httptest.NewRecorder()
 	s.h.ServeHTTP(failingWriter{rec}, req)
-	return rec.Code, rec.Header()
+	return rec.Code, rec.Result().Header
 }
 
 // wantRequestID checks that the record carries requestId equal to id.
@@ -439,12 +458,13 @@ func TestPublicRequestLog_NoKeyMaterial(t *testing.T) {
 			if key == plain && rec.Code != http.StatusOK || key != plain && rec.Code != http.StatusUnauthorized {
 				t.Fatalf("GET with the proposed id %q: %d %s", v, rec.Code, rec.Body)
 			}
-			got := rec.Header().Get("X-Request-Id")
+			sent := rec.Result().Header
+			got := sent.Get("X-Request-Id")
 			if _, err := uuid.Parse(got); err != nil || got == v {
 				t.Errorf("the proposed id %q: X-Request-Id %q, want a new id", v, got)
 			}
 			for _, secret := range secrets {
-				for name, values := range rec.Header() {
+				for name, values := range sent {
 					if strings.Contains(strings.Join(values, " "), secret) {
 						t.Errorf("header %s carries %q", name, secret)
 					}
@@ -484,6 +504,9 @@ func (s *windowStand) blockedBy(h *hold) []int {
 			s.t.Fatal(err)
 		}
 		out = append(out, pid)
+	}
+	if err := rows.Err(); err != nil {
+		s.t.Fatalf("read the blocked backends: %v", err)
 	}
 	return out
 }
@@ -581,7 +604,7 @@ func TestPublicRequestLog_PinSettle(t *testing.T) {
 		t.Fatal("the snapshot was not written within the safety bound")
 	}
 	row := s.lock(`SELECT 1 FROM import_pin_attempts WHERE upload_id = $1 FOR UPDATE`, upload)
-	close(gate.release)
+	gate.open()
 	s.cutWaiting("the settle of the attempt", row)
 	a := c.answer(t)
 	row.release()
