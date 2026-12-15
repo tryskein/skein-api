@@ -84,6 +84,8 @@ func TestPublicResponseHeaders_ByClass(t *testing.T) {
 	write := w.key(w.owner, levelKey(apikeys.LevelWrite))
 	proj := "/api/v1/projects/" + w.p.String()
 	closeID := w.freshIssue(w.p)
+	revoked := w.key(w.owner, levelKey(apikeys.LevelRead))
+	w.exec(`UPDATE api_keys SET revoked_at = now() WHERE id = $1`, w.keyIDOf(t, revoked))
 
 	counted := []struct {
 		name   string
@@ -120,11 +122,10 @@ func TestPublicResponseHeaders_ByClass(t *testing.T) {
 		})
 	}
 
-	// Requests the limit of a key did not count. The 401s count toward the
-	// failure limit of the address (three), so the 429 of failures comes
-	// after them.
-	revoked := w.key(w.owner, levelKey(apikeys.LevelRead))
-	w.exec(`UPDATE api_keys SET revoked_at = now() WHERE id = $1`, w.keyIDOf(t, revoked))
+	// Requests the limit of a key did not count. The three 401s stay within
+	// the failure limit of the address (three); the 429 of failures has a
+	// world of its own below.
+	w.t = t
 	uncounted := []struct {
 		name   string
 		key    string
@@ -139,8 +140,6 @@ func TestPublicResponseHeaders_ByClass(t *testing.T) {
 		{"401 of a revoked key", revoked, opCall{http.MethodGet, proj, nil, nil}, http.StatusUnauthorized, "public API auth failed"},
 		{"401 of an unknown key", "ska_" + w.sfx + strings.Repeat("x", 35), opCall{http.MethodGet, proj, nil, nil},
 			http.StatusUnauthorized, "public API auth failed"},
-		{"429 of failed authentications", "ska_" + w.sfx + strings.Repeat("y", 35), opCall{http.MethodGet, proj, nil, nil},
-			http.StatusTooManyRequests, ""},
 	}
 	for _, c := range uncounted {
 		t.Run(c.name, func(t *testing.T) {
@@ -160,6 +159,58 @@ func TestPublicResponseHeaders_ByClass(t *testing.T) {
 			}
 			wantRequestHeaders(t, c.name, a, lines, false)
 		})
+	}
+	w.t = t
+
+	// The 429 of failed authentications: a world of its own, whose address
+	// has failed exactly the limit (three) before, whatever ran above.
+	t.Run("429 of failed authentications", func(t *testing.T) {
+		own, ownSink := headersWorld(t)
+		ownProj := opCall{http.MethodGet, "/api/v1/projects/" + own.p.String(), nil, nil}
+		for i := range 3 {
+			if a := own.do("ska_"+own.sfx+strings.Repeat("z", 35), ownProj, "", nil); a.status != http.StatusUnauthorized {
+				t.Fatalf("failure %d: %d %s, want 401", i+1, a.status, a.body)
+			}
+		}
+		a, lines := served(own, ownSink, "ska_"+own.sfx+strings.Repeat("y", 35), ownProj, "", nil)
+		if a.status != http.StatusTooManyRequests {
+			t.Fatalf("%d %s, want 429", a.status, a.body)
+		}
+		if got := a.object(t)["limit"]; got != "auth_failures" {
+			t.Errorf("limit %v, want auth_failures", got)
+		}
+		wantRequestHeaders(t, "429 of failed authentications", a, lines, false)
+	})
+}
+
+// wantRepeatLimit checks the RateLimit headers of a first answer and its
+// repeat under a limit of 1000 a minute: the limit, a reset within the
+// window, and the repeat counted right after the first.
+func wantRepeatLimit(t *testing.T, first, again answer) {
+	t.Helper()
+	read := func(what string, a answer) (limit, remaining, reset int) {
+		values := [3]int{}
+		for i, name := range []string{"RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"} {
+			v, err := strconv.Atoi(a.header.Get(name))
+			if err != nil {
+				t.Errorf("%s: %s %q is not a number", what, name, a.header.Get(name))
+			}
+			values[i] = v
+		}
+		return values[0], values[1], values[2]
+	}
+	l1, r1, s1 := read("the first answer", first)
+	l2, r2, s2 := read("the repeat", again)
+	if l1 != 1000 || l2 != 1000 {
+		t.Errorf("RateLimit-Limit %d and %d, want 1000", l1, l2)
+	}
+	for _, s := range []int{s1, s2} {
+		if s < 1 || s > 60 {
+			t.Errorf("RateLimit-Reset %d, want 1..60", s)
+		}
+	}
+	if r2 != r1-1 {
+		t.Errorf("RateLimit-Remaining of the first answer %d, of the repeat %d; want one less", r1, r2)
 	}
 }
 
@@ -193,12 +244,7 @@ func TestPublicResponseHeaders_Repeat(t *testing.T) {
 			if c.status == http.StatusUnprocessableEntity && w.stored(h["Idempotency-Key"]) != http.StatusUnprocessableEntity {
 				t.Fatal("the 422 is not kept")
 			}
-			r1, err1 := strconv.Atoi(first.header.Get("RateLimit-Remaining"))
-			r2, err2 := strconv.Atoi(again.header.Get("RateLimit-Remaining"))
-			if err1 != nil || err2 != nil || r2 >= r1 {
-				t.Errorf("RateLimit-Remaining of the first answer %q, of the repeat %q; want the repeat's lower",
-					first.header.Get("RateLimit-Remaining"), again.header.Get("RateLimit-Remaining"))
-			}
+			wantRepeatLimit(t, first, again)
 			id1, id2 := first.header.Get(publicapi.RequestIDHeader), again.header.Get(publicapi.RequestIDHeader)
 			if id1 == "" || id2 == "" || id1 == id2 {
 				t.Errorf("X-Request-Id of the first answer %q, of the repeat %q; want two ids", id1, id2)
