@@ -717,8 +717,20 @@ func TestThemes_DescribeGuideAndClear(t *testing.T) {
 		t.Errorf("clear: %d %s, want 204 without a body", got.status, got.body)
 	}
 	got = tr.rest(tr.key, http.MethodGet, "/api/v1/me/themes?fields=selectedTargets", nil, nil)
-	if s, _ := got.json(t)["selectedTargets"].([]any); got.status != http.StatusOK || len(s) != 0 {
-		t.Errorf("describe after the reset: %d %s", got.status, got.body)
+	if got.status != http.StatusOK {
+		t.Fatalf("describe after the reset: %d %s", got.status, got.body)
+	}
+	// Present and an array, then empty: a missing or null member must not
+	// pass for the empty list.
+	raw, present := got.json(t)["selectedTargets"]
+	s, isList := raw.([]any)
+	switch {
+	case !present:
+		t.Errorf("describe after the reset has no selectedTargets: %s", got.body)
+	case !isList:
+		t.Errorf("selectedTargets after the reset is %T, want an array: %s", raw, got.body)
+	case len(s) != 0:
+		t.Errorf("selectedTargets after the reset: %v, want none", s)
 	}
 }
 
