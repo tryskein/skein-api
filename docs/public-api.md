@@ -112,6 +112,7 @@ OpenAPI document; the table of the routes is
 | `countIssues` | `read` |
 | `listIssueActivity`, `listProjectActivity`, `listMyActivity` | `read` |
 | `getThemeGuide`, `describeThemes` | `read` |
+| `listProjectLabels` | `read` |
 | `forkTheme`, `updateThemeVariables`, `previewThemeVariables`, `clearInspectSelections` | `write` |
 | `getOpenApi` | no key |
 
@@ -838,6 +839,11 @@ text of `action=instructions`; `fields` is 400), `describeThemes`,
   in the OpenAPI document; an issue title is 1..1000 characters (`maxLength`).
   Both are checked against the behaviour by
   `src/cmd/api/public_spec_limits_test.go#TestPublicSpecLimitsMatchBehaviour`.
+- A bounded list has no cursor: `items` and `hasMore` only, and it takes no
+  `limit` or `cursor`. It returns everything up to a bound its operation
+  states; `hasMore: true` says there was more, and the rest cannot be read
+  by any request. `listProjectLabels` returns at most 500 labels, most used
+  first, then by label. `fields` applies to each item.
 
 ## Limits
 

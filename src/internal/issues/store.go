@@ -4893,11 +4893,16 @@ func (s *Store) RemoveLabel(ctx context.Context, id, label string, actor Actor, 
 	return s.GetIssue(ctx, id)
 }
 
+// ProjectLabelsLimit is the number of labels the project labels summary
+// shows: the web UI and the public API list at most this many.
+const ProjectLabelsLimit = 500
+
 // ListLabelsInProject returns DISTINCT labels used across the project's
-// issues, with usage count. Drives the UI suggestion popover. We deliberately
-// do NOT cache — the query is fast (label index) and the frontend needs the
-// latest set, not a stale snapshot.
-func (s *Store) ListLabelsInProject(ctx context.Context, projectID uuid.UUID) ([]LabelStat, error) {
+// issues, with usage count, most used first, then by label; at most limit
+// rows. Drives the UI suggestion popover (limit ProjectLabelsLimit). We
+// deliberately do NOT cache — the query is fast (label index) and the
+// frontend needs the latest set, not a stale snapshot.
+func (s *Store) ListLabelsInProject(ctx context.Context, projectID uuid.UUID, limit int) ([]LabelStat, error) {
 	rows, err := s.pool.Query(ctx, `
 SELECT il.label, count(*) AS n
   FROM issue_labels il
@@ -4905,7 +4910,7 @@ SELECT il.label, count(*) AS n
  WHERE i.project_id = $1
  GROUP BY il.label
  ORDER BY n DESC, il.label ASC
- LIMIT 500`, projectID)
+ LIMIT $2`, projectID, limit)
 	if err != nil {
 		return nil, fmt.Errorf("listing project labels: %w", err)
 	}

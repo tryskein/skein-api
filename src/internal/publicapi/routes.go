@@ -286,6 +286,7 @@ func ProductRoutes(d Deps) []Route {
 	ag := &agendaAPI{issuesAPI: ia, sections: d.Agenda}
 	ac := &activityAPI{issues: ia, projects: pa}
 	th := &themesAPI{store: d.Themes, publisher: d.ThemePublisher, cache: d.InspectCache, outcomes: d.Outcomes}
+	rf := &referencesAPI{projects: pa, issues: d.Issues}
 	if ag.sections.Projects == nil && ag.sections.Assigned == nil && ag.sections.Ready == nil && ag.sections.Events == nil {
 		ag.sections = agenda.NewDeps(d.Pool, d.Issues, d.Dependencies)
 	}
@@ -336,6 +337,7 @@ func ProductRoutes(d Deps) []Route {
 		key(OperationDeleteProjectMember, http.MethodDelete, "projects/{project}/members/{user}", manage, ObjectPathProject, manageMembers, pa.deleteProjectMember),
 		key(OperationListComponents, http.MethodGet, "projects/{project}/components", read, ObjectPathProject, view, pa.listComponents),
 		key(OperationListProjectActivity, http.MethodGet, "projects/{project}/activity", read, ObjectPathProject, view, ac.listProjectActivity),
+		key(OperationListProjectLabels, http.MethodGet, "projects/{project}/labels", read, ObjectPathProject, view, rf.listProjectLabels),
 		key(OperationCreateComponent, http.MethodPost, "projects/{project}/components", manage, ObjectPathProject, manageProject, pa.createComponent),
 		key(OperationUpdateComponent, http.MethodPatch, "projects/{project}/components/{component}", manage, ObjectPathProject, manageProject, pa.updateComponent),
 		key(OperationArchiveComponent, http.MethodPost, "projects/{project}/components/{component}/archive", manage, ObjectPathProject, manageProject, pa.archiveComponent),

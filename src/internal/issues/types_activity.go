@@ -90,8 +90,10 @@ type CommentKey struct {
 // (GET /projects/{id}/labels). Count is "issues using this label" so the
 // UI can rank suggestions by frequency.
 type LabelStat struct {
+	// Label is the label as set on the issues.
 	Label string `json:"label"`
-	Count int    `json:"count"`
+	// Count is the number of the project's issues that carry the label.
+	Count int `json:"count"`
 }
 
 // UserEventDTO is the wire shape returned by RecentEventsForUser — the

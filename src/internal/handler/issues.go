@@ -2127,7 +2127,7 @@ func (h *IssuesHandler) ListProjectLabels(w http.ResponseWriter, r *http.Request
 		writeProblem(w, http.StatusInternalServerError, "internal_error", "", nil)
 		return
 	}
-	out, err := h.issuesStore.ListLabelsInProject(ctx, pid)
+	out, err := h.issuesStore.ListLabelsInProject(ctx, pid, issues.ProjectLabelsLimit)
 	if err != nil {
 		slog.ErrorContext(ctx, "list project labels failed",
 			"projectId", pid.String(), "error", err.Error())

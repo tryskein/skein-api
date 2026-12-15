@@ -217,6 +217,9 @@ var publicOps = []publicOp{
 	{id: "listProjectActivity", method: http.MethodGet, path: "projects/{project}/activity", right: "read", read: true, field: "type"},
 	{id: "listMyActivity", method: http.MethodGet, path: "me/activity", right: "read", read: true, field: "type"},
 
+	// The reference reads (G06).
+	{id: "listProjectLabels", method: http.MethodGet, path: "projects/{project}/labels", right: "read", read: true, field: "count"},
+
 	// The themes (G05): the caller's own state; a theme write records no
 	// event and its body takes no kind.
 	{id: "getThemeGuide", method: http.MethodGet, path: "me/themes/guide", right: "read", read: true, markdown: true},
@@ -764,6 +767,14 @@ VALUES ($1, $2, 'blocks', '{}'::jsonb, 1, $3, now())`, blocked, w.issue, w.owner
 		return opCall{http.MethodGet, base + "issues/" + w.issue + "/activity", nil, nil}
 	case "listProjectActivity":
 		return opCall{http.MethodGet, proj + "/activity", nil, nil}
+	case "listProjectLabels":
+		// An issue of p carries a label, so the list is not empty.
+		labelled := w.issue
+		if p == w.q {
+			labelled = w.qIssue
+		}
+		w.exec(`INSERT INTO issue_labels (issue_id, label) VALUES ($1, $2) ON CONFLICT DO NOTHING`, labelled, "cls-label")
+		return opCall{http.MethodGet, proj + "/labels", nil, nil}
 	case "listMyActivity":
 		return opCall{http.MethodGet, base + "me/activity", nil, nil}
 	case "getThemeGuide":
