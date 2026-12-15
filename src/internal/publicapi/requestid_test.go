@@ -52,7 +52,7 @@ func serveWithIDs(h http.Handler, method, path string, ids ...string) *httptest.
 	return rec
 }
 
-// TestRequestID_Acceptance — row 6 (US-8, ИНВ-12): one X-Request-Id of 1 to
+// TestRequestID_Acceptance — row 6 (US-8, INV-12): one X-Request-Id of 1 to
 // 128 characters of [A-Za-z0-9._:-] is taken over and returned; anything
 // else — empty, 129 characters, a character outside the set, two headers, a
 // value in the form of a key or its prefix in any case, a whole key — gets a
@@ -117,7 +117,7 @@ func TestRequestID_Acceptance(t *testing.T) {
 	})
 }
 
-// TestRequestID_FirstInTheRouter — row 7 (US-8, Р-9): the 404 of an unknown
+// TestRequestID_FirstInTheRouter — row 7 (US-8, R-9): the 404 of an unknown
 // route, the 405 of a wrong method and the 500 of a handler that panicked
 // before its headers carry X-Request-Id, and the requestId of their problem
 // equals it.

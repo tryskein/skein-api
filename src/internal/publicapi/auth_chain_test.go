@@ -268,7 +268,7 @@ func withoutRequestID(t *testing.T, rec *httptest.ResponseRecorder) ([]byte, str
 	return out.Bytes(), id
 }
 
-// TestAuthChain_LimitSnapshotOfEachRequest — row 112 (US-7, ИНВ-10): the
+// TestAuthChain_LimitSnapshotOfEachRequest — row 112 (US-7, INV-10): the
 // RateLimit headers of an answer are the snapshot of its own count. A
 // request held in its operation while the test moves the clock and passes
 // the next request of the same key still answers the remaining count and

@@ -1,7 +1,7 @@
 package main
 
 // public_compat_test.go — the operations of the public API as a client of
-// an earlier version calls them keep answering as they did (ИНВ-1 of the
+// an earlier version calls them keep answering as they did (INV-1 of the
 // contract): the status, the members of the body, the problem document of
 // every refusal class, the headers and their form, the length of the body,
 // the continuation of the cursors, and the OpenAPI document.
@@ -388,7 +388,7 @@ func (w *classWorld) missingCall(op compatOp, c opCall) (opCall, string, string,
 	return opCall{c.method, path, c.body, c.headers}, first, missing, true
 }
 
-// TestPublicCompat_Operations — row 1 of ИНВ-1. Every base operation still
+// TestPublicCompat_Operations — row 1 of INV-1. Every base operation still
 // exists and answers its success and each refusal class it had: 401 without
 // a key, 403 insufficient_scope to a key below its right, 404 for a missing
 // object of its path, 400 for an unknown query parameter, 422 for a value
@@ -451,7 +451,7 @@ func TestPublicCompat_Operations(t *testing.T) {
 	}
 }
 
-// TestPublicCompat_RateLimited — row 1 of ИНВ-1, class 429. A key over its
+// TestPublicCompat_RateLimited — row 1 of INV-1, class 429. A key over its
 // limit gets 429 rate_limited on every base operation, with Retry-After in
 // whole seconds and retryable.
 func TestPublicCompat_RateLimited(t *testing.T) {
@@ -485,7 +485,7 @@ func TestPublicCompat_RateLimited(t *testing.T) {
 	}
 }
 
-// TestPublicCompat_MethodNotAllowed — row 1 of ИНВ-1, header Allow. A method
+// TestPublicCompat_MethodNotAllowed — row 1 of INV-1, header Allow. A method
 // a base path does not have is 405 method_not_allowed, and Allow still
 // lists every base method of the path.
 func TestPublicCompat_MethodNotAllowed(t *testing.T) {
@@ -588,7 +588,7 @@ func compatServe(t *testing.T, client *http.Client, base, key string, c opCall) 
 	return resp, body
 }
 
-// TestPublicCompat_ContentLength — row 3 of ИНВ-1, over a real HTTP server
+// TestPublicCompat_ContentLength — row 3 of INV-1, over a real HTTP server
 // and a client without compression. A read that states its length states the
 // length of the body it sends; a 204 of a base operation has no body. At
 // least one read is compared.
@@ -638,7 +638,7 @@ func TestPublicCompat_ContentLength(t *testing.T) {
 	t.Logf("reads sent without Content-Length: %v", unstated)
 }
 
-// TestPublicCompat_Cursors — row 4 of ИНВ-1, listIssues of a project. Walking
+// TestPublicCompat_Cursors — row 4 of INV-1, listIssues of a project. Walking
 // nextCursor gives the rows of the whole feed in order, each once; a cursor of
 // the base form, built here, continues the same feed after its row;
 // createdBy=me and createdBy=not-me keep their status and their rows.
@@ -726,7 +726,7 @@ func TestPublicCompat_Cursors(t *testing.T) {
 	}
 }
 
-// TestPublicCompat_OpenAPI — row 5 of ИНВ-1. The document getOpenApi serves
+// TestPublicCompat_OpenAPI — row 5 of INV-1. The document getOpenApi serves
 // over HTTP, without a key, still has every base operation with its method,
 // path and operationId, each base parameter with its place and whether it is
 // required, and each base response code.

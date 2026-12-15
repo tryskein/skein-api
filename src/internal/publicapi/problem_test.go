@@ -161,7 +161,7 @@ func TestWriteProblem_LeavesOtherCodesAlone(t *testing.T) {
 	}
 }
 
-// TestWriteProblem_RequestIDFromTheResponse — row 9 (ИНВ-11): the requestId
+// TestWriteProblem_RequestIDFromTheResponse — row 9 (INV-11): the requestId
 // member is the X-Request-Id of the same ResponseWriter, whatever an
 // extension says; without the header there is no member.
 func TestWriteProblem_RequestIDFromTheResponse(t *testing.T) {

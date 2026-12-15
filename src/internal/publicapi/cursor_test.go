@@ -22,7 +22,7 @@ type ownedPosition struct {
 	ID string `json:"id"`
 }
 
-// TestOwnedCursor — row 20 (ИНВ-5): a cursor continues the list of its own
+// TestOwnedCursor — row 20 (INV-5): a cursor continues the list of its own
 // owner and returns its position; a cursor of issue:A given to issue:B, one
 // of project:<uuid> given to me, and a broken token are ErrBadCursor, which
 // WriteParseError answers 400 validation_error.

@@ -403,7 +403,7 @@ func TestPublicRequestLog_ClientGoneAfterHeaders(t *testing.T) {
 	}
 }
 
-// TestPublicRequestLog_NoKeyMaterial — row 8, ИНВ-12: an X-Request-Id in the
+// TestPublicRequestLog_NoKeyMaterial — row 8, INV-12: an X-Request-Id in the
 // form of a key (any case), the raw key and its prefix are never taken over;
 // none of them, nor the stored hash of the key, appears in a header, a body
 // or a log line.

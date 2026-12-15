@@ -234,7 +234,7 @@ type summary struct {
 func (summary) SectionRowType() reflect.Type { return reflect.TypeFor[sectionRow]() }
 func (summary) SectionNames() []string       { return []string{"overdue", "upcoming", "empty"} }
 
-// TestFields_Sections — row 22 (US-1 «Строки разделов»): fields= on a
+// TestFields_Sections — row 22 (US-1 "Section rows"): fields= on a
 // response with sections projects the rows of every named section keeping
 // id; the members of the response itself stay whole; a member a row does
 // not have is not added; a name the row type does not have is 400.

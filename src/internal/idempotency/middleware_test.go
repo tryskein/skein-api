@@ -885,7 +885,7 @@ func TestIdempotency_RefusalRepeatNonStringReference(t *testing.T) {
 	}
 }
 
-// TestIdempotency_RequestIDOfAStoredAnswer — row 10 (ИНВ-11): a refusal
+// TestIdempotency_RequestIDOfAStoredAnswer — row 10 (INV-11): a refusal
 // written by publicapi.WriteProblem under the X-Request-Id of the chain is
 // kept without its requestId; the repeat answers the requestId of the
 // repeat, equal to its own X-Request-Id, never the first request's; a kept

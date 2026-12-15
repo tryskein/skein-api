@@ -120,7 +120,7 @@ func resetAt(elapsed time.Duration) int {
 	return s
 }
 
-// TestWindowLimiter_Snapshot — row 16 (US-7, ИНВ-10): the snapshots of Take
+// TestWindowLimiter_Snapshot — row 16 (US-7, INV-10): the snapshots of Take
 // on the test clock. N counts of one key, each at a later whole-second
 // mark: Remaining N−1…0 and Reset the seconds left from the mark, rounded
 // up, within 1..60 and never growing; count N+1 is refused with Remaining 0
@@ -175,7 +175,7 @@ func TestWindowLimiter_Snapshot(t *testing.T) {
 	})
 }
 
-// TestWindowLimiter_ConcurrentTakes — row 17 (ИНВ-10): K concurrent Take of
+// TestWindowLimiter_ConcurrentTakes — row 17 (INV-10): K concurrent Take of
 // one key give exactly the remaining counts {N−1…N−K}, none twice, none
 // above the limit. Only a probabilistic check of the snapshot under the
 // counting lock; the moment of the snapshot is TestAuthChain_LimitSnapshotOfEachRequest.
