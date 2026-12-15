@@ -89,6 +89,9 @@ type publicOp struct {
 	// sections: a summary read whose fields= projects the rows of these
 	// sections and leaves the top level whole (row 102).
 	sections []string
+	// noFields: a read with no fields to choose — a count answers {count}
+	// and refuses fields= of any value with field "fields" (row 104).
+	noFields bool
 }
 
 // publicOps is the literal of the spec: the operations of T022, then the
@@ -119,7 +122,7 @@ var publicOps = []publicOp{
 	{id: "search", method: http.MethodGet, path: "search", right: "read", read: true, field: "title"},
 
 	// T014: the count of issues.
-	{id: "countIssues", method: http.MethodGet, path: "issues/count", right: "read", read: true, field: "count"},
+	{id: "countIssues", method: http.MethodGet, path: "issues/count", right: "read", read: true, field: "count", noFields: true},
 
 	// T024 (row 124).
 	{id: "createIssue", method: http.MethodPost, path: "projects/{project}/issues", right: "write", prefer: true, idempotent: true, body: true},
@@ -1053,6 +1056,23 @@ func TestPublicAPIClasses_FieldsAndPrefer(t *testing.T) {
 			// A key per operation: the run makes more requests than one key's
 			// rate limit lets through in a minute.
 			key := w.keyFor(op, w.key(w.owner, levelKey(apikeys.LevelManage)))
+			if op.read && op.noFields {
+				c := w.call(op, w.p, key)
+				full := w.do(key, c, "", nil)
+				if full.status != http.StatusOK {
+					t.Fatalf("without fields: %d %s, want 200", full.status, full.body)
+				}
+				if got := full.object(t); len(got) != 1 || got[op.field] == nil {
+					t.Errorf("without fields: %v, want only %s", keysOf(got), op.field)
+				}
+				for _, f := range []string{op.field, "id", "nosuchfield", op.field + ",id"} {
+					a := w.do(key, c, "fields="+f, nil)
+					if a.status != http.StatusBadRequest || a.code() != "validation_error" || a.object(t)["field"] != "fields" {
+						t.Errorf("fields=%s: %d %s, want 400 validation_error with field fields", f, a.status, a.body)
+					}
+				}
+				return
+			}
 			if op.read {
 				c := w.call(op, w.p, key)
 				full := w.do(key, c, "", nil).object(t)
