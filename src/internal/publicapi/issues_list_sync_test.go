@@ -491,7 +491,18 @@ func TestListIssuesSync_CreatedBy(t *testing.T) {
 	if _, err := pool.Exec(context.Background(), `UPDATE users SET username = 'not-me' WHERE id = $1`, named); err != nil {
 		t.Fatalf("name a user not-me: %v", err)
 	}
-	testsupport.SeedIssue(t, pool, w.p, named, w.pp+"-77", "by the user named not-me", "open", 2)
+	byNamed := testsupport.SeedIssue(t, pool, w.p, named, w.pp+"-77", "by the user named not-me", "open", 2)
+	// The username not-me is one value for the whole database, so the user
+	// must not outlive the test. issues.created_by is ON DELETE RESTRICT and
+	// the project's cleanup, which reaps this issue, runs after the user's
+	// (cleanups run last-registered first): the user's delete would fail and
+	// leave not-me taken for the next run on the same database. Registered
+	// after the user's cleanup, this one runs before it.
+	t.Cleanup(func() {
+		if _, err := pool.Exec(context.Background(), `DELETE FROM issues WHERE id = $1`, byNamed); err != nil {
+			t.Errorf("cleanup: delete %s, the issue of the user named not-me: %v", byNamed, err)
+		}
+	})
 	got := lsIDs(t, w.get(w.key, "project="+w.p.String()+"&createdBy=not-me&limit=500"))
 	if !slices.Contains(got, w.pp+"-3") || !slices.Contains(got, w.pp+"-77") {
 		t.Errorf("createdBy=not-me: %v, want every issue the caller did not create, not that user's alone", got)
