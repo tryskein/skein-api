@@ -301,56 +301,104 @@ type listIssuesFilters struct {
 // @Router /api/v1/issues [get]
 // @ID listIssues
 func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
-	if !CheckQuery(w, r, "project", "q", "space", "type", "statuses", "priority", "assignee", "createdBy",
-		"acceptedAt", "origin", "parentId", "pinned", "source", "text", "labels", "isBlocked", "sortBy", "limit", "cursor",
-		"order", "ids", "updatedSince", "updatedBefore", "createdSince", "createdBefore") {
+	if !CheckQuery(w, r, listIssuesParams...) {
 		return
 	}
+	req, ok := a.parseIssueList(w, r)
+	if !ok {
+		return
+	}
+	if req.noAuthor {
+		writeEmptyIssueList(w, r)
+		return
+	}
+	ctx := r.Context()
+	var res *issues.ListResult
+	var err error
+	if req.inProject {
+		res, err = a.issues.ListIssues(ctx, req.project)
+	} else {
+		res, err = a.issues.ListAllIssues(ctx, req.all)
+	}
+	if errors.Is(err, issues.ErrInvalidCursor) {
+		WriteParseError(w, ErrBadCursor)
+		return
+	}
+	if errors.Is(err, issues.ErrSemanticSearchUnavailable) {
+		slog.WarnContext(ctx, "public API: listing issues: semantic layer unavailable on a continued page",
+			"error", err.Error())
+		writeCode(w, errcode.SemanticSearchUnavailable, OriginDomain,
+			"the semantic layer of this search is unavailable; repeat the same request later", nil)
+		return
+	}
+	if err != nil {
+		WriteInternalError(w, r, "listing issues", err)
+		return
+	}
+	items := res.Items
+	if items == nil {
+		items = []issues.IssueSummary{}
+	}
+	WriteJSON(w, r, http.StatusOK, List[issues.IssueSummary]{Items: items, NextCursor: res.NextCursor, HasMore: res.HasMore})
+}
+
+// listIssuesParams are the query parameters of listIssues (fields aside,
+// which CheckQuery lets through on every read).
+var listIssuesParams = []string{"project", "q", "space", "type", "statuses", "priority", "assignee", "createdBy",
+	"acceptedAt", "origin", "parentId", "pinned", "source", "text", "labels", "isBlocked", "sortBy", "limit", "cursor",
+	"order", "ids", "updatedSince", "updatedBefore", "createdSince", "createdBefore"}
+
+// issueListRequest is a request of the issue list, read and checked: the
+// arguments of the mode it is in, or noAuthor when createdBy names a user
+// no one is (the answer is then empty, after every refusal).
+type issueListRequest struct {
+	inProject bool
+	project   issues.ListIssuesArgs
+	all       issues.ListAllIssuesArgs
+	noAuthor  bool
+}
+
+// parseIssueList reads the query of the issue list in the order of its
+// refusals: the filters, the mode's own filters, the project of the
+// filter, then the author. It answers the refusal itself and returns
+// false. listIssues and countIssues share it, so both refuse alike.
+func (a *issuesAPI) parseIssueList(w http.ResponseWriter, r *http.Request) (issueListRequest, bool) {
+	var req issueListRequest
 	q := &query{w: w, r: r}
 	f, ok := a.listFilters(q)
 	if !ok {
-		return
+		return req, false
 	}
 	ctx := r.Context()
 	callerID := callerOf(r)
 	handle, inProject := q.one("project")
 	if q.bad {
-		return
+		return req, false
 	}
-	var res *issues.ListResult
-	var err error
+	req.inProject = inProject
 	if inProject {
 		for _, name := range []string{"q", "space", "type"} {
 			if _, sent := r.URL.Query()[name]; sent {
 				q.fail(name + " applies only without project")
-				return
+				return req, false
 			}
 		}
 		args, ok := a.projectListArgs(q, f)
 		if !ok {
-			return
+			return req, false
 		}
 		projectID, ok := a.referencedProject(w, r, handle)
 		if !ok {
-			return
+			return req, false
 		}
-		author, known, aerr := a.resolveAuthor(ctx, f)
-		if aerr != nil {
-			WriteInternalError(w, r, "listing issues: resolving the author", aerr)
-			return
-		}
-		if !known {
-			writeEmptyIssueList(w, r)
-			return
-		}
-		args.ProjectID, args.CreatedByUser = projectID, author
-		res, err = a.issues.ListIssues(ctx, args)
+		args.ProjectID = projectID
+		req.project = args
 	} else {
 		for _, name := range f.projectOnlyFilter {
 			q.failField(name, name+" applies only with project (a title fragment); without project use q, "+
 				"the full-text search over the title, the description, the acceptance criteria, "+
 				"the design and the notes, ordered by relevance")
-			return
+			return req, false
 		}
 		args := issues.ListAllIssuesArgs{Caller: callerID, Scope: authz.FromContext(ctx), Embedder: a.embedder}
 		args.Space, _ = q.one("space")
@@ -359,13 +407,13 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 			canon, verr := issues.ValidateType(t)
 			if verr != nil {
 				q.fail(verr.Error())
-				return
+				return req, false
 			}
 			args.Type = canon
 		}
 		if len(f.statuses) > 1 {
 			q.fail("without project, statuses takes a single status")
-			return
+			return req, false
 		} else if len(f.statuses) == 1 {
 			args.Status = f.statuses[0]
 		}
@@ -391,11 +439,11 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 			// A search orders by relevance and names no ids.
 			if f.order == issues.OrderAsc {
 				q.failField("order", "order=asc does not apply with q: a search is ordered by relevance")
-				return
+				return req, false
 			}
 			if f.ids != nil {
 				q.failField("ids", "ids does not apply with q")
-				return
+				return req, false
 			}
 		}
 		if f.cursor != "" {
@@ -408,40 +456,18 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if q.bad {
-			return
+			return req, false
 		}
-		author, known, aerr := a.resolveAuthor(ctx, f)
-		if aerr != nil {
-			WriteInternalError(w, r, "listing issues: resolving the author", aerr)
-			return
-		}
-		if !known {
-			writeEmptyIssueList(w, r)
-			return
-		}
-		args.CreatedByUser = author
-		res, err = a.issues.ListAllIssues(ctx, args)
+		req.all = args
 	}
-	if errors.Is(err, issues.ErrInvalidCursor) {
-		WriteParseError(w, ErrBadCursor)
-		return
-	}
-	if errors.Is(err, issues.ErrSemanticSearchUnavailable) {
-		slog.WarnContext(ctx, "public API: listing issues: semantic layer unavailable on a continued page",
-			"error", err.Error())
-		writeCode(w, errcode.SemanticSearchUnavailable, OriginDomain,
-			"the semantic layer of this search is unavailable; repeat the same request later", nil)
-		return
-	}
+	author, known, err := a.resolveAuthor(ctx, f)
 	if err != nil {
-		WriteInternalError(w, r, "listing issues", err)
-		return
+		WriteInternalError(w, r, "listing issues: resolving the author", err)
+		return req, false
 	}
-	items := res.Items
-	if items == nil {
-		items = []issues.IssueSummary{}
-	}
-	WriteJSON(w, r, http.StatusOK, List[issues.IssueSummary]{Items: items, NextCursor: res.NextCursor, HasMore: res.HasMore})
+	req.noAuthor = !known
+	req.project.CreatedByUser, req.all.CreatedByUser = author, author
+	return req, true
 }
 
 // writeEmptyIssueList answers listIssues with an empty page: the filter

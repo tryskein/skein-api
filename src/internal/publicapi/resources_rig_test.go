@@ -76,6 +76,19 @@ func newResourceRigWith(t *testing.T, pool *pgxpool.Pool, s3 attachments.S3Acces
 	return newResourceRigOf(t, pool, s3, embedder, agenda.Deps{})
 }
 
+// rigChain is the chain of the rig's REST channel: key authentication,
+// the executor, and limits no test reaches.
+func rigChain(pool *pgxpool.Pool) *publicapi.Chain {
+	return publicapi.NewChain(publicapi.ChainOptions{
+		Authenticator: auth.NewAPIKeyAuthenticator(pool, auth.MinBcryptCost),
+		Executors:     publicapi.PoolExecutors{Pool: pool},
+		ClientIP:      publicapi.NewClientIP(nil),
+		WarmKeys:      publicapi.NewWarmKeys(15*time.Minute, 100, time.Now),
+		AuthFailures:  publicapi.NewWindowLimiter(100000, time.Minute, 100, time.Now),
+		Requests:      publicapi.NewWindowLimiter(100000, time.Minute, 100, time.Now),
+	})
+}
+
 // newResourceRigOf is newResourceRigWith with the sources of the sections
 // of getAgenda; the zero value — the stores of the rig.
 func newResourceRigOf(t *testing.T, pool *pgxpool.Pool, s3 attachments.S3Access, embedder issues.QueryEmbedder, sections agenda.Deps) *resourceRig {
@@ -93,14 +106,7 @@ func newResourceRigOf(t *testing.T, pool *pgxpool.Pool, s3 attachments.S3Access,
 	if err != nil {
 		t.Fatalf("search.NewService: %v", err)
 	}
-	chain := publicapi.NewChain(publicapi.ChainOptions{
-		Authenticator: auth.NewAPIKeyAuthenticator(pool, auth.MinBcryptCost),
-		Executors:     publicapi.PoolExecutors{Pool: pool},
-		ClientIP:      publicapi.NewClientIP(nil),
-		WarmKeys:      publicapi.NewWarmKeys(15*time.Minute, 100, time.Now),
-		AuthFailures:  publicapi.NewWindowLimiter(100000, time.Minute, 100, time.Now),
-		Requests:      publicapi.NewWindowLimiter(100000, time.Minute, 100, time.Now),
-	})
+	chain := rigChain(pool)
 	doc, err := publicapi.NewOpenAPIDocument("")
 	if err != nil {
 		t.Fatalf("NewOpenAPIDocument: %v", err)
