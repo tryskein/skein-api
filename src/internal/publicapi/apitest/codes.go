@@ -78,6 +78,7 @@ var Codes = map[string]Expect{
 	"component_not_found":    notFound(),
 	"notification_not_found": notFound(),
 	"watch_filter_not_found": notFound(),
+	"theme_not_found":        notFound(),
 	// No operation has the path: only ever the object of the path.
 	"route_not_found": {Status: map[Origin]int{Path: 404}},
 
