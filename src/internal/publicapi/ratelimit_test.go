@@ -41,40 +41,40 @@ func TestWindowLimiter_FixedMinute(t *testing.T) {
 	l := publicapi.NewWindowLimiter(n, time.Minute, 1000, clock.Now)
 
 	for i := 1; i <= n; i++ {
-		if ok, _ := l.Take("key-a"); !ok {
+		if !l.Take("key-a").Allowed {
 			t.Fatalf("request %d of %d refused", i, n)
 		}
 	}
 
 	clock.Advance(20*time.Second + 300*time.Millisecond)
-	ok, retry := l.Take("key-a")
-	if ok {
+	s := l.Take("key-a")
+	if s.Allowed {
 		t.Fatalf("request %d admitted, want refused", n+1)
 	}
-	if got := publicapi.RetryAfterSeconds(retry); got != 40 {
+	if got := s.Reset; got != 40 {
 		t.Errorf("Retry-After %d after 20.3 s of the window, want 40 (39.7 s rounded up)", got)
 	}
 
-	if ok, _ := l.Take("key-b"); !ok {
+	if !l.Take("key-b").Allowed {
 		t.Error("another key refused in the same window: keys are not independent")
 	}
 
 	clock.Advance(39*time.Second + 600*time.Millisecond) // 0.1 s left
-	ok, retry = l.Take("key-a")
-	if ok {
+	s = l.Take("key-a")
+	if s.Allowed {
 		t.Fatal("admitted 0.1 s before the window ends")
 	}
-	if got := publicapi.RetryAfterSeconds(retry); got != 1 {
+	if got := s.Reset; got != 1 {
 		t.Errorf("Retry-After %d on the last fraction of a second, want 1", got)
 	}
 
 	clock.Advance(100 * time.Millisecond) // the window ended
 	for i := 1; i <= n; i++ {
-		if ok, _ := l.Take("key-a"); !ok {
+		if !l.Take("key-a").Allowed {
 			t.Fatalf("request %d of the new window refused", i)
 		}
 	}
-	if ok, _ := l.Take("key-a"); ok {
+	if l.Take("key-a").Allowed {
 		t.Error("request past the limit of the new window admitted")
 	}
 }

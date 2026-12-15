@@ -398,12 +398,35 @@ is an ordinary error with nothing executed).
   `Retry-After` in whole seconds until the window ends, at least 1
   (`internal/publicapi/ratelimit.go#RetryAfterSeconds`). MCP is not limited by
   it.
+- **The limit in every counted answer:** every response to a request the
+  request limit counted carries three headers
+  (`internal/publicapi/auth.go#setRateLimitHeaders`), whatever its status —
+  success, 400, 403, 404, 412, 415, 422, 5xx, an import's refusal before or
+  after its body is read, and a repeat with `Idempotency-Key`, which shows its
+  own count, not the stored one:
+  - `RateLimit-Limit` — the requests a key may make in one window;
+  - `RateLimit-Remaining` — how many more the window admits after this one;
+  - `RateLimit-Reset` — whole seconds, rounded up, until the window ends
+    (1–60).
+
+  The values are a snapshot of the moment the request was counted, so an
+  answer delivered after the window ended still shows the window it was
+  counted in. They are per replica, like the counter: another replica counts
+  its own window. A window may also start anew before its minute is over —
+  when the replica's table of windows evicts it, or the replica restarts — and
+  then counts from the limit again (`Remaining` from `Limit − 1`, `Reset` from
+  60). The 429 of the request limit carries `RateLimit-Remaining: 0`,
+  `RateLimit-Reset` equal to `Retry-After`, and `"limit": "requests"` in its
+  problem. An answer to a request the limit did not count carries none of the
+  headers: 401, the 429 of failed authentications, the 404 and 405 of an
+  unknown route, `getOpenApi`.
 - **Failed authentications per client address:**
   `SKEIN_PUBLIC_API_AUTH_FAILURES_PER_MINUTE` (default 20), counted before the
   key is checked, per replica as well. While an address is over it, only keys
   that authenticated within the last 15 minutes
   (`internal/publicapi/warmkeys.go#WarmKeyWindow`) still pass from it; any other
-  key, valid or not, gets 429 until the window ends.
+  key, valid or not, gets 429 until the window ends, with
+  `"limit": "auth_failures"` in its problem and no `RateLimit-*` headers.
 - **The client address** (`internal/publicapi/clientip.go#ClientIP`) is the
   direct peer. `X-Forwarded-For` and `X-Real-IP` are believed only from a peer
   in `SKEIN_PUBLIC_API_TRUSTED_PROXIES`; from anyone else they are ignored.

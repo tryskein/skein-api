@@ -203,6 +203,32 @@ for route, ops in doc["paths"].items():
             if not isinstance(response, dict) or status.startswith("x-"):
                 continue
             response.setdefault("headers", {})["X-Request-Id"] = {"$ref": "#/components/headers/X-Request-Id"}
+# Every answer of a request the request limit of the key counted carries the
+# snapshot of that count (internal/publicapi/auth.go#setRateLimitHeaders):
+# every response of an operation with a key except 401, whose key was not
+# counted; an operation without a key (getOpenApi) has none.
+rate_limit_headers = {
+    "RateLimit-Limit": "The number of requests the key may make in one window of a minute on this replica.",
+    "RateLimit-Remaining": "How many more requests the key may make in the window on this replica, taken when this "
+    "request was counted; 0 on a 429 of the request limit. A window may start anew early (an eviction from the "
+    "table of windows, a restart of the replica): then it counts from the limit again.",
+    "RateLimit-Reset": "Whole seconds, rounded up, until the window ends, taken when this request was counted "
+    "(1-60); on a 429 of the request limit the same as Retry-After.",
+}
+for name, description in rate_limit_headers.items():
+    doc["components"]["headers"][name] = {
+        "description": description,
+        "schema": {"type": "integer", "minimum": 0 if name == "RateLimit-Remaining" else 1},
+    }
+for route, ops in doc["paths"].items():
+    for method, op in ops.items():
+        if not any(requirement for requirement in op.get("security", [])):
+            continue
+        for status, response in op.get("responses", {}).items():
+            if not isinstance(response, dict) or status.startswith("x-") or status == "401":
+                continue
+            for name in rate_limit_headers:
+                response["headers"][name] = {"$ref": "#/components/headers/" + name}
 with open(path, "w", encoding="utf-8") as f:
     json.dump(doc, f, indent=4, ensure_ascii=False)
 PY

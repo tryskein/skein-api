@@ -19,7 +19,6 @@ import (
 	"net/netip"
 	"strconv"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -132,7 +131,7 @@ func (c *Chain) Wrap(rt Route, next http.Handler) http.Handler {
 		if over, retry := c.opts.AuthFailures.Exceeded(ipKey); over && (plain == "" || !c.opts.WarmKeys.IsWarm(plain)) {
 			AuthFailuresTotal.WithLabelValues(reasonFailureLimit).Inc()
 			RateLimitedTotal.WithLabelValues(limitAuthFailures).Inc()
-			writeRateLimited(w, retry)
+			writeRateLimited(w, limitAuthFailures, RetryAfterSeconds(retry))
 			return
 		}
 
@@ -170,10 +169,15 @@ func (c *Chain) Wrap(rt Route, next http.Handler) http.Handler {
 				"keyId", key.KeyID.String(), "error", err.Error())
 		}
 
-		// 4. The request limit of the key.
-		if ok, retry := c.opts.Requests.Take(key.KeyID.String()); !ok {
+		// 4. The request limit of the key. Its snapshot goes on the real
+		// writer before any later step, so every answer after the count —
+		// a refusal, an import's, a repeat's — shows the count of this
+		// request.
+		limit := c.opts.Requests.Take(key.KeyID.String())
+		setRateLimitHeaders(w.Header(), limit)
+		if !limit.Allowed {
 			RateLimitedTotal.WithLabelValues(limitRequests).Inc()
-			writeRateLimited(w, retry)
+			writeRateLimited(w, limitRequests, limit.Reset)
 			return
 		}
 
@@ -229,10 +233,28 @@ func (c *Chain) Wrap(rt Route, next http.Handler) http.Handler {
 	})
 }
 
-// writeRateLimited answers 429 rate_limited with Retry-After.
-func writeRateLimited(w http.ResponseWriter, retry time.Duration) {
-	w.Header().Set("Retry-After", strconv.Itoa(RetryAfterSeconds(retry)))
-	WriteProblem(w, Problem{Code: errcode.RateLimited, Origin: OriginDomain})
+// The headers of the request limit of the key, on every answer of a
+// request it counted.
+const (
+	RateLimitLimitHeader     = "RateLimit-Limit"
+	RateLimitRemainingHeader = "RateLimit-Remaining"
+	RateLimitResetHeader     = "RateLimit-Reset"
+)
+
+// setRateLimitHeaders writes the snapshot of the request limit.
+func setRateLimitHeaders(h http.Header, s LimitSnapshot) {
+	h.Set(RateLimitLimitHeader, strconv.Itoa(s.Limit))
+	h.Set(RateLimitRemainingHeader, strconv.Itoa(s.Remaining))
+	h.Set(RateLimitResetHeader, strconv.Itoa(s.Reset))
+}
+
+// writeRateLimited answers 429 rate_limited with Retry-After of seconds and
+// the member limit naming the limit: requests (of the key) or
+// auth_failures (of the client address).
+func writeRateLimited(w http.ResponseWriter, limit string, seconds int) {
+	w.Header().Set("Retry-After", strconv.Itoa(seconds))
+	WriteProblem(w, Problem{Code: errcode.RateLimited, Origin: OriginDomain,
+		Extensions: map[string]any{"limit": limit}})
 }
 
 // isDatabaseUnavailable reports whether err means the database could not be

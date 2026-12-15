@@ -59,19 +59,48 @@ func newProductLimiter(limit int) *WindowLimiter {
 	return NewWindowLimiter(limit, LimitWindow, limiterCapacity, time.Now)
 }
 
-// Take counts one event of key when the window still has room and reports
-// whether it was admitted; when it was not, retryAfter is the time until the
-// window ends.
-func (l *WindowLimiter) Take(key string) (ok bool, retryAfter time.Duration) {
+// LimitSnapshot is the state of a key's window at the moment Take counted
+// (or refused) one event, taken under the same lock as the count.
+type LimitSnapshot struct {
+	// Allowed reports whether the event was admitted.
+	Allowed bool
+	// Limit is the number of events a window admits.
+	Limit int
+	// Remaining is how many more events the window admits after this one:
+	// limit − count, never below 0; 0 on a refusal.
+	Remaining int
+	// Reset is the whole seconds until the window ends, rounded up, within
+	// 1 and the length of the window; on a refusal it is the Retry-After.
+	Reset int
+}
+
+// Take counts one event of key when the window still has room and returns
+// the snapshot of the window at that moment. A window started anew — the
+// first event, the end of the last one, an eviction from the table of
+// windows (makeRoom) or a restart of the replica — gives Remaining from the
+// limit and Reset from the length of the window.
+func (l *WindowLimiter) Take(key string) LimitSnapshot {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	now := l.now()
 	w := l.current(key, now)
+	s := LimitSnapshot{Limit: l.limit, Reset: l.resetSeconds(w.endAt.Sub(now))}
 	if w.count >= l.limit {
-		return false, w.endAt.Sub(now)
+		return s
 	}
 	w.count++
-	return true, 0
+	s.Allowed, s.Remaining = true, l.limit-w.count
+	return s
+}
+
+// resetSeconds is the wait d in whole seconds, rounded up, within 1 and the
+// length of the window.
+func (l *WindowLimiter) resetSeconds(d time.Duration) int {
+	s := RetryAfterSeconds(d)
+	if most := RetryAfterSeconds(l.window); s > most {
+		return most
+	}
+	return s
 }
 
 // Exceeded reports, without counting, whether key used up its window; when

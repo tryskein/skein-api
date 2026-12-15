@@ -147,6 +147,10 @@ type ProblemDocument struct {
 	// Retryable is true for a transient code: the same request may succeed
 	// later without any change.
 	Retryable bool `json:"retryable,omitempty"`
+	// Limit names the limit a rate_limited refusal hit: requests (the
+	// request limit of the key) or auth_failures (the failed-authentication
+	// limit of the client address). Only rate_limited carries it.
+	Limit string `json:"limit,omitempty" enums:"requests,auth_failures"`
 	// Validation names the case of a validation_error refused by the
 	// domain: the validator's own code (invalid_title,
 	// close_target_required, nul_character, …).
