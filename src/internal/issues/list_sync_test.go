@@ -2,6 +2,7 @@ package issues_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -413,5 +414,91 @@ func TestListSync_FreshWrite(t *testing.T) {
 	later := after.UpdatedAt.Add(time.Microsecond)
 	if r := row(t, &later); r != nil {
 		t.Errorf("listed updated since a microsecond after its updatedAt: %+v", r)
+	}
+}
+
+// TestListReads_RefuseBadArguments: the arguments a list or a count of
+// issues, or the public event feed, refuses before it reads anything. The
+// refusal is an error with no result; none of them reaches the pool, so the
+// store has none.
+func TestListReads_RefuseBadArguments(t *testing.T) {
+	store := issues.NewStore(nil)
+	ctx := context.Background()
+	at, id, raw := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), "x-1", "raw"
+	ranked := []uuid.UUID{uuid.New()}
+	for _, c := range []struct {
+		name string
+		call func() (empty bool, err error)
+	}{
+		{"ListAllIssues: a raw cursor and a position", func() (bool, error) {
+			r, err := store.ListAllIssues(ctx, issues.ListAllIssuesArgs{Cursor: &raw, CursorTime: &at, CursorID: &id})
+			return r == nil, err
+		}},
+		{"ListAllIssues: a search in ascending order", func() (bool, error) {
+			r, err := store.ListAllIssues(ctx, issues.ListAllIssuesArgs{Q: "word", Order: issues.OrderAsc})
+			return r == nil, err
+		}},
+		{"ListAllIssues: a search continued by a position", func() (bool, error) {
+			r, err := store.ListAllIssues(ctx, issues.ListAllIssuesArgs{Q: "word", CursorTime: &at, CursorID: &id})
+			return r == nil, err
+		}},
+		{"CountIssues: the ranked mode", func() (bool, error) {
+			n, err := store.CountIssues(ctx, issues.ListIssuesArgs{ProjectIDs: ranked})
+			return n == 0, err
+		}},
+		{"ListIssues: the ranked mode with a position", func() (bool, error) {
+			r, err := store.ListIssues(ctx, issues.ListIssuesArgs{ProjectIDs: ranked, CursorTime: &at, CursorID: &id})
+			return r == nil, err
+		}},
+		{"ListPublicActivity: an unknown feed", func() (bool, error) {
+			items, next, err := store.ListPublicActivity(ctx, issues.PublicFeed{}, nil, 10)
+			return items == nil && next == nil, err
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			empty, err := c.call()
+			if err == nil || !empty {
+				t.Errorf("error %v, empty result %v; want an error and no result", err, empty)
+			}
+		})
+	}
+}
+
+// TestListReads_KeepTheFirstReadError: when the first read of a list or a
+// count fails — here the request is cancelled before the call — the
+// failure is returned, not an empty success. The caller is a user, so the
+// reader's horizon is read from the database.
+func TestListReads_KeepTheFirstReadError(t *testing.T) {
+	store := issues.NewStore(testsupport.NewTestPool(t))
+	ctx, cancel := context.WithCancel(auth.WithUserRole(auth.WithUserID(context.Background(), uuid.New()), "user"))
+	cancel()
+	project := uuid.New()
+	for _, c := range []struct {
+		name string
+		call func() (empty bool, err error)
+	}{
+		{"ListPublicActivity: my feed (the reader's projects)", func() (bool, error) {
+			items, _, err := store.ListPublicActivity(ctx, issues.PublicFeed{Kind: issues.PublicFeedMe}, nil, 10)
+			return items == nil, err
+		}},
+		{"ListPublicActivity: a project's feed (the page)", func() (bool, error) {
+			items, _, err := store.ListPublicActivity(ctx, issues.PublicFeed{Kind: issues.PublicFeedProject, ProjectID: project}, nil, 10)
+			return items == nil, err
+		}},
+		{"CountIssues: a project (the reader's horizon)", func() (bool, error) {
+			_, err := store.CountIssues(ctx, issues.ListIssuesArgs{ProjectID: project})
+			return true, err
+		}},
+		{"CountAllIssues: no search (the reader's horizon)", func() (bool, error) {
+			_, err := store.CountAllIssues(ctx, issues.ListAllIssuesArgs{})
+			return true, err
+		}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			empty, err := c.call()
+			if !errors.Is(err, context.Canceled) || !empty {
+				t.Errorf("error %v, empty result %v; want the cancellation and no result", err, empty)
+			}
+		})
 	}
 }

@@ -22,10 +22,11 @@ func legacyCursor(at time.Time, id string) string {
 // TestDecodeCursor_RequiresBothFields: a list cursor carries the time of
 // its row and its id. One without the time — t missing or null — is
 // malformed, not a position at the zero time (which would page past every
-// row and answer an empty page).
+// row and answer an empty page). An empty cursor is malformed too.
 func TestDecodeCursor_RequiresBothFields(t *testing.T) {
 	b64 := func(s string) string { return base64.RawURLEncoding.EncodeToString([]byte(s)) }
 	for _, tc := range []struct{ name, cursor string }{
+		{"empty", ""},
 		{"t missing", b64(`{"i":"a-1"}`)},
 		{"t null", b64(`{"t":null,"i":"a-1"}`)},
 		{"i missing", b64(`{"t":"2026-01-02T03:04:05Z"}`)},
