@@ -75,10 +75,10 @@ type projectable interface {
 // type and projects the rows of each section, leaving every other member
 // as it is.
 type sectioned interface {
-	// sectionRowType is the type of a row of every section.
-	sectionRowType() reflect.Type
-	// sectionNames are the JSON names of the members that are sections.
-	sectionNames() []string
+	// SectionRowType is the type of a row of every section.
+	SectionRowType() reflect.Type
+	// SectionNames are the JSON names of the members that are sections.
+	SectionNames() []string
 }
 
 // WriteJSON writes v as the JSON response of the operation with status:
@@ -164,14 +164,14 @@ func project(v any, body []byte, fields []string) ([]byte, error) {
 // object body; a field the row type does not have is refused. The other
 // members, and a section that is absent or null, are left as they are.
 func projectSections(s sectioned, body []byte, fields []string) ([]byte, error) {
-	if err := knownFields(s.sectionRowType(), fields); err != nil {
+	if err := knownFields(s.SectionRowType(), fields); err != nil {
 		return nil, err
 	}
 	var obj map[string]json.RawMessage
 	if err := json.Unmarshal(body, &obj); err != nil {
 		return nil, err
 	}
-	for _, name := range s.sectionNames() {
+	for _, name := range s.SectionNames() {
 		raw, ok := obj[name]
 		if !ok || string(raw) == "null" {
 			continue
