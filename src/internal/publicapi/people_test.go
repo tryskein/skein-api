@@ -258,8 +258,8 @@ func TestListPeople_ScopeAndFields(t *testing.T) {
 		t.Fatalf("fields=username: %d %s", c.status, c.body)
 	}
 	for _, it := range raw.Items {
-		if got := slices.Sorted(maps.Keys(it)); !slices.Equal(got, []string{"username"}) {
-			t.Errorf("item members %v, want [username]", got)
+		if got := slices.Sorted(maps.Keys(it)); !slices.Equal(got, []string{"id", "username"}) {
+			t.Errorf("item members %v, want [id username] (fields keeps id)", got)
 		}
 	}
 }
