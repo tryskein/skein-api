@@ -7,10 +7,11 @@ package publicapi_test
 // shorter than 3 characters by prefix, username matches first; from 3 by
 // substring, exact username, username prefix, name prefix, other matches;
 // by username inside each group, case-insensitive; without q by username;
-// q of 128 characters is served, of 129 refused with field q; limit 0 and
-// 101 refused; without limit, more than 50 people give exactly 50 and
-// hasMore; the key's scope does not narrow the people; fields projects the
-// items; the statements do not grow with the people.
+// q of 128 characters after trimming is served, of 129 refused with field
+// q, counted in characters; limit 0 and 101 refused; without limit, more
+// than 50 people give exactly 50 and hasMore; the key's scope does not
+// narrow the people; fields projects the items; the statements do not
+// grow with the people.
 
 import (
 	"context"
@@ -221,15 +222,34 @@ func TestListPeople_Limits(t *testing.T) {
 	w := newPeopleWorld(t, pool)
 	w.crowd(52)
 
-	if c := w.people(rg, w.key, "q="+strings.Repeat("g", 128)); c.status != http.StatusOK {
-		t.Errorf("q of 128 characters: %d %s, want 200", c.status, c.body)
-	}
-	c := w.people(rg, w.key, "q="+strings.Repeat("g", 129))
-	wantProblem(t, "q of 129 characters", c, http.StatusBadRequest, "validation_error")
-	if c.status == http.StatusBadRequest {
-		if field := c.json(t)["field"]; field != "q" {
-			t.Errorf("q of 129 characters: field %v, want q", field)
-		}
+	// The bound counts characters, not bytes, after trimming the
+	// surrounding whitespace (the rule of the web UI directory): "ж" is two
+	// bytes in UTF-8.
+	for _, c := range []struct {
+		name, q string
+		ok      bool
+	}{
+		{"128 ASCII characters", strings.Repeat("g", 128), true},
+		{"129 ASCII characters", strings.Repeat("g", 129), false},
+		{"128 two-byte characters", strings.Repeat("ж", 128), true},
+		{"128 two-byte characters and a surrounding space", " " + strings.Repeat("ж", 128), true},
+		{"129 two-byte characters", strings.Repeat("ж", 129), false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			a := w.people(rg, w.key, "q="+url.QueryEscape(c.q))
+			if c.ok {
+				if a.status != http.StatusOK {
+					t.Errorf("%d %s, want 200", a.status, a.body)
+				}
+				return
+			}
+			wantProblem(t, c.name, a, http.StatusBadRequest, "validation_error")
+			if a.status == http.StatusBadRequest {
+				if field := a.json(t)["field"]; field != "q" {
+					t.Errorf("field %v, want q", field)
+				}
+			}
+		})
 	}
 	for _, q := range []string{"limit=0", "limit=101"} {
 		wantProblem(t, q, w.people(rg, w.key, q), http.StatusBadRequest, "validation_error")

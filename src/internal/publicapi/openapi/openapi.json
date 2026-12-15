@@ -23771,7 +23771,7 @@
                 "operationId": "listPeople",
                 "parameters": [
                     {
-                        "description": "Search term over username and display name, case-insensitive",
+                        "description": "Search term over username and display name, case-insensitive; at most 128 characters after trimming surrounding whitespace",
                         "in": "query",
                         "name": "q",
                         "schema": {

@@ -222,7 +222,7 @@ var peopleLimit = Limit{Min: 1, Max: users.DirectoryMaxLimit, Default: users.Dir
 // @Tags Users
 // @Produce json
 // @Security SkeinApiKey[read]
-// @Param q query string false "Search term over username and display name, case-insensitive" maxLength(128)
+// @Param q query string false "Search term over username and display name, case-insensitive; at most 128 characters after trimming surrounding whitespace" maxLength(128)
 // @Param limit query int false "The most people to return, 1..100 (default 50); a value outside the range is refused, never clamped" minimum(1) maximum(100) default(50)
 // @Param fields query string false "Comma-separated fields of each item to return"
 // @Success 200 {object} Bounded[users.UserDirectoryEntry] "The people"
