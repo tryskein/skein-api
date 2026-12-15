@@ -110,10 +110,11 @@ var compatLocation = map[string]func(body map[string]any, path map[string]string
 
 // compatRows are the rows of the fixture a list must give out on its one
 // page, by operation: the member that names a row and the expected values.
+// The issue lists of p are not here: the other operations of the test add
+// issues to p, more than one page of them, so their rows and hasMore are
+// checked over a fixture of their own (TestPublicCompat_Cursors).
 var compatRows = map[string]func(w *classWorld) (string, []string){
 	"listProjects":       func(w *classWorld) (string, []string) { return "id", []string{w.p.String(), w.q.String()} },
-	"listIssues":         func(w *classWorld) (string, []string) { return "id", []string{w.issue, w.ready} },
-	"listReadyIssues":    func(w *classWorld) (string, []string) { return "id", []string{w.ready} },
 	"listAttachments":    func(w *classWorld) (string, []string) { return "id", []string{w.attachment} },
 	"listProjectMembers": func(w *classWorld) (string, []string) { return "userId", []string{w.owner.String()} },
 }
