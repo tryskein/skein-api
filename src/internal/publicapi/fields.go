@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"reflect"
+	"strconv"
 	"strings"
 
 	"skein-api/internal/errcode"
@@ -112,6 +113,10 @@ func WriteJSON(w http.ResponseWriter, r *http.Request, status int, v any) {
 		w.Header().Set("Preference-Applied", "return=minimal")
 	}
 	w.Header().Set("Content-Type", "application/json")
+	// The length is stated for a body of any size: net/http states it on
+	// its own only for a body small enough to buffer, and sends a larger
+	// one chunked.
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 	w.WriteHeader(status)
 	if _, err := w.Write(body); err != nil {
 		slog.DebugContext(r.Context(), "public API: writing the response failed", "error", err.Error())
