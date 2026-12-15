@@ -19,8 +19,11 @@ package main
 // is a race — and no duplicate gate.
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"testing"
 
@@ -53,11 +56,68 @@ func (w *classWorld) stored(k string) int {
 }
 
 // sameAnswer asserts that the repeat answered what the first request did.
+// A success is compared byte for byte. A refusal names its own request:
+// requestId of each answer is its X-Request-Id and the two differ; the
+// other members are compared in their order with their values.
 func sameAnswer(t *testing.T, what string, first, again answer) {
 	t.Helper()
-	if first.status != again.status || string(first.body) != string(again.body) {
+	if first.status != again.status {
 		t.Errorf("%s: the repeat answered %d %s, the first %d %s", what, again.status, again.body, first.status, first.body)
+		return
 	}
+	if success(first.status) {
+		if string(first.body) != string(again.body) {
+			t.Errorf("%s: the repeat answered %s, the first %s", what, again.body, first.body)
+		}
+		return
+	}
+	firstID, firstRest := splitRequestID(t, what+" (first)", first)
+	againID, againRest := splitRequestID(t, what+" (repeat)", again)
+	if !slices.Equal(firstRest, againRest) {
+		t.Errorf("%s: the repeat answered %s, the first %s (requestId aside)", what, again.body, first.body)
+	}
+	if firstID == againID {
+		t.Errorf("%s: the repeat answered the requestId %q of the first request", what, againID)
+	}
+}
+
+// splitRequestID reads a problem body: its requestId, checked against the
+// X-Request-Id of the same answer, and its other members in order, each as
+// name=value with the value compacted.
+func splitRequestID(t *testing.T, what string, a answer) (string, []string) {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(a.body))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		t.Fatalf("%s: not a JSON object: %s", what, a.body)
+	}
+	var id string
+	var rest []string
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		name, _ := tok.(string)
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		if name == "requestId" {
+			if err := json.Unmarshal(raw, &id); err != nil {
+				t.Fatalf("%s: requestId %s: %v", what, raw, err)
+			}
+			continue
+		}
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, raw); err != nil {
+			t.Fatalf("%s: %v", what, err)
+		}
+		rest = append(rest, name+"="+compact.String())
+	}
+	if header := a.header.Get("X-Request-Id"); id == "" || id != header {
+		t.Errorf("%s: requestId %q, X-Request-Id %q", what, id, header)
+	}
+	return id, rest
 }
 
 // TestIdempotencyOps_RealOperations — row 79. Red when a repeat creates
