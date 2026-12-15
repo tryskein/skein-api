@@ -3,11 +3,15 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -17,6 +21,7 @@ import (
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
+	"skein-api/internal/agenda"
 	"skein-api/internal/authz"
 	"skein-api/internal/dependencies"
 	"skein-api/internal/issues"
@@ -726,5 +731,191 @@ func TestPrime_SectionsCoverTheWholeVisibleSet(t *testing.T) {
 		if !slices.Contains(got, want) {
 			t.Errorf("%s = %v, want it to carry %s from the oldest of 101 visible projects", section, got, want)
 		}
+	}
+}
+
+// primeLog keeps the level and message of every record logged while a
+// test runs.
+type primeLog struct {
+	mu      sync.Mutex
+	records []slog.Record
+}
+
+func (h *primeLog) Enabled(context.Context, slog.Level) bool { return true }
+func (h *primeLog) Handle(_ context.Context, r slog.Record) error {
+	h.mu.Lock()
+	h.records = append(h.records, r)
+	h.mu.Unlock()
+	return nil
+}
+func (h *primeLog) WithAttrs([]slog.Attr) slog.Handler { return h }
+func (h *primeLog) WithGroup(string) slog.Handler      { return h }
+
+func (h *primeLog) has(level slog.Level, msg string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, r := range h.records {
+		if r.Level == level && r.Message == msg {
+			return true
+		}
+	}
+	return false
+}
+
+var errPrimeInjected = errors.New("injected failure")
+
+// primeFailAssigned fails the in-progress list (blocked false) or the
+// blocked list (blocked true) of the real store.
+type primeFailAssigned struct {
+	agenda.AssignedLister
+	blocked bool
+}
+
+func (f primeFailAssigned) ListIssues(ctx context.Context, args issues.ListIssuesArgs) (*issues.ListResult, error) {
+	if (args.IsBlocked != nil) == f.blocked {
+		return nil, errPrimeInjected
+	}
+	return f.AssignedLister.ListIssues(ctx, args)
+}
+
+type primeFailReady struct{ agenda.ReadyLister }
+
+func (primeFailReady) ListReadyRanked(context.Context, []uuid.UUID, dependencies.ReadyFilters, int) ([]dependencies.IssueSummary, error) {
+	return nil, errPrimeInjected
+}
+
+type primeFailEvents struct{ agenda.EventReader }
+
+func (primeFailEvents) RecentEventsForUser(context.Context, uuid.UUID, authz.Scope, *uuid.UUID, int) ([]issues.UserEventDTO, error) {
+	return nil, errPrimeInjected
+}
+
+// primeSectionIDs is the id of every row of each of the four sections (the
+// issue id of an activity entry).
+func primeSectionIDs(t *testing.T, body map[string]any) map[string][]string {
+	t.Helper()
+	out := map[string][]string{}
+	for _, section := range []string{"myInProgress", "readyForMe", "blocked"} {
+		out[section] = []string{}
+		for _, row := range primeSection(t, body, section) {
+			out[section] = append(out[section], row["id"].(string))
+		}
+	}
+	out["recentActivity"] = []string{}
+	for _, row := range primeSection(t, body, "recentActivity") {
+		out["recentActivity"] = append(out["recentActivity"], row["issueId"].(string))
+	}
+	return out
+}
+
+// TestPrime_FailedSectionDegradesToEmpty — row 30 of the matrix (US-1, R-1,
+// R-3), MCP on the agenda package. A source that fails exactly one section,
+// the others real: skein_prime answers, that section is empty, the other
+// three hold the rows of the call without a failure, and the warning of
+// that section is logged as before. Red when MCP starts refusing whole.
+func TestPrime_FailedSectionDegradesToEmpty(t *testing.T) {
+	pool := newTestPool(t)
+	fx := seedPrimeRowsFixture(t, pool, "prm30")
+	seedEventForUser(t, pool, fx.project, fx.userID, fx.username, fx.inProg, "issue.updated")
+	live := agenda.NewDeps(pool, issues.NewStore(pool), dependencies.NewStore(pool))
+	want := map[string][]string{
+		"myInProgress":   {fx.inProg},
+		"readyForMe":     {fx.ready},
+		"blocked":        {fx.blocked},
+		"recentActivity": {fx.inProg},
+	}
+
+	call := func(t *testing.T, deps agenda.Deps) map[string]any {
+		t.Helper()
+		req := mcpgo.CallToolRequest{}
+		req.Params.Arguments = map[string]any{}
+		res, err := handlePrimeWith(pool, deps, projects.NewStore(pool))(withCtx(t, fx.userID, "admin"), req)
+		if err != nil {
+			t.Fatalf("handler error: %v", err)
+		}
+		if res.IsError {
+			t.Fatalf("skein_prime refused: %+v", extractToolJSON(t, res))
+		}
+		return extractToolJSON(t, res)
+	}
+	if got := primeSectionIDs(t, call(t, live)); !reflect.DeepEqual(got, want) {
+		t.Fatalf("without a failure the sections are %v, want %v", got, want)
+	}
+
+	for _, c := range []struct {
+		section string
+		warning string
+		wrap    func(agenda.Deps) agenda.Deps
+	}{
+		{"myInProgress", "skein_prime: in-progress section failed", func(d agenda.Deps) agenda.Deps {
+			d.Assigned = primeFailAssigned{d.Assigned, false}
+			return d
+		}},
+		{"readyForMe", "skein_prime: ready section failed", func(d agenda.Deps) agenda.Deps {
+			d.Ready = primeFailReady{d.Ready}
+			return d
+		}},
+		{"blocked", "skein_prime: blocked section failed", func(d agenda.Deps) agenda.Deps {
+			d.Assigned = primeFailAssigned{d.Assigned, true}
+			return d
+		}},
+		{"recentActivity", "skein_prime: recent events section failed", func(d agenda.Deps) agenda.Deps {
+			d.Events = primeFailEvents{d.Events}
+			return d
+		}},
+	} {
+		t.Run(c.section, func(t *testing.T) {
+			logged := &primeLog{}
+			prev := slog.Default()
+			slog.SetDefault(slog.New(logged))
+			t.Cleanup(func() { slog.SetDefault(prev) })
+
+			got := primeSectionIDs(t, call(t, c.wrap(live)))
+			wantHere := maps.Clone(want)
+			wantHere[c.section] = []string{}
+			if !reflect.DeepEqual(got, wantHere) {
+				t.Errorf("sections = %v, want %v", got, wantHere)
+			}
+			if !logged.has(slog.LevelWarn, c.warning) {
+				t.Errorf("no warning %q logged", c.warning)
+			}
+		})
+	}
+}
+
+// TestPrime_ComponentDoesNotNarrowActivity — row 30 of the matrix: a call
+// with a component alone narrows the task sections to the component, while
+// a newer event of a task of the caller in another visible project stays
+// in recentActivity, first. Red when the component narrows the history.
+func TestPrime_ComponentDoesNotNarrowActivity(t *testing.T) {
+	pool := newTestPool(t)
+	userID, username := seedUser(t, pool, "user")
+	p1, p1x := seedProject(t, pool, userID, "prcmp")
+	p2, p2x := seedProject(t, pool, userID, "prcmq")
+	inComp := p1x + "-1"
+	seedAssignedIssue(t, pool, p1, userID, username, inComp, "in the component", "in_progress", 2)
+	seedAssignedIssue(t, pool, p1, userID, username, p1x+"-2", "outside the component", "in_progress", 2)
+	elsewhere := p2x + "-1"
+	seedAssignedIssue(t, pool, p2, userID, username, elsewhere, "in another project", "in_progress", 2)
+	comp := testsupport.SeedComponent(t, pool, p1, userID, "prcomp", "")
+	if _, err := pool.Exec(context.Background(),
+		`INSERT INTO issue_components (issue_id, component_id) VALUES ($1, $2)`, inComp, comp); err != nil {
+		t.Fatalf("attach the component: %v", err)
+	}
+	seedEventForUser(t, pool, p1, userID, username, inComp, "issue.updated")
+	seedEventForUser(t, pool, p2, userID, username, elsewhere, "issue.updated")
+
+	req := mcpgo.CallToolRequest{}
+	req.Params.Arguments = map[string]any{"component": comp.String()}
+	res, err := handlePrime(pool, issues.NewStore(pool), dependencies.NewStore(pool), projects.NewStore(pool))(withCtx(t, userID, "user"), req)
+	if err != nil || res.IsError {
+		t.Fatalf("prime: err=%v result=%+v", err, res)
+	}
+	got := primeSectionIDs(t, extractToolJSON(t, res))
+	if want := []string{inComp}; !slices.Equal(got["myInProgress"], want) {
+		t.Errorf("myInProgress = %v, want %v", got["myInProgress"], want)
+	}
+	if want := []string{elsewhere, inComp}; !slices.Equal(got["recentActivity"], want) {
+		t.Errorf("recentActivity = %v, want %v: the component must not narrow the history", got["recentActivity"], want)
 	}
 }

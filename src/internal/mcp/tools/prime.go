@@ -3,10 +3,8 @@ package tools
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -15,6 +13,7 @@ import (
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
+	"skein-api/internal/agenda"
 	"skein-api/internal/auth"
 	"skein-api/internal/authz"
 	"skein-api/internal/dependencies"
@@ -165,6 +164,11 @@ type primeScopeComponent struct {
 }
 
 func handlePrime(pool *pgxpool.Pool, issuesStore *issues.Store, depsStore *dependencies.Store, projectsStore *projects.Store) server.ToolHandlerFunc {
+	return handlePrimeWith(pool, agenda.NewDeps(pool, issuesStore, depsStore), projectsStore)
+}
+
+// handlePrimeWith is handlePrime over the given sources of the sections.
+func handlePrimeWith(pool *pgxpool.Pool, deps agenda.Deps, projectsStore *projects.Store) server.ToolHandlerFunc {
 	return func(ctx context.Context, req mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 		start := time.Now()
 		userID, errResp := skmcp.RequireUser(ctx)
@@ -301,102 +305,33 @@ SELECT project_id, name
 			scope.Component = &primeScopeComponent{ID: cid.String(), Name: compName}
 		}
 
-		// 5) The caller's horizon (authz) for the cross-project reads, and
-		//    the projects the per-project section loaders walk: every
-		//    project of the visible set that holds a non-closed task
-		//    assigned to the caller (the three sections are all assignee
-		//    sections), whatever the size of the set.
+		// 5) The sections: the agenda package reads them, every section
+		//    from its own source, in parallel. A section that failed
+		//    degrades to empty + a logged warning so an outage on one path
+		//    doesn't kill priming; only a failure to list the projects the
+		//    task sections walk is fatal, as before the package.
 		horizon := authz.FromContext(ctx)
-		fanoutProjectIDs, err := resolveFanoutProjects(ctx, pool, horizon, scopeProjectID, puser.Username)
-		if err != nil {
+		res := agenda.Compute(ctx, deps, agenda.Input{
+			UserID:            userID,
+			Username:          puser.Username,
+			ExplicitProjectID: scopeProjectID,
+			ComponentID:       scopeComponentID,
+			Limit:             limit,
+		})
+		if err := res.Err(agenda.InProgress); errors.Is(err, agenda.ErrCandidates) {
 			slog.ErrorContext(ctx, "mcp tool error",
 				"tool", "skein_prime",
 				"reason", "project enumeration failed",
 				"userId", userID.String(), "error", err.Error())
 			return skmcp.ToolError(ErrCodeInternalError, "failed to enumerate projects", nil), nil
 		}
-
-		// 6) Run the three issue queries + recent events in parallel.
-		//    Each section degrades to empty + a logged warning on its
-		//    own error so an outage on one path doesn't kill priming.
-		var (
-			wg             sync.WaitGroup
-			myInProgress   []issues.IssueSummary
-			readyForMe     []dependencies.IssueSummary
-			blocked        []issues.IssueSummary
-			recentActivity []issues.UserEventDTO
-		)
-
-		// Username for assignee match — issues.assignee is stored as a
-		// free-form string of the username, so we filter by puser.Username.
-		assigneeUsername := puser.Username
-
-		wg.Add(4)
-		go func() {
-			defer wg.Done()
-			items, err := loadAssignedIssues(ctx, issuesStore, fanoutProjectIDs, assigneeUsername, scopeComponentID, []string{issues.StatusInProgress}, nil, limit)
-			if err != nil {
-				slog.WarnContext(ctx, "skein_prime: in-progress section failed",
+		for _, section := range []agenda.Section{agenda.InProgress, agenda.Ready, agenda.Blocked, agenda.Activity} {
+			if err := res.Err(section); err != nil {
+				slog.WarnContext(ctx, "skein_prime: "+section.String()+" section failed",
 					"userId", userID.String(), "error", err.Error())
-				return
 			}
-			myInProgress = items
-		}()
-
-		go func() {
-			defer wg.Done()
-			items, err := loadReadyForMe(ctx, depsStore, fanoutProjectIDs, assigneeUsername, scopeComponentID, limit)
-			if err != nil {
-				slog.WarnContext(ctx, "skein_prime: ready section failed",
-					"userId", userID.String(), "error", err.Error())
-				return
-			}
-			readyForMe = items
-		}()
-
-		go func() {
-			defer wg.Done()
-			// sk-31: blocked is no longer a status — it's the EXISTS
-			// predicate on outgoing blocks/waits-for edges. Same fan-out
-			// helper as in-progress; we pass isBlocked=true and
-			// constrain status to non-closed so we don't surface
-			// blocked-then-closed rows.
-			isBlocked := true
-			items, err := loadAssignedIssues(ctx, issuesStore, fanoutProjectIDs, assigneeUsername, scopeComponentID,
-				[]string{issues.StatusOpen, issues.StatusInProgress, issues.StatusDeferred}, &isBlocked, limit)
-			if err != nil {
-				slog.WarnContext(ctx, "skein_prime: blocked section failed",
-					"userId", userID.String(), "error", err.Error())
-				return
-			}
-			blocked = items
-		}()
-
-		go func() {
-			defer wg.Done()
-			items, err := issuesStore.RecentEventsForUser(ctx, userID, horizon, scopeProjectID, limit)
-			if err != nil {
-				slog.WarnContext(ctx, "skein_prime: recent events section failed",
-					"userId", userID.String(), "error", err.Error())
-				return
-			}
-			recentActivity = items
-		}()
-		wg.Wait()
-
-		// Always emit non-nil slices.
-		if myInProgress == nil {
-			myInProgress = []issues.IssueSummary{}
 		}
-		if readyForMe == nil {
-			readyForMe = []dependencies.IssueSummary{}
-		}
-		if blocked == nil {
-			blocked = []issues.IssueSummary{}
-		}
-		if recentActivity == nil {
-			recentActivity = []issues.UserEventDTO{}
-		}
+		myInProgress, readyForMe, blocked, recentActivity := res.InProgress, res.Ready, res.Blocked, res.Activity
 
 		// sk-282 T018: all three issue lists go through the US-2 row
 		// projection. The counters come from the same fragment every other
@@ -423,10 +358,11 @@ SELECT project_id, name
 			ReadyForMe:     readyRows,
 			Blocked:        blockedRows,
 			RecentActivity: recentActivity,
-			// The summary is rendered from the CARRIERS, not the projected
-			// rows: it counts sections, and counting a map's keys instead
-			// would couple prose to the field set.
-			Summary: renderPrimeSummary(myInProgress, readyForMe, blocked, recentActivity),
+			// The summary is rendered from the CARRIERS (by the agenda
+			// package), not the projected rows: it counts sections, and
+			// counting a map's keys instead would couple prose to the field
+			// set.
+			Summary: res.Summary,
 		}
 
 		slog.InfoContext(ctx, "mcp tool ok",
@@ -441,123 +377,6 @@ SELECT project_id, name
 	}
 }
 
-// loadAssignedIssues runs ListIssues with assignee=username and the given
-// statuses across the supplied projectIDs (one query per project). The
-// project set is resolved upstream by resolveFanoutProjects.
-//
-// componentID (when set) is pushed into ListIssuesArgs as an EXISTS
-// filter so the SQL itself returns only matching rows — no post-filter,
-// no silent truncation when many issues at the front of the order don't
-// match the component.
-//
-// isBlocked (when non-nil) narrows by the derived blocked-ness flag
-// (sk-31) — pass &true for the prime "blocked" section, nil for the
-// status-only path used by the in-progress section. Consolidates the
-// previously-duplicated loadBlockedAssignedIssues helper.
-func loadAssignedIssues(
-	ctx context.Context,
-	store *issues.Store,
-	projectIDs []uuid.UUID,
-	assignee string,
-	componentID *uuid.UUID,
-	statuses []string,
-	isBlocked *bool,
-	limit int,
-) ([]issues.IssueSummary, error) {
-	if assignee == "" {
-		return nil, nil
-	}
-	if len(projectIDs) == 0 {
-		return []issues.IssueSummary{}, nil
-	}
-
-	// Fan out one query per project to honour the existing single-
-	// project ListIssues contract; the loop is bounded by the supplied
-	// projectIDs and we early-exit when we have `limit` items.
-	out := make([]issues.IssueSummary, 0, limit)
-	for _, pid := range projectIDs {
-		if len(out) >= limit {
-			break
-		}
-		args := issues.ListIssuesArgs{
-			ProjectID:   pid,
-			Statuses:    statuses,
-			Assignee:    &assignee,
-			ComponentID: componentID,
-			IsBlocked:   isBlocked,
-			Limit:       limit,
-		}
-		res, err := store.ListIssues(ctx, args)
-		if err != nil {
-			return nil, fmt.Errorf("list issues for project %s: %w", pid, err)
-		}
-		for _, item := range res.Items {
-			out = append(out, item)
-			if len(out) >= limit {
-				break
-			}
-		}
-	}
-	return out, nil
-}
-
-// resolveFanoutProjects produces the project-id set the section loaders
-// iterate over:
-//
-//   - scope set → exactly one project ([scope]);
-//   - otherwise → every project of the caller's visible set (authz, the
-//     request's Scope.Bind) holding a non-closed task assigned to the
-//     caller, most recently touched first.
-//
-// The three task sections (myInProgress, readyForMe, blocked) all filter
-// on the assignee, so no project outside this set can contribute a row,
-// and none inside it is left out: the sections cover the whole visible
-// set, however wide, while the fan-out is bounded by the
-// projects the caller actually has work in. One query on the assignee
-// index; no cut by the number of visible projects, no branch by role.
-func resolveFanoutProjects(
-	ctx context.Context,
-	pool *pgxpool.Pool,
-	horizon authz.Scope,
-	scope *uuid.UUID,
-	assignee string,
-) ([]uuid.UUID, error) {
-	if scope != nil {
-		return []uuid.UUID{*scope}, nil
-	}
-	if assignee == "" {
-		return nil, nil
-	}
-	unrestricted, visible, err := horizon.Bind(ctx, pool)
-	if err != nil {
-		return nil, fmt.Errorf("binding the visible set for the fan-out: %w", err)
-	}
-	rows, err := pool.Query(ctx, `
-SELECT i.project_id
-  FROM issues i
- WHERE i.assignee = $1
-   AND i.status <> 'closed'
-   AND `+authz.ProjectVisibleExpr("i", "$2", "$3")+`
- GROUP BY i.project_id
- ORDER BY max(i.updated_at) DESC, i.project_id`, assignee, unrestricted, visible)
-	if err != nil {
-		return nil, fmt.Errorf("listing projects for the fan-out: %w", err)
-	}
-	defer rows.Close()
-	var out []uuid.UUID
-	for rows.Next() {
-		var pid uuid.UUID
-		if err := rows.Scan(&pid); err != nil {
-			return nil, fmt.Errorf("scanning a fan-out project: %w", err)
-		}
-		out = append(out, pid)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, fmt.Errorf("reading fan-out projects: %w", err)
-	}
-	return out, nil
-}
-
 // primeProjectionError logs and renders the one failure mode the row
 // projection has: a carrier that cannot supply a field of the default set
 // without declaring it not-provided. That is a wiring bug, not a caller
@@ -569,77 +388,4 @@ func primeProjectionError(ctx context.Context, userID string, err error) *mcpgo.
 		"reason", "row projection failed",
 		"userId", userID, "error", err.Error())
 	return skmcp.ToolError(ErrCodeInternalError, "failed to encode result", nil)
-}
-
-// loadReadyForMe fans out ListReady across the supplied projects,
-// scoped to the assignee. componentID (when set) is pushed into
-// ReadyFilters as an EXISTS filter so the SQL itself returns only
-// matching rows.
-func loadReadyForMe(
-	ctx context.Context,
-	depsStore *dependencies.Store,
-	projectIDs []uuid.UUID,
-	assignee string,
-	componentID *uuid.UUID,
-	limit int,
-) ([]dependencies.IssueSummary, error) {
-	if len(projectIDs) == 0 {
-		return []dependencies.IssueSummary{}, nil
-	}
-
-	filters := dependencies.ReadyFilters{}
-	if assignee != "" {
-		filters.Assignee = &assignee
-	}
-	if componentID != nil {
-		filters.ComponentID = componentID
-	}
-
-	out := make([]dependencies.IssueSummary, 0, limit)
-	for _, pid := range projectIDs {
-		if len(out) >= limit {
-			break
-		}
-		items, err := depsStore.ListReady(ctx, pid, filters, limit)
-		if err != nil {
-			return nil, fmt.Errorf("list ready for project %s: %w", pid, err)
-		}
-		for _, item := range items {
-			out = append(out, item)
-			if len(out) >= limit {
-				break
-			}
-		}
-	}
-	return out, nil
-}
-
-// renderPrimeSummary builds the deterministic one-paragraph natural-
-// language summary. Same input → same string. We deliberately do NOT
-// include "now" — only the latest event timestamp leaks into the text
-// (and even that is sourced directly from the rendered event, not
-// from time.Now()).
-func renderPrimeSummary(
-	inProgress []issues.IssueSummary,
-	ready []dependencies.IssueSummary,
-	blocked []issues.IssueSummary,
-	events []issues.UserEventDTO,
-) string {
-	var b strings.Builder
-	b.Grow(128)
-	fmt.Fprintf(&b, "You have %d in-progress, %d ready, %d blocked.",
-		len(inProgress), len(ready), len(blocked))
-	if len(events) > 0 {
-		latest := events[0]
-		fmt.Fprintf(&b, " Latest activity: %s on %s",
-			latest.Type, latest.IssueID)
-		if latest.Title != "" {
-			fmt.Fprintf(&b, " (%s)", latest.Title)
-		}
-		fmt.Fprintf(&b, " by %s at %s.",
-			latest.Actor, latest.OccurredAt.UTC().Format(time.RFC3339))
-	} else {
-		b.WriteString(" No recent activity.")
-	}
-	return b.String()
 }

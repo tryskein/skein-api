@@ -2804,7 +2804,16 @@ SELECT c.id, c.title, c.status
 
 // ListIssuesArgs is the filter set for the paginated list endpoint.
 type ListIssuesArgs struct {
-	ProjectID  uuid.UUID
+	ProjectID uuid.UUID
+	// ProjectIDs switches ListIssues to its ranked mode: the issues of
+	// every listed project in one statement, ordered by the project's
+	// place in the list first and by the usual order of the list within a
+	// project, cut at Limit. The ranked mode has no cursor, no next page
+	// and no Total (zero); ProjectID must be left unset. Nil = the single
+	// project mode of ProjectID. The caller vouches for the projects: the
+	// list is not narrowed to the reader's horizon here, as ProjectID is
+	// not.
+	ProjectIDs []uuid.UUID
 	Statuses   []string // multi-select; empty = no filter
 	Assignee   *string
 	Priorities []int    // multi-select; empty = no filter
@@ -2942,7 +2951,17 @@ const (
 // "Tasks · N" counter without paging through every match. Cheap on
 // typical project sizes (a few thousand issues per project) — same
 // pattern used by ListAllIssues.
+//
+// With args.ProjectIDs set the list is ranked (see ListIssuesArgs): one
+// statement over all the projects, no cursor and no count.
 func (s *Store) ListIssues(ctx context.Context, args ListIssuesArgs) (*ListResult, error) {
+	ranked := args.ProjectIDs != nil
+	if ranked && args.ProjectID != uuid.Nil {
+		return nil, errors.New("listing issues: ProjectID and ProjectIDs are exclusive")
+	}
+	if ranked && (args.CursorTime != nil || args.CursorID != nil) {
+		return nil, errors.New("listing issues: the ranked mode has no cursor")
+	}
 	h, hErr := s.horizon(ctx)
 	if hErr != nil {
 		return nil, hErr
@@ -2970,7 +2989,16 @@ func (s *Store) ListIssues(ctx context.Context, args ListIssuesArgs) (*ListResul
 	// sk-423: the blocked flag is the reader's; bound on first use.
 	blockedExpr := readerBlockedBinder(h, addParam)
 
-	clauses = append(clauses, fmt.Sprintf("i.project_id = %s", addParam(args.ProjectID)))
+	// projectRank orders the ranked mode: the place of the row's project
+	// in args.ProjectIDs. Empty in the single project mode.
+	projectRank := ""
+	if ranked {
+		idsPh := addParam(args.ProjectIDs)
+		clauses = append(clauses, fmt.Sprintf("i.project_id = ANY(%s)", idsPh))
+		projectRank = fmt.Sprintf("array_position(%s::uuid[], i.project_id), ", idsPh)
+	} else {
+		clauses = append(clauses, fmt.Sprintf("i.project_id = %s", addParam(args.ProjectID)))
+	}
 
 	if len(args.Statuses) > 0 {
 		clauses = append(clauses, fmt.Sprintf("i.status = ANY(%s)", addParam(args.Statuses)))
@@ -3107,7 +3135,13 @@ func (s *Store) ListIssues(ctx context.Context, args ListIssuesArgs) (*ListResul
 			sortColumn, addParam(*args.CursorTime), addParam(*args.CursorID)))
 	}
 
-	limitPh := addParam(args.Limit + 1)
+	// One row past the page tells the single mode there is a next page;
+	// the ranked mode has none, so it reads the page and no more.
+	fetch := args.Limit + 1
+	if ranked {
+		fetch = args.Limit
+	}
+	limitPh := addParam(fetch)
 
 	// iAssigned column — true when the caller created the issue and
 	// assigned it to someone else (resolved assignee user id != caller).
@@ -3152,10 +3186,10 @@ SELECT i.id, i.project_id, %s, i.version, i.title,
   LEFT JOIN users uc ON uc.id = i.created_by
   `+assignee.LeftJoin("ua", "i")+`
  WHERE %s
- ORDER BY i.%s DESC, i.id DESC
+ ORDER BY %si.%s DESC, i.id DESC
  LIMIT %s`, parentCol, iAssignedExpr, blockedExpr(),
 		epicProgressCols,
-		strings.Join(clauses, " AND "), sortColumn, limitPh)
+		strings.Join(clauses, " AND "), projectRank, sortColumn, limitPh)
 
 	rows, err := s.pool.Query(ctx, sql, params...)
 	if err != nil {
@@ -3202,6 +3236,9 @@ SELECT i.id, i.project_id, %s, i.version, i.title,
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	if ranked {
+		return &ListResult{Items: items}, nil
 	}
 
 	hasMore := false

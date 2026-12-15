@@ -1241,6 +1241,36 @@ func (s *Store) ListReady(
 	filters ReadyFilters,
 	limit int,
 ) ([]IssueSummary, error) {
+	return s.listReady(ctx, projectID, false, filters, limit)
+}
+
+// ListReadyRanked is ListReady over several projects in one statement: the
+// same readiness predicate and filters, the rows ordered by the place of
+// their project in projectIDs first and by the order of ListReady within a
+// project (priority, then freshness, then id), cut at limit. The caller
+// vouches for the projects, as for ListReady's one.
+func (s *Store) ListReadyRanked(
+	ctx context.Context,
+	projectIDs []uuid.UUID,
+	filters ReadyFilters,
+	limit int,
+) ([]IssueSummary, error) {
+	if projectIDs == nil {
+		projectIDs = []uuid.UUID{}
+	}
+	return s.listReady(ctx, projectIDs, true, filters, limit)
+}
+
+// listReady is the one builder of the ready list: projects is the one
+// project id ($1 = the project) or, ranked, the list of them ($1 = ANY,
+// ordered by the place in the list).
+func (s *Store) listReady(
+	ctx context.Context,
+	projects any,
+	ranked bool,
+	filters ReadyFilters,
+	limit int,
+) ([]IssueSummary, error) {
 	if limit < 1 {
 		limit = 50
 	}
@@ -1249,16 +1279,21 @@ func (s *Store) ListReady(
 	}
 
 	// Build the WHERE clause in a way that keeps the parameters strictly
-	// positional. We always pass projectID in $1; filter parameters get
-	// appended as we go.
-	args := []any{projectID}
+	// positional. We always pass the project(s) in $1; filter parameters
+	// get appended as we go.
+	args := []any{projects}
 	addArg := func(v any) string {
 		args = append(args, v)
 		return fmt.Sprintf("$%d", len(args))
 	}
 
+	projectClause, projectRank := "i.project_id = $1", ""
+	if ranked {
+		projectClause, projectRank = "i.project_id = ANY($1)", "array_position($1::uuid[], i.project_id), "
+	}
+
 	clauses := []string{
-		"i.project_id = $1",
+		projectClause,
 		"i.status = 'open'",
 		// Subquery: ANY outgoing blocks/waits-for edge whose target is
 		// not closed disqualifies this issue. Use ANY-array for the type
@@ -1320,8 +1355,8 @@ SELECT i.id, i.project_id,
        i.created_at, i.updated_at
   FROM issues i
  WHERE %s
- ORDER BY i.priority ASC, i.updated_at DESC, i.id ASC
- LIMIT %s`, joinAnd(clauses), limitArg)
+ ORDER BY %si.priority ASC, i.updated_at DESC, i.id ASC
+ LIMIT %s`, joinAnd(clauses), projectRank, limitArg)
 
 	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
