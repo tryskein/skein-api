@@ -885,15 +885,18 @@ type commentCursor struct {
 //
 // @Summary List the comments of an issue
 // @Description Returns the comments of the issue named by the path, oldest first, each with its author, the author's kind (human, agent_directed, agent_autonomous, api), its version, the mentions it makes and its edit and delete times; a deleted comment stays in the thread as a tombstone with an empty body. The same thread as the comments of the MCP tool skein_show. Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.
+// @Description
+// @Description since narrows the thread to the comments created strictly after the moment (an exclusive bound on the creation time; an edit after it does not bring an older comment in). The order and the paging stay: since is not part of the cursor, so send the same since with every continuation.
 // @Tags Issues
 // @Produce json
 // @Security SkeinApiKey[read]
 // @Param issue path string true "The issue's hierarchical id"
+// @Param since query string false "RFC 3339 moment: only comments created strictly after it" format(date-time)
 // @Param limit query int false "Page size, 1..100 (default 50); a value outside the range is refused, never clamped" minimum(1) maximum(100) default(50)
 // @Param cursor query string false "The nextCursor of the previous page"
 // @Param fields query string false "Comma-separated fields of each item to return (plus id)"
 // @Success 200 {object} List[issues.CommentDTO] "A page of comments"
-// @Failure 400 {object} ProblemDocument "Unknown parameter or field, limit out of range, a foreign cursor (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Unknown parameter or field, limit out of range, a foreign cursor, since repeated or not RFC 3339 (field since) (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
 // @Failure 404 {object} ProblemDocument "No such issue within reach (code issue_not_found)"
@@ -903,7 +906,7 @@ type commentCursor struct {
 // @Router /api/v1/issues/{issue}/comments [get]
 // @ID listComments
 func (a *issuesAPI) listComments(w http.ResponseWriter, r *http.Request) {
-	if !CheckQuery(w, r, "limit", "cursor") {
+	if !CheckQuery(w, r, "limit", "cursor", "since") {
 		return
 	}
 	limit, err := ParseLimit(r, commentLimit)
@@ -912,6 +915,19 @@ func (a *issuesAPI) listComments(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	opts := issues.ListCommentsOpts{First: limit + 1}
+	if vals, ok := r.URL.Query()["since"]; ok {
+		q := &query{w: w, r: r}
+		if len(vals) != 1 {
+			q.failField("since", "since must be given once")
+			return
+		}
+		since, err := time.Parse(time.RFC3339Nano, strings.TrimSpace(vals[0]))
+		if err != nil {
+			q.failField("since", "since must be an RFC 3339 date-time")
+			return
+		}
+		opts.Since = &since
+	}
 	if c := r.URL.Query().Get("cursor"); c != "" {
 		var cur commentCursor
 		if err := DecodeCursor(c, &cur); err != nil {

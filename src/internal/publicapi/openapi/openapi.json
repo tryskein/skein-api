@@ -13367,7 +13367,7 @@
         },
         "/api/v1/issues/{issue}/comments": {
             "get": {
-                "description": "Returns the comments of the issue named by the path, oldest first, each with its author, the author's kind (human, agent_directed, agent_autonomous, api), its version, the mentions it makes and its edit and delete times; a deleted comment stays in the thread as a tombstone with an empty body. The same thread as the comments of the MCP tool skein_show. Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.",
+                "description": "Returns the comments of the issue named by the path, oldest first, each with its author, the author's kind (human, agent_directed, agent_autonomous, api), its version, the mentions it makes and its edit and delete times; a deleted comment stays in the thread as a tombstone with an empty body. The same thread as the comments of the MCP tool skein_show. Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.\n\nsince narrows the thread to the comments created strictly after the moment (an exclusive bound on the creation time; an edit after it does not bring an older comment in). The order and the paging stay: since is not part of the cursor, so send the same since with every continuation.",
                 "operationId": "listComments",
                 "parameters": [
                     {
@@ -13376,6 +13376,15 @@
                         "name": "issue",
                         "required": true,
                         "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "RFC 3339 moment: only comments created strictly after it",
+                        "in": "query",
+                        "name": "since",
+                        "schema": {
+                            "format": "date-time",
                             "type": "string"
                         }
                     },
@@ -13443,7 +13452,7 @@
                                 }
                             }
                         },
-                        "description": "Unknown parameter or field, limit out of range, a foreign cursor (code validation_error)",
+                        "description": "Unknown parameter or field, limit out of range, a foreign cursor, since repeated or not RFC 3339 (field since) (code validation_error)",
                         "headers": {
                             "X-Request-Id": {
                                 "$ref": "#/components/headers/X-Request-Id"

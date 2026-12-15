@@ -397,6 +397,18 @@ these:
 - **`fields=`** projects the rows of the three issue sections; `user`,
   `executor`, `scope`, `recentActivity` and `summary` are not projected.
 
+## Comments since a moment
+
+- `listComments?since=<RFC 3339>` returns only the comments created strictly
+  after the moment: the bound is exclusive and reads the creation time, so a
+  comment created at the moment is left out, and an older comment edited
+  later does not come back. A deleted comment created after the moment
+  stays in its place as a tombstone with an empty body.
+- The order (oldest first) and the paging do not change. `since` is not
+  part of the cursor: send the same `since` with every continuation.
+- `since` given twice or not in RFC 3339 is 400 `validation_error` with
+  `field: "since"`.
+
 ## Shorter responses
 
 - `fields=a,b` on a read keeps only those fields plus `id`; on a list it
