@@ -160,3 +160,37 @@ func TestWriteProblem_LeavesOtherCodesAlone(t *testing.T) {
 		t.Errorf("body %s, want id and lockedBy as given", rec.Body.String())
 	}
 }
+
+// TestWriteProblem_RequestIDFromTheResponse — row 9 (ИНВ-11): the requestId
+// member is the X-Request-Id of the same ResponseWriter, whatever an
+// extension says; without the header there is no member.
+func TestWriteProblem_RequestIDFromTheResponse(t *testing.T) {
+	for _, c := range []struct {
+		name, header string
+		ext          map[string]any
+	}{
+		{"header", "req-1", nil},
+		{"header over an extension", "req-2", map[string]any{"requestId": "forged"}},
+		{"no header", "", nil},
+		{"no header, an extension", "", map[string]any{"requestId": "forged"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			if c.header != "" {
+				rec.Header().Set(publicapi.RequestIDHeader, c.header)
+			}
+			publicapi.WriteProblem(rec, publicapi.Problem{Code: errcode.DependencyCycle, Origin: publicapi.OriginDomain, Extensions: c.ext})
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode %s: %v", rec.Body.String(), err)
+			}
+			got, present := body[publicapi.RequestIDAttr]
+			switch {
+			case c.header == "" && present:
+				t.Errorf("without X-Request-Id the body carries requestId %v: %s", got, rec.Body.String())
+			case c.header != "" && got != c.header:
+				t.Errorf("requestId %v, want the X-Request-Id %q: %s", got, c.header, rec.Body.String())
+			}
+		})
+	}
+}
