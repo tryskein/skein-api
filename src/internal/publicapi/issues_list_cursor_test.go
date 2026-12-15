@@ -43,7 +43,23 @@ func TestListIssuesAcross_InvalidCursor(t *testing.T) {
 			if a.code != "validation_error" {
 				t.Errorf("MCP: %q %s, want validation_error", a.code, a.text)
 			}
+			// An author no user is answers an empty list without the walk;
+			// the cursor is still refused first.
+			c = rg.rest(key, http.MethodGet, "/api/v1/issues?q="+word+"&createdBy=nosuchauthor42&cursor="+url.QueryEscape(tc.cursor), nil, nil)
+			if c.status != http.StatusBadRequest || c.code() != "validation_error" {
+				t.Errorf("public API with an unknown author: %d %s, want 400 validation_error", c.status, c.body)
+			}
 		})
+	}
+	// Control: a well-formed search cursor with an unknown author is the
+	// empty list.
+	good := b64(`{"t":"1970-01-01T00:00:00.5Z","i":"a-1","m":"fts","k":0.5}`)
+	c := rg.rest(key, http.MethodGet, "/api/v1/issues?q="+word+"&createdBy=nosuchauthor42&cursor="+url.QueryEscape(good), nil, nil)
+	if c.status != http.StatusOK {
+		t.Fatalf("a well-formed cursor with an unknown author: %d %s, want 200", c.status, c.body)
+	}
+	if items, _ := c.json(t)["items"].([]any); len(items) != 0 {
+		t.Errorf("a well-formed cursor with an unknown author: %v, want no item", items)
 	}
 }
 

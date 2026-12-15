@@ -607,6 +607,11 @@ func (a *issuesAPI) listFilters(q *query) (listIssuesFilters, bool) {
 		if err == nil && !f.search {
 			err = issues.CheckCursorOrder(pos, f.sortBy, f.order)
 		}
+		if err == nil && f.search {
+			// The whole form of a search cursor, before any answer that
+			// skips the walk (an unknown author).
+			err = issues.CheckSearchCursor(c)
+		}
 		if err != nil {
 			q.fail(ErrBadCursor.Error())
 			return f, false

@@ -99,6 +99,15 @@ func encodeSearchCursor(pos searchPos, mode string) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// CheckSearchCursor reports whether s is a search cursor this version can
+// continue, by the same reading the search walk applies. It needs no
+// database, so a caller can refuse a malformed cursor before it decides an
+// answer without the walk (an unknown author gives an empty list).
+func CheckSearchCursor(s string) error {
+	_, err := decodeSearchCursor(s)
+	return err
+}
+
 // decodeSearchCursor reads a search cursor. A cursor without a mode was
 // written before the mode existed: a non-negative legacy key is the score
 // of a full-text row, read as that position with the mode left "", and the
