@@ -800,6 +800,12 @@ func (primeFailEvents) RecentEventsForUser(context.Context, uuid.UUID, authz.Sco
 	return nil, errPrimeInjected
 }
 
+type primeFailCandidates struct{ agenda.Candidates }
+
+func (primeFailCandidates) CandidateProjects(context.Context, authz.Scope, string) ([]uuid.UUID, error) {
+	return nil, errPrimeInjected
+}
+
 // primeSectionIDs is the id of every row of each of the four sections (the
 // issue id of an activity entry).
 func primeSectionIDs(t *testing.T, body map[string]any) map[string][]string {
@@ -823,6 +829,8 @@ func primeSectionIDs(t *testing.T, body map[string]any) map[string][]string {
 // the others real: skein_prime answers, that section is empty, the other
 // three hold the rows of the call without a failure, and the warning of
 // that section is logged as before. Red when MCP starts refusing whole.
+// A failure to list the candidate projects is the exception: it refuses the
+// call with internal_error. Red when it degrades to empty sections instead.
 func TestPrime_FailedSectionDegradesToEmpty(t *testing.T) {
 	pool := newTestPool(t)
 	fx := seedPrimeRowsFixture(t, pool, "prm30")
@@ -892,6 +900,30 @@ func TestPrime_FailedSectionDegradesToEmpty(t *testing.T) {
 			}
 		})
 	}
+
+	// The one failure that is not degraded: the candidate projects the task
+	// sections walk cannot be listed. skein_prime refuses whole with
+	// internal_error, as it did before the agenda package, and gives out no
+	// section.
+	t.Run("candidate projects", func(t *testing.T) {
+		deps := live
+		deps.Projects = primeFailCandidates{deps.Projects}
+		req := mcpgo.CallToolRequest{}
+		req.Params.Arguments = map[string]any{}
+		res, err := handlePrimeWith(pool, deps, projects.NewStore(pool))(withCtx(t, fx.userID, "admin"), req)
+		if err != nil {
+			t.Fatalf("handler error: %v", err)
+		}
+		body := extractToolJSON(t, res)
+		if !res.IsError || body["error"] != ErrCodeInternalError {
+			t.Fatalf("with the candidate projects unlisted: error %v, body %v; want a refusal with %s", res.IsError, body, ErrCodeInternalError)
+		}
+		for _, section := range []string{"myInProgress", "readyForMe", "blocked", "recentActivity"} {
+			if _, ok := body[section]; ok {
+				t.Errorf("the refusal carries the section %s", section)
+			}
+		}
+	})
 }
 
 // TestPrime_ComponentDoesNotNarrowActivity — row 30 of the matrix: a call
