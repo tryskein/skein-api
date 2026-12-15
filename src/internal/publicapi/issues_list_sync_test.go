@@ -317,6 +317,21 @@ func TestListIssuesSync_Refusals(t *testing.T) {
 		wantProblem(t, fmt.Sprintf("ids with %q", bad), c, http.StatusBadRequest, "validation_error")
 		wantField(t, fmt.Sprintf("ids with %q", bad), c, "ids")
 	}
+	// White space at the start or the end of the whole value, and around a
+	// single id, is refused as well: the value is not trimmed before the
+	// split, in the list and in the count.
+	for _, v := range []string{" " + valid, "\t" + valid, valid + "," + w.qp + "-1 ", valid + "," + w.qp + "-1\t",
+		" " + valid + " ", valid + "\t", valid + " "} {
+		for _, op := range []struct{ name, path string }{
+			{"listIssues", "/api/v1/issues?"},
+			{"countIssues", "/api/v1/issues/count?"},
+		} {
+			c := w.rg.rest(w.key, http.MethodGet, op.path+"ids="+url.QueryEscape(v), nil, nil)
+			name := fmt.Sprintf("%s ids=%q", op.name, v)
+			wantProblem(t, name, c, http.StatusBadRequest, "validation_error")
+			wantField(t, name, c, "ids")
+		}
+	}
 
 	// Every query value is trimmed before it is read, so "me " is me and
 	// is not among the refusals.

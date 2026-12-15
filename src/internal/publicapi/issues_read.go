@@ -158,6 +158,13 @@ type query struct {
 // one returns the single value of name; false when absent. A repeated
 // parameter is refused (400).
 func (q *query) one(name string) (string, bool) {
+	v, ok := q.oneRaw(name)
+	return strings.TrimSpace(v), ok
+}
+
+// oneRaw is one without the trimming: for a parameter whose own rule
+// refuses white space (ids), which trimming would hide.
+func (q *query) oneRaw(name string) (string, bool) {
 	vals, ok := q.r.URL.Query()[name]
 	if !ok || q.bad {
 		return "", false
@@ -166,7 +173,7 @@ func (q *query) one(name string) (string, bool) {
 		q.fail(name + " must be given once")
 		return "", false
 	}
-	return strings.TrimSpace(vals[0]), true
+	return vals[0], true
 }
 
 // list returns the comma-separated values of name.
@@ -665,7 +672,7 @@ const listIDsMax = 100
 // issue ids (issues.ValidFullID), repeats collapsed. One malformed element
 // refuses the whole request.
 func (q *query) ids(f *listIssuesFilters) bool {
-	v, ok := q.one("ids")
+	v, ok := q.oneRaw("ids")
 	if !ok {
 		return !q.bad
 	}
