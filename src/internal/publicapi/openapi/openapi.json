@@ -19551,7 +19551,7 @@
                                 }
                             }
                         },
-                        "description": "Unknown parameter or field, limit out of range, a malformed cursor or a cursor of another list (code validation_error)",
+                        "description": "Unknown parameter or field, limit out of range or given twice, cursor given twice (field cursor), a malformed cursor or a cursor of another list (code validation_error)",
                         "headers": {
                             "X-Request-Id": {
                                 "$ref": "#/components/headers/X-Request-Id"
@@ -28763,7 +28763,7 @@
                                 }
                             }
                         },
-                        "description": "Unknown parameter or field, limit out of range, a malformed cursor or a cursor of another list (code validation_error)",
+                        "description": "Unknown parameter or field, limit out of range or given twice, cursor given twice (field cursor), a malformed cursor or a cursor of another list (code validation_error)",
                         "headers": {
                             "X-Request-Id": {
                                 "$ref": "#/components/headers/X-Request-Id"

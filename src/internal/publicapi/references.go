@@ -96,7 +96,7 @@ func (a *referencesAPI) listProjectLabels(w http.ResponseWriter, r *http.Request
 // @Param cursor query string false "The nextCursor of the previous page of this list"
 // @Param fields query string false "Comma-separated fields of each item to return"
 // @Success 200 {object} List[notifications.WatcherDTO] "A page of the watchers"
-// @Failure 400 {object} ProblemDocument "Unknown parameter or field, limit out of range, a malformed cursor or a cursor of another list (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Unknown parameter or field, limit out of range or given twice, cursor given twice (field cursor), a malformed cursor or a cursor of another list (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
 // @Failure 404 {object} ProblemDocument "No such issue within reach (code issue_not_found)"
@@ -131,7 +131,7 @@ func (a *referencesAPI) listIssueWatchers(w http.ResponseWriter, r *http.Request
 // @Param cursor query string false "The nextCursor of the previous page of this list"
 // @Param fields query string false "Comma-separated fields of each item to return"
 // @Success 200 {object} List[notifications.WatcherDTO] "A page of the watchers"
-// @Failure 400 {object} ProblemDocument "Unknown parameter or field, limit out of range, a malformed cursor or a cursor of another list (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Unknown parameter or field, limit out of range or given twice, cursor given twice (field cursor), a malformed cursor or a cursor of another list (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
 // @Failure 404 {object} ProblemDocument "No such project within reach (code project_not_found)"
@@ -174,7 +174,11 @@ func watchersPage(w http.ResponseWriter, r *http.Request, owner string,
 	list func(after *notifications.WatcherPosition) ([]notifications.WatcherDTO, bool, error)) {
 	var after *notifications.WatcherPosition
 	if vals, present := r.URL.Query()["cursor"]; present {
-		if len(vals) != 1 || vals[0] == "" {
+		if len(vals) != 1 {
+			WriteParseError(w, &fieldError{field: "cursor", msg: "cursor must be given once"})
+			return
+		}
+		if vals[0] == "" {
 			WriteParseError(w, ErrBadCursor)
 			return
 		}

@@ -9,6 +9,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"net/url"
 	"slices"
 	"testing"
 
@@ -87,17 +88,40 @@ func watchersOf(t *testing.T, a answer) []uuid.UUID {
 	return out
 }
 
-// TestPublicAPIClasses_WatchersRepeatedParameters — row 44: limit and
-// cursor given twice are 400 validation_error.
+// TestPublicAPIClasses_WatchersRepeatedParameters — row 44: limit given
+// twice is 400 validation_error; the list's own cursor is served once and
+// refused twice (400 validation_error, field cursor), so the refusal is the
+// repeat, not the value.
 func TestPublicAPIClasses_WatchersRepeatedParameters(t *testing.T) {
 	w := newClassWorld(t)
 	key := w.key(w.owner, levelKey(apikeys.LevelRead))
+	// Two watchers of each list, so limit=1 leaves a next page.
+	for range 2 {
+		u, _ := testsupport.SeedUser(t, w.pool, "")
+		w.exec(`INSERT INTO issue_watchers (issue_id, user_id, reasons, since) VALUES ($1, $2, ARRAY['manual']::text[], now())`, w.issue, u)
+		w.exec(`INSERT INTO project_watchers (project_id, user_id, reasons, since) VALUES ($1, $2, ARRAY['manual']::text[], now())`, w.p, u)
+	}
 	for _, path := range watcherPaths(w) {
-		for _, q := range []string{"limit=10&limit=10", "cursor=x&cursor=x"} {
-			a := w.do(key, opCall{http.MethodGet, path + "?" + q, nil, nil}, "", nil)
-			if a.status != http.StatusBadRequest || a.code() != "validation_error" {
-				t.Errorf("%s?%s: %d %s, want 400 validation_error", path, q, a.status, a.body)
-			}
+		a := w.do(key, opCall{http.MethodGet, path + "?limit=10&limit=10", nil, nil}, "", nil)
+		if a.status != http.StatusBadRequest || a.code() != "validation_error" {
+			t.Errorf("%s?limit twice: %d %s, want 400 validation_error", path, a.status, a.body)
+		}
+
+		first := w.do(key, opCall{http.MethodGet, path + "?limit=1", nil, nil}, "", nil)
+		if first.status != http.StatusOK {
+			t.Fatalf("%s?limit=1: %d %s, want 200", path, first.status, first.body)
+		}
+		next, _ := first.object(t)["nextCursor"].(string)
+		if next == "" {
+			t.Fatalf("%s?limit=1: no nextCursor with two watchers: %s", path, first.body)
+		}
+		cursor := "cursor=" + url.QueryEscape(next)
+		if once := w.do(key, opCall{http.MethodGet, path + "?limit=1&" + cursor, nil, nil}, "", nil); once.status != http.StatusOK {
+			t.Errorf("%s with its own cursor once: %d %s, want 200", path, once.status, once.body)
+		}
+		twice := w.do(key, opCall{http.MethodGet, path + "?limit=1&" + cursor + "&" + cursor, nil, nil}, "", nil)
+		if twice.status != http.StatusBadRequest || twice.code() != "validation_error" || twice.object(t)["field"] != "cursor" {
+			t.Errorf("%s with its own cursor twice: %d %s, want 400 validation_error with field cursor", path, twice.status, twice.body)
 		}
 	}
 }
