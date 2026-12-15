@@ -157,6 +157,13 @@ func (a *activityAPI) page(w http.ResponseWriter, r *http.Request, owner string,
 			WriteParseError(w, err)
 			return
 		}
+		// An issued cursor names the event the page stopped at, whose id
+		// is positive: a missing, null, zero or negative before was not
+		// issued here.
+		if cur.Before <= 0 {
+			WriteParseError(w, ErrBadCursor)
+			return
+		}
 		before = &cur.Before
 	}
 	items, next, err := a.issues.issues.ListPublicActivity(r.Context(), feed, before, limit)

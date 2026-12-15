@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/apikeys"
+	"skein-api/internal/publicapi"
 	"skein-api/internal/testsupport"
 )
 
@@ -316,6 +317,25 @@ func TestListActivity_ForeignCursor(t *testing.T) {
 	// The cursor of a feed continues that feed.
 	if a := rg.rest(w.key, http.MethodGet, projectX+"?cursor="+url.QueryEscape(projX), nil, nil); a.status != http.StatusOK {
 		t.Errorf("the feed's own cursor: %d %s", a.status, a.body)
+	}
+	// The right owner with a position this API never issues: before
+	// missing, null, zero or negative.
+	for _, c := range []struct{ name, position string }{
+		{"before missing", `{}`},
+		{"before null", `{"before":null}`},
+		{"before zero", `{"before":0}`},
+		{"before negative", `{"before":-1}`},
+	} {
+		cur, err := publicapi.EncodeOwnedCursor("me", json.RawMessage(c.position))
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		a := rg.rest(w.key, http.MethodGet, "/api/v1/me/activity?cursor="+url.QueryEscape(cur), nil, nil)
+		wantProblem(t, c.name, a, http.StatusBadRequest, "validation_error")
+	}
+	// A cursor the feed issued continues it.
+	if a := rg.rest(w.key, http.MethodGet, "/api/v1/me/activity?cursor="+url.QueryEscape(me), nil, nil); a.status != http.StatusOK {
+		t.Errorf("the reader feed's own cursor: %d %s", a.status, a.body)
 	}
 }
 
