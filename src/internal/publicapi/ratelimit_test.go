@@ -1,6 +1,7 @@
 package publicapi_test
 
 import (
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -105,5 +106,105 @@ func TestWindowLimiter_ExceededDoesNotCount(t *testing.T) {
 	clock.Advance(time.Minute)
 	if over, _ := l.Exceeded("ip"); over {
 		t.Error("still over the limit after the window ended")
+	}
+}
+
+// resetAt is the expected Reset of a count at elapsed into a one-minute
+// window: the whole seconds left, rounded up.
+func resetAt(elapsed time.Duration) int {
+	left := time.Minute - elapsed
+	s := int(left / time.Second)
+	if left%time.Second != 0 {
+		s++
+	}
+	return s
+}
+
+// TestWindowLimiter_Snapshot — row 16 (US-7, ИНВ-10): the snapshots of Take
+// on the test clock. N counts of one key, each at a later whole-second
+// mark: Remaining N−1…0 and Reset the seconds left from the mark, rounded
+// up, within 1..60 and never growing; count N+1 is refused with Remaining 0
+// and Reset the time left; another key counts from N−1 in the same window;
+// a window after the end and a window started anew after an eviction from
+// the table of windows count from N−1 with Reset 60.
+func TestWindowLimiter_Snapshot(t *testing.T) {
+	const n = 5
+	clock := newFakeClock()
+	l := publicapi.NewWindowLimiter(n, time.Minute, 1000, clock.Now)
+	elapsed := time.Duration(0)
+	lastReset := 61
+	for i := 1; i <= n; i++ {
+		s := l.Take("key-a")
+		want := publicapi.LimitSnapshot{Allowed: true, Limit: n, Remaining: n - i, Reset: resetAt(elapsed)}
+		if s != want {
+			t.Errorf("count %d at %v: %+v, want %+v", i, elapsed, s, want)
+		}
+		if s.Reset < 1 || s.Reset > 60 || s.Reset > lastReset {
+			t.Errorf("count %d: Reset %d, want 1..60 and not above %d", i, s.Reset, lastReset)
+		}
+		lastReset = s.Reset
+		step := 7*time.Second + 300*time.Millisecond
+		clock.Advance(step)
+		elapsed += step
+	}
+	if s, want := l.Take("key-a"), (publicapi.LimitSnapshot{Limit: n, Remaining: 0, Reset: resetAt(elapsed)}); s != want {
+		t.Errorf("count %d at %v: %+v, want %+v", n+1, elapsed, s, want)
+	}
+	if s, want := l.Take("key-b"), (publicapi.LimitSnapshot{Allowed: true, Limit: n, Remaining: n - 1, Reset: 60}); s != want {
+		t.Errorf("another key in the same window: %+v, want %+v", s, want)
+	}
+
+	clock.Advance(time.Minute - elapsed) // the window of key-a ended
+	if s, want := l.Take("key-a"), (publicapi.LimitSnapshot{Allowed: true, Limit: n, Remaining: n - 1, Reset: 60}); s != want {
+		t.Errorf("the window after the end: %+v, want %+v", s, want)
+	}
+
+	t.Run("a window started anew after an eviction", func(t *testing.T) {
+		clock := newFakeClock()
+		l := publicapi.NewWindowLimiter(n, time.Minute, 2, clock.Now)
+		l.Take("evicted")
+		l.Take("evicted")
+		clock.Advance(time.Second)
+		l.Take("other")
+		clock.Advance(time.Second)
+		l.Take("third") // the table is full: the window closest to its end, "evicted", goes
+		clock.Advance(1500 * time.Millisecond)
+		if s, want := l.Take("evicted"), (publicapi.LimitSnapshot{Allowed: true, Limit: n, Remaining: n - 1, Reset: 60}); s != want {
+			t.Errorf("the evicted key: %+v, want %+v (a new window)", s, want)
+		}
+	})
+}
+
+// TestWindowLimiter_ConcurrentTakes — row 17 (ИНВ-10): K concurrent Take of
+// one key give exactly the remaining counts {N−1…N−K}, none twice, none
+// above the limit. Only a probabilistic check of the snapshot under the
+// counting lock; the moment of the snapshot is TestAuthChain_LimitSnapshotOfEachRequest.
+func TestWindowLimiter_ConcurrentTakes(t *testing.T) {
+	const n, k = 64, 48
+	l := publicapi.NewWindowLimiter(n, time.Minute, 1000, newFakeClock().Now)
+	got := make([]int, k)
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for i := range k {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			s := l.Take("key")
+			got[i] = -1
+			if s.Allowed && s.Limit == n {
+				got[i] = s.Remaining
+			}
+		}()
+	}
+	close(start)
+	wg.Wait()
+	slices.Sort(got)
+	want := make([]int, k)
+	for i := range k {
+		want[i] = n - k + i
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("Remaining of %d concurrent counts %v, want %v", k, got, want)
 	}
 }
