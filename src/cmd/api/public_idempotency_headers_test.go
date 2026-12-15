@@ -21,15 +21,37 @@ import (
 	"skein-api/internal/apikeys"
 )
 
-// sameHeaders asserts that again carries exactly the headers of first.
+// ownHeaders are the headers of the current request, not of the stored
+// answer: a repeat carries its own.
+var ownHeaders = []string{"X-Request-Id", "RateLimit-Limit", "RateLimit-Remaining", "RateLimit-Reset"}
+
+// sameHeaders asserts that again carries exactly the headers of first, apart
+// from the headers of the current request (ownHeaders), which the repeat
+// carries of its own: its own X-Request-Id and the count of its own request.
 func sameHeaders(t *testing.T, what string, first, again answer) {
 	t.Helper()
+	for _, k := range ownHeaders {
+		if first.header.Get(k) == "" || again.header.Get(k) == "" {
+			t.Errorf("%s: header %s of the first answer %q, of the repeat %q, want both present",
+				what, k, first.header.Get(k), again.header.Get(k))
+		}
+	}
+	if id := again.header.Get("X-Request-Id"); id == first.header.Get("X-Request-Id") {
+		t.Errorf("%s: the repeat carries the X-Request-Id %q of the first answer", what, id)
+	}
+	if again.header.Get("RateLimit-Limit") != first.header.Get("RateLimit-Limit") {
+		t.Errorf("%s: RateLimit-Limit of the repeat %q, of the first answer %q",
+			what, again.header.Get("RateLimit-Limit"), first.header.Get("RateLimit-Limit"))
+	}
 	names := map[string]bool{}
 	for k := range first.header {
 		names[k] = true
 	}
 	for k := range again.header {
 		names[k] = true
+	}
+	for _, k := range ownHeaders {
+		delete(names, http.CanonicalHeaderKey(k))
 	}
 	for k := range names {
 		if !slices.Equal(first.header.Values(k), again.header.Values(k)) {
