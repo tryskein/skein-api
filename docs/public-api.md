@@ -110,6 +110,7 @@ OpenAPI document; the table of the routes is
 | `getMe` | any valid key |
 | `getAgenda` | `read` |
 | `countIssues` | `read` |
+| `listIssueActivity`, `listProjectActivity`, `listMyActivity` | `read` |
 | `getOpenApi` | no key |
 
 Owner roles a few operations need on top of the key right
@@ -685,6 +686,82 @@ count and a walk of one query string agree.
   in another project.
 - A count is a moment's number, not a snapshot of a later walk: an issue
   written between the count and the walk changes the walk.
+
+## History
+
+`listIssueActivity` (`GET /api/v1/issues/{issue}/activity`),
+`listProjectActivity` (`GET /api/v1/projects/{project}/activity`) and
+`listMyActivity` (`GET /api/v1/me/activity`) answer the history the web UI
+shows, as values. The records are built by
+`internal/issues/activity_public.go#ListPublicActivity`; the handlers add no
+masking of their own.
+
+Which events each feed holds:
+
+| Feed | Events |
+|---|---|
+| issue | the events of the issue; the comments created on it; the events of every link the issue is either end of, in whatever project the event was written |
+| project | the events written in the project |
+| mine | the events of every project the key's owner sees, within the key's scope |
+
+The types are those of the web UI's history: creation, acceptance, change,
+status and outcome change, archiving, closing, claim and release,
+re-parenting, comment creation, link creation and removal. The order is
+newest first by event id — the order the events were written in, not their
+time.
+
+The record (`issues.PublicActivityEntry`): `id`, `occurredAt`, `type`,
+`actor`, `entity` (`type`, `id`, `projectIdPrefix`), `projectId`, `spaceId`,
+`field`, `summary`, `oldValue`, `newValue`, `changes`. Its form follows the
+event:
+
+- a creation carries the issue's snapshot in `newValue`, without `oldValue`
+  and `changes`;
+- a claim carries `oldValue` and `newValue`;
+- an ordinary change of an issue (`issue.updated`) carries only `changes[]`,
+  each with `field`, `oldValue`, `newValue`; no top-level `field`, `oldValue`
+  or `newValue`;
+- a comment's `body` is the comment's current text: the edited one, or the
+  deletion marker of a deleted comment.
+
+A `null` member is there with its value hidden; an absent member is not part
+of the record's form.
+
+**Issues out of reach.** An issue the caller cannot see, or one outside the
+key's scope, is the literal `<hidden>` — also inside a link's composite id
+`from::to::type` — and the project of such an issue is `null`. Lists inside a
+record keep their length.
+
+**An event of a project out of reach.** The issue feed shows the links into
+the issue from a project the caller is not a member of. Such a record keeps a
+closed list of members:
+
+| Member | Value |
+|---|---|
+| `id`, `occurredAt`, `type`, `entity.type` | as written |
+| `entity.id` | the composite id of the link, the end out of reach `<hidden>` |
+| `projectId`, `spaceId`, `entity.projectIdPrefix`, `summary` | `null` |
+| `newValue` (link creation) / `oldValue` (link removal) | only `fromId`, `toId`, `type`, masked as above; the other value is absent |
+| `field`, `changes` | absent |
+| `actor` | by the rule of people below, without `departed` (it would be read from the membership of the hidden project) |
+
+**People.** Every structured reference to a person — the actor, an assignee
+in the old and new values and in `changes`, `acceptedBy` (also in the
+creation snapshot of an imported issue), a comment's `author`, a link's
+creator `createdBy` — is shown only when the person is visible to the caller
+now (`internal/authz/people.go#PersonVisibleExpr`); otherwise it is `null`.
+A summary whose text names a hidden actor is `null`. Each reference is
+checked on its own: a visible actor says nothing about the people in the
+values. Text a user wrote — a title, a description, a comment's body — is
+user data, not a reference, and is not masked. An assignee of an old event
+that cannot be matched to a user is `null` too.
+
+`fields` projects the records after the masking; `id` always stays. The
+cursor belongs to its feed: the cursor of another issue, another project or
+of `listMyActivity` is 400 `validation_error`, as is a malformed one. A key
+whose scope narrowed between two pages gets the next page masked by the new
+scope. An issue out of reach is 404 `issue_not_found`, a project 404
+`project_not_found`. `listIssueEvents` stays as it is.
 
 ## Shorter responses
 

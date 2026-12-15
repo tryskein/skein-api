@@ -68,9 +68,13 @@ type PublicFeed struct {
 // it. The person marks are those of the web UI's feed, in the event's
 // project; an event of a project out of reach carries no departed mark.
 type PublicActivityActor struct {
-	UserID   *uuid.UUID `json:"userId"`
-	Username string     `json:"username"`
-	Type     string     `json:"type"`
+	// UserID is the actor's user id; null for an actor recorded by name
+	// only.
+	UserID *uuid.UUID `json:"userId" extensions:"x-nullable"`
+	// Username is the actor's name as the event recorded it.
+	Username string `json:"username"`
+	// Type is human, agent or system.
+	Type string `json:"type"`
 	person.Status
 }
 
@@ -78,27 +82,52 @@ type PublicActivityActor struct {
 // event names its issue), a link (its composite id "from::to::type") or a
 // project. ProjectIDPrefix is null for an event of a project out of reach.
 type PublicActivityEntity struct {
-	Type            string  `json:"type"`
-	ID              string  `json:"id"`
-	ProjectIDPrefix *string `json:"projectIdPrefix"`
+	// Type is issue, comment, dep or project.
+	Type string `json:"type"`
+	// ID is the entity's id: an issue id, a comment id, the composite
+	// "from::to::type" of a link (an end out of reach is <hidden>) or a
+	// project id.
+	ID string `json:"id"`
+	// ProjectIDPrefix is the id prefix of the event's project; null when
+	// that project is out of reach.
+	ProjectIDPrefix *string `json:"projectIdPrefix" extensions:"x-nullable"`
 }
 
 // PublicActivityEntry is one record of a public event feed. A null member
 // is there with its value hidden; an absent one (field, oldValue, newValue,
 // changes) is not part of the event's form.
 type PublicActivityEntry struct {
-	ID         int64                `json:"id"`
-	OccurredAt time.Time            `json:"occurredAt"`
-	Type       string               `json:"type"`
-	Actor      *PublicActivityActor `json:"actor"`
-	Entity     PublicActivityEntity `json:"entity"`
-	ProjectID  *uuid.UUID           `json:"projectId"`
-	SpaceID    *string              `json:"spaceId"`
-	Field      *string              `json:"field,omitempty"`
-	Summary    *string              `json:"summary"`
-	OldValue   any                  `json:"oldValue,omitempty"`
-	NewValue   any                  `json:"newValue,omitempty"`
-	Changes    []ActivityChange     `json:"changes,omitempty"`
+	// ID is the event id: the order of the feed and of its cursor.
+	ID int64 `json:"id"`
+	// OccurredAt is the time of the event.
+	OccurredAt time.Time `json:"occurredAt"`
+	// Type is the event type, such as issue.created or dependency.deleted.
+	Type string `json:"type"`
+	// Actor is the author of the event; null when the caller cannot see
+	// that person now.
+	Actor *PublicActivityActor `json:"actor" extensions:"x-nullable"`
+	// Entity is the object of the event.
+	Entity PublicActivityEntity `json:"entity"`
+	// ProjectID is the project the event was written in; null when it is
+	// out of reach.
+	ProjectID *uuid.UUID `json:"projectId" extensions:"x-nullable"`
+	// SpaceID is the short id of the space of that project; null when the
+	// project is out of reach.
+	SpaceID *string `json:"spaceId" extensions:"x-nullable"`
+	// Field is the field an event of one field changed; absent otherwise.
+	Field *string `json:"field,omitempty"`
+	// Summary is a one-line text of the event; null when the event's
+	// project is out of reach or the text would name a hidden actor.
+	Summary *string `json:"summary" extensions:"x-nullable"`
+	// OldValue is the value before the event; absent when the event has
+	// none.
+	OldValue any `json:"oldValue,omitempty"`
+	// NewValue is the value after the event (the snapshot of a creation);
+	// absent when the event has none.
+	NewValue any `json:"newValue,omitempty"`
+	// Changes are the changed fields of issue.updated, each with its old
+	// and new value; absent on other events.
+	Changes []ActivityChange `json:"changes,omitempty"`
 }
 
 // publicPersonKeys are the members of an event's old and new values that

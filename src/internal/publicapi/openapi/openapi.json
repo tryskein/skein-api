@@ -797,6 +797,21 @@
                 ],
                 "type": "object"
             },
+            "issues.ActivityChange": {
+                "properties": {
+                    "field": {
+                        "type": "string"
+                    },
+                    "newValue": {},
+                    "oldValue": {}
+                },
+                "required": [
+                    "field",
+                    "newValue",
+                    "oldValue"
+                ],
+                "type": "object"
+            },
             "issues.BlockerRef": {
                 "properties": {
                     "id": {
@@ -1474,6 +1489,149 @@
                 "required": [
                     "userId",
                     "username"
+                ],
+                "type": "object"
+            },
+            "issues.PublicActivityActor": {
+                "properties": {
+                    "deleted": {
+                        "description": "Deleted — the account was deleted (INV-18).",
+                        "type": "boolean"
+                    },
+                    "departed": {
+                        "description": "Departed — the person has left the space of this context (the\nissue's project); shown greyed. Never set together with Deleted.",
+                        "type": "boolean"
+                    },
+                    "pseudonym": {
+                        "description": "Pseudonym — the stable alias of a deleted account\n(users.pseudonym, `deleted-<8hex>`); absent otherwise.",
+                        "type": "string"
+                    },
+                    "type": {
+                        "description": "Type is human, agent or system.",
+                        "type": "string"
+                    },
+                    "userId": {
+                        "description": "UserID is the actor's user id; null for an actor recorded by name\nonly.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "username": {
+                        "description": "Username is the actor's name as the event recorded it.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "type",
+                    "userId",
+                    "username"
+                ],
+                "type": "object"
+            },
+            "issues.PublicActivityEntity": {
+                "properties": {
+                    "id": {
+                        "description": "ID is the entity's id: an issue id, a comment id, the composite\n\"from::to::type\" of a link (an end out of reach is <hidden>) or a\nproject id.",
+                        "type": "string"
+                    },
+                    "projectIdPrefix": {
+                        "description": "ProjectIDPrefix is the id prefix of the event's project; null when\nthat project is out of reach.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "type": {
+                        "description": "Type is issue, comment, dep or project.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "projectIdPrefix",
+                    "type"
+                ],
+                "type": "object"
+            },
+            "issues.PublicActivityEntry": {
+                "properties": {
+                    "actor": {
+                        "description": "Actor is the author of the event; null when the caller cannot see\nthat person now.",
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/issues.PublicActivityActor"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "changes": {
+                        "description": "Changes are the changed fields of issue.updated, each with its old\nand new value; absent on other events.",
+                        "items": {
+                            "$ref": "#/components/schemas/issues.ActivityChange"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "entity": {
+                        "$ref": "#/components/schemas/issues.PublicActivityEntity",
+                        "description": "Entity is the object of the event."
+                    },
+                    "field": {
+                        "description": "Field is the field an event of one field changed; absent otherwise.",
+                        "type": "string"
+                    },
+                    "id": {
+                        "description": "ID is the event id: the order of the feed and of its cursor.",
+                        "type": "integer"
+                    },
+                    "newValue": {
+                        "description": "NewValue is the value after the event (the snapshot of a creation);\nabsent when the event has none."
+                    },
+                    "occurredAt": {
+                        "description": "OccurredAt is the time of the event.",
+                        "type": "string"
+                    },
+                    "oldValue": {
+                        "description": "OldValue is the value before the event; absent when the event has\nnone."
+                    },
+                    "projectId": {
+                        "description": "ProjectID is the project the event was written in; null when it is\nout of reach.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "spaceId": {
+                        "description": "SpaceID is the short id of the space of that project; null when the\nproject is out of reach.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "summary": {
+                        "description": "Summary is a one-line text of the event; null when the event's\nproject is out of reach or the text would name a hidden actor.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    },
+                    "type": {
+                        "description": "Type is the event type, such as issue.created or dependency.deleted.",
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "actor",
+                    "entity",
+                    "id",
+                    "occurredAt",
+                    "projectId",
+                    "spaceId",
+                    "summary",
+                    "type"
                 ],
                 "type": "object"
             },
@@ -3770,6 +3928,32 @@
                     "items": {
                         "items": {
                             "$ref": "#/components/schemas/issues.IssueSummary"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "nextCursor": {
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                },
+                "required": [
+                    "hasMore",
+                    "items",
+                    "nextCursor"
+                ],
+                "type": "object"
+            },
+            "publicapi.List-issues_PublicActivityEntry": {
+                "properties": {
+                    "hasMore": {
+                        "type": "boolean"
+                    },
+                    "items": {
+                        "items": {
+                            "$ref": "#/components/schemas/issues.PublicActivityEntry"
                         },
                         "type": "array",
                         "uniqueItems": false
@@ -12660,6 +12844,249 @@
                 ]
             }
         },
+        "/api/v1/issues/{issue}/activity": {
+            "get": {
+                "description": "Returns the history of the issue named by the path, newest first by the order the events were written (event id), not by their time: the events of the issue itself, the comments created on it, and the events of every link the issue is either end of, in whatever project the event was written. Each record carries the event id, its time and type, the actor, the entity, the project and space of the event, the field, a summary, the old and new values and, for an ordinary change of the issue (issue.updated), the list of changes instead of a top-level field and values. The event types are those of the history of the web UI: creation, acceptance, change, status and outcome change, archiving, closing, claim and release, re-parenting, comment creation, link creation and removal. A comment's body is its current text: the edited text, or the deletion marker.\nMasking, for the key's owner within the key's scope: an issue out of reach is the literal <hidden>, also inside a link's composite id, and the project of such an issue is null; lists keep their length. Every reference to a person — the actor, an assignee, acceptedBy, a comment's author, a link's creator — is null unless the person is visible to the caller now, and a summary built from a hidden actor's name is null. An event written in a project out of reach (a link into this issue from such a project) keeps only: id, occurredAt, type, actor (without departed), entity (type and id; projectIdPrefix null), projectId, spaceId and summary null, and the link's ends and type in newValue (creation) or oldValue (removal); field, changes and the other value are absent. A null member is there with its value hidden; an absent one is not part of the record's form. An assignee of an old event that does not resolve to a user is null.\nfields projects the records after masking; id is always kept. Keyset paging: pass nextCursor back as cursor while hasMore is true; a cursor of another feed is refused. Read-only.",
+                "operationId": "listIssueActivity",
+                "parameters": [
+                    {
+                        "description": "The issue's hierarchical id",
+                        "in": "path",
+                        "name": "issue",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size, 1..100 (default 50); a value outside the range is refused, never clamped",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 50,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "The nextCursor of the previous page of this feed",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated fields of each record to return (plus id)",
+                        "in": "query",
+                        "name": "fields",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.List-issues_PublicActivityEntry"
+                                }
+                            }
+                        },
+                        "description": "A page of the history",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Unknown parameter or field, limit out of range, a malformed cursor or a cursor of another feed (code validation_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No key, or the key is invalid, expired or revoked (code unauthenticated)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            }
+                        }
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The key lacks the read right (code insufficient_scope)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No such issue within reach (code issue_not_found)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Rate limited (code rate_limited, Retry-After)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Internal error (code internal_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The database is unavailable (code database_unavailable)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "SkeinApiKey": [
+                            "read"
+                        ]
+                    }
+                ],
+                "summary": "List the history of an issue",
+                "tags": [
+                    "History"
+                ]
+            }
+        },
         "/api/v1/issues/{issue}/attachments": {
             "get": {
                 "description": "Returns every confirmed attachment of the issue of the path — the same operation as the MCP tool skein_attachments, action list: filename, content type, size, status, the uploader and the comment it belongs to, if any. Unconfirmed uploads are not listed. The set of an issue is bounded by the per-issue limit, so the list is one page (hasMore false). It reads metadata only and answers with storage unavailable. Read-only.",
@@ -18729,6 +19156,216 @@
                 ]
             }
         },
+        "/api/v1/me/activity": {
+            "get": {
+                "description": "Returns the events of every project the key's owner sees within the key's scope, newest first by event id, in the record form and with the masking of listIssueActivity. A project out of the key's scope contributes no event. fields projects the records after masking; id is always kept. Keyset paging: pass nextCursor back as cursor while hasMore is true; a cursor of another feed is refused. Read-only.",
+                "operationId": "listMyActivity",
+                "parameters": [
+                    {
+                        "description": "Page size, 1..100 (default 50); a value outside the range is refused, never clamped",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 50,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "The nextCursor of the previous page of this feed",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated fields of each record to return (plus id)",
+                        "in": "query",
+                        "name": "fields",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.List-issues_PublicActivityEntry"
+                                }
+                            }
+                        },
+                        "description": "A page of the history",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Unknown parameter or field, limit out of range, a malformed cursor or a cursor of another feed (code validation_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No key, or the key is invalid, expired or revoked (code unauthenticated)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            }
+                        }
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The key lacks the read right (code insufficient_scope)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Rate limited (code rate_limited, Retry-After)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Internal error (code internal_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The database is unavailable (code database_unavailable)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "SkeinApiKey": [
+                            "read"
+                        ]
+                    }
+                ],
+                "summary": "List the history of my projects",
+                "tags": [
+                    "History"
+                ]
+            }
+        },
         "/api/v1/me/agenda": {
             "get": {
                 "description": "Returns, in one call, who the key's owner is, the executor of the request, and his issues: in progress, ready to start, blocked, and the recent activity of his issues, with a one-line summary — the same sections as the MCP tool skein_prime, chosen by the same rules within the key's scope.\n\nWithout project the issue sections walk the projects where the owner has an issue that is not closed, freshest first, and fill each section project by project up to limit; there is no global re-sort. With project only that project is read, in every section. A component narrows the three issue sections to its issues and does not narrow the recent activity; with a component alone its project is echoed in scope. An issue is ready when it is open and no blocks or waits-for link points to an issue that still blocks — any status but closed and standing, hidden ones included; it is blocked when it is open, in progress or deferred and blocked by an issue the owner sees, so an issue whose only blocker is hidden is in neither section. The rows of readyForMe carry no labels member.\n\nThe summary is answered whole: when any section cannot be read the request fails with 500, never with an empty section. fields= projects the rows of the three issue sections (id always stays); user, executor, scope, recentActivity and summary are not projected. Read-only.",
@@ -22277,6 +22914,249 @@
                 "summary": "Update a project",
                 "tags": [
                     "Projects"
+                ]
+            }
+        },
+        "/api/v1/projects/{project}/activity": {
+            "get": {
+                "description": "Returns the events written in the project named by the path, newest first by event id, in the record form and with the masking of listIssueActivity: an issue out of reach is <hidden>, its project null; every reference to a person the caller cannot see now is null, and so is a summary built from a hidden actor's name. fields projects the records after masking; id is always kept. Keyset paging: pass nextCursor back as cursor while hasMore is true; a cursor of another feed is refused. Read-only.",
+                "operationId": "listProjectActivity",
+                "parameters": [
+                    {
+                        "description": "The project's UUID, id prefix or name",
+                        "in": "path",
+                        "name": "project",
+                        "required": true,
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Page size, 1..100 (default 50); a value outside the range is refused, never clamped",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 50,
+                            "maximum": 100,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "The nextCursor of the previous page of this feed",
+                        "in": "query",
+                        "name": "cursor",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated fields of each record to return (plus id)",
+                        "in": "query",
+                        "name": "fields",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.List-issues_PublicActivityEntry"
+                                }
+                            }
+                        },
+                        "description": "A page of the history",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Unknown parameter or field, limit out of range, a malformed cursor or a cursor of another feed (code validation_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No key, or the key is invalid, expired or revoked (code unauthenticated)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            }
+                        }
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The key lacks the read right (code insufficient_scope)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No such project within reach (code project_not_found)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Rate limited (code rate_limited, Retry-After)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Internal error (code internal_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The database is unavailable (code database_unavailable)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "SkeinApiKey": [
+                            "read"
+                        ]
+                    }
+                ],
+                "summary": "List the history of a project",
+                "tags": [
+                    "History"
                 ]
             }
         },

@@ -200,6 +200,11 @@ var publicOps = []publicOp{
 	// The read parity of MCP (G02): the start-of-work summary.
 	{id: "getAgenda", method: http.MethodGet, path: "me/agenda", right: "read", read: true, field: "title",
 		sections: []string{"myInProgress", "readyForMe", "blocked"}},
+
+	// The history (G04): the world's issue.created event is in each feed.
+	{id: "listIssueActivity", method: http.MethodGet, path: "issues/{issue}/activity", right: "read", read: true, field: "type"},
+	{id: "listProjectActivity", method: http.MethodGet, path: "projects/{project}/activity", right: "read", read: true, field: "type"},
+	{id: "listMyActivity", method: http.MethodGet, path: "me/activity", right: "read", read: true, field: "type"},
 }
 
 // TestPublicAPIClasses_LiteralIsRoutesGo — rows 100 and 101, the literal
@@ -699,6 +704,12 @@ VALUES ($1, $2, 'blocks', '{}'::jsonb, 1, $3, now())`, blocked, w.issue, w.owner
 		return opCall{http.MethodGet, base + "issues/" + w.issue, nil, nil}
 	case "listIssueEvents":
 		return opCall{http.MethodGet, base + "issues/" + w.issue + "/events", nil, nil}
+	case "listIssueActivity":
+		return opCall{http.MethodGet, base + "issues/" + w.issue + "/activity", nil, nil}
+	case "listProjectActivity":
+		return opCall{http.MethodGet, proj + "/activity", nil, nil}
+	case "listMyActivity":
+		return opCall{http.MethodGet, base + "me/activity", nil, nil}
 	case "listDependencies":
 		return opCall{http.MethodGet, base + "issues/" + w.issue + "/dependencies", nil, nil}
 	case "listComments":

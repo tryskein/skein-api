@@ -274,6 +274,7 @@ func ProductRoutes(d Deps) []Route {
 	}
 	im := &importsAPI{pool: d.Pool, projects: d.Projects, deps: d.Imports}
 	ag := &agendaAPI{issuesAPI: ia, sections: d.Agenda}
+	ac := &activityAPI{issues: ia, projects: pa}
 	if ag.sections.Projects == nil && ag.sections.Assigned == nil && ag.sections.Ready == nil && ag.sections.Events == nil {
 		ag.sections = agenda.NewDeps(d.Pool, d.Issues, d.Dependencies)
 	}
@@ -302,6 +303,7 @@ func ProductRoutes(d Deps) []Route {
 		// Projects (T022).
 		key(OperationGetMe, http.MethodGet, "me", authz.KeyRequirement{Right: authz.KeyRightNone}, ObjectNone, nil, pa.getMe),
 		key(OperationGetAgenda, http.MethodGet, "me/agenda", read, ObjectNone, nil, ag.getAgenda),
+		key(OperationListMyActivity, http.MethodGet, "me/activity", read, ObjectNone, nil, ac.listMyActivity),
 		key(OperationListProjects, http.MethodGet, "projects", read, ObjectNone, nil, pa.listProjects),
 		key(OperationResolveProject, http.MethodGet, "projects/resolve", read, ObjectNone, nil, pa.resolveProject),
 		key(OperationCreateProject, http.MethodPost, "projects",
@@ -312,6 +314,7 @@ func ProductRoutes(d Deps) []Route {
 		key(OperationPutProjectMember, http.MethodPut, "projects/{project}/members/{user}", manage, ObjectPathProject, manageMembers, pa.putProjectMember),
 		key(OperationDeleteProjectMember, http.MethodDelete, "projects/{project}/members/{user}", manage, ObjectPathProject, manageMembers, pa.deleteProjectMember),
 		key(OperationListComponents, http.MethodGet, "projects/{project}/components", read, ObjectPathProject, view, pa.listComponents),
+		key(OperationListProjectActivity, http.MethodGet, "projects/{project}/activity", read, ObjectPathProject, view, ac.listProjectActivity),
 		key(OperationCreateComponent, http.MethodPost, "projects/{project}/components", manage, ObjectPathProject, manageProject, pa.createComponent),
 		key(OperationUpdateComponent, http.MethodPatch, "projects/{project}/components/{component}", manage, ObjectPathProject, manageProject, pa.updateComponent),
 		key(OperationArchiveComponent, http.MethodPost, "projects/{project}/components/{component}/archive", manage, ObjectPathProject, manageProject, pa.archiveComponent),
@@ -322,6 +325,7 @@ func ProductRoutes(d Deps) []Route {
 		CountIssuesRoute(d),
 		key(OperationGetIssue, http.MethodGet, "issues/{issue}", read, ObjectPathIssueProject, view, ia.getIssue),
 		key(OperationListIssueEvents, http.MethodGet, "issues/{issue}/events", read, ObjectPathIssueProject, view, ia.listIssueEvents),
+		key(OperationListIssueActivity, http.MethodGet, "issues/{issue}/activity", read, ObjectPathIssueProject, view, ac.listIssueActivity),
 		key(OperationListDependencies, http.MethodGet, "issues/{issue}/dependencies", read, ObjectPathIssueProject, view, ia.listDependencies),
 		key(OperationListComments, http.MethodGet, "issues/{issue}/comments", read, ObjectPathIssueProject, view, ia.listComments),
 		key(OperationGetIssueMovePlan, http.MethodGet, "issues/{issue}/move-plan", read, ObjectPathIssueProject,
