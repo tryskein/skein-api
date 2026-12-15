@@ -555,14 +555,23 @@ VALUES ($1, $2, $3, '', '[]'::jsonb, $4, now(), now())`, id, project, w.fresh("c
 }
 
 // freshIssue seeds an open issue of project p with a fresh id.
+//
+// The number is claimed from the project's counter, as the product claims
+// it: an issue the API created in between (counter mode) has taken the
+// next number already, and a number the world counted itself would collide
+// with it.
 func (w *classWorld) freshIssue(p uuid.UUID) string {
 	w.t.Helper()
-	w.n++
 	prefix := w.pPrefix
 	if p == w.q {
 		prefix = w.qPrefix
 	}
-	return testsupport.SeedIssue(w.t, w.pool, p, w.owner, prefix+"-"+strconv.Itoa(100+w.n), "fresh "+w.word, "open", 2)
+	var n int
+	if err := w.pool.QueryRow(context.Background(),
+		`UPDATE project_counters SET counter = GREATEST(counter, 100) + 1 WHERE project_id = $1 RETURNING counter`, p).Scan(&n); err != nil {
+		w.t.Fatalf("claim an issue number of %s: %v", p, err)
+	}
+	return testsupport.SeedIssue(w.t, w.pool, p, w.owner, prefix+"-"+strconv.Itoa(n), "fresh "+w.word, "open", 2)
 }
 
 // issueVersion is the current version of issue id.
