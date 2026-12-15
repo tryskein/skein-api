@@ -17,23 +17,34 @@ package main
 // the objects the test seeds or reads back, not from recorded answers.
 
 import (
+	"context"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"io"
+	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
+	"sort"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"skein-api/internal/apikeys"
 	"skein-api/internal/auth"
+	"skein-api/internal/config"
+	"skein-api/internal/idempotency"
+	"skein-api/internal/publicapi"
 	"skein-api/internal/testsupport"
 )
 
@@ -95,6 +106,16 @@ var compatLocation = map[string]func(body map[string]any, path map[string]string
 	"createAttachmentUpload": func(b map[string]any, _ map[string]string) string {
 		return "/api/v1/attachments/" + str(b["attachmentId"])
 	},
+}
+
+// compatRows are the rows of the fixture a list must give out on its one
+// page, by operation: the member that names a row and the expected values.
+var compatRows = map[string]func(w *classWorld) (string, []string){
+	"listProjects":       func(w *classWorld) (string, []string) { return "id", []string{w.p.String(), w.q.String()} },
+	"listIssues":         func(w *classWorld) (string, []string) { return "id", []string{w.issue, w.ready} },
+	"listReadyIssues":    func(w *classWorld) (string, []string) { return "id", []string{w.ready} },
+	"listAttachments":    func(w *classWorld) (string, []string) { return "id", []string{w.attachment} },
+	"listProjectMembers": func(w *classWorld) (string, []string) { return "userId", []string{w.owner.String()} },
 }
 
 // compatStatus is the status of the issue a write leaves.
@@ -197,6 +218,21 @@ func membersWithin(t *testing.T, what string, obj map[string]any, schema string,
 	}
 }
 
+// membersPresent reports every member the base schema requires that obj
+// lacks, and every one of extra it lacks.
+func membersPresent(t *testing.T, what string, obj map[string]any, schema string, extra ...string) {
+	t.Helper()
+	required, ok := compatRequired[schema]
+	if !ok {
+		t.Fatalf("%s: no required members of the base schema %s", what, schema)
+	}
+	for _, k := range append(slices.Clone(required), extra...) {
+		if _, ok := obj[k]; !ok {
+			t.Errorf("%s: member %q of the base schema %s is missing", what, k, schema)
+		}
+	}
+}
+
 // headersWithin checks the headers every answer shares: only base or allowed
 // new names, the cache and sniffing headers, and a Content-Length, when
 // present, equal to the body.
@@ -244,6 +280,13 @@ func wantProblem(t *testing.T, what string, a answer, status int, code string, e
 		t.Errorf("%s: no title in %s", what, a.body)
 	}
 	membersWithin(t, what, body, "publicapi.ProblemDocument", append([]string{"requestId"}, extra...)...)
+	membersPresent(t, what, body, "publicapi.ProblemDocument", "requestId")
+	if body["code"] != code {
+		t.Errorf("%s: code member %v, want %s", what, body["code"], code)
+	}
+	if id := a.header.Get("X-Request-Id"); id == "" || body["requestId"] != id {
+		t.Errorf("%s: requestId %v, X-Request-Id %q", what, body["requestId"], id)
+	}
 	headersWithin(t, what, a)
 	for _, h := range []string{"ETag", "Location", "Preference-Applied"} {
 		if v := a.header.Get(h); v != "" {
@@ -302,6 +345,7 @@ func (w *classWorld) wantSuccess(t *testing.T, op compatOp, c opCall, a answer, 
 		}
 	} else {
 		membersWithin(t, "success", obj, body.schema)
+		membersPresent(t, "success", obj, body.schema)
 		if body.items != "" {
 			items, ok := obj["items"].([]any)
 			if !ok {
@@ -313,6 +357,25 @@ func (w *classWorld) wantSuccess(t *testing.T, op compatOp, c opCall, a answer, 
 					t.Fatalf("item %d is not an object: %v", i, it)
 				}
 				membersWithin(t, "item "+strconv.Itoa(i), m, body.items)
+				membersPresent(t, "item "+strconv.Itoa(i), m, body.items)
+			}
+		}
+		if rows, ok := compatRows[op.id]; ok {
+			field, want := rows(w)
+			items, _ := obj["items"].([]any)
+			var got []string
+			for _, it := range items {
+				if m, ok := it.(map[string]any); ok {
+					got = append(got, str(m[field]))
+				}
+			}
+			for _, id := range want {
+				if !slices.Contains(got, id) {
+					t.Errorf("the list has no row %s = %s of the fixture: %v", field, id, got)
+				}
+			}
+			if obj["hasMore"] != false {
+				t.Errorf("hasMore %v, want false for the rows of the fixture", obj["hasMore"])
 			}
 		}
 		if v := a.header.Get("Preference-Applied"); v != "" {
@@ -388,16 +451,148 @@ func (w *classWorld) missingCall(op compatOp, c opCall) (opCall, string, string,
 	return opCall{c.method, path, c.body, c.headers}, first, missing, true
 }
 
+// compatBroken is the product public server over a database that fails in
+// a controlled way, and the refusal it answers.
+type compatBroken struct {
+	status int
+	code   string
+	h      http.Handler
+}
+
+// newCompatBroken builds the product public server twice more: over a
+// closed pool (the database cannot be reached: 503 database_unavailable)
+// and over a pool whose search_path names no schema (every statement
+// fails: 500 internal_error). The 500 and the 503 of an operation are
+// written by one writer whichever step failed (publicapi.writeInternal and
+// the key lookup of the chain); these servers drive them at the key
+// lookup, the first step that reads the database in every operation with
+// a key, so each such operation answers them for real.
+func newCompatBroken(t *testing.T) []compatBroken {
+	t.Helper()
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("config.Load: %v", err)
+	}
+	dsn := os.Getenv(testsupport.TestDatabaseURL)
+	closed, err := pgxpool.New(context.Background(), dsn)
+	if err != nil {
+		t.Fatalf("open a pool: %v", err)
+	}
+	closed.Close()
+	pc, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse the database URL: %v", err)
+	}
+	pc.ConnConfig.RuntimeParams["search_path"] = "skein_compat_absent_" + strings.ReplaceAll(uuid.NewString()[:8], "-", "")
+	absent, err := pgxpool.NewWithConfig(context.Background(), pc)
+	if err != nil {
+		t.Fatalf("open a pool without a schema: %v", err)
+	}
+	t.Cleanup(absent.Close)
+	build := func(pool *pgxpool.Pool) http.Handler {
+		deps := classDeps(pool)
+		deps.Imports = publicImportDeps(cfg, classImports(t, pool, cfg))
+		srv, err := publicAPIServer(cfg, pool, deps, slog.New(&recordingHandler{}))
+		if err != nil || srv == nil {
+			t.Fatalf("publicAPIServer: %v %v", srv, err)
+		}
+		return srv.Handler
+	}
+	return []compatBroken{
+		{http.StatusServiceUnavailable, "database_unavailable", build(closed)},
+		{http.StatusInternalServerError, "internal_error", build(absent)},
+	}
+}
+
+// withHeaders is c with its headers changed: a value sets a header, an
+// empty value removes it.
+func withHeaders(c opCall, set map[string]string) opCall {
+	h := maps.Clone(c.headers)
+	if h == nil {
+		h = map[string]string{}
+	}
+	for k, v := range set {
+		if v == "" {
+			delete(h, k)
+		} else {
+			h[k] = v
+		}
+	}
+	return opCall{c.method, c.path, c.body, h}
+}
+
+// on sends c with key to the handler h instead of the world's server.
+func (w *classWorld) on(h http.Handler, key string, c opCall) answer {
+	w.t.Helper()
+	saved := w.h
+	w.h = h
+	defer func() { w.h = saved }()
+	return w.do(key, c, "", nil)
+}
+
+// inProgress opens the marker of an Idempotency-Key request of op with
+// key, as the first request of that key would, and returns the
+// Idempotency-Key: a request under it while the marker lives is 409.
+func (w *classWorld) inProgress(t *testing.T, op compatOp, key string, c opCall) string {
+	t.Helper()
+	keyID, err := uuid.Parse(w.keyIDOf(t, key))
+	if err != nil {
+		t.Fatalf("key id: %v", err)
+	}
+	raw, err := json.Marshal(c.body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.body == nil {
+		raw = nil
+	}
+	sum := sha256.Sum256(raw)
+	idem := "compat-" + uuid.NewString()
+	path, _, _ := strings.Cut(c.path, "?")
+	d, err := idempotency.NewStore(w.pool).Begin(context.Background(), idempotency.Identity{
+		KeyID: keyID, Key: idem, OperationID: op.id, Target: path, Fingerprint: sum[:],
+	}, time.Minute)
+	if err != nil || d.Verdict != idempotency.Execute {
+		t.Fatalf("open the marker of %s: verdict %v, err %v", op.id, d.Verdict, err)
+	}
+	return idem
+}
+
+// currentVersion is the version of the object an If-Match of c names.
+func (w *classWorld) currentVersion(t *testing.T, op compatOp, c opCall) int {
+	t.Helper()
+	values := pathValues(op.path, c.path)
+	if issue := values["issue"]; issue != "" {
+		return w.issueVersion(issue)
+	}
+	var v int
+	if err := w.pool.QueryRow(context.Background(), `SELECT version FROM comments WHERE id = $1`, values["comment"]).Scan(&v); err != nil {
+		t.Fatalf("version of the comment of %s: %v", c.path, err)
+	}
+	return v
+}
+
 // TestPublicCompat_Operations — row 1 of INV-1. Every base operation still
-// exists and answers its success and each refusal class it had: 401 without
-// a key, 403 insufficient_scope to a key below its right, 404 for a missing
-// object of its path, 400 for an unknown query parameter, 422 for a value
-// the domain refuses (U+0000 in the query), each with the base status, code
-// and members, and the base headers; a write that honours Prefer still
-// answers return=minimal.
+// exists and answers its success and one refusal of each class it had,
+// driven by a real request: 401 without a key, 403 insufficient_scope to a
+// key below its right, 404 for a missing object of its path, 400 for an
+// unknown query parameter, 409 idempotency_in_progress under the
+// Idempotency-Key of a first request still running, 412 version_conflict
+// for a stale If-Match, 413 payload_too_large for a body over the limit,
+// 415 unsupported_media_type for a body that is not JSON, 422 for a value
+// the domain refuses (U+0000 in the query), 428 precondition_required
+// without If-Match, 500 internal_error and 503 database_unavailable from a
+// database that fails (newCompatBroken); 405 and 429 have their own tests
+// below. Each answers with the base status, code and members and the base
+// headers; a write that honours Prefer still answers return=minimal.
+//
+// Every class a base operation declares is driven here: no declared status
+// is left out as unreachable.
 func TestPublicCompat_Operations(t *testing.T) {
 	w := newCompatWorld(t, "1000000")
+	broken := newCompatBroken(t)
 	ownerKey := w.key(w.owner, levelKey(apikeys.LevelManage))
+	tooLarge := []byte(`{"pad":"` + strings.Repeat("x", publicapi.MaxBodyBytes) + `"}`)
 	for _, op := range compatOps {
 		t.Run(op.id, func(t *testing.T) {
 			pop := compatPublicOp(t, op.id)
@@ -442,7 +637,52 @@ func TestPublicCompat_Operations(t *testing.T) {
 					}
 				}
 			}
-			w.wantSuccess(t, op, c, w.do(key, c, "", nil), false)
+			if op.has(http.StatusConflict) {
+				idem := w.inProgress(t, op, key, c)
+				body := wantProblem(t, "409", w.do(key, withHeaders(c, map[string]string{"Idempotency-Key": idem}), "", nil),
+					http.StatusConflict, "idempotency_in_progress")
+				if body["retryable"] != true {
+					t.Errorf("409: retryable %v, want true", body["retryable"])
+				}
+			}
+			if op.has(http.StatusPreconditionFailed) {
+				body := wantProblem(t, "412", w.do(key, withHeaders(c, map[string]string{"If-Match": `"999"`}), "", nil),
+					http.StatusPreconditionFailed, "version_conflict")
+				if v, _ := body["currentVersion"].(float64); int(v) != w.currentVersion(t, op, c) {
+					t.Errorf("412: currentVersion %v, the object is at %d", body["currentVersion"], w.currentVersion(t, op, c))
+				}
+			}
+			if op.has(http.StatusPreconditionRequired) {
+				wantProblem(t, "428", w.do(key, withHeaders(c, map[string]string{"If-Match": ""}), "", nil),
+					http.StatusPreconditionRequired, "precondition_required")
+			}
+			if op.has(http.StatusRequestEntityTooLarge) {
+				wantProblem(t, "413", w.doRaw(key, op.method, c.path, "application/json", tooLarge),
+					http.StatusRequestEntityTooLarge, "payload_too_large")
+			}
+			if op.has(http.StatusUnsupportedMediaType) {
+				wantProblem(t, "415", w.doRaw(key, op.method, c.path, "text/plain", []byte(`{}`)),
+					http.StatusUnsupportedMediaType, "unsupported_media_type")
+			}
+			for _, b := range broken {
+				if !op.has(b.status) {
+					continue
+				}
+				body := wantProblem(t, b.code, w.on(b.h, key, c), b.status, b.code)
+				if want := b.status == http.StatusServiceUnavailable; (body["retryable"] == true) != want {
+					t.Errorf("%d: retryable %v, want %v", b.status, body["retryable"], want)
+				}
+			}
+			a := w.do(key, c, "", nil)
+			w.wantSuccess(t, op, c, a, false)
+			if op.id == "getMe" {
+				obj := a.object(t)
+				user, _ := obj["user"].(map[string]any)
+				me, _ := obj["key"].(map[string]any)
+				if user["id"] != w.owner.String() || me["id"] != w.keyIDOf(t, key) {
+					t.Errorf("getMe: user %v key %v, want the owner %s and the key %s", user["id"], me["id"], w.owner, w.keyIDOf(t, key))
+				}
+			}
 			if pop.prefer {
 				c := w.call(pop, w.p, key)
 				w.wantSuccess(t, op, c, w.do(key, c, "", map[string]string{"Prefer": "return=minimal"}), true)
@@ -589,9 +829,9 @@ func compatServe(t *testing.T, client *http.Client, base, key string, c opCall) 
 }
 
 // TestPublicCompat_ContentLength — row 3 of INV-1, over a real HTTP server
-// and a client without compression. A read that states its length states the
-// length of the body it sends; a 204 of a base operation has no body. At
-// least one read is compared.
+// and a client without compression. Every successful read with a body
+// states its length, equal to the body it sends; a 204 of a base operation
+// has no body. At least one read is compared.
 func TestPublicCompat_ContentLength(t *testing.T) {
 	w := newCompatWorld(t, "1000000")
 	srv := httptest.NewServer(w.h)
@@ -599,7 +839,6 @@ func TestPublicCompat_ContentLength(t *testing.T) {
 	client := &http.Client{Transport: &http.Transport{DisableCompression: true}}
 	ownerKey := w.key(w.owner, levelKey(apikeys.LevelManage))
 	compared, noContent := 0, 0
-	var unstated []string
 	for _, op := range compatOps {
 		status, _ := op.okStatus()
 		if op.method != http.MethodGet && status != http.StatusNoContent {
@@ -624,7 +863,7 @@ func TestPublicCompat_ContentLength(t *testing.T) {
 			continue
 		}
 		if resp.ContentLength < 0 {
-			unstated = append(unstated, op.id)
+			t.Errorf("%s: a read of %d bytes without Content-Length", op.id, len(body))
 			continue
 		}
 		if resp.ContentLength != int64(len(body)) {
@@ -635,95 +874,335 @@ func TestPublicCompat_ContentLength(t *testing.T) {
 	if compared == 0 || noContent == 0 {
 		t.Fatalf("compared %d reads and %d answers 204, want at least one of each", compared, noContent)
 	}
-	t.Logf("reads sent without Content-Length: %v", unstated)
 }
 
-// TestPublicCompat_Cursors — row 4 of INV-1, listIssues of a project. Walking
-// nextCursor gives the rows of the whole feed in order, each once; a cursor of
-// the base form, built here, continues the same feed after its row;
-// createdBy=me and createdBy=not-me keep their status and their rows.
-func TestPublicCompat_Cursors(t *testing.T) {
-	w := newCompatWorld(t, "1000000")
-	key := w.key(w.owner, levelKey(apikeys.LevelRead))
-	for i := 0; i < 5; i++ {
-		w.freshIssue(w.p)
-	}
-	w.n++
-	byMember := testsupport.SeedIssue(t, w.pool, w.p, w.member, w.pPrefix+"-"+strconv.Itoa(100+w.n), "member "+w.word, "open", 2)
-	list := func(query string) (ids []string, next string, hasMore bool) {
-		t.Helper()
-		a := w.do(key, opCall{http.MethodGet, "/api/v1/issues?project=" + w.pPrefix + "&" + query, nil, nil}, "", nil)
-		if a.status != http.StatusOK {
-			t.Fatalf("listIssues %s: %d %s", query, a.status, a.body)
-		}
-		var page struct {
-			Items []struct {
-				ID string `json:"id"`
-			} `json:"items"`
-			NextCursor string `json:"nextCursor"`
-			HasMore    bool   `json:"hasMore"`
-		}
-		if err := json.Unmarshal(a.body, &page); err != nil {
-			t.Fatalf("listIssues %s: %v", query, err)
-		}
-		for _, it := range page.Items {
-			ids = append(ids, it.ID)
-		}
-		return ids, page.NextCursor, page.HasMore
-	}
-	all, _, more := list("limit=500")
-	if more || len(all) < 8 {
-		t.Fatalf("the feed: %d rows, hasMore %v; want the 8 seeded rows on one page", len(all), more)
-	}
+// compatFeedPage is one page of a list: the values of the member that
+// names its rows, hasMore, and nextCursor ("" when absent or null).
+type compatFeedPage struct {
+	ids     []string
+	hasMore bool
+	next    string
+}
 
-	var walked []string
+// withQuery is path with query added to its query string.
+func withQuery(path, query string) string {
+	if strings.Contains(path, "?") {
+		return path + "&" + query
+	}
+	return path + "?" + query
+}
+
+// feedPage asks path under key and reads the page, naming each row by
+// its member field.
+func (w *classWorld) feedPage(t *testing.T, key, path, field string) compatFeedPage {
+	t.Helper()
+	a := w.do(key, opCall{http.MethodGet, path, nil, nil}, "", nil)
+	if a.status != http.StatusOK {
+		t.Fatalf("GET %s: %d %s", path, a.status, a.body)
+	}
+	dec := json.NewDecoder(strings.NewReader(string(a.body)))
+	dec.UseNumber()
+	var page struct {
+		Items      []map[string]any `json:"items"`
+		HasMore    *bool            `json:"hasMore"`
+		NextCursor *string          `json:"nextCursor"`
+	}
+	if err := dec.Decode(&page); err != nil {
+		t.Fatalf("GET %s: %v (%s)", path, err, a.body)
+	}
+	if page.HasMore == nil || page.Items == nil {
+		t.Fatalf("GET %s: no hasMore or items in %s", path, a.body)
+	}
+	out := compatFeedPage{hasMore: *page.HasMore}
+	if page.NextCursor != nil {
+		out.next = *page.NextCursor
+	}
+	for _, it := range page.Items {
+		out.ids = append(out.ids, fmt.Sprint(it[field]))
+	}
+	return out
+}
+
+// wantWalk walks the feed at path by nextCursor in pages of size and
+// requires the pages to be want cut into pages of size, in order: every
+// page the rows strictly after the previous page, hasMore and a nextCursor
+// on every page but the last, neither on the last.
+func (w *classWorld) wantWalk(t *testing.T, key, path, field string, size int, want []string) {
+	t.Helper()
 	cursor := ""
-	for pages := 0; ; pages++ {
-		if pages > len(all) {
-			t.Fatalf("the walk does not end: %v", walked)
-		}
-		query := "limit=2"
+	for lo := 0; ; lo += size {
+		hi := min(lo+size, len(want))
+		query := "limit=" + strconv.Itoa(size)
 		if cursor != "" {
 			query += "&cursor=" + url.QueryEscape(cursor)
 		}
-		ids, next, more := list(query)
-		walked = append(walked, ids...)
-		if !more {
-			break
+		page := w.feedPage(t, key, withQuery(path, query), field)
+		if !slices.Equal(page.ids, want[lo:hi]) {
+			t.Fatalf("page at row %d: %v, want %v (the feed is %v)", lo, page.ids, want[lo:hi], want)
 		}
-		if next == "" {
-			t.Fatalf("hasMore without nextCursor after %v", walked)
+		last := hi == len(want)
+		if page.hasMore == last || (page.next == "") != last {
+			t.Fatalf("page at row %d: hasMore %v nextCursor %q, want the last page %v", lo, page.hasMore, page.next, last)
 		}
-		cursor = next
+		if last {
+			return
+		}
+		cursor = page.next
 	}
-	if !slices.Equal(walked, all) {
-		t.Errorf("walking by nextCursor gives %v, the feed is %v", walked, all)
+}
+
+// baseCursorPage asks path with a cursor of the base form whose payload the
+// test writes out, in a page of limit rows.
+func (w *classWorld) baseCursorPage(t *testing.T, key, path, field, payload string, limit int) compatFeedPage {
+	t.Helper()
+	token := base64.RawURLEncoding.EncodeToString([]byte(payload))
+	return w.feedPage(t, key, withQuery(path, "limit="+strconv.Itoa(limit)+"&cursor="+url.QueryEscape(token)), field)
+}
+
+// wantBaseCursor requires the cursor of the base form with payload to give
+// exactly the rows want after its position, on one last page.
+func (w *classWorld) wantBaseCursor(t *testing.T, key, path, field, payload string, want []string) {
+	t.Helper()
+	page := w.baseCursorPage(t, key, path, field, payload, len(want)+1)
+	if !slices.Equal(page.ids, want) || page.hasMore {
+		t.Errorf("the base-form cursor %s: %v hasMore %v, want %v", payload, page.ids, page.hasMore, want)
+	}
+}
+
+// at is the time of the base form of a cursor.
+func at(ts time.Time) string { return ts.UTC().Format(time.RFC3339Nano) }
+
+// TestPublicCompat_Cursors — row 4 of INV-1. Every base list that pages by
+// cursor, over rows the test seeds for a fresh user with known ordering
+// keys, so the expected feed is computed from the seeded keys, not read
+// from the server: walking nextCursor gives exactly the next rows of the
+// feed, without overlap; a cursor of the base form, its payload written out
+// here at a seeded row, continues the same feed after that row; createdBy=me
+// and createdBy=not-me keep their rows.
+//
+// listProjects and search page by cursor too, but their order is computed
+// by the server (the rank of recent activity, a relevance score), so no
+// fixture fixes a position of the base form: for them the walk must give
+// every seeded row exactly once.
+func TestPublicCompat_Cursors(t *testing.T) {
+	w := newCompatWorld(t, "1000000")
+	u, _ := testsupport.SeedUser(t, w.pool, "")
+	other, _ := testsupport.SeedUser(t, w.pool, "")
+	space := testsupport.SeedSpace(t, w.pool, u)
+	testsupport.AddSpaceMember(t, w.pool, space, other)
+	proj, prefix := testsupport.SeedProjectInSpace(t, w.pool, u, space, "cmpc")
+	key := w.key(u, levelKey(apikeys.LevelRead))
+	word := "cmpw" + w.sfx
+	base := time.Date(2024, 1, 2, 3, 4, 5, 0, time.UTC)
+
+	// Six issues: priorities and update times known, the fourth created by
+	// another user.
+	type seeded struct {
+		id       string
+		priority int
+		updated  time.Time
+		mine     bool
+	}
+	priorities := []int{2, 1, 2, 3, 1, 2}
+	issues := make([]seeded, len(priorities))
+	for i, p := range priorities {
+		creator := u
+		if i == 3 {
+			creator = other
+		}
+		id := testsupport.SeedIssue(t, w.pool, proj, creator, prefix+"-"+strconv.Itoa(i+1), word+" "+strconv.Itoa(i), "open", p)
+		issues[i] = seeded{id: id, priority: p, updated: base.Add(time.Duration(i) * time.Minute), mine: i != 3}
+		w.exec(`UPDATE issues SET updated_at = $2 WHERE id = $1`, id, issues[i].updated)
+	}
+	ids := func(list []seeded) []string {
+		out := make([]string, len(list))
+		for i, s := range list {
+			out[i] = s.id
+		}
+		return out
 	}
 
-	var at time.Time
-	if err := w.pool.QueryRow(t.Context(), `SELECT updated_at FROM issues WHERE id = $1`, all[1]).Scan(&at); err != nil {
-		t.Fatalf("read updated_at: %v", err)
-	}
-	raw, err := json.Marshal(struct {
-		T time.Time `json:"t"`
-		I string    `json:"i"`
-	}{at.UTC(), all[1]})
-	if err != nil {
-		t.Fatal(err)
-	}
-	rest, _, _ := list("limit=500&cursor=" + base64.RawURLEncoding.EncodeToString(raw))
-	if !slices.Equal(rest, all[2:]) {
-		t.Errorf("the base-form cursor after %s gives %v, want %v", all[1], rest, all[2:])
-	}
+	t.Run("listIssues", func(t *testing.T) {
+		w.t = t
+		byUpdate := slices.Clone(issues)
+		sort.SliceStable(byUpdate, func(i, j int) bool { return byUpdate[i].updated.After(byUpdate[j].updated) })
+		path := "/api/v1/issues?project=" + prefix
+		w.wantWalk(t, key, path, "id", 2, ids(byUpdate))
+		w.wantBaseCursor(t, key, path, "id", fmt.Sprintf(`{"t":%q,"i":%q}`, at(byUpdate[1].updated), byUpdate[1].id), ids(byUpdate[2:]))
+		mine := slices.DeleteFunc(slices.Clone(byUpdate), func(s seeded) bool { return !s.mine })
+		notMine := slices.DeleteFunc(slices.Clone(byUpdate), func(s seeded) bool { return s.mine })
+		if got := w.feedPage(t, key, withQuery(path, "limit=100&createdBy=me"), "id"); !slices.Equal(got.ids, ids(mine)) {
+			t.Errorf("createdBy=me: %v, want %v", got.ids, ids(mine))
+		}
+		if got := w.feedPage(t, key, withQuery(path, "limit=100&createdBy=not-me"), "id"); !slices.Equal(got.ids, ids(notMine)) {
+			t.Errorf("createdBy=not-me: %v, want %v", got.ids, ids(notMine))
+		}
+	})
 
-	mine, _, _ := list("limit=500&createdBy=me")
-	if want := slices.DeleteFunc(slices.Clone(all), func(id string) bool { return id == byMember }); !slices.Equal(mine, want) {
-		t.Errorf("createdBy=me gives %v, want %v", mine, want)
+	t.Run("listReadyIssues", func(t *testing.T) {
+		w.t = t
+		ready := slices.Clone(issues)
+		sort.SliceStable(ready, func(i, j int) bool {
+			a, b := ready[i], ready[j]
+			if a.priority != b.priority {
+				return a.priority < b.priority
+			}
+			if !a.updated.Equal(b.updated) {
+				return a.updated.After(b.updated)
+			}
+			return a.id < b.id
+		})
+		path := "/api/v1/issues/ready?project=" + prefix
+		w.wantWalk(t, key, path, "id", 2, ids(ready))
+		w.wantBaseCursor(t, key, path, "id",
+			fmt.Sprintf(`{"p":%d,"u":%q,"i":%q}`, ready[1].priority, at(ready[1].updated), ready[1].id), ids(ready[2:]))
+	})
+
+	t.Run("listComments", func(t *testing.T) {
+		w.t = t
+		var comments []string
+		for i := range 5 {
+			id := uuid.New()
+			w.exec(`INSERT INTO comments (id, issue_id, author, author_user_id, author_type, author_kind, body, created_at, updated_at)
+VALUES ($1, $2, 'seed', $3, 'human', 'human', 'a seeded note', $4, $4)`, id, issues[0].id, u, base.Add(time.Duration(i)*time.Second))
+			comments = append(comments, id.String())
+		}
+		path := "/api/v1/issues/" + issues[0].id + "/comments"
+		w.wantWalk(t, key, path, "id", 2, comments)
+		w.wantBaseCursor(t, key, path, "id", fmt.Sprintf(`{"t":%q,"i":%q}`, at(base.Add(time.Second)), comments[1]), comments[2:])
+	})
+
+	t.Run("listIssueEvents", func(t *testing.T) {
+		w.t = t
+		var events []string
+		for range 5 {
+			var id int64
+			if err := w.pool.QueryRow(context.Background(), `
+INSERT INTO events (occurred_at, type, entity_type, entity_id, project_id, actor, actor_user_id, actor_type, payload)
+VALUES (now(), 'issue.updated', 'issue', $1, $2, 'seed', $3, 'human', '{}'::jsonb) RETURNING id`, issues[2].id, proj, u).Scan(&id); err != nil {
+				t.Fatalf("seed an event: %v", err)
+			}
+			events = append([]string{strconv.FormatInt(id, 10)}, events...) // newest first
+		}
+		path := "/api/v1/issues/" + issues[2].id + "/events"
+		w.wantWalk(t, key, path, "id", 2, events)
+		w.wantBaseCursor(t, key, path, "id", `{"b":`+events[1]+`}`, events[2:])
+	})
+
+	t.Run("listNotifications", func(t *testing.T) {
+		w.t = t
+		var notes []string
+		for range 5 {
+			var event, id int64
+			if err := w.pool.QueryRow(context.Background(), `
+INSERT INTO events (occurred_at, type, entity_type, entity_id, project_id, actor, actor_user_id, actor_type, payload)
+VALUES (now(), 'issue.updated', 'issue', $1, $2, 'seed', $3, 'human', '{}'::jsonb) RETURNING id`, issues[1].id, proj, other).Scan(&event); err != nil {
+				t.Fatalf("seed an event: %v", err)
+			}
+			if err := w.pool.QueryRow(context.Background(), `
+INSERT INTO notifications (user_id, event_id, type, project_id, created_at, feed_channel)
+VALUES ($1, $2, 'issue.updated', $3, now(), true) RETURNING id`, u, event, proj).Scan(&id); err != nil {
+				t.Fatalf("seed a notification: %v", err)
+			}
+			notes = append([]string{strconv.FormatInt(id, 10)}, notes...) // newest first
+		}
+		path := "/api/v1/notifications"
+		w.wantWalk(t, key, path, "id", 2, notes)
+		w.wantBaseCursor(t, key, path, "id", notes[1], notes[2:])
+	})
+
+	t.Run("listReminders", func(t *testing.T) {
+		w.t = t
+		var reminders []string
+		for i := range 5 {
+			id := testsupport.SeedReminder(t, w.pool, issues[i].id, u)
+			w.exec(`UPDATE reminders SET remind_at = $2 WHERE id = $1`, id, time.Date(2099, 1, 2, 3, 0, 0, 0, time.UTC).Add(time.Duration(i)*time.Hour))
+			reminders = append(reminders, id.String())
+		}
+		path := "/api/v1/reminders"
+		w.wantWalk(t, key, path, "reminderId", 2, reminders)
+		w.wantBaseCursor(t, key, path, "reminderId",
+			fmt.Sprintf(`{"t":%q,"i":%q}`, at(time.Date(2099, 1, 2, 4, 0, 0, 0, time.UTC)), reminders[1]), reminders[2:])
+	})
+
+	t.Run("listUsers", func(t *testing.T) {
+		w.t = t
+		admin := w.keyFor(compatPublicOp(t, "listUsers"), key)
+		// The newest three users of the instance: the feed is ordered by
+		// created_at DESC, id DESC, and no other user is made meanwhile.
+		type row struct {
+			id      string
+			created time.Time
+		}
+		var users []row
+		for range 3 {
+			id, _ := testsupport.SeedUser(t, w.pool, "")
+			var created time.Time
+			if err := w.pool.QueryRow(context.Background(), `SELECT created_at FROM users WHERE id = $1`, id).Scan(&created); err != nil {
+				t.Fatalf("read created_at: %v", err)
+			}
+			users = append(users, row{id.String(), created})
+		}
+		sort.SliceStable(users, func(i, j int) bool {
+			if !users[i].created.Equal(users[j].created) {
+				return users[i].created.After(users[j].created)
+			}
+			return users[i].id > users[j].id
+		})
+		first := w.feedPage(t, admin, "/api/v1/users?limit=2", "id")
+		if !slices.Equal(first.ids, []string{users[0].id, users[1].id}) || !first.hasMore || first.next == "" {
+			t.Fatalf("the first page: %v hasMore %v, want %v %v and more", first.ids, first.hasMore, users[0].id, users[1].id)
+		}
+		next := w.feedPage(t, admin, "/api/v1/users?limit=1&cursor="+url.QueryEscape(first.next), "id")
+		if len(next.ids) != 1 || next.ids[0] != users[2].id {
+			t.Errorf("the next page: %v, want %s", next.ids, users[2].id)
+		}
+		page := w.baseCursorPage(t, admin, "/api/v1/users", "id",
+			fmt.Sprintf(`{"c":%q,"i":%q}`, at(users[1].created), users[1].id), 1)
+		if len(page.ids) != 1 || page.ids[0] != users[2].id {
+			t.Errorf("the base-form cursor after %s: %v, want %s", users[1].id, page.ids, users[2].id)
+		}
+	})
+
+	// The two lists whose order the server computes: every seeded row once.
+	walkSet := func(t *testing.T, path, field string, want []string) {
+		t.Helper()
+		var got []string
+		cursor := ""
+		for range len(want) + 1 {
+			query := "limit=2"
+			if cursor != "" {
+				query += "&cursor=" + url.QueryEscape(cursor)
+			}
+			page := w.feedPage(t, key, withQuery(path, query), field)
+			got = append(got, page.ids...)
+			if !page.hasMore {
+				break
+			}
+			if page.next == "" {
+				t.Fatalf("hasMore without nextCursor after %v", got)
+			}
+			cursor = page.next
+		}
+		sorted := slices.Sorted(slices.Values(got))
+		if !slices.Equal(sorted, slices.Sorted(slices.Values(want))) {
+			t.Errorf("walking %s gives %v, want each of %v once", path, got, want)
+		}
 	}
-	others, _, _ := list("limit=500&createdBy=not-me")
-	if !slices.Equal(others, []string{byMember}) {
-		t.Errorf("createdBy=not-me gives %v, want [%s]", others, byMember)
-	}
+	t.Run("listProjects", func(t *testing.T) {
+		w.t = t
+		want := []string{proj.String()}
+		for range 3 {
+			p, _ := testsupport.SeedProjectInSpace(t, w.pool, u, space, "cmpd")
+			want = append(want, p.String())
+		}
+		walkSet(t, "/api/v1/projects", "id", want)
+	})
+	t.Run("search", func(t *testing.T) {
+		w.t = t
+		walkSet(t, "/api/v1/search?kinds=issue&query="+word, "id", ids(issues))
+	})
+	w.t = t
 }
 
 // TestPublicCompat_OpenAPI — row 5 of INV-1. The document getOpenApi serves
@@ -1092,4 +1571,64 @@ var compatOps = []compatOp{
 	{id: "watchProject", method: http.MethodPut, path: "projects/{project}/watch", right: "write",
 		params: []compatParam{{"project", "path", true}},
 		codes:  []int{200, 400, 401, 403, 404, 422, 429, 500, 503}, ok: map[int]compatBody{200: {"publicapi.ProjectWatch", ""}}},
+}
+
+// compatRequired are the members the response schemas of the base
+// document require, by schema name: a success, an item of a list or a
+// problem without one of them breaks a client of the base.
+var compatRequired = map[string][]string{
+	"attachments.Attachment":                        {"contentType", "filename", "id", "issueId", "sizeBytes", "status", "uploadedAt", "uploadedBy"},
+	"attachments.DownloadURLResponse":               {"expiresAt", "url"},
+	"attachments.UploadURLResponse":                 {"attachmentId", "expiresAt", "fields", "maxSizeBytes", "sizeBytes", "url"},
+	"dependencies.IssueSummary":                     {"componentIds", "createdAt", "id", "labels", "pinned", "priority", "projectId", "status", "title", "type", "updatedAt", "version"},
+	"imports.ResultItem":                            {"key"},
+	"issueops.BatchResponse":                        {"results", "summary"},
+	"issueops.CloseManyResponse":                    {"results", "summary"},
+	"issueops.DepAddManyResponse":                   {"results", "summary"},
+	"issueops.DepDTO":                               {"createdAt", "from", "gate", "metadata", "to", "type", "version"},
+	"issueops.ReminderListItem":                     {"issueId", "issueTitle", "projectId", "remindAt", "reminderId", "snoozeCount", "state"},
+	"issues.CommentDTO":                             {"author", "authorKind", "authorType", "body", "createdAt", "id", "issueId", "mentions", "updatedAt", "version"},
+	"issues.EventDTO":                               {"actor", "actorSessionId", "actorType", "id", "occurredAt", "type"},
+	"issues.IssueDetail":                            {"acceptanceCriteria", "blockers", "commentsCount", "commitRefs", "componentIds", "createdAt", "createdBy", "description", "design", "id", "isBlocked", "labels", "mentions", "metadata", "notes", "pinned", "priority", "projectId", "source", "status", "title", "type", "unavailableBlockingLinks", "updatedAt", "version"},
+	"issues.IssueSummary":                           {"componentIds", "createdAt", "createdBy", "id", "isBlocked", "labels", "pinned", "priority", "projectId", "status", "title", "type", "updatedAt", "version"},
+	"notifications.CustomWatcherDTO":                {"createdAt", "filter", "id", "name"},
+	"notifications.MarkCardReadResult":              {"marked"},
+	"notifications.NotificationDTO":                 {"actor", "createdAt", "entity", "id", "summary", "type"},
+	"projects.ComponentDTO":                         {"blockedCount", "createdAt", "createdBy", "description", "id", "inProgressCount", "myOutboxBlockedCount", "myOutboxInProgressCount", "myOutboxOpenCount", "myOutboxStandingCount", "name", "onMeBlockedCount", "onMeInProgressCount", "onMeOpenCount", "openCount", "paths", "projectId", "standingCount", "updatedAt"},
+	"projects.MemberDTO":                            {"addedAt", "addedBy", "name", "role", "userId", "username"},
+	"projects.ProjectDTO":                           {"componentsCount", "createdAt", "createdBy", "defaultIdMode", "description", "gitRepos", "id", "idPrefix", "membersCount", "name", "reposCount", "spaceId", "stats", "updatedAt", "visibility"},
+	"projects.ProjectListItem":                      {"blockedCount", "componentsCount", "createdAt", "defaultIdMode", "description", "epicsEligibleCount", "id", "idPrefix", "inProgressCount", "myOutboxBlockedCount", "myOutboxInProgressCount", "myOutboxOpenCount", "myOutboxStandingCount", "name", "onMeBlockedCount", "onMeInProgressCount", "onMeOpenCount", "openCount", "spaceId", "standingCount", "updatedAt", "visibility"},
+	"publicapi.ClaimedIssues":                       {"items"},
+	"publicapi.DependencyItem":                      {"createdAt", "direction", "fromId", "metadata", "toId", "type", "version"},
+	"publicapi.EpicCreated":                         {"acceptanceCriteria", "blockers", "children", "commentsCount", "commitRefs", "componentIds", "createdAt", "createdBy", "description", "design", "id", "isBlocked", "labels", "mentions", "metadata", "notes", "pinned", "priority", "projectId", "source", "status", "title", "type", "unavailableBlockingLinks", "updatedAt", "version"},
+	"publicapi.ImportResult":                        {"importId", "options", "project", "resultExpiresAt", "resultToken", "resultUrl", "schema", "sha256", "state", "summary", "warnings"},
+	"publicapi.ImportRunning":                       {"importId", "retryAfter", "state"},
+	"publicapi.ImportUpload":                        {"expiresAt", "fields", "uploadId", "url"},
+	"publicapi.IssueWatch":                          {"issueId", "watching"},
+	"publicapi.List-attachments_Attachment":         {"hasMore", "items", "nextCursor"},
+	"publicapi.List-dependencies_IssueSummary":      {"hasMore", "items", "nextCursor"},
+	"publicapi.List-issues_CommentDTO":              {"hasMore", "items", "nextCursor"},
+	"publicapi.List-issues_EventDTO":                {"hasMore", "items", "nextCursor"},
+	"publicapi.List-issues_IssueSummary":            {"hasMore", "items", "nextCursor"},
+	"publicapi.List-notifications_CustomWatcherDTO": {"hasMore", "items", "nextCursor"},
+	"publicapi.List-projects_ComponentDTO":          {"hasMore", "items", "nextCursor"},
+	"publicapi.List-projects_MemberDTO":             {"hasMore", "items", "nextCursor"},
+	"publicapi.List-projects_ProjectListItem":       {"hasMore", "items", "nextCursor"},
+	"publicapi.List-publicapi_DependencyItem":       {"hasMore", "items", "nextCursor"},
+	"publicapi.List-users_UserDTO":                  {"hasMore", "items", "nextCursor"},
+	"publicapi.MeResponse":                          {"isAdmin", "key", "projects", "projectsTotal", "spaces", "spacesTotal", "user"},
+	"publicapi.MovePlan":                            {"nextSteps", "reason", "source", "supported", "targetComponents", "targetProject"},
+	"publicapi.NotificationArchived":                {"archived", "id"},
+	"publicapi.NotificationPage":                    {"hasMore", "items", "nextCursor"},
+	"publicapi.NotificationsMarked":                 {"updated"},
+	"publicapi.ProblemDocument":                     {"code", "status", "title", "type"},
+	"publicapi.ProjectWatch":                        {"projectId", "watching"},
+	"publicapi.ReminderPage":                        {"hasMore", "items", "nextCursor", "ringingTaskCount"},
+	"publicapi.ResolveResult":                       {"candidates", "match"},
+	"publicapi.SearchPage":                          {"degraded", "hasMore", "items", "nextCursor"},
+	"publicapi.SpaceMemberAdded":                    {"member", "spaceId"},
+	"publicapi.WatchingLists":                       {"filters", "issues", "projects"},
+	"reminders.Reminder":                            {"createdAt", "id", "issueId", "issuePriority", "issueStatus", "issueTitle", "issueType", "projectId", "remindAt", "snoozeCount", "spaceId", "state", "updatedAt", "userId"},
+	"search.Item":                                   {"exactMatch", "id", "kind", "score", "snippet", "title", "updatedAt"},
+	"users.UserDTO":                                 {"authMethod", "createdAt", "email", "id", "isExternal", "name", "role", "username"},
 }
