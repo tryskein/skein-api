@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -548,6 +549,68 @@ func membersOf(t *testing.T, body []byte) ([]string, map[string]any) {
 	return keys, vals
 }
 
+// repeatMembers reads the members of a repeated refusal in order, without
+// its requestId, which names the repeat: it must equal the X-Request-Id of
+// the same answer.
+func repeatMembers(t *testing.T, rec *httptest.ResponseRecorder) ([]string, map[string]any) {
+	t.Helper()
+	keys, vals := membersOf(t, rec.Body.Bytes())
+	if id := rec.Header().Get(publicapi.RequestIDHeader); id == "" || vals["requestId"] != id {
+		t.Errorf("requestId %v of the repeat, X-Request-Id %q", vals["requestId"], id)
+	}
+	delete(vals, "requestId")
+	return slices.DeleteFunc(keys, func(k string) bool { return k == "requestId" }), vals
+}
+
+// bodyWithoutID is a problem body without its requestId member, the other
+// members in order and compacted, so a first answer and its repeat compare
+// apart from the id of their requests. repeat: the answer is a repeat, whose
+// requestId must equal its X-Request-Id.
+func bodyWithoutID(t *testing.T, rec *httptest.ResponseRecorder, repeat bool) string {
+	t.Helper()
+	dec := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		t.Fatalf("not a JSON object: %s", rec.Body.String())
+	}
+	var out strings.Builder
+	out.WriteByte('{')
+	id, n := "", 0
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		k, _ := tok.(string)
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			t.Fatalf("decode %s: %v", k, err)
+		}
+		if k == "requestId" {
+			_ = json.Unmarshal(raw, &id)
+			continue
+		}
+		var compact bytes.Buffer
+		if err := json.Compact(&compact, raw); err != nil {
+			t.Fatalf("compact %s: %v", k, err)
+		}
+		if n > 0 {
+			out.WriteByte(',')
+		}
+		n++
+		name, _ := json.Marshal(k)
+		out.Write(name)
+		out.WriteByte(':')
+		out.Write(compact.Bytes())
+	}
+	out.WriteByte('}')
+	if repeat {
+		if header := rec.Header().Get(publicapi.RequestIDHeader); header == "" || id != header {
+			t.Errorf("requestId %q of the repeat, X-Request-Id %q", id, header)
+		}
+	}
+	return out.String()
+}
+
 // TestIdempotency_RefusalRepeatUnchangedAccess — sk-1007 No. 55: with access
 // unchanged a cycle with a visible path, an open-children refusal of
 // visible children and a refusal of another code naming a hidden id come
@@ -564,7 +627,7 @@ func TestIdempotency_RefusalRepeatUnchangedAccess(t *testing.T) {
 		idem := fmt.Sprintf("%s-same-%d", rw.w.idemKeys, i)
 		first := rw.store(t, idem, m)
 		again := rw.repeated(t, idem, m)
-		if again.Code != first.Code || again.Body.String() != first.Body.String() {
+		if again.Code != first.Code || bodyWithoutID(t, again, true) != bodyWithoutID(t, first, false) {
 			t.Errorf("repeat of %s: %d %s, want the stored %d %s", m, again.Code, again.Body.String(), first.Code, first.Body.String())
 		}
 	}
@@ -604,7 +667,7 @@ func TestIdempotency_RefusalRepeatAfterLoss(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			rec := rw.repeated(t, fmt.Sprintf("%s-loss-%d", rw.w.idemKeys, i), c.members)
 			wantProblem(t, rec, http.StatusUnprocessableEntity, codeOf(c.members))
-			keys, vals := membersOf(t, rec.Body.Bytes())
+			keys, vals := repeatMembers(t, rec)
 			if !reflect.DeepEqual(keys, c.wantKeys) {
 				t.Errorf("members %v, want %v (order kept, path removed, the number beside childIds)", keys, c.wantKeys)
 			}
@@ -643,12 +706,12 @@ func TestIdempotency_RefusalRepeatAfterAccessReturns(t *testing.T) {
 	}
 	firsts := make([]string, len(stored))
 	for i, m := range stored {
-		firsts[i] = rw.store(t, fmt.Sprintf("%s-back-%d", rw.w.idemKeys, i), m).Body.String()
+		firsts[i] = bodyWithoutID(t, rw.store(t, fmt.Sprintf("%s-back-%d", rw.w.idemKeys, i), m), false)
 	}
 	rw.regain(t)
 	for i, m := range stored {
 		rec := rw.repeated(t, fmt.Sprintf("%s-back-%d", rw.w.idemKeys, i), m)
-		if rec.Body.String() != firsts[i] {
+		if bodyWithoutID(t, rec, true) != firsts[i] {
 			t.Errorf("after access returned: %s, want the stored %s (never wider)", rec.Body.String(), firsts[i])
 		}
 	}
@@ -674,7 +737,7 @@ func TestIdempotency_RefusalRepeatOtherReferences(t *testing.T) {
 	}
 	firsts := map[string]string{}
 	for name, m := range stored {
-		firsts[name] = rw.store(t, rw.w.idemKeys+"-ref-"+strings.ReplaceAll(name, " ", "-"), m).Body.String()
+		firsts[name] = bodyWithoutID(t, rw.store(t, rw.w.idemKeys+"-ref-"+strings.ReplaceAll(name, " ", "-"), m), false)
 	}
 	rw.lose(t)
 	exec(t, rw.pool, "delete a child", `DELETE FROM issues WHERE id = $1`, deleted)
@@ -683,15 +746,15 @@ func TestIdempotency_RefusalRepeatOtherReferences(t *testing.T) {
 		_, _ = rw.pool.Exec(context.Background(), `DELETE FROM issues WHERE id = $1`, moved)
 	})
 
-	_, vals := membersOf(t, rw.repeated(t, rw.w.idemKeys+"-ref-hidden-toId", stored["hidden toId"]).Body.Bytes())
+	_, vals := repeatMembers(t, rw.repeated(t, rw.w.idemKeys+"-ref-hidden-toId", stored["hidden toId"]))
 	if vals["toId"] != "<hidden>" {
 		t.Errorf("hidden toId = %v, want <hidden>", vals["toId"])
 	}
-	if rec := rw.repeated(t, rw.w.idemKeys+"-ref-visible-toId", stored["visible toId"]); rec.Body.String() != firsts["visible toId"] {
+	if rec := rw.repeated(t, rw.w.idemKeys+"-ref-visible-toId", stored["visible toId"]); bodyWithoutID(t, rec, true) != firsts["visible toId"] {
 		t.Errorf("visible toId: %s, want the stored %s", rec.Body.String(), firsts["visible toId"])
 	}
 	rec := rw.repeated(t, rw.w.idemKeys+"-ref-gone-children", stored["gone children"])
-	_, vals = membersOf(t, rec.Body.Bytes())
+	_, vals = repeatMembers(t, rec)
 	if !reflect.DeepEqual(vals["childIds"], []any{rw.p1}) || vals["unavailableOpenChildren"] != float64(2) {
 		t.Errorf("deleted and moved children: childIds %v, unavailableOpenChildren %v; want [%s] and 2",
 			vals["childIds"], vals["unavailableOpenChildren"], rw.p1)
@@ -776,15 +839,15 @@ func TestIdempotency_RefusalRepeatNonStringReference(t *testing.T) {
 		m := `"code":"dependency_cycle","dependencyIndex":0,"toId":` + v + `,"type":"blocks"`
 		idem := fmt.Sprintf("%s-shape-%d", rw.w.idemKeys, i)
 		rw.store(t, idem, m)
-		_, vals := membersOf(t, rw.repeated(t, idem, m).Body.Bytes())
+		_, vals := repeatMembers(t, rw.repeated(t, idem, m))
 		if vals["toId"] != "<hidden>" {
 			t.Errorf("toId %s: repeat gives %#v, want <hidden>", v, vals["toId"])
 		}
 	}
 	m := `"code":"dependency_cycle","dependencyIndex":0,"toId":"","type":"blocks"`
 	idem := rw.w.idemKeys + "-shape-empty"
-	first := rw.store(t, idem, m).Body.String()
-	if again := rw.repeated(t, idem, m).Body.String(); again != first {
+	first := bodyWithoutID(t, rw.store(t, idem, m), false)
+	if again := bodyWithoutID(t, rw.repeated(t, idem, m), true); again != first {
 		t.Errorf("empty toId: repeat %s, want the stored %s", again, first)
 	}
 
@@ -792,7 +855,7 @@ func TestIdempotency_RefusalRepeatNonStringReference(t *testing.T) {
 		m := `"code":"dependency_cycle","path":` + v + `,"detail":"d"`
 		idem := fmt.Sprintf("%s-shape-path-%d", rw.w.idemKeys, i)
 		rw.store(t, idem, m)
-		keys, _ := membersOf(t, rw.repeated(t, idem, m).Body.Bytes())
+		keys, _ := repeatMembers(t, rw.repeated(t, idem, m))
 		if want := []string{"type", "title", "status", "code", "detail"}; !reflect.DeepEqual(keys, want) {
 			t.Errorf("path %s: repeat members %v, want %v (path removed)", v, keys, want)
 		}
@@ -802,8 +865,8 @@ func TestIdempotency_RefusalRepeatNonStringReference(t *testing.T) {
 		"null childIds": `"code":"standing_has_open_children","id":"` + rw.target + `","childIds":null,"unavailableOpenChildren":1`,
 	} {
 		idem := rw.w.idemKeys + "-shape-" + strings.ReplaceAll(name, " ", "-")
-		first := rw.store(t, idem, m).Body.String()
-		if again := rw.repeated(t, idem, m).Body.String(); again != first {
+		first := bodyWithoutID(t, rw.store(t, idem, m), false)
+		if again := bodyWithoutID(t, rw.repeated(t, idem, m), true); again != first {
 			t.Errorf("%s: repeat %s, want the stored %s", name, again, first)
 		}
 	}
@@ -811,7 +874,7 @@ func TestIdempotency_RefusalRepeatNonStringReference(t *testing.T) {
 		m := `"code":"standing_has_open_children","id":"` + rw.target + `","childIds":` + v + `,"unavailableOpenChildren":1`
 		idem := fmt.Sprintf("%s-shape-children-%d", rw.w.idemKeys, i)
 		rw.store(t, idem, m)
-		keys, vals := membersOf(t, rw.repeated(t, idem, m).Body.Bytes())
+		keys, vals := repeatMembers(t, rw.repeated(t, idem, m))
 		if want := []string{"type", "title", "status", "code", "id", "childIds", "unavailableOpenChildren"}; !reflect.DeepEqual(keys, want) {
 			t.Errorf("childIds %s: repeat members %v, want %v", v, keys, want)
 		}
@@ -820,4 +883,90 @@ func TestIdempotency_RefusalRepeatNonStringReference(t *testing.T) {
 				v, vals["childIds"], vals["unavailableOpenChildren"])
 		}
 	}
+}
+
+// TestIdempotency_RequestIDOfAStoredAnswer — row 10 (ИНВ-11): a refusal
+// written by publicapi.WriteProblem under the X-Request-Id of the chain is
+// kept without its requestId; the repeat answers the requestId of the
+// repeat, equal to its own X-Request-Id, never the first request's; a kept
+// success carries no requestId either; the first answer carries the
+// X-Request-Id the chain set before the recorder.
+func TestIdempotency_RequestIDOfAStoredAnswer(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	rg := newRig(t, pool)
+	w := seedWorld(t, pool, apikeys.LevelWrite)
+	stored := func(t *testing.T, idem string) []byte {
+		t.Helper()
+		var body []byte
+		if err := pool.QueryRow(context.Background(),
+			`SELECT response_body FROM api_idempotency WHERE api_key_id = $1 AND idempotency_key = $2 AND state = 'completed'`,
+			w.keyID, idem).Scan(&body); err != nil {
+			t.Fatalf("read the kept answer of %s: %v", idem, err)
+		}
+		return body
+	}
+	send := func(t *testing.T, idem string, body codeBody, proposed string) *httptest.ResponseRecorder {
+		t.Helper()
+		raw, _ := json.Marshal(body)
+		return rg.do(t, call{path: "/api/v1/answers", key: w.key, idemKey: idem, body: string(raw),
+			headers: map[string]string{publicapi.RequestIDHeader: proposed}})
+	}
+
+	t.Run("a refusal", func(t *testing.T) {
+		idem := w.idemKeys + "-reqid-refusal"
+		refusal := codeBody{Code: "dependency_cycle", Origin: "domain"}
+		firstID, repeatID := "first-"+uuid.NewString(), "repeat-"+uuid.NewString()
+		before := rg.calls.Load()
+		first := send(t, idem, refusal, firstID)
+		wantProblem(t, first, http.StatusUnprocessableEntity, "dependency_cycle")
+		if got := first.Header().Get(publicapi.RequestIDHeader); got != firstID {
+			t.Errorf("the first answer: X-Request-Id %q, want the chain's %q", got, firstID)
+		}
+		if _, vals := membersOf(t, first.Body.Bytes()); vals["requestId"] != firstID {
+			t.Errorf("the first answer: requestId %v, want %q", vals["requestId"], firstID)
+		}
+		body := stored(t, idem)
+		if len(body) == 0 {
+			t.Fatal("the refusal was not kept with a body")
+		}
+		if keys, _ := membersOf(t, body); slices.Contains(keys, "requestId") {
+			t.Errorf("the kept refusal carries requestId: %s", body)
+		}
+		if bytes.Contains(body, []byte(firstID)) {
+			t.Errorf("the kept refusal carries the first request's id: %s", body)
+		}
+
+		again := send(t, idem, refusal, repeatID)
+		if ran := rg.calls.Load() - before; ran != 1 {
+			t.Fatalf("the operation ran %d times, want 1 (the refusal is kept)", ran)
+		}
+		wantProblem(t, again, http.StatusUnprocessableEntity, "dependency_cycle")
+		if got := again.Header().Get(publicapi.RequestIDHeader); got != repeatID {
+			t.Errorf("the repeat: X-Request-Id %q, want %q", got, repeatID)
+		}
+		if _, vals := membersOf(t, again.Body.Bytes()); vals["requestId"] != repeatID {
+			t.Errorf("the repeat: requestId %v, want the repeat's %q (never the first %q)", vals["requestId"], repeatID, firstID)
+		}
+		if bodyWithoutID(t, again, true) != bodyWithoutID(t, first, false) {
+			t.Errorf("the repeat %s differs from the first answer %s beyond the request id", again.Body.String(), first.Body.String())
+		}
+	})
+
+	t.Run("a success", func(t *testing.T) {
+		idem := w.idemKeys + "-reqid-success"
+		ok := codeBody{Status: http.StatusOK}
+		first := send(t, idem, ok, "first-"+uuid.NewString())
+		again := send(t, idem, ok, "repeat-"+uuid.NewString())
+		for name, rec := range map[string]*httptest.ResponseRecorder{"first": first, "repeat": again} {
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s: %d %s", name, rec.Code, rec.Body.String())
+			}
+			if strings.Contains(rec.Body.String(), "requestId") {
+				t.Errorf("%s: the success carries requestId: %s", name, rec.Body.String())
+			}
+		}
+		if body := stored(t, idem); bytes.Contains(body, []byte("requestId")) {
+			t.Errorf("the kept success carries requestId: %s", body)
+		}
+	})
 }
