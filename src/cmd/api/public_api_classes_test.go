@@ -32,6 +32,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"os"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
@@ -85,6 +86,9 @@ type publicOp struct {
 	// noKind: a write whose body takes no kind (a repeat of an import,
 	// which writes nothing of its own).
 	noKind bool
+	// sections: a summary read whose fields= projects the rows of these
+	// sections and leaves the top level whole (row 102).
+	sections []string
 }
 
 // publicOps is the literal of the spec: the operations of T022, then the
@@ -188,7 +192,8 @@ var publicOps = []publicOp{
 	{id: "retryImport", method: http.MethodPost, path: "imports/retry", right: "write", body: true, noEvent: true, noKind: true},
 
 	// The read parity of MCP (G02): the start-of-work summary.
-	{id: "getAgenda", method: http.MethodGet, path: "me/agenda", right: "read", read: true, field: "title"},
+	{id: "getAgenda", method: http.MethodGet, path: "me/agenda", right: "read", read: true, field: "title",
+		sections: []string{"myInProgress", "readyForMe", "blocked"}},
 }
 
 // TestPublicAPIClasses_LiteralIsRoutesGo — rows 100 and 101, the literal
@@ -1042,7 +1047,9 @@ func TestPublicAPIClasses_FieldsAndPrefer(t *testing.T) {
 					t.Fatalf("fields=%s: %d %s", op.field, a.status, a.body)
 				}
 				got := a.object(t)
-				if items, isList := full["items"]; isList {
+				if len(op.sections) > 0 {
+					wantSectionsProjected(t, op, full, got)
+				} else if items, isList := full["items"]; isList {
 					for _, k := range []string{"items", "nextCursor", "hasMore"} {
 						if _, ok := got[k]; !ok {
 							t.Errorf("fields= on a list dropped %s: %s", k, a.body)
@@ -1120,6 +1127,38 @@ func TestPublicAPIClasses_FieldsAndPrefer(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// wantSectionsProjected checks fields= on a summary (row 102): every row of
+// each named section keeps only op.field and id — no section may be empty
+// in the world — and every other top-level member is the same as in the
+// full answer.
+func wantSectionsProjected(t *testing.T, op publicOp, full, got map[string]any) {
+	t.Helper()
+	if !slices.Equal(keysOf(got), keysOf(full)) {
+		t.Errorf("fields=%s changed the top level: %v, full %v", op.field, keysOf(got), keysOf(full))
+	}
+	for _, s := range op.sections {
+		rows, _ := got[s].([]any)
+		fullRows, _ := full[s].([]any)
+		if len(fullRows) == 0 || len(rows) != len(fullRows) {
+			t.Fatalf("fields= on section %s: %d rows of %d (the section must not be empty)", s, len(rows), len(fullRows))
+		}
+		for _, row := range rows {
+			m, _ := row.(map[string]any)
+			if got := keysOf(m); !slices.Equal(got, keysOf(map[string]any{"id": nil, op.field: nil})) {
+				t.Errorf("a row of %s kept %v, want %s and id", s, got, op.field)
+			}
+		}
+	}
+	for k, v := range full {
+		if slices.Contains(op.sections, k) {
+			continue
+		}
+		if !reflect.DeepEqual(got[k], v) {
+			t.Errorf("fields=%s changed the top-level member %s: %v, full %v", op.field, k, got[k], v)
+		}
 	}
 }
 
