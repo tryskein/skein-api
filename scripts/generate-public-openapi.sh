@@ -203,23 +203,47 @@ for route, ops in doc["paths"].items():
             if not isinstance(response, dict) or status.startswith("x-"):
                 continue
             response.setdefault("headers", {})["X-Request-Id"] = {"$ref": "#/components/headers/X-Request-Id"}
-# Every answer of a request the request limit of the key counted carries the
+# Every operation, getOpenApi included, accepts an X-Request-Id the client
+# proposes (internal/publicapi/requestid.go#acceptRequestID); an unacceptable
+# value is replaced, never refused.
+doc["components"].setdefault("parameters", {})["X-Request-Id"] = {
+    "name": "X-Request-Id",
+    "in": "header",
+    "required": False,
+    "description": "An id the client proposes for the request. It is taken over when the header is sent once with "
+    "1-128 characters of A-Z a-z 0-9 . _ : - and does not start with ska_ in any case (the form of an API key); "
+    "any other value, or the header sent more than once, is not refused and not echoed: the request gets a new "
+    "id. The response carries the id in X-Request-Id, and a problem document in requestId.",
+    "schema": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]+$"},
+}
+for route, ops in doc["paths"].items():
+    for method, op in ops.items():
+        if not isinstance(op, dict) or "responses" not in op:
+            continue
+        op.setdefault("parameters", []).append({"$ref": "#/components/parameters/X-Request-Id"})
+# An answer to a request the request limit of the key counted carries the
 # snapshot of that count (internal/publicapi/auth.go#setRateLimitHeaders):
-# every response of an operation with a key except 401, whose key was not
-# counted; an operation without a key (getOpenApi) has none.
+# declared on every response of an operation with a key except 401, whose
+# key was not counted. A 429 carries them only when the request limit
+# refused it; the 429 of failed authentications comes before the count and
+# has none. An operation without a key (getOpenApi) has none.
+counted = " Sent only when the request limit of the key counted the request: not on a 429 of failed " \
+    "authentications (limit auth_failures), which comes before the count."
 rate_limit_headers = {
-    "RateLimit-Limit": "The number of requests the key may make in one window of a minute on this replica.",
+    "RateLimit-Limit": "The number of requests the key may make in one window of a minute on this replica." + counted,
     "RateLimit-Remaining": "How many more requests the key may make in the window on this replica, taken when this "
     "request was counted; 0 on a 429 of the request limit. A window may start anew early (an eviction from the "
-    "table of windows, a restart of the replica): then it counts from the limit again.",
+    "table of windows, a restart of the replica): then it counts from the limit again." + counted,
     "RateLimit-Reset": "Whole seconds, rounded up, until the window ends, taken when this request was counted "
-    "(1-60); on a 429 of the request limit the same as Retry-After.",
+    "(1-60); on a 429 of the request limit the same as Retry-After." + counted,
+}
+rate_limit_schemas = {
+    "RateLimit-Limit": {"type": "integer", "minimum": 1},
+    "RateLimit-Remaining": {"type": "integer", "minimum": 0},
+    "RateLimit-Reset": {"type": "integer", "minimum": 1, "maximum": 60},
 }
 for name, description in rate_limit_headers.items():
-    doc["components"]["headers"][name] = {
-        "description": description,
-        "schema": {"type": "integer", "minimum": 0 if name == "RateLimit-Remaining" else 1},
-    }
+    doc["components"]["headers"][name] = {"description": description, "schema": rate_limit_schemas[name]}
 for route, ops in doc["paths"].items():
     for method, op in ops.items():
         if not any(requirement for requirement in op.get("security", [])):

@@ -6126,24 +6126,39 @@
                 }
             },
             "RateLimit-Limit": {
-                "description": "The number of requests the key may make in one window of a minute on this replica.",
+                "description": "The number of requests the key may make in one window of a minute on this replica. Sent only when the request limit of the key counted the request: not on a 429 of failed authentications (limit auth_failures), which comes before the count.",
                 "schema": {
                     "type": "integer",
                     "minimum": 1
                 }
             },
             "RateLimit-Remaining": {
-                "description": "How many more requests the key may make in the window on this replica, taken when this request was counted; 0 on a 429 of the request limit. A window may start anew early (an eviction from the table of windows, a restart of the replica): then it counts from the limit again.",
+                "description": "How many more requests the key may make in the window on this replica, taken when this request was counted; 0 on a 429 of the request limit. A window may start anew early (an eviction from the table of windows, a restart of the replica): then it counts from the limit again. Sent only when the request limit of the key counted the request: not on a 429 of failed authentications (limit auth_failures), which comes before the count.",
                 "schema": {
                     "type": "integer",
                     "minimum": 0
                 }
             },
             "RateLimit-Reset": {
-                "description": "Whole seconds, rounded up, until the window ends, taken when this request was counted (1-60); on a 429 of the request limit the same as Retry-After.",
+                "description": "Whole seconds, rounded up, until the window ends, taken when this request was counted (1-60); on a 429 of the request limit the same as Retry-After. Sent only when the request limit of the key counted the request: not on a 429 of failed authentications (limit auth_failures), which comes before the count.",
                 "schema": {
                     "type": "integer",
-                    "minimum": 1
+                    "minimum": 1,
+                    "maximum": 60
+                }
+            }
+        },
+        "parameters": {
+            "X-Request-Id": {
+                "name": "X-Request-Id",
+                "in": "header",
+                "required": false,
+                "description": "An id the client proposes for the request. It is taken over when the header is sent once with 1-128 characters of A-Z a-z 0-9 . _ : - and does not start with ska_ in any case (the form of an API key); any other value, or the header sent more than once, is not refused and not echoed: the request gets a new id. The response carries the id in X-Request-Id, and a problem document in requestId.",
+                "schema": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 128,
+                    "pattern": "^[A-Za-z0-9._:-]+$"
                 }
             }
         }
@@ -6168,6 +6183,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -6440,6 +6458,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -6653,6 +6674,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -6958,6 +6982,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -7195,6 +7222,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -7491,6 +7521,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -7719,6 +7752,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -8412,6 +8448,11 @@
                 "summary": "Import an issue tree",
                 "tags": [
                     "Imports"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -8745,6 +8786,11 @@
                 "summary": "Repeat an import",
                 "tags": [
                     "Imports"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -9008,6 +9054,11 @@
                 "summary": "Start an import upload",
                 "tags": [
                     "Imports"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -9178,6 +9229,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -9398,6 +9452,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -9655,6 +9712,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -9904,6 +9964,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -10353,6 +10416,11 @@
                 "summary": "Add several dependencies",
                 "tags": [
                     "Issues"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -10420,6 +10488,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -10641,6 +10712,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -10891,6 +10965,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -11205,6 +11282,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -11486,6 +11566,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -11697,6 +11780,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -12011,6 +12097,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -12301,6 +12390,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -12650,6 +12742,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -12877,6 +12972,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -13215,6 +13313,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -13490,6 +13591,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -13744,6 +13848,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -13955,6 +14062,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -14271,6 +14381,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -14561,6 +14674,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -14837,6 +14953,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -15067,6 +15186,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -15304,6 +15426,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -15537,6 +15662,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -15786,6 +15914,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -16053,6 +16184,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -16351,6 +16485,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -16624,6 +16761,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -16874,6 +17014,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -17090,6 +17233,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -17451,6 +17597,11 @@
                 "summary": "Get the caller",
                 "tags": [
                     "Me"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -17466,6 +17617,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -17852,6 +18006,11 @@
                 "summary": "Create a subscription filter",
                 "tags": [
                     "Me"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -17868,6 +18027,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -18112,6 +18274,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -18301,6 +18466,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -18560,6 +18728,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -18971,6 +19142,11 @@
                 "summary": "Mark all notifications read",
                 "tags": [
                     "Me"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -18987,6 +19163,9 @@
                         "schema": {
                             "type": "integer"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -19212,6 +19391,9 @@
                         "schema": {
                             "type": "integer"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -19448,6 +19630,11 @@
                 "summary": "Get the OpenAPI document of the public API",
                 "tags": [
                     "Meta"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -19503,6 +19690,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -19937,6 +20127,11 @@
                 "summary": "Create a project",
                 "tags": [
                     "Projects"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -19961,6 +20156,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -20182,6 +20380,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -20393,6 +20594,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -20712,6 +20916,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -20923,6 +21130,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -21230,6 +21440,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -21537,6 +21750,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -21766,6 +21982,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -22104,6 +22323,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -22434,6 +22656,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -22656,6 +22881,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -22893,6 +23121,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -23191,6 +23422,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -23407,6 +23641,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -23690,6 +23927,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -23903,6 +24143,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -24145,6 +24388,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -24496,6 +24742,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -24709,6 +24958,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
@@ -24993,6 +25245,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "responses": {
@@ -25379,6 +25634,11 @@
                 "summary": "Create a user",
                 "tags": [
                     "Users"
+                ],
+                "parameters": [
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
                 ]
             }
         },
@@ -25395,6 +25655,9 @@
                         "schema": {
                             "type": "string"
                         }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
                     }
                 ],
                 "requestBody": {
