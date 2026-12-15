@@ -465,22 +465,7 @@ func TestMergeThemeVariables_Concurrent(t *testing.T) {
 			done <- res{d, err}
 		}()
 	}
-	deadline := time.Now().Add(10 * time.Second)
-	for {
-		var waiting int
-		if err := pool.QueryRow(ctx, `
-SELECT count(*) FROM pg_stat_activity
- WHERE wait_event_type = 'Lock' AND query LIKE '%variables || %'`).Scan(&waiting); err != nil {
-			t.Fatal(err)
-		}
-		if waiting >= 2 {
-			break
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d merges wait for the lock, want 2", waiting)
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
+	waitBlockedBy(t, pool, holder, 2)
 	if err := holder.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -606,5 +591,29 @@ func TestDescribe(t *testing.T) {
 
 	if _, err := Describe(ctx, u.store, nil, uuid.New()); !errors.Is(err, ErrUserNotFound) {
 		t.Errorf("a missing user: %v, want ErrUserNotFound", err)
+	}
+}
+
+// waitBlockedBy waits until n backends wait for a lock that holder's
+// transaction holds: they are tied to the fixture through
+// pg_blocking_pids, so a statement of another test of the same database
+// is never counted.
+func waitBlockedBy(t *testing.T, pool *pgxpool.Pool, holder pgx.Tx, n int) {
+	t.Helper()
+	pid := int32(holder.Conn().PgConn().PID())
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, pid).Scan(&waiting); err != nil {
+			t.Fatalf("read the backends blocked by the fixture: %v", err)
+		}
+		if waiting >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d backends wait for the fixture's lock, want %d", waiting, n)
+		}
+		time.Sleep(20 * time.Millisecond)
 	}
 }

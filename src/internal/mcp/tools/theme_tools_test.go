@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
@@ -1133,24 +1134,25 @@ func TestMCPThemeDescribe_TruncatesAndReportsOmitted(t *testing.T) {
 	}
 }
 
-// waitForLockWaiters waits until n statements whose text contains one of
-// needles wait for a lock.
-func waitForLockWaiters(t *testing.T, pool *pgxpool.Pool, n int, needles ...string) {
+// waitBlockedBy waits until n backends wait for a lock that holder's
+// transaction holds: they are tied to the fixture through
+// pg_blocking_pids, so a statement of another test of the same database
+// is never counted.
+func waitBlockedBy(t *testing.T, pool *pgxpool.Pool, holder pgx.Tx, n int) {
 	t.Helper()
+	pid := int32(holder.Conn().PgConn().PID())
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		var waiting int
-		if err := pool.QueryRow(context.Background(), `
-SELECT count(*) FROM pg_stat_activity
- WHERE wait_event_type = 'Lock' AND EXISTS (SELECT 1 FROM unnest($1::text[]) AS n(s) WHERE query LIKE '%' || n.s || '%')`,
-			needles).Scan(&waiting); err != nil {
-			t.Fatalf("read the lock waiters: %v", err)
+		if err := pool.QueryRow(context.Background(),
+			`SELECT count(*) FROM pg_stat_activity WHERE $1::int = ANY(pg_blocking_pids(pid))`, pid).Scan(&waiting); err != nil {
+			t.Fatalf("read the backends blocked by the fixture: %v", err)
 		}
 		if waiting >= n {
 			return
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("%d statements wait for the lock, want %d", waiting, n)
+			t.Fatalf("%d backends wait for the fixture's lock, want %d", waiting, n)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -1202,7 +1204,7 @@ func TestMCPThemeSetVariables_MergesWithDomainUnderLock(t *testing.T) {
 		_, err := store.MergeThemeVariables(ctx, seed.ID, userID, userID, map[string]string{roles[1]: "#0000bb"})
 		domainDone <- err
 	}()
-	waitForLockWaiters(t, pool, 2, "variables || ")
+	waitBlockedBy(t, pool, holder, 2)
 	if err := holder.Commit(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -1256,7 +1258,7 @@ func TestMCPThemeFork_ActiveKeepsChoiceMadeMeanwhile(t *testing.T) {
 		res, _ := handler(callCtx, req)
 		done <- res
 	}()
-	waitForLockWaiters(t, pool, 1, "INSERT INTO themes", "custom_theme_id")
+	waitBlockedBy(t, pool, holder, 1)
 	if _, err := holder.Exec(ctx, `UPDATE users SET builtin_theme = 'dark' WHERE id = $1`, userID); err != nil {
 		t.Fatal(err)
 	}
