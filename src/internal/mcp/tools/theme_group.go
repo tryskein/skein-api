@@ -91,7 +91,7 @@ func RegisterTheme(s *server.MCPServer, store *themes.Store, publisher themes.Pu
 			mcpgo.Description("What to fork: \"active\" (the caller's current theme, falling back to their builtin), \"builtin-light\", \"builtin-dark\", or a theme UUID from describe. Required for fork."),
 		),
 		mcpgo.WithString("name",
-			mcpgo.Description("Name for the new theme; unique among your own themes (another user's theme of the same name never collides), 1..100 chars. Required for fork."),
+			mcpgo.Description("Name for the new theme; unique among your own themes (another user's theme of the same name never collides), not empty and at most 100 bytes (UTF-8) after trimming. Required for fork."),
 		),
 		mcpgo.WithString("themeId",
 			mcpgo.Description("UUID of the theme to write to, as returned by fork or describe. Required for set_variables."),
