@@ -308,10 +308,10 @@ repeat with `force` or `duplicateOf` is another request, so send it with a
 ## Errors
 
 Every error is RFC 9457 `application/problem+json`
-(`internal/publicapi/problem.go#ProblemDocument`): `type` (`about:blank`),
-`title`, `status`, `code` — the same code MCP answers —, `detail`, and
-`requestId`, equal to the `X-Request-Id` header of the same response (see
-"Request id"). Some
+(`internal/publicapi/problem.go#ProblemDocument`). Five members are always
+there: `type` (`about:blank`), `title`, `status`, `code` — the same code MCP
+answers —, and `requestId`, equal to the `X-Request-Id` header of the same
+response (see "Request id"). `detail`, a text for a human, is optional. Some
 codes add members (`requiredRight` and `operationId` of `insufficient_scope`,
 `currentVersion` of `version_conflict`, `validation` and `field` of
 `validation_error`, …). A "not found" refusal names its object under one
