@@ -31,9 +31,9 @@ import (
 	"skein-api/internal/testsupport"
 )
 
-// peopleLetters are the letters of the search terms: none of them is a hex
-// digit, t or s, so no term occurs in a username or name testsupport
-// generates ("ts" and hex).
+// peopleLetters are the letters of the random parts of the test names: none
+// of them is a hex digit, t or s, so no term occurs in a username or name
+// testsupport generates ("ts" and hex).
 const peopleLetters = "ghjkmnpqrvwxyz"
 
 // peopleTag returns a random lowercase term of n peopleLetters.
@@ -160,15 +160,22 @@ func TestListPeople_SearchOrder(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
 	rg := newResourceRig(t, pool)
 	w := newPeopleWorld(t, pool)
-	term, other := peopleTag(6), peopleTag(6)
+	// The first letters are fixed, only the suffixes are random (unique
+	// usernames): the term starts with g, which starts no other username
+	// (a, b, c, d, w and the viewer's t) and no name (E, P, D, O, N), so
+	// the short term term[:2] matches exactly the people meant to match.
+	// The people the ranking puts after the username matches (c, d: name
+	// prefix; aa, b: other matches) sort before g by username, so a lost
+	// ranking reorders the answer.
+	term, other := "g"+peopleTag(5), "h"+peopleTag(5)
 
 	w.person(term, "Exact", true)
 	w.person(term+"b", "Prefix B", true)
 	w.person(term+"a", "Prefix A", true)
-	w.person("m"+other, strings.ToUpper(term[:1])+term[1:]+" Doe", true)
-	w.person("k"+other, strings.ToUpper(term)+"x", true)
-	w.person("zz"+term, "Other", true)
-	w.person("yy"+other, "Dr "+term, true)
+	w.person("d"+other, strings.ToUpper(term[:1])+term[1:]+" Doe", true)
+	w.person("c"+other, strings.ToUpper(term)+"x", true)
+	w.person("aa"+term, "Other", true)
+	w.person("b"+other, "Dr "+term, true)
 	w.person("w"+other, "Nobody", true)
 	w.person(term+"h", "Hidden", false)
 	off := w.person(term+"off", "Deactivated", true)
@@ -176,9 +183,9 @@ func TestListPeople_SearchOrder(t *testing.T) {
 		t.Fatalf("deactivate: %v", err)
 	}
 
-	long := []string{term, term + "a", term + "b", "k" + other, "m" + other, "yy" + other, "zz" + term}
-	short := []string{term, term + "a", term + "b", "k" + other, "m" + other}
-	all := []string{term, term + "a", term + "b", "k" + other, "m" + other, w.vName, "w" + other, "yy" + other, "zz" + term}
+	long := []string{term, term + "a", term + "b", "c" + other, "d" + other, "aa" + term, "b" + other}
+	short := []string{term, term + "a", term + "b", "c" + other, "d" + other}
+	all := []string{term, term + "a", term + "b", "c" + other, "d" + other, w.vName, "w" + other, "aa" + term, "b" + other}
 	slices.Sort(all)
 
 	for _, c := range []struct {
