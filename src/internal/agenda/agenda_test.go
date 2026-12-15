@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"slices"
 	"sort"
@@ -470,22 +471,76 @@ func TestCompute_FailedSectionStaysInIt(t *testing.T) {
 	}
 }
 
-// countedCompute marks the context whose statements count.
+// countedCompute marks the context whose statements count; its value is
+// the label they are counted under.
 type countedCompute struct{}
 
-// statements counts the statements of marked contexts: queries, and the
-// queries of a batch (the sample: cmd/api key_scope_cost_test.go).
+// outsideSources labels the statements of Compute run outside a source.
+const outsideSources = "outside the sources"
+
+// statements counts the statements of marked contexts by their label:
+// queries, and the queries of a batch (the sample: cmd/api
+// key_scope_cost_test.go).
 type statements struct {
 	mu sync.Mutex
-	n  int
+	n  map[string]int
 }
 
 func (c *statements) add(ctx context.Context, k int) {
-	if on, _ := ctx.Value(countedCompute{}).(bool); on {
+	if label, _ := ctx.Value(countedCompute{}).(string); label != "" {
 		c.mu.Lock()
-		c.n += k
+		c.n[label] += k
 		c.mu.Unlock()
 	}
+}
+
+// reset forgets what was counted.
+func (c *statements) reset() {
+	c.mu.Lock()
+	c.n = map[string]int{}
+	c.mu.Unlock()
+}
+
+// counted is what was counted, by label.
+func (c *statements) counted() map[string]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maps.Clone(c.n)
+}
+
+// label marks ctx so its statements count under the label.
+func label(ctx context.Context, l string) context.Context {
+	return context.WithValue(ctx, countedCompute{}, l)
+}
+
+// The sources below run the product's sources with the statements counted
+// under their section.
+type labelCandidates struct{ agenda.Candidates }
+
+func (l labelCandidates) CandidateProjects(ctx context.Context, horizon authz.Scope, assignee string) ([]uuid.UUID, error) {
+	return l.Candidates.CandidateProjects(label(ctx, "candidates"), horizon, assignee)
+}
+
+type labelAssigned struct{ agenda.AssignedLister }
+
+func (l labelAssigned) ListIssues(ctx context.Context, args issues.ListIssuesArgs) (*issues.ListResult, error) {
+	section := agenda.InProgress
+	if args.IsBlocked != nil && *args.IsBlocked {
+		section = agenda.Blocked
+	}
+	return l.AssignedLister.ListIssues(label(ctx, section.String()), args)
+}
+
+type labelReady struct{ agenda.ReadyLister }
+
+func (l labelReady) ListReadyRanked(ctx context.Context, projectIDs []uuid.UUID, filters dependencies.ReadyFilters, limit int) ([]dependencies.IssueSummary, error) {
+	return l.ReadyLister.ListReadyRanked(label(ctx, agenda.Ready.String()), projectIDs, filters, limit)
+}
+
+type labelEvents struct{ agenda.EventReader }
+
+func (l labelEvents) RecentEventsForUser(ctx context.Context, userID uuid.UUID, scope authz.Scope, projectID *uuid.UUID, limit int) ([]issues.UserEventDTO, error) {
+	return l.EventReader.RecentEventsForUser(label(ctx, agenda.Activity.String()), userID, scope, projectID, limit)
 }
 
 func (c *statements) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
@@ -509,10 +564,13 @@ func (c *statements) TraceBatchEnd(context.Context, *pgx.Conn, pgx.TraceBatchEnd
 // TestCompute_StatementsDoNotGrowWithProjects — row 27 of the matrix
 // (FOR-PLAN A1, "Limits": no N+1). Two callers, one with 2 candidate
 // projects and one with 30, each with one task in progress per project and
-// a narrow component that only the task of the last project carries, so a
+// a narrow component that only the tasks of the last project carry, so a
 // section that walked the projects one by one would visit every one of
-// them. Compute narrowed to the component runs the same number of SQL
-// statements for both. Red when the walk is a loop over the projects.
+// them. Every section holds a row there: a task in progress, a ready task,
+// a blocked task and an event. Each section runs the fixed number of SQL
+// statements of statementBudget for both callers, and Compute runs none
+// outside its sources. Red when the walk is a loop over the projects or a
+// section gains a statement.
 func TestCompute_StatementsDoNotGrowWithProjects(t *testing.T) {
 	url := os.Getenv(testsupport.TestDatabaseURL)
 	if url == "" {
@@ -522,7 +580,7 @@ func TestCompute_StatementsDoNotGrowWithProjects(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse config: %v", err)
 	}
-	counter := &statements{}
+	counter := &statements{n: map[string]int{}}
 	cfg.ConnConfig.Tracer = counter
 	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {
@@ -530,40 +588,76 @@ func TestCompute_StatementsDoNotGrowWithProjects(t *testing.T) {
 	}
 	t.Cleanup(pool.Close)
 
-	count := func(projects int) int {
+	// statementBudget is the statements of each section without a request
+	// cache of the visible set (the context of callerCtx has none): every
+	// bind of the horizon reads it.
+	//   - candidates: the visible set, the projects;
+	//   - in-progress and blocked (issues.Store.ListIssues): the visible
+	//     set, the reader's spaces, the list;
+	//   - ready (dependencies.Store.ListReadyRanked): the visible set, the
+	//     list;
+	//   - recent events (issues.Store.RecentEventsForUser): the visible
+	//     set, the list.
+	statementBudget := map[string]int{
+		"candidates":               2,
+		agenda.InProgress.String(): 3,
+		agenda.Ready.String():      2,
+		agenda.Blocked.String():    3,
+		agenda.Activity.String():   2,
+	}
+
+	count := func(projects int) map[string]int {
 		me, meName := testsupport.SeedUser(t, pool, "user")
-		var comp uuid.UUID
+		var (
+			comp                           uuid.UUID
+			inProgress, readyID, blockedID string
+		)
+		attach := func(task string) {
+			t.Helper()
+			if _, err := pool.Exec(context.Background(),
+				`INSERT INTO issue_components (issue_id, component_id) VALUES ($1, $2)`, task, comp); err != nil {
+				t.Fatalf("attach the component: %v", err)
+			}
+		}
 		for k := 0; k < projects; k++ {
 			pid, px := testsupport.SeedProject(t, pool, me, "agn")
 			task := seedTask(t, pool, pid, me, px+"-1", issues.StatusInProgress, 2, k, meName)
 			if k == projects-1 {
 				comp = testsupport.SeedComponent(t, pool, pid, me, "agnarrow", "")
-				if _, err := pool.Exec(context.Background(),
-					`INSERT INTO issue_components (issue_id, component_id) VALUES ($1, $2)`, task, comp); err != nil {
-					t.Fatalf("attach the component: %v", err)
-				}
+				inProgress = task
+				attach(inProgress)
+				readyID = seedTask(t, pool, pid, me, px+"-2", issues.StatusOpen, 2, k, meName)
+				attach(readyID)
+				blockedID = seedTask(t, pool, pid, me, px+"-3", issues.StatusOpen, 2, k, meName)
+				attach(blockedID)
+				blocker := seedTask(t, pool, pid, me, px+"-4", issues.StatusOpen, 2, k, "")
+				testsupport.SeedDep(t, pool, blockedID, blocker, dependencies.DepBlocks, me)
+				seedEvent(t, pool, "issue", inProgress, pid, me, meName, 100+k)
 			}
 		}
-		ctx := context.WithValue(callerCtx(me, allProjects), countedCompute{}, true)
-		counter.mu.Lock()
-		counter.n = 0
-		counter.mu.Unlock()
-		r := agenda.Compute(ctx, agenda.NewDeps(pool, issues.NewStore(pool), dependencies.NewStore(pool)),
+		deps := agenda.NewDeps(pool, issues.NewStore(pool), dependencies.NewStore(pool))
+		deps.Projects = labelCandidates{deps.Projects}
+		deps.Assigned = labelAssigned{deps.Assigned}
+		deps.Ready = labelReady{deps.Ready}
+		deps.Events = labelEvents{deps.Events}
+		counter.reset()
+		r := agenda.Compute(label(callerCtx(me, allProjects), outsideSources), deps,
 			agenda.Input{UserID: me, Username: meName, ComponentID: &comp, Limit: 10})
+		got := counter.counted()
 		wantNoErr(t, r)
-		if len(r.InProgress) != 1 {
-			t.Fatalf("%d projects: inProgress holds %d rows, want the one task of the component", projects, len(r.InProgress))
+		sections := idsOf(r)
+		wantIDs(t, fmt.Sprintf("%d projects: inProgress", projects), sections.inProgress, []string{inProgress})
+		wantIDs(t, fmt.Sprintf("%d projects: ready", projects), sections.ready, []string{readyID})
+		wantIDs(t, fmt.Sprintf("%d projects: blocked", projects), sections.blocked, []string{blockedID})
+		if len(sections.activity) == 0 || sections.activity[0] != inProgress {
+			t.Fatalf("%d projects: activity %v, want the event of %s first", projects, sections.activity, inProgress)
 		}
-		counter.mu.Lock()
-		defer counter.mu.Unlock()
-		return counter.n
+		return got
 	}
 
-	few, many := count(2), count(30)
-	if few == 0 {
-		t.Fatal("no statement counted: the tracer does not see Compute")
-	}
-	if few != many {
-		t.Errorf("Compute ran %d statements over 2 candidate projects and %d over 30, want the same number", few, many)
+	for _, projects := range []int{2, 30} {
+		if got := count(projects); !maps.Equal(got, statementBudget) {
+			t.Errorf("%d candidate projects: statements by section %v, want %v", projects, got, statementBudget)
+		}
 	}
 }

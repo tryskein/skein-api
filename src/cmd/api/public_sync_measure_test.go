@@ -50,10 +50,14 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"skein-api/internal/agenda"
 	"skein-api/internal/apikeys"
 	"skein-api/internal/auth"
+	"skein-api/internal/authz"
+	"skein-api/internal/dependencies"
 	"skein-api/internal/idempotency"
 	"skein-api/internal/imports"
+	"skein-api/internal/issues"
 	"skein-api/internal/publicapi"
 	"skein-api/internal/spaces"
 )
@@ -148,6 +152,7 @@ func TestMeasurePublicSync(t *testing.T) {
 		t.Fatalf("NewOpenAPIDocument: %v", err)
 	}
 	deps.Doc = doc
+	deps.Agenda = measureAgendaSources(agenda.NewDeps(pool, deps.Issues, deps.Dependencies))
 	chain := publicapi.NewProductChain(pool, measureBcryptCost, measureRequestsPerMinute, measureRequestsPerMinute, nil)
 	router := publicapi.NewRouter(publicapi.RouterOptions{
 		OperationTimeout: 30 * time.Second, Chain: chain,
@@ -193,7 +198,8 @@ func TestMeasurePublicSync(t *testing.T) {
 		plans = append(plans, h.plan(t, ctx, pool, tracer, c.name, "/api/v1/issues/count?"+c.filter)...)
 	}
 
-	// The plan of the hydration of the agenda's rows: information only.
+	// The plans of every agenda section and of the hydration of its rows:
+	// information only.
 	agendaPlan, ready := h.agendaPlan(t, ctx, pool, tracer)
 	if ready == 0 {
 		t.Fatalf("the agenda's readyForMe is empty; the preparation did not give it rows")
@@ -650,9 +656,69 @@ func (h *measureClient) plan(t *testing.T, ctx context.Context, pool *pgxpool.Po
 	return explainAll(t, ctx, pool, name, queries, func(sql string) bool { return strings.Contains(sql, "FROM issues i") })
 }
 
+// measureSection is the context key of the agenda section a statement
+// belongs to; the tracer records its value.
+type measureSection struct{}
+
+// measureAgendaGroups are the groups of statements of one agenda read: the
+// sources of agenda.Compute, by the section label measureAgendaSources
+// gives them, and the hydration of the rows given out.
+var measureAgendaGroups = []string{
+	"candidates",
+	agenda.InProgress.String(),
+	agenda.Ready.String(),
+	agenda.Blocked.String(),
+	agenda.Activity.String(),
+	"hydration",
+}
+
+// measureAgendaSources runs the product's agenda sources with their
+// statements labelled by section.
+func measureAgendaSources(d agenda.Deps) agenda.Deps {
+	d.Projects = measureCandidates{d.Projects}
+	d.Assigned = measureAssigned{d.Assigned}
+	d.Ready = measureReady{d.Ready}
+	d.Events = measureEvents{d.Events}
+	return d
+}
+
+func measureLabel(ctx context.Context, section string) context.Context {
+	return context.WithValue(ctx, measureSection{}, section)
+}
+
+type measureCandidates struct{ agenda.Candidates }
+
+func (m measureCandidates) CandidateProjects(ctx context.Context, horizon authz.Scope, assignee string) ([]uuid.UUID, error) {
+	return m.Candidates.CandidateProjects(measureLabel(ctx, "candidates"), horizon, assignee)
+}
+
+type measureAssigned struct{ agenda.AssignedLister }
+
+func (m measureAssigned) ListIssues(ctx context.Context, args issues.ListIssuesArgs) (*issues.ListResult, error) {
+	section := agenda.InProgress
+	if args.IsBlocked != nil && *args.IsBlocked {
+		section = agenda.Blocked
+	}
+	return m.AssignedLister.ListIssues(measureLabel(ctx, section.String()), args)
+}
+
+type measureReady struct{ agenda.ReadyLister }
+
+func (m measureReady) ListReadyRanked(ctx context.Context, projectIDs []uuid.UUID, filters dependencies.ReadyFilters, limit int) ([]dependencies.IssueSummary, error) {
+	return m.ReadyLister.ListReadyRanked(measureLabel(ctx, agenda.Ready.String()), projectIDs, filters, limit)
+}
+
+type measureEvents struct{ agenda.EventReader }
+
+func (m measureEvents) RecentEventsForUser(ctx context.Context, userID uuid.UUID, scope authz.Scope, projectID *uuid.UUID, limit int) ([]issues.UserEventDTO, error) {
+	return m.EventReader.RecentEventsForUser(measureLabel(ctx, agenda.Activity.String()), userID, scope, projectID, limit)
+}
+
 // agendaPlan reads the agenda once with the tracer recording and explains
-// the hydration of its rows (SummariesForIDsVisible). It returns the plan
-// lines and the number of ready rows.
+// the reading statements of every group of measureAgendaGroups: each
+// section's source and the hydration of its rows (SummariesForIDsVisible).
+// A group without a statement fails the test. It returns the plan lines and
+// the number of ready rows.
 func (h *measureClient) agendaPlan(t *testing.T, ctx context.Context, pool *pgxpool.Pool, tr *recordingTracer) ([]string, int) {
 	t.Helper()
 	tr.start()
@@ -667,11 +733,22 @@ func (h *measureClient) agendaPlan(t *testing.T, ctx context.Context, pool *pgxp
 	if err := json.Unmarshal(body, &a); err != nil {
 		t.Fatalf("agenda body: %v", err)
 	}
-	lines := explainAll(t, ctx, pool, "agenda_hydration", queries, func(sql string) bool {
-		return strings.Contains(sql, "FROM issues i") && strings.Contains(sql, "WHERE i.id = ANY(")
-	})
-	if len(lines) == 0 {
-		t.Fatalf("the agenda executed no hydration of its rows")
+	groups := map[string][]tracedQuery{}
+	for _, q := range queries {
+		switch {
+		case q.section != "":
+			groups[q.section] = append(groups[q.section], q)
+		case strings.Contains(q.sql, "FROM issues i") && strings.Contains(q.sql, "WHERE i.id = ANY("):
+			groups["hydration"] = append(groups["hydration"], q)
+		}
+	}
+	var lines []string
+	for _, g := range measureAgendaGroups {
+		plan := explainAll(t, ctx, pool, "agenda_"+strings.ReplaceAll(g, " ", "_"), groups[g], func(string) bool { return true })
+		if len(plan) == 0 {
+			t.Fatalf("the agenda executed no reading statement of the group %q", g)
+		}
+		lines = append(lines, plan...)
 	}
 	return lines, len(a.ReadyForMe)
 }
@@ -712,6 +789,9 @@ func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
 type tracedQuery struct {
 	sql  string
 	args []any
+	// section is the agenda section of the statement (measureSection), ""
+	// outside one.
+	section string
 }
 
 // recordingTracer records the statements of the pool between start and
@@ -740,7 +820,8 @@ func (r *recordingTracer) stop() []tracedQuery {
 func (r *recordingTracer) TraceQueryStart(ctx context.Context, _ *pgx.Conn, data pgx.TraceQueryStartData) context.Context {
 	if r.on.Load() {
 		r.mu.Lock()
-		r.queries = append(r.queries, tracedQuery{sql: data.SQL, args: slices.Clone(data.Args)})
+		section, _ := ctx.Value(measureSection{}).(string)
+		r.queries = append(r.queries, tracedQuery{sql: data.SQL, args: slices.Clone(data.Args), section: section})
 		r.mu.Unlock()
 	}
 	return ctx
