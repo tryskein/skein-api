@@ -6548,10 +6548,7 @@
                     "selectedTargets": {
                         "description": "SelectedTargets is the caller's inspect-mode selections from the\nin-memory cache of the replica that serves the call, oldest first:\neach {selector, parents, tokens, computedStyle, capturedAt}. Always\nan array — empty when the user hasn't clicked anything recently OR\nevery entry has expired.\n\nsk-977.7.10: at most InspectLimits.DescribeMaxEntries entries and\nInspectLimits.DescribeMaxBytes of compact JSON for the whole array —\nthe freshest contiguous tail of the live list, still oldest first.\n\nsk-10.6 — was singular `selectedTarget` (overwrite-on-write).",
                         "items": {
-                            "items": {
-                                "type": "integer"
-                            },
-                            "type": "array"
+                            "$ref": "#/components/schemas/themes.InspectSelection"
                         },
                         "type": "array",
                         "uniqueItems": false
@@ -6575,6 +6572,49 @@
                     "schema",
                     "selectedTargets",
                     "themes"
+                ],
+                "type": "object"
+            },
+            "themes.InspectSelection": {
+                "properties": {
+                    "capturedAt": {
+                        "description": "CapturedAt is set by the cache.Set call (not the client) so the\nagent sees server-canonical time.",
+                        "type": "string"
+                    },
+                    "computedStyle": {
+                        "additionalProperties": {
+                            "type": "string"
+                        },
+                        "description": "ComputedStyle is the snapshot of getComputedStyle() at click time:\nproperty name → serialized value.",
+                        "type": "object"
+                    },
+                    "parents": {
+                        "description": "Parents is the chain of parent selectors (closest first). Empty\nfor a top-level pick. We keep them so the agent can reason about\n\"what container is this in\".",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "selector": {
+                        "description": "Selector is the most-specific selector the inspector picked,\nalready trimmed. Non-empty by handler validation.",
+                        "type": "string"
+                    },
+                    "tokens": {
+                        "description": "Tokens is the list of theme variable keys the frontend deduced\nfrom the selector + class chain. May be empty when the frontend\ncan't map the click to a single token — the agent can still see\nthe computed style and decide which variable to nudge.",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    }
+                },
+                "required": [
+                    "capturedAt",
+                    "computedStyle",
+                    "parents",
+                    "selector",
+                    "tokens"
                 ],
                 "type": "object"
             },

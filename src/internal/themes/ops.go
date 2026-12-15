@@ -201,7 +201,7 @@ type Description struct {
 	// the freshest contiguous tail of the live list, still oldest first.
 	//
 	// sk-10.6 — was singular `selectedTarget` (overwrite-on-write).
-	SelectedTargets []json.RawMessage `json:"selectedTargets"`
+	SelectedTargets []InspectSelection `json:"selectedTargets"`
 
 	// SelectedTargetsOmitted is how many older live selections did not fit
 	// the describe limits; absent when none. They are still in the cache:
@@ -240,11 +240,22 @@ func Describe(ctx context.Context, store *Store, cache *InspectCache, owner uuid
 	if err != nil {
 		return nil, &OpError{Public: "failed to list themes", Err: err}
 	}
-	selections := []json.RawMessage{}
+	selections := []InspectSelection{}
 	omitted := 0
 	if cache != nil {
 		lim := cache.Limits()
-		selections, omitted = describeTargets(cache.Get(owner), lim.DescribeMaxEntries, lim.DescribeMaxBytes)
+		// The budget is counted on the stored compact copies; each copy is
+		// the encoding of an InspectSelection, so decoding it gives back the
+		// same object.
+		var raw []json.RawMessage
+		raw, omitted = describeTargets(cache.Get(owner), lim.DescribeMaxEntries, lim.DescribeMaxBytes)
+		for _, r := range raw {
+			var sel InspectSelection
+			if err := json.Unmarshal(r, &sel); err != nil {
+				return nil, &OpError{Public: "failed to read inspect selections", Err: err}
+			}
+			selections = append(selections, sel)
+		}
 	}
 	return &Description{
 		Schema:                 TokenSchema,

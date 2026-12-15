@@ -312,6 +312,9 @@ type classWorld struct {
 	// importInto is the project of the manifest w.do sends with a multipart
 	// import (set by call).
 	importInto uuid.UUID
+	// inspect is the inspector cache of the server: describeThemes answers
+	// the selections stored in it.
+	inspect *themes.InspectCache
 }
 
 // newClassWorld seeds the world and builds the product public server from
@@ -338,7 +341,8 @@ func newClassWorld(t *testing.T) *classWorld {
 	if err != nil || srv == nil {
 		t.Fatalf("publicAPIServer: %v %v", srv, err)
 	}
-	w := &classWorld{t: t, pool: pool, h: srv.Handler, s3: stub, sfx: strings.ReplaceAll(uuid.NewString()[:8], "-", "")}
+	w := &classWorld{t: t, pool: pool, h: srv.Handler, s3: stub, sfx: strings.ReplaceAll(uuid.NewString()[:8], "-", ""),
+		inspect: deps.InspectCache}
 	w.owner, _ = testsupport.SeedUser(t, pool, "")
 	w.member, _ = testsupport.SeedUser(t, pool, "")
 	w.admin, _ = testsupport.SeedUser(t, pool, "admin")
@@ -765,6 +769,12 @@ VALUES ($1, $2, 'blocks', '{}'::jsonb, 1, $3, now())`, blocked, w.issue, w.owner
 	case "getThemeGuide":
 		return opCall{http.MethodGet, base + "me/themes/guide", nil, nil}
 	case "describeThemes":
+		// A real selection, so the answer carries an entry of
+		// selectedTargets for the document to describe.
+		if err := w.inspect.Set(w.owner, themes.InspectSelection{Selector: ".task-card", Parents: []string{".board"},
+			Tokens: []string{w.themeRole()}, ComputedStyle: map[string]string{"color": "rgb(1, 2, 3)"}}); err != nil {
+			w.t.Fatalf("store an inspect selection: %v", err)
+		}
 		return opCall{http.MethodGet, base + "me/themes", nil, nil}
 	case "forkTheme":
 		return opCall{http.MethodPost, base + "me/themes", map[string]any{"source": "builtin-light", "name": w.fresh("theme")}, nil}

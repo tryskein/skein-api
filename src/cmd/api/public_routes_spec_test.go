@@ -411,6 +411,18 @@ func TestPublicResponsesMatchOpenAPI(t *testing.T) {
 		call     func(t *testing.T, key string) opCall
 		want     func(t *testing.T, body map[string]any)
 	}{
+		{"describeThemes with a stored selection", "describeThemes", func(_ *testing.T, key string) opCall {
+			return w.call(ops["describeThemes"], w.p, key)
+		}, func(t *testing.T, body map[string]any) {
+			t.Helper()
+			sel, _ := body["selectedTargets"].([]any)
+			if len(sel) == 0 {
+				t.Fatalf("no selection in selectedTargets: %v", body)
+			}
+			if e, _ := sel[len(sel)-1].(map[string]any); e["selector"] != ".task-card" {
+				t.Fatalf("the newest selection %v, want the stored one", sel[len(sel)-1])
+			}
+		}},
 		{"bulkUpdateIssues with a stale item", "bulkUpdateIssues", func(*testing.T, string) opCall {
 			ok, stale := w.freshIssue(w.p), w.freshIssue(w.p)
 			return opCall{http.MethodPost, base + "issues/bulk-update", map[string]any{"items": []map[string]any{

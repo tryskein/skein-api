@@ -1089,12 +1089,8 @@ func TestMCPTheme_ForeignThemeIsNonexistent(t *testing.T) {
 }
 
 // selectorOf reads the selector of one selectedTargets entry.
-func selectorOf(t *testing.T, raw json.RawMessage) string {
+func selectorOf(t *testing.T, sel themes.InspectSelection) string {
 	t.Helper()
-	var sel themes.InspectSelection
-	if err := json.Unmarshal(raw, &sel); err != nil {
-		t.Fatalf("selectedTargets entry %s: %v", raw, err)
-	}
 	return sel.Selector
 }
 
@@ -1123,10 +1119,8 @@ func TestMCPThemeDescribe_TruncatesAndReportsOmitted(t *testing.T) {
 		selectorOf(t, body.SelectedTargets[1]) != ".third" || body.SelectedTargetsOmitted != 1 {
 		t.Fatalf("selectedTargets %d, omitted %d; want [.second .third] and 1", len(body.SelectedTargets), body.SelectedTargetsOmitted)
 	}
-	var withTime map[string]any
-	_ = json.Unmarshal(body.SelectedTargets[0], &withTime)
-	if withTime["capturedAt"] == nil {
-		t.Fatalf("selectedTargets entry carries no capturedAt: %s", body.SelectedTargets[0])
+	if body.SelectedTargets[0].CapturedAt.IsZero() {
+		t.Fatalf("selectedTargets entry carries no capturedAt: %+v", body.SelectedTargets[0])
 	}
 
 	res = callToolDirect(ctx, t, handleThemeInspectClear(cache), map[string]any{})
