@@ -188,6 +188,21 @@ for route, ops in doc["paths"].items():
                     for j in range(i + 1, len(alts)):
                         if not (required[j] - declared[i]) and not (required[i] - declared[j]):
                             sys.exit(f"{where}: alternatives {i} and {j} of oneOf cannot be told apart by their members")
+# Every response of every operation carries X-Request-Id (the request id of
+# internal/publicapi/requestid.go); swag v2 has no annotation for a header of
+# every response, so the header is one component referenced from each.
+doc["components"].setdefault("headers", {})["X-Request-Id"] = {
+    "description": "The id of the request: the one the client sent in X-Request-Id when it was acceptable "
+    "(1-128 characters of A-Z a-z 0-9 . _ : -, not in the form of an API key), otherwise a new one. "
+    "A problem document carries the same value in requestId.",
+    "schema": {"type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[A-Za-z0-9._:-]+$"},
+}
+for route, ops in doc["paths"].items():
+    for method, op in ops.items():
+        for status, response in op.get("responses", {}).items():
+            if not isinstance(response, dict) or status.startswith("x-"):
+                continue
+            response.setdefault("headers", {})["X-Request-Id"] = {"$ref": "#/components/headers/X-Request-Id"}
 with open(path, "w", encoding="utf-8") as f:
     json.dump(doc, f, indent=4, ensure_ascii=False)
 PY

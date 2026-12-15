@@ -243,7 +243,8 @@ operation answers 400 `idempotency_not_supported` to it, batches included.
   object, event or notification is created. The repeat carries the status,
   the body and the headers of the first answer: `ETag`, the `Location` of a
   creation (`internal/publicapi/routes.go#Route`, its `Location`),
-  `Content-Type`, `Preference-Applied`.
+  `Content-Type`, `Preference-Applied`. `X-Request-Id`, and `requestId` of a
+  stored refusal, are those of the repeat.
 - **Stored refusals that name other issues** (`internal/idempotency/narrow.go`):
   a repeated `dependency_cycle` or `standing_has_open_children` is not run
   again and keeps its status and code, but its body is narrowed by what the
@@ -268,6 +269,29 @@ operation answers 400 `idempotency_not_supported` to it, batches included.
   status, `id` and version (`ETag`), the same `Location`, and the other fields
   of the resource as they are now.
 
+## Request id
+
+Every response of `/api/v1` carries `X-Request-Id`
+(`internal/publicapi/requestid.go#RequestIDHeader`): successes, every refusal,
+an unknown path or method, `getOpenApi`, and a 500 after a panic. It is
+assigned before authentication and routing:
+
+- A request may propose its own id: one `X-Request-Id` header of 1..128
+  characters of `A-Z a-z 0-9 . _ : -` is taken over and answered back. A value
+  that starts with `ska_` in any case (the form of an API key or of its
+  prefix) is never taken over, answered or logged. Any other value — empty,
+  longer, with another character, or the header repeated — is ignored without
+  a refusal, and a new id is assigned, as when no header is sent.
+- Every problem document carries the same id in `requestId`.
+- Every log line skein-api writes while it serves the request, up to the end
+  of the response, carries it in the attribute `requestId`. Quote it when you
+  report a failure.
+- A repeated request answered from a stored refusal (see "Repeating a
+  request") carries the id of the repeat, not of the first request; a stored
+  success has no `requestId` member.
+- An import that goes on after its 202 logs that work with the id of the
+  import, without the request id: the response has ended.
+
 ## The duplicate gate
 
 `createIssue` looks for similar issues of the project first. When it finds
@@ -285,7 +309,9 @@ repeat with `force` or `duplicateOf` is another request, so send it with a
 
 Every error is RFC 9457 `application/problem+json`
 (`internal/publicapi/problem.go#ProblemDocument`): `type` (`about:blank`),
-`title`, `status`, `code` — the same code MCP answers — and `detail`. Some
+`title`, `status`, `code` — the same code MCP answers —, `detail`, and
+`requestId`, equal to the `X-Request-Id` header of the same response (see
+"Request id"). Some
 codes add members (`requiredRight` and `operationId` of `insufficient_scope`,
 `currentVersion` of `version_conflict`, `validation` and `field` of
 `validation_error`, …). A "not found" refusal names its object under one

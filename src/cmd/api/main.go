@@ -1405,10 +1405,13 @@ func logConfigFailure(w io.Writer, err error) {
 // skein_instance — the same label the metrics carry, see instance_label.go).
 func newLogger(cfg *config.Config, w io.Writer, level slog.Level) *slog.Logger {
 	h := logging.NewDualHandler(w, level, func(ctx context.Context) []slog.Attr {
+		// The request id of the public API, while its response has not
+		// ended.
+		attrs := publicapi.RequestIDAttrs(ctx)
 		if sid := auth.SessionIDFrom(ctx); sid != "" {
-			return []slog.Attr{slog.String("sessionId", sid)}
+			attrs = append(attrs, slog.String("sessionId", sid))
 		}
-		return nil
+		return attrs
 	})
 	return slog.New(h).With("service", cfg.ServiceName, instanceLabel, cfg.InstanceName)
 }

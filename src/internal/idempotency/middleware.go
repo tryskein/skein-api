@@ -279,7 +279,7 @@ func detached(ctx context.Context) (context.Context, context.CancelFunc) {
 // execute runs the operation under the marker of e and ends the execution
 // (Store.Finish) before the response is sent.
 func (m *Middleware) execute(w http.ResponseWriter, r *http.Request, next http.Handler, e *execution) {
-	rec := newRecorder()
+	rec := newRecorder(w)
 	defer func() {
 		if p := recover(); p != nil {
 			ctx, cancel := detached(r.Context())
@@ -299,6 +299,11 @@ func (m *Middleware) execute(w http.ResponseWriter, r *http.Request, next http.H
 		return
 	}
 	resp := Response{Status: rec.status, ContentType: rec.header.Get("Content-Type"), Body: rec.body.Bytes()}
+	if rec.status < 200 || rec.status >= 300 {
+		// The request id belongs to this request: a stored refusal is given
+		// out with the id of its repeat.
+		resp.Body = withoutRequestID(resp.Body)
+	}
 	resp.ID, resp.Version = namedResource(rec)
 	ctx, cancel := detached(r.Context())
 	defer cancel()
@@ -310,7 +315,7 @@ func (m *Middleware) execute(w http.ResponseWriter, r *http.Request, next http.H
 		slog.ErrorContext(r.Context(), "idempotency: ending the execution failed",
 			"operationId", operationID(r), "status", rec.status, "error", err.Error())
 	}
-	rec.sendTo(w)
+	rec.sendTo(r.Context(), w)
 }
 
 func operationID(r *http.Request) string {
@@ -444,6 +449,10 @@ func (m *Middleware) replay(w http.ResponseWriter, r *http.Request, rt publicapi
 			publicapi.WriteInternalError(w, r, "narrowing a stored refusal", err)
 			return
 		}
+		if body, err = withRequestID(body, publicapi.RequestIDFrom(ctx)); err != nil {
+			publicapi.WriteInternalError(w, r, "naming the request of a stored refusal", err)
+			return
+		}
 	}
 	if s.Version != nil {
 		publicapi.SetETag(w, int(*s.Version))
@@ -561,7 +570,12 @@ type recorder struct {
 	wrote  bool
 }
 
-func newRecorder() *recorder { return &recorder{header: http.Header{}, status: http.StatusOK} }
+// newRecorder is a recorder that starts with the headers the request chain
+// already set on w (the request id among them), so a problem the operation
+// writes names its request.
+func newRecorder(w http.ResponseWriter) *recorder {
+	return &recorder{header: w.Header().Clone(), status: http.StatusOK}
+}
 
 func (rec *recorder) Header() http.Header { return rec.header }
 
@@ -579,14 +593,74 @@ func (rec *recorder) Write(p []byte) (int, error) {
 }
 
 // sendTo writes the kept response to w.
-func (rec *recorder) sendTo(w http.ResponseWriter) {
+func (rec *recorder) sendTo(ctx context.Context, w http.ResponseWriter) {
 	for k, v := range rec.header {
 		w.Header()[k] = v
 	}
 	w.WriteHeader(rec.status)
 	if _, err := w.Write(rec.body.Bytes()); err != nil {
-		slog.Debug("idempotency: writing the response failed", "error", err.Error())
+		slog.DebugContext(ctx, "idempotency: writing the response failed", "error", err.Error())
 	}
+}
+
+// withoutRequestID is a problem body without its requestId member, the
+// other members in their order; a body that is not a JSON object is
+// returned as it is.
+func withoutRequestID(body []byte) []byte {
+	members, ok := decodeMembers(body)
+	if !ok {
+		return body
+	}
+	kept := members[:0]
+	for _, m := range members {
+		if m.key != publicapi.RequestIDAttr {
+			kept = append(kept, m)
+		}
+	}
+	if len(kept) == len(members) {
+		return body
+	}
+	return encodeMembers(kept)
+}
+
+// withRequestID is a stored problem body with requestId id, the id of the
+// repeat, after the stored members in their order.
+func withRequestID(body []byte, id string) ([]byte, error) {
+	if id == "" {
+		return body, nil
+	}
+	members, ok := decodeMembers(body)
+	if !ok {
+		return nil, errors.New("a stored refusal is not a JSON object")
+	}
+	raw, err := json.Marshal(id)
+	if err != nil {
+		return nil, err
+	}
+	kept := members[:0]
+	for _, m := range members {
+		if m.key != publicapi.RequestIDAttr {
+			kept = append(kept, m)
+		}
+	}
+	return encodeMembers(append(kept, member{key: publicapi.RequestIDAttr, raw: raw})), nil
+}
+
+// encodeMembers writes members as one JSON object, in their order.
+func encodeMembers(members []member) []byte {
+	var out bytes.Buffer
+	out.WriteByte('{')
+	for i, m := range members {
+		if i > 0 {
+			out.WriteByte(',')
+		}
+		key, _ := json.Marshal(m.key)
+		out.Write(key)
+		out.WriteByte(':')
+		out.Write(m.raw)
+	}
+	out.WriteByte('}')
+	return out.Bytes()
 }
 
 // Hooks implements publicapi.Outcomes with the functions of this package.

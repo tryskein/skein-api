@@ -152,7 +152,9 @@ func NewRouter(opts RouterOptions, routes []Route) http.Handler {
 	mux := chi.NewRouter()
 	// Outside the panic recovery, as on the internal router: a panicking
 	// operation is counted as the 500 the client received.
-	mux.Use(handler.PublicHTTPMetrics, noStore, recoverProblem)
+	// The request id comes first: every response, the metrics' and the
+	// recovered panic's included, carries it.
+	mux.Use(requestID, handler.PublicHTTPMetrics, noStore, recoverProblem)
 	mux.NotFound(func(w http.ResponseWriter, _ *http.Request) {
 		WriteProblem(w, Problem{Code: errcode.RouteNotFound, Origin: OriginPath})
 	})
@@ -316,7 +318,7 @@ func routeHandler(opts RouterOptions, rt Route) http.Handler {
 func closeOnUnreadRefusal(w http.ResponseWriter, r *http.Request) (http.ResponseWriter, *http.Request) {
 	body := &endTracker{ReadCloser: r.Body}
 	r.Body = body
-	return &unreadRefusalWriter{ResponseWriter: w, body: body}, r
+	return &unreadRefusalWriter{ResponseWriter: w, ctx: r.Context(), body: body}, r
 }
 
 // endTracker records whether its body was read to the end.
@@ -338,6 +340,9 @@ func (b *endTracker) Read(p []byte) (int, error) {
 // deadlines, flush) reaching the server's writer.
 type unreadRefusalWriter struct {
 	http.ResponseWriter
+	// ctx is the context of the request, for the log line of a failed
+	// flush.
+	ctx     context.Context
 	body    *endTracker
 	decided bool
 }
@@ -359,7 +364,7 @@ func (u *unreadRefusalWriter) Write(p []byte) (int, error) {
 func (u *unreadRefusalWriter) Flush() {
 	u.decide(http.StatusOK)
 	if err := http.NewResponseController(u.ResponseWriter).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
-		slog.Debug("public API: a flush of an import response failed", "error", err.Error())
+		slog.DebugContext(u.ctx, "public API: a flush of an import response failed", "error", err.Error())
 	}
 }
 

@@ -141,6 +141,9 @@ type ProblemDocument struct {
 	Code string `json:"code"`
 	// Detail explains the refusal to a human.
 	Detail string `json:"detail,omitempty"`
+	// RequestID is the id of the request, the value of the X-Request-Id
+	// header of the same response.
+	RequestID string `json:"requestId"`
 	// Retryable is true for a transient code: the same request may succeed
 	// later without any change.
 	Retryable bool `json:"retryable,omitempty"`
@@ -232,11 +235,18 @@ func WriteProblem(w http.ResponseWriter, p Problem) {
 	default:
 		delete(body, "retryable")
 	}
+	requestID := w.Header().Get(RequestIDHeader)
+	if requestID != "" {
+		body[RequestIDAttr] = requestID
+	} else {
+		slog.Error("public API: a problem response without a request id",
+			"code", p.Code.String(), "status", status)
+	}
 	w.Header().Set("Content-Type", ProblemContentType)
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(body); err != nil {
 		slog.Error("public API: writing a problem response failed",
-			"code", p.Code.String(), "status", status, "error", err.Error())
+			"code", p.Code.String(), "status", status, "error", err.Error(), RequestIDAttr, requestID)
 	}
 }
 

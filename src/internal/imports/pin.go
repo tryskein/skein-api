@@ -458,7 +458,7 @@ UPDATE import_pin_attempts SET state = $2, state_changed_at = now()
  WHERE id = $1 AND state IN ('writing', 'written')`, attemptID, to); err != nil {
 		// The attempt keeps writing/written; the sweeper settles it when its
 		// deadline passes.
-		slog.Warn("import pin: settling an attempt failed", "attemptId", attemptID.String(), "to", to,
+		slog.WarnContext(ctx, "import pin: settling an attempt failed", "attemptId", attemptID.String(), "to", to,
 			"error", err.Error())
 	}
 }
