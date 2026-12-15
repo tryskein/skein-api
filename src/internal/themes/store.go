@@ -442,8 +442,16 @@ UPDATE themes
        updated_at = now()
  WHERE id = $1 AND author_id = $2
 RETURNING id, name, base, variables, created_by, created_at, updated_at, updated_by`
+	// The merge and the DTO it answers with are one transaction: a failure
+	// to build the answer rolls the merge back, so a refused call never
+	// leaves a stored change behind that nobody was told about.
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("merging theme variables: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
 	var row themeRow
-	if err := s.pool.QueryRow(ctx, sql, id, owner, string(patchJSON), actor).Scan(
+	if err := tx.QueryRow(ctx, sql, id, owner, string(patchJSON), actor).Scan(
 		&row.ID, &row.Name, &row.Base, &row.VariablesJSON,
 		&row.CreatedBy, &row.CreatedAt, &row.UpdatedAt, &row.UpdatedBy,
 	); err != nil {
@@ -452,7 +460,14 @@ RETURNING id, name, base, variables, created_by, created_at, updated_at, updated
 		}
 		return nil, fmt.Errorf("merging theme variables: %w", err)
 	}
-	return s.hydrateAndBuildDTO(ctx, &row)
+	dto, err := hydrateAndBuildDTO(ctx, tx, &row)
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("merging theme variables: commit: %w", err)
+	}
+	return dto, nil
 }
 
 // ---------- helpers ----------

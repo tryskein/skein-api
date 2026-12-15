@@ -845,3 +845,47 @@ func TestThemes_ConcurrentMerges(t *testing.T) {
 		})
 	}
 }
+
+// TestThemes_MergeFailureLeavesNothing: a merge whose answer cannot be built
+// after the UPDATE (a stored value of an untouched role that is not a
+// string) is refused, and the database keeps the variables, updated_at and
+// updated_by it had; nothing is published.
+func TestThemes_MergeFailureLeavesNothing(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	tr := newThemeRig(t, pool, themes.DefaultInspectLimits())
+	roles := themeRoles(2)
+	th := tr.theme(tr.owner, "Brk"+uuid.NewString()[:6], "light", map[string]string{roles[0]: "#000001"})
+	ctx := context.Background()
+	if _, err := pool.Exec(ctx,
+		`UPDATE themes SET variables = jsonb_set(variables, ARRAY[$2::text], '7'::jsonb), updated_at = now() - interval '1 hour' WHERE id = $1`,
+		th.ID, roles[1]); err != nil {
+		t.Fatalf("store a broken value: %v", err)
+	}
+	type state struct {
+		vars      string
+		updatedAt time.Time
+		updatedBy uuid.UUID
+	}
+	read := func() state {
+		t.Helper()
+		var s state
+		if err := pool.QueryRow(ctx, `SELECT variables::text, updated_at, updated_by FROM themes WHERE id = $1`, th.ID).
+			Scan(&s.vars, &s.updatedAt, &s.updatedBy); err != nil {
+			t.Fatalf("read the theme row: %v", err)
+		}
+		return s
+	}
+	before := read()
+
+	got := tr.rest(tr.key, http.MethodPatch, "/api/v1/me/themes/"+th.ID.String(),
+		map[string]any{"variables": map[string]any{roles[0]: "#0000aa"}}, nil)
+	if got.status != http.StatusInternalServerError {
+		t.Fatalf("a merge whose answer cannot be built: %d %s, want 500", got.status, got.body)
+	}
+	if after := read(); after != before {
+		t.Errorf("the row changed: %+v, was %+v", after, before)
+	}
+	if recs := tr.pub.records(); len(recs) != 0 {
+		t.Errorf("publications %+v, want none", recs)
+	}
+}
