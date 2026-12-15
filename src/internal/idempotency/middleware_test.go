@@ -14,6 +14,7 @@ import (
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -554,9 +555,10 @@ func membersOf(t *testing.T, body []byte) ([]string, map[string]any) {
 // the same answer.
 func repeatMembers(t *testing.T, rec *httptest.ResponseRecorder) ([]string, map[string]any) {
 	t.Helper()
+	got := oneRequestID(t, rec.Body.Bytes())
 	keys, vals := membersOf(t, rec.Body.Bytes())
-	if id := rec.Header().Get(publicapi.RequestIDHeader); id == "" || vals["requestId"] != id {
-		t.Errorf("requestId %v of the repeat, X-Request-Id %q", vals["requestId"], id)
+	if id := rec.Result().Header.Get(publicapi.RequestIDHeader); id == "" || got != id {
+		t.Errorf("requestId %q of the repeat, X-Request-Id %q", got, id)
 	}
 	delete(vals, "requestId")
 	return slices.DeleteFunc(keys, func(k string) bool { return k == "requestId" }), vals
@@ -568,6 +570,7 @@ func repeatMembers(t *testing.T, rec *httptest.ResponseRecorder) ([]string, map[
 // requestId must equal its X-Request-Id.
 func bodyWithoutID(t *testing.T, rec *httptest.ResponseRecorder, repeat bool) string {
 	t.Helper()
+	oneRequestID(t, rec.Body.Bytes())
 	dec := json.NewDecoder(bytes.NewReader(rec.Body.Bytes()))
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
 		t.Fatalf("not a JSON object: %s", rec.Body.String())
@@ -604,11 +607,51 @@ func bodyWithoutID(t *testing.T, rec *httptest.ResponseRecorder, repeat bool) st
 	}
 	out.WriteByte('}')
 	if repeat {
-		if header := rec.Header().Get(publicapi.RequestIDHeader); header == "" || id != header {
+		if header := rec.Result().Header.Get(publicapi.RequestIDHeader); header == "" || id != header {
 			t.Errorf("requestId %q of the repeat, X-Request-Id %q", id, header)
 		}
 	}
 	return out.String()
+}
+
+// oneRequestID is the requestId of body, which must be exactly one valid
+// JSON object with one requestId member, a string.
+func oneRequestID(t *testing.T, body []byte) string {
+	t.Helper()
+	if !json.Valid(body) {
+		t.Fatalf("not valid JSON: %s", body)
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('{') {
+		t.Fatalf("not a JSON object: %s", body)
+	}
+	id, ids := "", 0
+	for dec.More() {
+		tok, err := dec.Token()
+		if err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		var raw json.RawMessage
+		if err := dec.Decode(&raw); err != nil {
+			t.Fatalf("decode %v: %v", tok, err)
+		}
+		if tok == "requestId" {
+			ids++
+			if err := json.Unmarshal(raw, &id); err != nil {
+				t.Fatalf("requestId is not a string: %s", raw)
+			}
+		}
+	}
+	if tok, err := dec.Token(); err != nil || tok != json.Delim('}') {
+		t.Fatalf("the object does not end: %v %v", tok, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		t.Fatalf("more than one JSON value: %s", body)
+	}
+	if ids != 1 {
+		t.Fatalf("%d requestId members, want 1: %s", ids, body)
+	}
+	return id
 }
 
 // TestIdempotency_RefusalRepeatUnchangedAccess — sk-1007 No. 55: with access
