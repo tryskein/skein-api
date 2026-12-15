@@ -203,6 +203,29 @@ for route, ops in doc["paths"].items():
             if not isinstance(response, dict) or status.startswith("x-"):
                 continue
             response.setdefault("headers", {})["X-Request-Id"] = {"$ref": "#/components/headers/X-Request-Id"}
+# swag v2 cannot declare maxItems of a parameter, and writes a
+# collectionFormat(csv) array as style form without explode, which in
+# OpenAPI 3.1 means one parameter per value. A comma-separated list is
+# tagged extensions(x-max-items=N,x-explode=false) on its schema instead;
+# here x-max-items becomes the schema's maxItems and x-explode the
+# parameter's explode. A value of another form stops the script.
+for route, ops in doc["paths"].items():
+    for method, op in ops.items():
+        if not isinstance(op, dict):
+            continue
+        for param in op.get("parameters", []):
+            schema = param.get("schema", {})
+            where = f"{method.upper()} {route} parameter {param.get('name')}"
+            if "x-max-items" in schema:
+                mark = str(schema.pop("x-max-items"))
+                if not mark.isdigit() or schema.get("type") != "array":
+                    sys.exit(f"x-max-items on {where} is {mark!r}: a whole number on an array")
+                schema["maxItems"] = int(mark)
+            if "x-explode" in schema:
+                mark = str(schema.pop("x-explode")).lower()
+                if mark not in ("true", "false"):
+                    sys.exit(f"x-explode on {where} is {mark!r}: true or false")
+                param["explode"] = mark == "true"
 # Every operation, getOpenApi included, accepts an X-Request-Id the client
 # proposes (internal/publicapi/requestid.go#acceptRequestID); an unacceptable
 # value is replaced, never refused.

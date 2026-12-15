@@ -6,8 +6,10 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
+	"skein-api/internal/projects"
 	"skein-api/internal/textvalidate"
 )
 
@@ -308,4 +310,46 @@ func ValidateLabel(s string) (string, error) {
 			fmt.Sprintf("label must be at most %d characters", LabelMaxLength))
 	}
 	return t, nil
+}
+
+// MaxFullIDLength is the longest issue id the database holds
+// (issues.id varchar(1000)). A child id appends ".<N>" to its parent's id
+// with no other limit, so only this column bounds it.
+const MaxFullIDLength = 1000
+
+// childSegmentsRegex is the run of child segments ".<N>" at the end of an
+// id (nextChildID appends one per level).
+var childSegmentsRegex = regexp.MustCompile(`(\.[0-9]+)+$`)
+
+// ValidFullID reports whether s has the form of a full issue id, without
+// reading the database: the forms the id generators of the product make. A
+// root id is "<prefix>-<suffix>": the prefix a project prefix
+// (projects.ValidateIDPrefix, which may itself hold "-"), the suffix what
+// the counter, the hash or a custom id gives (ValidateCustomSuffix). A child
+// id is its parent's id followed by ".<N>", at any depth. s is read lowered,
+// as ValidateCustomID reads an id; whitespace anywhere refuses it — it is
+// not trimmed. The length is 1..MaxFullIDLength. A well-formed id that
+// names no issue is still well-formed.
+func ValidFullID(s string) bool {
+	n := utf8.RuneCountInString(s)
+	if n < 1 || n > MaxFullIDLength {
+		return false
+	}
+	if strings.ContainsFunc(s, unicode.IsSpace) {
+		return false
+	}
+	t := strings.ToLower(s)
+	for i := 0; i < len(t); i++ {
+		if t[i] != '-' {
+			continue
+		}
+		if _, err := projects.ValidateIDPrefix(t[:i]); err != nil {
+			continue
+		}
+		root := childSegmentsRegex.ReplaceAllString(t[i+1:], "")
+		if _, err := ValidateCustomSuffix(root); err == nil {
+			return true
+		}
+	}
+	return false
 }

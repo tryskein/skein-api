@@ -9719,7 +9719,7 @@
         },
         "/api/v1/issues": {
             "get": {
-                "description": "Returns a page of issues — the same list as the MCP tool skein_list, in its two modes:\n- with project (a UUID, prefix, alias or name of a project within reach): the issues of that project, newest change first, with the filters statuses, priority, assignee, createdBy, acceptedAt, origin, parentId, pinned, source, text, labels, isBlocked;\n- without project: the issues of every project the key's owner sees within the key's scope, with q (search over the title, the description, the acceptance criteria, the design and the notes, ordered by relevance — see below), space, one status, type, priority, assignee, createdBy, acceptedAt, origin, parentId (children in any project within reach, including other projects of the parent's space), pinned, source, labels, isBlocked.\nSearch with q: full-text matches come first, ordered by their score (an id-shaped q puts that issue first). When the instance has an embedder and the whole full-text match set has fewer than 20 issues on the first page, the issues the meaning of q finds (up to 20 nearest, similarity at least 0.6) that are not full-text matches follow them, by distance, on every page of the walk; the cursor carries that choice. If that semantic layer cannot be read on the first page, the walk holds the full-text matches only, on every page; a continued page of a walk that includes it is refused with 503 semantic_search_unavailable (retryable) rather than answered without it. A search cursor of an earlier version (it does not carry the walk) in the full-text matches continues them as a full-text walk and never needs the semantic layer.\nA filter of the other mode is refused, never ignored: q, space and type with project; text without project (its refusal names it in field and points to q). Each item is the issue's summary: its fields, labels, components, assignee, its lock holder and whether it is blocked — counted over the blockers the caller sees and the hidden ones of his spaces, as everywhere (US-3). Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.",
+                "description": "Returns a page of issues — the same list as the MCP tool skein_list, in its two modes:\n- with project (a UUID, prefix, alias or name of a project within reach): the issues of that project, newest change first, with the filters statuses, priority, assignee, createdBy, acceptedAt, origin, parentId, pinned, source, text, labels, isBlocked;\n- without project: the issues of every project the key's owner sees within the key's scope, with q (search over the title, the description, the acceptance criteria, the design and the notes, ordered by relevance — see below), space, one status, type, priority, assignee, createdBy, acceptedAt, origin, parentId (children in any project within reach, including other projects of the parent's space), pinned, source, labels, isBlocked.\nSearch with q: full-text matches come first, ordered by their score (an id-shaped q puts that issue first). When the instance has an embedder and the whole full-text match set has fewer than 20 issues on the first page, the issues the meaning of q finds (up to 20 nearest, similarity at least 0.6) that are not full-text matches follow them, by distance, on every page of the walk; the cursor carries that choice. If that semantic layer cannot be read on the first page, the walk holds the full-text matches only, on every page; a continued page of a walk that includes it is refused with 503 semantic_search_unavailable (retryable) rather than answered without it. A search cursor of an earlier version (it does not carry the walk) in the full-text matches continues them as a full-text walk and never needs the semantic layer.\nA filter of the other mode is refused, never ignored: q, space and type with project; text without project (its refusal names it in field and points to q). Each item is the issue's summary: its fields, labels, components, assignee, its lock holder and whether it is blocked — counted over the blockers the caller sees and the hidden ones of his spaces, as everywhere (US-3). Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.\nSynchronising a copy of the list (see docs/public-api.md, \"Listing issues for synchronisation\"): updatedSince and createdSince are inclusive bounds, updatedBefore and createdBefore exclusive (RFC 3339; a bound is rounded up to the microsecond the server keeps, and Since must be before Before as sent); they apply in every mode, and with q they narrow the search, which stays ordered by relevance. order=asc walks the oldest first by sortBy, ties broken by id; it does not apply with q. ids names up to 100 full issue ids (repeats count once; an id that does not exist or is out of reach is simply absent); it does not apply with q. createdBy takes me, not-me or a username (case-insensitive): the issues that user created; an unknown username gives an empty list. me and not-me are reserved, so a user named not-me is not selected by name.\nA cursor carries the sortBy and order it was issued for: a cursor of another pair is refused (400). A cursor issued before this was recorded is accepted with the default order desc and refused with order=asc. A search cursor (q) keeps its own rules.",
                 "operationId": "listIssues",
                 "parameters": [
                     {
@@ -9779,7 +9779,7 @@
                         }
                     },
                     {
-                        "description": "me or not-me",
+                        "description": "me, not-me or a username (case-insensitive): the issues that user created; an unknown username gives an empty list",
                         "in": "query",
                         "name": "createdBy",
                         "schema": {
@@ -9870,6 +9870,69 @@
                         }
                     },
                     {
+                        "description": "asc or desc (default): the direction of the walk by sortBy, ties broken by id; asc does not apply with q",
+                        "in": "query",
+                        "name": "order",
+                        "schema": {
+                            "default": "desc",
+                            "enum": [
+                                "asc",
+                                "desc"
+                            ],
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Issues updated at or after this moment (RFC 3339, inclusive)",
+                        "in": "query",
+                        "name": "updatedSince",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Issues updated before this moment (RFC 3339, exclusive); later than updatedSince",
+                        "in": "query",
+                        "name": "updatedBefore",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Issues created at or after this moment (RFC 3339, inclusive)",
+                        "in": "query",
+                        "name": "createdSince",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Issues created before this moment (RFC 3339, exclusive); later than createdSince",
+                        "in": "query",
+                        "name": "createdBefore",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated full issue ids, 1..100; not with q",
+                        "in": "query",
+                        "name": "ids",
+                        "schema": {
+                            "items": {
+                                "type": "string"
+                            },
+                            "type": "array",
+                            "maxItems": 100
+                        },
+                        "style": "form",
+                        "explode": false
+                    },
+                    {
                         "description": "The nextCursor of the previous page",
                         "in": "query",
                         "name": "cursor",
@@ -9922,7 +9985,7 @@
                                 }
                             }
                         },
-                        "description": "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)",
+                        "description": "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), order=asc or ids with q, a createdBy that is not me, not-me or a username, a cursor of another sortBy or order, a cursor issued before the pair was recorded with order=asc, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)",
                         "headers": {
                             "X-Request-Id": {
                                 "$ref": "#/components/headers/X-Request-Id"

@@ -409,6 +409,42 @@ these:
 - `since` given twice or not in RFC 3339 is 400 `validation_error` with
   `field: "since"`.
 
+## Listing issues for synchronisation
+
+`listIssues` takes these parameters for keeping a copy of the list up to
+date. Each is given at most once; a repeat is 400.
+
+| Parameter | Meaning | With `project` | Without `project` | With `q` |
+|---|---|---|---|---|
+| `updatedSince`, `createdSince` | issues updated / created at or after the moment (inclusive) | yes | yes | yes: they narrow the search, the order stays by relevance |
+| `updatedBefore`, `createdBefore` | issues updated / created before the moment (exclusive) | yes | yes | yes, as above |
+| `order` | `desc` (default) or `asc`: the direction of the walk by `sortBy`, ties broken by id | yes | yes | `desc` only; `asc` is 400 |
+| `ids` | up to 100 comma-separated full issue ids | yes | yes | 400 |
+| `createdBy=<username>` | the issues that user created (case-insensitive) | yes | yes | yes |
+
+- A bound is an RFC 3339 date-time; another form is 400 with `field` naming
+  the parameter. In each pair `Since` must be before `Before` as sent;
+  otherwise 400 with `field` naming the `Before` parameter. The server keeps
+  microseconds: each bound is then rounded up to the microsecond, so a pair
+  less than a microsecond apart may give an empty page.
+- `ids`: repeats count once; an id that does not exist or is out of reach is
+  simply absent, and the order follows `sortBy` and `order`. More than 100
+  elements, an empty element, or one that is not a full issue id (`demo-42`,
+  `demo-42.1`, `my-proj-7`; no whitespace) is 400 with `field: "ids"`.
+- `createdBy` takes `me`, `not-me` (the issues the caller did not create) or
+  a username. `me` and `not-me` are reserved: a user named `not-me` is not
+  selected by name. A username no user has gives an empty list; a project the
+  key cannot reach is still 422 `project_not_found` first. Another value is
+  400.
+- A cursor carries the `sortBy` and `order` it was issued for. A cursor of
+  another pair is 400 `validation_error`; restart from the first page. A
+  cursor issued before the pair was recorded continues a walk with the
+  default `order=desc` and is refused with `order=asc`. A search cursor
+  (`q`) keeps its own rules.
+- A write the server has confirmed is in the next `listIssues` without `q`
+  whose `updatedSince` is not later than its `updatedAt`. With `q` the
+  semantic layer may lag as before.
+
 ## Shorter responses
 
 - `fields=a,b` on a read keeps only those fields plus `id`; on a list it
@@ -671,7 +707,10 @@ response fields, new optional parameters, new operations, and new values of
 enumerations (`source`, `code`, statuses). Accepting a parameter that an
 operation, or one mode of it, used to refuse with `validation_error` is
 compatible too: a request that was refused gets an answer, and no request that
-succeeded changes. Removing a field or an operation,
+succeeded changes. So is `listIssues?createdBy=<username>`, refused before,
+and the cursor check of `listIssues`: a cursor issued before it still
+continues every walk it could continue (the default descending order);
+only the new `order=asc` refuses it. Removing a field or an operation,
 or changing its meaning, happens only in a new version of the path
 (`/api/v2`). The old version is then kept for at least two minor releases
 after the new one appears and its responses carry the `Deprecation` and

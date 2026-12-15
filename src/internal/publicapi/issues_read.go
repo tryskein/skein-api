@@ -9,6 +9,7 @@ package publicapi
 // issue is redacted, as for a project the owner does not see (US-3).
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -24,6 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"skein-api/internal/accounts"
 	"skein-api/internal/authz"
 	"skein-api/internal/dependencies"
 	"skein-api/internal/errcode"
@@ -31,6 +33,7 @@ import (
 	"skein-api/internal/mcp/tools"
 	"skein-api/internal/projects"
 	"skein-api/internal/search"
+	"skein-api/internal/users"
 )
 
 // The operationIds of the issue reads.
@@ -69,6 +72,7 @@ type issuesAPI struct {
 	deps     *dependencies.Store
 	projects *projects.Store
 	search   *search.Service
+	users    *users.Store
 	embedder issues.QueryEmbedder
 }
 
@@ -211,19 +215,32 @@ func (q *query) choice(name, v string, allowed ...string) bool {
 
 // listIssuesArgs are the filters of listIssues shared by its two modes.
 type listIssuesFilters struct {
-	assignee          *string
-	assigneeMe        bool
-	createdBy         *uuid.UUID
-	createdByExclude  *uuid.UUID
-	acceptedNull      *bool
-	acceptedNotNull   *bool
-	origin            string
-	isBlocked         *bool
-	sortBy            string
-	limit             int
-	cursor            string
-	cursorTime        time.Time
-	cursorID          string
+	assignee         *string
+	assigneeMe       bool
+	createdBy        *uuid.UUID
+	createdByExclude *uuid.UUID
+	acceptedNull     *bool
+	acceptedNotNull  *bool
+	origin           string
+	isBlocked        *bool
+	sortBy           string
+	limit            int
+	cursor           string
+	cursorTime       time.Time
+	cursorID         string
+	// search: the request lists by q (without project); its cursor is a
+	// search cursor, passed raw.
+	search bool
+	// order is the direction of the walk, "" — the default desc.
+	order string
+	// The time window, each bound already rounded up to the microsecond.
+	updatedSince, updatedBefore *time.Time
+	createdSince, createdBefore *time.Time
+	// ids are the named issue ids, lowered, each once; nil — no filter.
+	ids []string
+	// authorName is the username of createdBy=<name>, lowered; resolved
+	// once the request has passed every check (resolveAuthor).
+	authorName        string
 	statuses          []string
 	priorities        []int
 	parentID          *string
@@ -241,6 +258,8 @@ type listIssuesFilters struct {
 // @Description - without project: the issues of every project the key's owner sees within the key's scope, with q (search over the title, the description, the acceptance criteria, the design and the notes, ordered by relevance — see below), space, one status, type, priority, assignee, createdBy, acceptedAt, origin, parentId (children in any project within reach, including other projects of the parent's space), pinned, source, labels, isBlocked.
 // @Description Search with q: full-text matches come first, ordered by their score (an id-shaped q puts that issue first). When the instance has an embedder and the whole full-text match set has fewer than 20 issues on the first page, the issues the meaning of q finds (up to 20 nearest, similarity at least 0.6) that are not full-text matches follow them, by distance, on every page of the walk; the cursor carries that choice. If that semantic layer cannot be read on the first page, the walk holds the full-text matches only, on every page; a continued page of a walk that includes it is refused with 503 semantic_search_unavailable (retryable) rather than answered without it. A search cursor of an earlier version (it does not carry the walk) in the full-text matches continues them as a full-text walk and never needs the semantic layer.
 // @Description A filter of the other mode is refused, never ignored: q, space and type with project; text without project (its refusal names it in field and points to q). Each item is the issue's summary: its fields, labels, components, assignee, its lock holder and whether it is blocked — counted over the blockers the caller sees and the hidden ones of his spaces, as everywhere (US-3). Keyset paging: pass nextCursor back as cursor while hasMore is true. Read-only.
+// @Description Synchronising a copy of the list (see docs/public-api.md, "Listing issues for synchronisation"): updatedSince and createdSince are inclusive bounds, updatedBefore and createdBefore exclusive (RFC 3339; a bound is rounded up to the microsecond the server keeps, and Since must be before Before as sent); they apply in every mode, and with q they narrow the search, which stays ordered by relevance. order=asc walks the oldest first by sortBy, ties broken by id; it does not apply with q. ids names up to 100 full issue ids (repeats count once; an id that does not exist or is out of reach is simply absent); it does not apply with q. createdBy takes me, not-me or a username (case-insensitive): the issues that user created; an unknown username gives an empty list. me and not-me are reserved, so a user named not-me is not selected by name.
+// @Description A cursor carries the sortBy and order it was issued for: a cursor of another pair is refused (400). A cursor issued before this was recorded is accepted with the default order desc and refused with order=asc. A search cursor (q) keeps its own rules.
 // @Tags Issues
 // @Produce json
 // @Security SkeinApiKey[read]
@@ -251,7 +270,7 @@ type listIssuesFilters struct {
 // @Param statuses query string false "Comma-separated statuses: open, in_progress, deferred, closed, standing; at most one without project"
 // @Param priority query int false "Exact priority 0..4"
 // @Param assignee query string false "Assignee username, or me"
-// @Param createdBy query string false "me or not-me"
+// @Param createdBy query string false "me, not-me or a username (case-insensitive): the issues that user created; an unknown username gives an empty list"
 // @Param acceptedAt query string false "null or not-null"
 // @Param origin query string false "human-driven, agent-autonomous or all"
 // @Param parentId query string false "Exact parent id: the children of that issue"
@@ -262,10 +281,16 @@ type listIssuesFilters struct {
 // @Param isBlocked query string false "true or false"
 // @Param sortBy query string false "updated (default) or created"
 // @Param limit query int false "Page size, 1..500 (default 25); a value outside the range is refused, never clamped" minimum(1) maximum(500) default(25)
+// @Param order query string false "asc or desc (default): the direction of the walk by sortBy, ties broken by id; asc does not apply with q" Enums(asc, desc) default(desc)
+// @Param updatedSince query string false "Issues updated at or after this moment (RFC 3339, inclusive)" format(date-time)
+// @Param updatedBefore query string false "Issues updated before this moment (RFC 3339, exclusive); later than updatedSince" format(date-time)
+// @Param createdSince query string false "Issues created at or after this moment (RFC 3339, inclusive)" format(date-time)
+// @Param createdBefore query string false "Issues created before this moment (RFC 3339, exclusive); later than createdSince" format(date-time)
+// @Param ids query []string false "Comma-separated full issue ids, 1..100; not with q" collectionFormat(csv) extensions(x-max-items=100,x-explode=false)
 // @Param cursor query string false "The nextCursor of the previous page"
 // @Param fields query string false "Comma-separated fields of each item to return (plus id)"
 // @Success 200 {object} List[issues.IssueSummary] "A page of issues"
-// @Failure 400 {object} ProblemDocument "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), order=asc or ids with q, a createdBy that is not me, not-me or a username, a cursor of another sortBy or order, a cursor issued before the pair was recorded with order=asc, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
 // @Failure 422 {object} ProblemDocument "The project of the filter is not within reach (code project_not_found) or ambiguous (code ambiguous_project)"
@@ -276,7 +301,8 @@ type listIssuesFilters struct {
 // @ID listIssues
 func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 	if !CheckQuery(w, r, "project", "q", "space", "type", "statuses", "priority", "assignee", "createdBy",
-		"acceptedAt", "origin", "parentId", "pinned", "source", "text", "labels", "isBlocked", "sortBy", "limit", "cursor") {
+		"acceptedAt", "origin", "parentId", "pinned", "source", "text", "labels", "isBlocked", "sortBy", "limit", "cursor",
+		"order", "ids", "updatedSince", "updatedBefore", "createdSince", "createdBefore") {
 		return
 	}
 	q := &query{w: w, r: r}
@@ -307,7 +333,16 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 		if !ok {
 			return
 		}
-		args.ProjectID = projectID
+		author, known, aerr := a.resolveAuthor(ctx, f)
+		if aerr != nil {
+			WriteInternalError(w, r, "listing issues: resolving the author", aerr)
+			return
+		}
+		if !known {
+			writeEmptyIssueList(w, r)
+			return
+		}
+		args.ProjectID, args.CreatedByUser = projectID, author
 		res, err = a.issues.ListIssues(ctx, args)
 	} else {
 		for _, name := range f.projectOnlyFilter {
@@ -348,13 +383,42 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 		args.IsBlocked, args.SortBy, args.Limit = f.isBlocked, f.sortBy, f.limit
 		args.Priorities, args.ParentID, args.Pinned = f.priorities, f.parentID, f.pinned
 		args.Source, args.Labels = f.source, f.labels
+		args.Order, args.IDs = f.order, f.ids
+		args.UpdatedSince, args.UpdatedBefore = f.updatedSince, f.updatedBefore
+		args.CreatedSince, args.CreatedBefore = f.createdSince, f.createdBefore
+		if f.search {
+			// A search orders by relevance and names no ids.
+			if f.order == issues.OrderAsc {
+				q.failField("order", "order=asc does not apply with q: a search is ordered by relevance")
+				return
+			}
+			if f.ids != nil {
+				q.failField("ids", "ids does not apply with q")
+				return
+			}
+		}
 		if f.cursor != "" {
-			c := f.cursor
-			args.Cursor = &c
+			if f.search {
+				c := f.cursor
+				args.Cursor = &c
+			} else {
+				t, id := f.cursorTime, f.cursorID
+				args.CursorTime, args.CursorID = &t, &id
+			}
 		}
 		if q.bad {
 			return
 		}
+		author, known, aerr := a.resolveAuthor(ctx, f)
+		if aerr != nil {
+			WriteInternalError(w, r, "listing issues: resolving the author", aerr)
+			return
+		}
+		if !known {
+			writeEmptyIssueList(w, r)
+			return
+		}
+		args.CreatedByUser = author
 		res, err = a.issues.ListAllIssues(ctx, args)
 	}
 	if errors.Is(err, issues.ErrInvalidCursor) {
@@ -379,6 +443,12 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, r, http.StatusOK, List[issues.IssueSummary]{Items: items, NextCursor: res.NextCursor, HasMore: res.HasMore})
 }
 
+// writeEmptyIssueList answers listIssues with an empty page: the filter
+// names an author no user is.
+func writeEmptyIssueList(w http.ResponseWriter, r *http.Request) {
+	WriteJSON(w, r, http.StatusOK, List[issues.IssueSummary]{Items: []issues.IssueSummary{}})
+}
+
 // listFilters reads the filters of both modes of listIssues, as skein_list
 // reads them.
 func (a *issuesAPI) listFilters(q *query) (listIssuesFilters, bool) {
@@ -399,12 +469,21 @@ func (a *issuesAPI) listFilters(q *query) (listIssuesFilters, bool) {
 			f.assignee = &v
 		}
 	}
-	if v, ok := q.one("createdBy"); ok && q.choice("createdBy", v, "me", "not-me") {
-		id := callerID
-		if v == "me" {
+	if v, ok := q.one("createdBy"); ok {
+		// me and not-me are reserved selectors: they win over a user of
+		// that name (me cannot be a username at all).
+		switch name := strings.ToLower(v); {
+		case v == "me":
+			id := callerID
 			f.createdBy = &id
-		} else {
+		case v == "not-me":
+			id := callerID
 			f.createdByExclude = &id
+		case accounts.UsernameRegex.MatchString(name):
+			f.authorName = name
+		default:
+			q.failField("createdBy", "createdBy must be me, not-me or a username")
+			return f, false
 		}
 	}
 	if v, ok := q.one("acceptedAt"); ok && q.choice("acceptedAt", v, "null", "not-null") {
@@ -474,15 +553,126 @@ func (a *issuesAPI) listFilters(q *query) (listIssuesFilters, bool) {
 		return f, false
 	}
 	f.limit = limit
+	if v, ok := q.one("order"); ok && q.choice("order", v, issues.OrderAsc, issues.OrderDesc) {
+		f.order = v
+	}
+	if !q.window(&f) || !q.ids(&f) {
+		return f, false
+	}
+	f.search = strings.TrimSpace(q.r.URL.Query().Get("q")) != ""
 	if c, ok := q.one("cursor"); ok && c != "" {
-		t, id, err := issues.DecodeCursor(c)
+		// One reading of the cursor for both modes. A search cursor goes
+		// on raw and carries no sort pair; a list cursor must be of the
+		// request's pair (issues.CheckCursorOrder).
+		pos, err := issues.DecodeCursorPosition(c)
+		if err == nil && !f.search {
+			err = issues.CheckCursorOrder(pos, f.sortBy, f.order)
+		}
 		if err != nil {
 			q.fail(ErrBadCursor.Error())
 			return f, false
 		}
-		f.cursor, f.cursorTime, f.cursorID = c, t, id
+		f.cursor, f.cursorTime, f.cursorID = c, pos.Time, pos.ID
 	}
 	return f, !q.bad
+}
+
+// syncWindowBounds are the four time bounds of listIssues: a pair of
+// updated_at and a pair of created_at, each Since inclusive and Before
+// exclusive.
+var syncWindowBounds = [2][2]string{{"updatedSince", "updatedBefore"}, {"createdSince", "createdBefore"}}
+
+// window reads the time bounds into f. Each is an RFC 3339 date-time. The
+// order of a pair is checked on the moments as sent — Since must be before
+// Before — and only then is each bound rounded up to the microsecond the
+// database keeps; a pair that rounds to one moment is an empty window, not
+// a refusal.
+func (q *query) window(f *listIssuesFilters) bool {
+	dst := [2][2]**time.Time{{&f.updatedSince, &f.updatedBefore}, {&f.createdSince, &f.createdBefore}}
+	for i, pair := range syncWindowBounds {
+		var raw [2]*time.Time
+		for j, name := range pair {
+			v, ok := q.one(name)
+			if !ok {
+				continue
+			}
+			t, err := time.Parse(time.RFC3339Nano, v)
+			if err != nil {
+				q.failField(name, name+" must be an RFC 3339 date-time")
+				return false
+			}
+			raw[j] = &t
+		}
+		if raw[0] != nil && raw[1] != nil && !raw[0].Before(*raw[1]) {
+			q.failField(pair[1], pair[1]+" must be later than "+pair[0])
+			return false
+		}
+		for j := range raw {
+			if raw[j] != nil {
+				up := ceilMicrosecond(*raw[j])
+				*dst[i][j] = &up
+			}
+		}
+	}
+	return !q.bad
+}
+
+// ceilMicrosecond is t rounded up to the microsecond, in UTC.
+func ceilMicrosecond(t time.Time) time.Time {
+	t = t.UTC()
+	if down := t.Truncate(time.Microsecond); !down.Equal(t) {
+		return down.Add(time.Microsecond)
+	}
+	return t
+}
+
+// listIDsMax is the most ids one listIssues names.
+const listIDsMax = 100
+
+// ids reads ids into f: one parameter, 1..listIDsMax comma-separated full
+// issue ids (issues.ValidFullID), repeats collapsed. One malformed element
+// refuses the whole request.
+func (q *query) ids(f *listIssuesFilters) bool {
+	v, ok := q.one("ids")
+	if !ok {
+		return !q.bad
+	}
+	parts := strings.Split(v, ",")
+	if len(parts) > listIDsMax {
+		q.failField("ids", fmt.Sprintf("ids takes at most %d issue ids", listIDsMax))
+		return false
+	}
+	seen := make(map[string]bool, len(parts))
+	f.ids = make([]string, 0, len(parts))
+	for _, p := range parts {
+		if !issues.ValidFullID(p) {
+			q.failField("ids", fmt.Sprintf("ids: %q is not a full issue id like \"demo-42\"", p))
+			return false
+		}
+		id := strings.ToLower(p)
+		if !seen[id] {
+			seen[id] = true
+			f.ids = append(f.ids, id)
+		}
+	}
+	return true
+}
+
+// resolveAuthor resolves createdBy=<name> to the user's id. known is false
+// for a name no user has: the list is then empty. Called once the request
+// has passed every check, so an unknown author never hides a refusal.
+func (a *issuesAPI) resolveAuthor(ctx context.Context, f listIssuesFilters) (id *uuid.UUID, known bool, err error) {
+	if f.authorName == "" {
+		return nil, true, nil
+	}
+	uid, err := a.users.ResolveByUsername(ctx, f.authorName)
+	if errors.Is(err, users.ErrUserNotFound) {
+		return nil, false, nil
+	}
+	if err != nil {
+		return nil, false, err
+	}
+	return &uid, true, nil
 }
 
 // projectListArgs reads the filters of the project mode of listIssues.
@@ -505,6 +695,9 @@ func (a *issuesAPI) projectListArgs(q *query, f listIssuesFilters) (issues.ListI
 		args.Text = &v
 	}
 	args.Limit, args.SortBy, args.IsBlocked = f.limit, f.sortBy, f.isBlocked
+	args.Order, args.IDs = f.order, f.ids
+	args.UpdatedSince, args.UpdatedBefore = f.updatedSince, f.updatedBefore
+	args.CreatedSince, args.CreatedBefore = f.createdSince, f.createdBefore
 	if f.cursor != "" {
 		t, id := f.cursorTime, f.cursorID
 		args.CursorTime, args.CursorID = &t, &id

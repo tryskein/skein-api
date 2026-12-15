@@ -116,3 +116,54 @@ func TestValidateLabel_LengthInCharacters(t *testing.T) {
 		})
 	}
 }
+
+// TestValidFullID: the forms of a full issue id the generators make are
+// accepted — counter, hash, custom suffix (one ending with a dot too),
+// children and grandchildren, a prefix with a hyphen, any case — within the
+// length of the id column; forms no generator makes, and whitespace
+// anywhere, are refused.
+func TestValidFullID(t *testing.T) {
+	long := func(n int) string { return strings.Repeat("a", n) }
+	for _, tc := range []struct {
+		name string
+		id   string
+		ok   bool
+	}{
+		{"counter", "p-42", true},
+		{"hash", "p-k7x2m9", true},
+		{"custom suffix", "demo-migration-0_4", true},
+		{"custom root ending with a dot", "demo-42.", true},
+		{"child", "p-42.1", true},
+		{"grandchild", "p-42.5.1", true},
+		{"prefix with a hyphen", "my-proj-7", true},
+		{"upper case", "DEMO-42", true},
+		{"root suffix of 500", "p-" + long(500), true},
+		{"root suffix of 501", "p-" + long(501), false},
+		{"root suffix of 500 with a child", "p-" + long(500) + ".1", true},
+		{"1000 characters", "p-" + long(400) + strings.Repeat(".1", 299), true},
+		{"1001 characters", "p-" + long(401) + strings.Repeat(".1", 299), false},
+		{"empty", "", false},
+		{"hyphen alone", "-", false},
+		{"no suffix", "demo-", false},
+		{"no prefix", "-42", false},
+		{"prefix not starting with a letter", "1demo-42", false},
+		{"suffix not starting with a letter or digit", "demo-_42", false},
+		{"slash", "demo-4/2", false},
+		{"double quote", `demo-"42`, false},
+		{"single quote", "demo-'42", false},
+		{"leading space", " demo-42", false},
+		{"trailing space", "demo-42 ", false},
+		{"space left of the hyphen", "demo -42", false},
+		{"space right of the hyphen", "demo- 42", false},
+		{"space left of the dot", "demo-42 .1", false},
+		{"space right of the dot", "demo-42. 1", false},
+		{"tab inside", "demo-4\t2", false},
+		{"no hyphen", "demo42", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := ValidFullID(tc.id); got != tc.ok {
+				t.Errorf("ValidFullID(%q) = %v, want %v", tc.id, got, tc.ok)
+			}
+		})
+	}
+}

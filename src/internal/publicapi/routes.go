@@ -259,7 +259,7 @@ func ProductRoutes(d Deps) []Route {
 	}
 	ia := &issuesAPI{
 		pool: d.Pool, issues: d.Issues, deps: d.Dependencies, projects: d.Projects,
-		search: d.Search, embedder: d.IssuesEmbedder,
+		search: d.Search, embedder: d.IssuesEmbedder, users: d.Users,
 	}
 	att := d.Attachments
 	if att.Pool == nil {
