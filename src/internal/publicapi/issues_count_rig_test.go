@@ -1,9 +1,9 @@
 package publicapi_test
 
-// issues_count_rig_test.go — the REST channel with the count of issues:
-// the product routes plus CountIssuesRoute, under the rig's chain. While the
-// count is not published it is not among ProductRoutes; this rig is how its
-// tests and its measurement reach it.
+// issues_count_rig_test.go — the REST channel of the count of issues: the
+// product routes, which serve countIssues, under the rig's chain. The route
+// is not added here: the count's tests reach it on the assembled product
+// router, so a count that ProductRoutes stops serving fails them.
 
 import (
 	"testing"
@@ -24,8 +24,8 @@ import (
 	"skein-api/internal/users"
 )
 
-// newCountRig is a REST-only rig whose router serves the product routes and
-// the count of issues.
+// newCountRig is a REST-only rig whose router serves the product routes,
+// the count of issues among them.
 func newCountRig(t *testing.T, pool *pgxpool.Pool) *resourceRig {
 	t.Helper()
 	issuesStore := issues.NewStore(pool)
@@ -45,7 +45,7 @@ func newCountRig(t *testing.T, pool *pgxpool.Pool) *resourceRig {
 		Outcomes: idempotency.Hooks{},
 		Spaces:   spaces.NewService(pool, spaces.Options{Creation: spaces.CreationAll}),
 	}
-	routes := append(publicapi.ProductRoutes(d), publicapi.CountIssuesRoute(d))
+	routes := publicapi.ProductRoutes(d)
 	rest := publicapi.NewRouter(publicapi.RouterOptions{OperationTimeout: 30 * time.Second, Chain: rigChain(pool),
 		ImportReadLimit: imports.MultipartReadLimit, ReadTimeout: publicapi.ReadTimeout,
 		Versions: publicapi.IssueVersions{Pool: pool, Issues: issuesStore}, Idempotency: idempotency.NewMiddleware(pool, 30*time.Second)},

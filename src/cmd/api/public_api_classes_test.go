@@ -118,6 +118,9 @@ var publicOps = []publicOp{
 	{id: "getIssueMovePlan", method: http.MethodGet, path: "issues/{issue}/move-plan", right: "read", read: true, field: "targetProject"},
 	{id: "search", method: http.MethodGet, path: "search", right: "read", read: true, field: "title"},
 
+	// T014: the count of issues.
+	{id: "countIssues", method: http.MethodGet, path: "issues/count", right: "read", read: true, field: "count"},
+
 	// T024 (row 124).
 	{id: "createIssue", method: http.MethodPost, path: "projects/{project}/issues", right: "write", prefer: true, idempotent: true, body: true},
 	{id: "createEpic", method: http.MethodPost, path: "projects/{project}/epics", right: "write", prefer: true, idempotent: true, body: true},
@@ -678,6 +681,8 @@ VALUES ($1, $2, 'blocks', '{}'::jsonb, 1, $3, now())`, blocked, w.issue, w.owner
 		return opCall{http.MethodGet, base + "issues?project=" + w.pPrefix, nil, nil}
 	case "listReadyIssues":
 		return opCall{http.MethodGet, base + "issues/ready?project=" + w.pPrefix, nil, nil}
+	case "countIssues":
+		return opCall{http.MethodGet, base + "issues/count?project=" + w.pPrefix, nil, nil}
 	case "getIssue":
 		return opCall{http.MethodGet, base + "issues/" + w.issue, nil, nil}
 	case "listIssueEvents":

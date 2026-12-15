@@ -138,7 +138,7 @@ func TestMeasurePublicSync(t *testing.T) {
 		return
 	}
 
-	// The router of the product, with the count, behind the product chain.
+	// The router of the product (the count among its routes), behind the product chain.
 	deps := classDeps(pool)
 	deps.Pool = pool
 	deps.DefaultVisibility = spaces.VisibilityMembers
@@ -154,7 +154,7 @@ func TestMeasurePublicSync(t *testing.T) {
 		Versions:        publicapi.IssueVersions{Pool: pool, Issues: deps.Issues},
 		Idempotency:     idempotency.NewMiddleware(pool, 30*time.Second),
 		ImportReadLimit: imports.MultipartReadLimit, ReadTimeout: publicapi.ReadTimeout,
-	}, append(publicapi.ProductRoutes(deps), publicapi.CountIssuesRoute(deps)))
+	}, publicapi.ProductRoutes(deps))
 	srv := httptest.NewServer(router)
 	defer srv.Close()
 	// One keep-alive connection, no concurrent load.

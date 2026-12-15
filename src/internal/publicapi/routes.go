@@ -319,6 +319,7 @@ func ProductRoutes(d Deps) []Route {
 		// Issue reads (T023).
 		key(OperationListIssues, http.MethodGet, "issues", read, ObjectNone, nil, ia.listIssues),
 		key(OperationListReadyIssues, http.MethodGet, "issues/ready", read, ObjectNone, nil, ia.listReadyIssues),
+		CountIssuesRoute(d),
 		key(OperationGetIssue, http.MethodGet, "issues/{issue}", read, ObjectPathIssueProject, view, ia.getIssue),
 		key(OperationListIssueEvents, http.MethodGet, "issues/{issue}/events", read, ObjectPathIssueProject, view, ia.listIssueEvents),
 		key(OperationListDependencies, http.MethodGet, "issues/{issue}/dependencies", read, ObjectPathIssueProject, view, ia.listDependencies),

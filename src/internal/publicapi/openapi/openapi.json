@@ -3348,6 +3348,18 @@
                 ],
                 "type": "object"
             },
+            "publicapi.IssueCount": {
+                "properties": {
+                    "count": {
+                        "description": "Count is the number of issues the list of the same filters walks.",
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "count"
+                ],
+                "type": "object"
+            },
             "publicapi.IssueWatch": {
                 "properties": {
                     "issueId": {
@@ -10893,6 +10905,383 @@
                     }
                 ],
                 "summary": "Claim several issues",
+                "tags": [
+                    "Issues"
+                ]
+            }
+        },
+        "/api/v1/issues/count": {
+            "get": {
+                "description": "Returns the exact number of issues listIssues would walk with the same filters, within the visibility of the key's owner and the key's scope: the count of a full walk, without walking it.\nThe filters, their modes and their refusals are those of listIssues: with project, the issues of that project (statuses, priority, assignee, createdBy, acceptedAt, origin, parentId, pinned, source, text, labels, isBlocked); without project, every project within reach (space, one status, type, priority, assignee, createdBy, acceptedAt, origin, parentId, pinned, source, labels, isBlocked). A filter of the other mode is refused, never ignored. The bounds updatedSince, updatedBefore, createdSince and createdBefore and the list ids apply in both modes, as in listIssues.\nA filter that matches nothing counts 0: an unknown createdBy username, a space without matching issues, a parentId whose parent is hidden (without project). Only a project out of reach is refused (422).\nThe walk's parameters (cursor, limit, sortBy, order) and the search q are unknown parameters here (400). fields is refused whatever it names (400): a count has no fields to choose.\nRead-only.",
+                "operationId": "countIssues",
+                "parameters": [
+                    {
+                        "description": "Project handle: UUID, prefix, alias or name. Omitted: every project within reach",
+                        "in": "query",
+                        "name": "project",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Short id of a space (without project only)",
+                        "in": "query",
+                        "name": "space",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Issue type (without project only)",
+                        "in": "query",
+                        "name": "type",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated statuses: open, in_progress, deferred, closed, standing; at most one without project",
+                        "in": "query",
+                        "name": "statuses",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Exact priority 0..4",
+                        "in": "query",
+                        "name": "priority",
+                        "schema": {
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Assignee username, or me",
+                        "in": "query",
+                        "name": "assignee",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "me, not-me or a username (case-insensitive): the issues that user created; an unknown username counts 0",
+                        "in": "query",
+                        "name": "createdBy",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "null or not-null",
+                        "in": "query",
+                        "name": "acceptedAt",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "human-driven, agent-autonomous or all",
+                        "in": "query",
+                        "name": "origin",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Exact parent id: the children of that issue",
+                        "in": "query",
+                        "name": "parentId",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The pinned flag",
+                        "in": "query",
+                        "name": "pinned",
+                        "schema": {
+                            "type": "boolean"
+                        }
+                    },
+                    {
+                        "description": "Exact source: human, agent_directed, agent_autonomous or api; intersects origin",
+                        "in": "query",
+                        "name": "source",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Title substring (with project only)",
+                        "in": "query",
+                        "name": "text",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated labels, any of them (exact spelling)",
+                        "in": "query",
+                        "name": "labels",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "true or false",
+                        "in": "query",
+                        "name": "isBlocked",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Issues updated at or after this moment (RFC 3339, inclusive)",
+                        "in": "query",
+                        "name": "updatedSince",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Issues updated before this moment (RFC 3339, exclusive); later than updatedSince",
+                        "in": "query",
+                        "name": "updatedBefore",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Issues created at or after this moment (RFC 3339, inclusive)",
+                        "in": "query",
+                        "name": "createdSince",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Issues created before this moment (RFC 3339, exclusive); later than createdSince",
+                        "in": "query",
+                        "name": "createdBefore",
+                        "schema": {
+                            "format": "date-time",
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated full issue ids, 1..100",
+                        "in": "query",
+                        "name": "ids",
+                        "schema": {
+                            "items": {
+                                "type": "string"
+                            },
+                            "type": "array",
+                            "maxItems": 100
+                        },
+                        "style": "form",
+                        "explode": false
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.IssueCount"
+                                }
+                            }
+                        },
+                        "description": "The number of issues",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Unknown or repeated parameter (cursor, limit, sortBy, order and q among them), fields of any value, a value outside its set, a filter of the other mode, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), a createdBy that is not me, not-me or a username (code validation_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No key, or the key is invalid, expired or revoked (code unauthenticated)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            }
+                        }
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The key lacks the read right (code insufficient_scope)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The project of the filter is not within reach (code project_not_found) or ambiguous (code ambiguous_project)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Rate limited (code rate_limited, Retry-After)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Internal error (code internal_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The database is unavailable (code database_unavailable)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "SkeinApiKey": [
+                            "read"
+                        ]
+                    }
+                ],
+                "summary": "Count issues",
                 "tags": [
                     "Issues"
                 ]

@@ -109,6 +109,7 @@ OpenAPI document; the table of the routes is
 | User operations (`listUsers`, `createUser`, `updateUser`, `addSpaceMember`) | `admin` |
 | `getMe` | any valid key |
 | `getAgenda` | `read` |
+| `countIssues` | `read` |
 | `getOpenApi` | no key |
 
 Owner roles a few operations need on top of the key right
@@ -661,6 +662,29 @@ object filters give no refusal: an unknown `space` gives an empty list;
 a parent in another project out of the key's scope is still returned. An
 empty list is handled as an empty set: a reconciliation with no rows deletes
 the set's copies.
+
+## Counting issues
+
+`countIssues` (`GET /api/v1/issues/count`) answers `{"count": N}`: the exact
+number of issues a full walk of `listIssues` with the same filters would
+return, within the visibility of the key's owner and the key's scope. It
+reads the filters exactly as `listIssues` does — the same two modes, the same
+refusals of a filter of the other mode, the same bounds `updatedSince`,
+`updatedBefore`, `createdSince`, `createdBefore` and the same `ids` — so a
+count and a walk of one query string agree.
+
+- The parameters of the walk (`cursor`, `limit`, `sortBy`, `order`) and the
+  search `q` are unknown parameters here: 400 `validation_error`. A search has
+  no count.
+- `fields` is refused whatever it names (400, `field: "fields"`): a count has
+  no fields to choose.
+- Object filters behave as in `listIssues`: a `project` out of reach is 422
+  `project_not_found`; an unknown `createdBy` username, a `space` without
+  matching issues and a `parentId` without `project` whose parent is out of
+  reach count 0; `parentId` with `project` counts a visible child of a parent
+  in another project.
+- A count is a moment's number, not a snapshot of a later walk: an issue
+  written between the count and the walk changes the walk.
 
 ## Shorter responses
 
