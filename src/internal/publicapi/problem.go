@@ -239,6 +239,9 @@ func WriteProblem(w http.ResponseWriter, p Problem) {
 	if requestID != "" {
 		body[RequestIDAttr] = requestID
 	} else {
+		// The member names only the request id of this response: one an
+		// extension carries is not it.
+		delete(body, RequestIDAttr)
 		slog.Error("public API: a problem response without a request id",
 			"code", p.Code.String(), "status", status)
 	}
