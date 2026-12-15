@@ -66,12 +66,13 @@ func TestCountIssuesFilters_Bounds(t *testing.T) {
 			counts := map[time.Duration]int{}
 			for _, off := range []time.Duration{0, time.Nanosecond} {
 				at := b.mark.Add(off)
-				bound := lsCeilMicro(at)
+				// The stored times are whole microseconds; they are
+				// compared with the bound as sent, nanoseconds and all.
 				want := len(w.want(m.project, func(id string) bool {
 					if b.since {
-						return !b.value(id).Before(bound)
+						return !b.value(id).Before(at)
 					}
-					return b.value(id).Before(bound)
+					return b.value(id).Before(at)
 				}))
 				counts[off] = want
 				t.Run(fmt.Sprintf("%s/%s at mark+%v", m.name, b.name, off), func(t *testing.T) {

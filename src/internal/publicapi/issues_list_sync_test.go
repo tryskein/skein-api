@@ -145,15 +145,6 @@ func lsSorted(ids []string) []string {
 	return out
 }
 
-// lsCeilMicro is t rounded up to the microsecond: the test's own reading of
-// the rule.
-func lsCeilMicro(t time.Time) time.Time {
-	if d := t.Truncate(time.Microsecond); !d.Equal(t) {
-		return d.Add(time.Microsecond)
-	}
-	return t
-}
-
 // lsModes are the three modes of listIssues for the world.
 func (w *lsWorld) modes() []struct {
 	name, query string
@@ -207,12 +198,13 @@ func TestListIssuesSync_ModeMatrix(t *testing.T) {
 				name := fmt.Sprintf("%s/%s at mark+%v", m.name, b.name, off)
 				t.Run(name, func(t *testing.T) {
 					c := w.get(w.key, lsJoin(m.query, b.name+"="+url.QueryEscape(at.Format(time.RFC3339Nano)), "limit=500"))
-					bound := lsCeilMicro(at)
+					// The stored times are whole microseconds; they are
+					// compared with the bound as sent, nanoseconds and all.
 					want := w.want(m.project, func(id string) bool {
 						if b.since {
-							return !b.value(id).Before(bound)
+							return !b.value(id).Before(at)
 						}
-						return b.value(id).Before(bound)
+						return b.value(id).Before(at)
 					})
 					if got := lsSorted(lsIDs(t, c)); !slices.Equal(got, want) {
 						t.Errorf("rows %v, want %v", got, want)
