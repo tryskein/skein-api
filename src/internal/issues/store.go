@@ -2838,6 +2838,23 @@ type ListIssuesArgs struct {
 	CursorID    *string
 	Limit       int
 	SortBy      string // "updated" (default) | "created"
+	// Order is the direction of the walk: "" or "desc" — the newest first,
+	// as always; "asc" — the oldest first, ties broken by id ascending,
+	// and the cursor reads the rows strictly after it.
+	Order string
+
+	// The time window of the list: updated_at / created_at at or after
+	// …Since (inclusive), and before …Before (exclusive). The caller has
+	// already rounded the bounds up to the microsecond of the database.
+	// Nil = no bound.
+	UpdatedSince, UpdatedBefore *time.Time
+	CreatedSince, CreatedBefore *time.Time
+	// IDs narrows the list to these issue ids (full hierarchical ids); nil
+	// = no filter. An id that does not exist is simply absent.
+	IDs []string
+	// CreatedByUser is the exact author (issues.created_by), apart from
+	// the delegated lens of CreatedBy. Nil = no filter.
+	CreatedByUser *uuid.UUID
 
 	// AssigneeUserID resolves "assignee=me" without forcing the caller to
 	// know the assignee's username. When non-nil, ListIssues filters via
@@ -2989,10 +3006,167 @@ func (s *Store) ListIssues(ctx context.Context, args ListIssuesArgs) (*ListResul
 	// sk-423: the blocked flag is the reader's; bound on first use.
 	blockedExpr := readerBlockedBinder(h, addParam)
 
+	clauses, projectRank := listIssuesWhere(ctx, args, addParam, blockedExpr)
+
+	// Snapshot the where-without-cursor clauses for the COUNT query
+	// before adding the cursor clause (count is unfiltered by cursor).
+	countClauses := append([]string(nil), clauses...)
+	countParams := append([]any(nil), params...)
+
+	dir := walkDirection(args.Order)
+	if args.CursorTime != nil && args.CursorID != nil {
+		// Tuple comparison gives the right keyset semantics: the next page
+		// starts strictly after (cursor.time, cursor.id) in the walk's
+		// ordering — same as ORDER BY direction.
+		clauses = append(clauses, fmt.Sprintf("(i.%s, i.id) %s (%s, %s)",
+			sortColumn, dir.after, addParam(*args.CursorTime), addParam(*args.CursorID)))
+	}
+
+	// One row past the page tells the single mode there is a next page;
+	// the ranked mode has none, so it reads the page and no more.
+	fetch := args.Limit + 1
+	if ranked {
+		fetch = args.Limit
+	}
+	limitPh := addParam(fetch)
+
+	// iAssigned column — true when the caller created the issue and
+	// assigned it to someone else (resolved assignee user id != caller).
+	// When Caller is nil (anonymous context) we emit a constant FALSE so
+	// the result shape stays uniform.
+	iAssignedExpr := "FALSE"
+	if args.Caller != nil {
+		callerPh := addParam(*args.Caller)
+		iAssignedExpr = fmt.Sprintf(
+			"(i.created_by = %s AND ua.id IS NOT NULL AND ua.id <> %s)",
+			callerPh, callerPh)
+	}
+
+	// sk-291: the epic-progress columns are scoped to the caller's
+	// horizon. Bound here, after the WHERE params, so the placeholder
+	// numbers stay stable no matter which filters fired.
+	epicVisUnrestricted, epicVisCaller := h.unrestricted, h.visible
+	epicProgressCols := epicProgressProjection(addParam(epicVisUnrestricted), addParam(epicVisCaller), addParam(h.spaces))
+	parentCol := parentIDForReader(h, addParam)
+
+	// Same LEFT JOINs as GetIssue (see issueRowJoins) so each summary
+	// row carries the resolved creator/assignee usernames without a
+	// second query. Both joins are LEFT so missing users stay NULL.
+	//
+	// Phase 1 ui-redesign: i.accepted_at flows through to
+	// IssueSummary.AcceptedAt so the Inbox/list view can render the
+	// "needs acceptance" chip without round-tripping for the full detail.
+	// Phase 2 ui-redesign (B5): an extra computed column `i_assigned`
+	// surfaces the "tasks I delegated" highlight without forcing the UI
+	// to re-derive it client-side.
+	sql := fmt.Sprintf(`
+SELECT i.id, i.project_id, %s, i.version, i.title,
+       i.type, i.priority, i.status, i.pinned, i.assignee,
+       i.created_by, uc.username, ua.id, `+issueSummaryPersonCols+`,
+       i.created_at, i.updated_at, i.row_seq,
+       `+rowComponentsLabelsCols+`,
+       i.accepted_at, i.close_outcome,
+       %s AS i_assigned,
+       %s AS is_blocked,
+       %s
+  FROM issues i
+  LEFT JOIN users uc ON uc.id = i.created_by
+  `+assignee.LeftJoin("ua", "i")+`
+ WHERE %s
+ ORDER BY %si.%s %s, i.id %s
+ LIMIT %s`, parentCol, iAssignedExpr, blockedExpr(),
+		epicProgressCols,
+		strings.Join(clauses, " AND "), projectRank, sortColumn, dir.sql, dir.sql, limitPh)
+
+	rows, err := s.pool.Query(ctx, sql, params...)
+	if err != nil {
+		return nil, fmt.Errorf("listing issues: %w", err)
+	}
+	defer rows.Close()
+
+	items := make([]IssueSummary, 0, args.Limit)
+	for rows.Next() {
+		var item IssueSummary
+		var parentID *string
+		var assignee *string
+		var createdByUsername *string
+		var assigneeUserID *uuid.UUID
+		var acceptedAt *time.Time
+		var closeOutcome *string
+		var iAssigned bool
+		var isBlocked bool
+		var epicTotal, epicClosed, epicUnavailable, epicNoWork *int
+		if err := rows.Scan(
+			&item.ID, &item.ProjectID, &parentID, &item.Version, &item.Title,
+			&item.Type, &item.Priority, &item.Status, &item.Pinned, &assignee,
+			&item.CreatedBy, &createdByUsername, &assigneeUserID, &item.AssigneeStatus, &item.CreatedByStatus, &item.SpaceID,
+			&item.CreatedAt, &item.UpdatedAt, &item.RowSeq,
+			&item.ComponentIDs, &item.Labels,
+			&acceptedAt, &closeOutcome,
+			&iAssigned,
+			&isBlocked,
+			&epicTotal, &epicClosed, &epicUnavailable, &epicNoWork,
+		); err != nil {
+			return nil, fmt.Errorf("scanning issue row: %w", err)
+		}
+		item.ParentID = parentID
+		item.Assignee = assignee
+		item.CreatedByUsername = createdByUsername
+		item.AssigneeUserID = assigneeUserID
+		item.AcceptedAt = acceptedAt
+		item.CloseOutcome = closeOutcome
+		item.IAssigned = iAssigned
+		item.IsBlocked = isBlocked
+		item.EpicProgress = epicProgressFrom(epicTotal, epicClosed, epicUnavailable, epicNoWork)
+		normalizeComponentsLabels(&item.ComponentIDs, &item.Labels)
+		items = append(items, item)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if ranked {
+		return &ListResult{Items: items}, nil
+	}
+
+	hasMore := false
+	if len(items) > args.Limit {
+		hasMore = true
+		items = items[:args.Limit]
+	}
+
+	// Components and labels arrived with the rows (rowComponentsLabelsCols):
+	// one statement for the page, the same snapshot as each row's rowSeq.
+
+	var nextCursor *string
+	if hasMore && len(items) > 0 {
+		last := items[len(items)-1]
+		t := last.UpdatedAt
+		if sortColumn == "created_at" {
+			t = last.CreatedAt
+		}
+		c := EncodeCursor(t, last.ID, args.SortBy, args.Order)
+		nextCursor = &c
+	}
+
+	total, err := s.countListIssues(ctx, countClauses, countParams)
+	if err != nil {
+		return nil, err
+	}
+
+	return &ListResult{Items: items, Total: total, NextCursor: nextCursor, HasMore: hasMore}, nil
+}
+
+// listIssuesWhere is the WHERE clauses of ListIssues and CountIssues —
+// one builder, so a list and its count can never disagree — and, in the
+// ranked mode, the ORDER BY prefix of the project's place in the list.
+// addParam binds a parameter; blockedExpr is the reader's blocked-ness
+// predicate, bound on first use.
+func listIssuesWhere(ctx context.Context, args ListIssuesArgs, addParam func(any) string, blockedExpr func() string) ([]string, string) {
+	var clauses []string
 	// projectRank orders the ranked mode: the place of the row's project
 	// in args.ProjectIDs. Empty in the single project mode.
 	projectRank := ""
-	if ranked {
+	if args.ProjectIDs != nil {
 		idsPh := addParam(args.ProjectIDs)
 		clauses = append(clauses, fmt.Sprintf("i.project_id = ANY(%s)", idsPh))
 		projectRank = fmt.Sprintf("array_position(%s::uuid[], i.project_id), ", idsPh)
@@ -3122,151 +3296,12 @@ func (s *Store) ListIssues(ctx context.Context, args ListIssuesArgs) (*ListResul
 			clauses = append(clauses, "NOT "+blockedExpr())
 		}
 	}
-	// Snapshot the where-without-cursor clauses for the COUNT query
-	// before adding the cursor clause (count is unfiltered by cursor).
-	countClauses := append([]string(nil), clauses...)
-	countParams := append([]any(nil), params...)
-
-	if args.CursorTime != nil && args.CursorID != nil {
-		// Tuple comparison gives the right keyset semantics: the next page
-		// starts strictly after (cursor.time, cursor.id) in the (DESC, DESC)
-		// ordering — same as ORDER BY direction.
-		clauses = append(clauses, fmt.Sprintf("(i.%s, i.id) < (%s, %s)",
-			sortColumn, addParam(*args.CursorTime), addParam(*args.CursorID)))
-	}
-
-	// One row past the page tells the single mode there is a next page;
-	// the ranked mode has none, so it reads the page and no more.
-	fetch := args.Limit + 1
-	if ranked {
-		fetch = args.Limit
-	}
-	limitPh := addParam(fetch)
-
-	// iAssigned column — true when the caller created the issue and
-	// assigned it to someone else (resolved assignee user id != caller).
-	// When Caller is nil (anonymous context) we emit a constant FALSE so
-	// the result shape stays uniform.
-	iAssignedExpr := "FALSE"
-	if args.Caller != nil {
-		callerPh := addParam(*args.Caller)
-		iAssignedExpr = fmt.Sprintf(
-			"(i.created_by = %s AND ua.id IS NOT NULL AND ua.id <> %s)",
-			callerPh, callerPh)
-	}
-
-	// sk-291: the epic-progress columns are scoped to the caller's
-	// horizon. Bound here, after the WHERE params, so the placeholder
-	// numbers stay stable no matter which filters fired.
-	epicVisUnrestricted, epicVisCaller := h.unrestricted, h.visible
-	epicProgressCols := epicProgressProjection(addParam(epicVisUnrestricted), addParam(epicVisCaller), addParam(h.spaces))
-	parentCol := parentIDForReader(h, addParam)
-
-	// Same LEFT JOINs as GetIssue (see issueRowJoins) so each summary
-	// row carries the resolved creator/assignee usernames without a
-	// second query. Both joins are LEFT so missing users stay NULL.
-	//
-	// Phase 1 ui-redesign: i.accepted_at flows through to
-	// IssueSummary.AcceptedAt so the Inbox/list view can render the
-	// "needs acceptance" chip without round-tripping for the full detail.
-	// Phase 2 ui-redesign (B5): an extra computed column `i_assigned`
-	// surfaces the "tasks I delegated" highlight without forcing the UI
-	// to re-derive it client-side.
-	sql := fmt.Sprintf(`
-SELECT i.id, i.project_id, %s, i.version, i.title,
-       i.type, i.priority, i.status, i.pinned, i.assignee,
-       i.created_by, uc.username, ua.id, `+issueSummaryPersonCols+`,
-       i.created_at, i.updated_at, i.row_seq,
-       `+rowComponentsLabelsCols+`,
-       i.accepted_at, i.close_outcome,
-       %s AS i_assigned,
-       %s AS is_blocked,
-       %s
-  FROM issues i
-  LEFT JOIN users uc ON uc.id = i.created_by
-  `+assignee.LeftJoin("ua", "i")+`
- WHERE %s
- ORDER BY %si.%s DESC, i.id DESC
- LIMIT %s`, parentCol, iAssignedExpr, blockedExpr(),
-		epicProgressCols,
-		strings.Join(clauses, " AND "), projectRank, sortColumn, limitPh)
-
-	rows, err := s.pool.Query(ctx, sql, params...)
-	if err != nil {
-		return nil, fmt.Errorf("listing issues: %w", err)
-	}
-	defer rows.Close()
-
-	items := make([]IssueSummary, 0, args.Limit)
-	for rows.Next() {
-		var item IssueSummary
-		var parentID *string
-		var assignee *string
-		var createdByUsername *string
-		var assigneeUserID *uuid.UUID
-		var acceptedAt *time.Time
-		var closeOutcome *string
-		var iAssigned bool
-		var isBlocked bool
-		var epicTotal, epicClosed, epicUnavailable, epicNoWork *int
-		if err := rows.Scan(
-			&item.ID, &item.ProjectID, &parentID, &item.Version, &item.Title,
-			&item.Type, &item.Priority, &item.Status, &item.Pinned, &assignee,
-			&item.CreatedBy, &createdByUsername, &assigneeUserID, &item.AssigneeStatus, &item.CreatedByStatus, &item.SpaceID,
-			&item.CreatedAt, &item.UpdatedAt, &item.RowSeq,
-			&item.ComponentIDs, &item.Labels,
-			&acceptedAt, &closeOutcome,
-			&iAssigned,
-			&isBlocked,
-			&epicTotal, &epicClosed, &epicUnavailable, &epicNoWork,
-		); err != nil {
-			return nil, fmt.Errorf("scanning issue row: %w", err)
-		}
-		item.ParentID = parentID
-		item.Assignee = assignee
-		item.CreatedByUsername = createdByUsername
-		item.AssigneeUserID = assigneeUserID
-		item.AcceptedAt = acceptedAt
-		item.CloseOutcome = closeOutcome
-		item.IAssigned = iAssigned
-		item.IsBlocked = isBlocked
-		item.EpicProgress = epicProgressFrom(epicTotal, epicClosed, epicUnavailable, epicNoWork)
-		normalizeComponentsLabels(&item.ComponentIDs, &item.Labels)
-		items = append(items, item)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	if ranked {
-		return &ListResult{Items: items}, nil
-	}
-
-	hasMore := false
-	if len(items) > args.Limit {
-		hasMore = true
-		items = items[:args.Limit]
-	}
-
-	// Components and labels arrived with the rows (rowComponentsLabelsCols):
-	// one statement for the page, the same snapshot as each row's rowSeq.
-
-	var nextCursor *string
-	if hasMore && len(items) > 0 {
-		last := items[len(items)-1]
-		t := last.UpdatedAt
-		if sortColumn == "created_at" {
-			t = last.CreatedAt
-		}
-		c := EncodeCursor(t, last.ID)
-		nextCursor = &c
-	}
-
-	total, err := s.countListIssues(ctx, countClauses, countParams)
-	if err != nil {
-		return nil, err
-	}
-
-	return &ListResult{Items: items, Total: total, NextCursor: nextCursor, HasMore: hasMore}, nil
+	clauses = append(clauses, syncFilters{
+		UpdatedSince: args.UpdatedSince, UpdatedBefore: args.UpdatedBefore,
+		CreatedSince: args.CreatedSince, CreatedBefore: args.CreatedBefore,
+		IDs: args.IDs, CreatedByUser: args.CreatedByUser,
+	}.clauses(addParam)...)
+	return clauses, projectRank
 }
 
 // countListIssues runs `SELECT COUNT(*) FROM issues i ...` against the

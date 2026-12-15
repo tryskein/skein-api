@@ -11,10 +11,8 @@ import (
 	"net/http"
 	"net/url"
 	"testing"
-	"time"
 
 	"skein-api/internal/apikeys"
-	"skein-api/internal/issues"
 	"skein-api/internal/testsupport"
 )
 
@@ -34,7 +32,7 @@ func TestListIssuesAcross_InvalidCursor(t *testing.T) {
 		{"position of the wrong type", b64(`{"t":"1970-01-01T00:00:00.5Z","i":"a-1","m":"fts","k":"x"}`)},
 		{"semantic row in a full-text walk", b64(`{"t":"1970-01-01T00:00:00.5Z","i":"a-1","m":"fts","k":0.5,"s":true}`)},
 		// similarity 0.75 − 2: a semantic row of a cursor from before the walk mode.
-		{"legacy semantic cursor", issues.EncodeCursor(time.Unix(0, -1_250_000_000).UTC(), "a-1")},
+		{"legacy semantic cursor", b64(`{"t":"1969-12-31T23:59:58.75Z","i":"a-1"}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := rg.rest(key, http.MethodGet, "/api/v1/issues?q="+word+"&cursor="+url.QueryEscape(tc.cursor), nil, nil)

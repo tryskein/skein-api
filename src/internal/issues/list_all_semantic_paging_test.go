@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -393,7 +394,7 @@ func TestListAllIssues_LegacySearchCursor(t *testing.T) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		t.Fatalf("cursor: %v", err)
 	}
-	legacy := EncodeCursor(p.T, p.I)
+	legacy := legacyCursor(p.T, p.I)
 
 	for _, tc := range []struct {
 		name     string
@@ -440,7 +441,7 @@ func TestListAllIssues_LegacySemanticCursorRefused(t *testing.T) {
 	if err := json.Unmarshal(raw, &p); err != nil {
 		t.Fatalf("cursor: %v", err)
 	}
-	legacy := EncodeCursor(p.T, p.I)
+	legacy := legacyCursor(p.T, p.I)
 	if res, err := w.list(t, 50, &legacy, bhEmbedder{}); !errors.Is(err, ErrInvalidCursor) {
 		t.Fatalf("legacy semantic cursor: err = %v, result = %+v; want ErrInvalidCursor", err, res)
 	}
@@ -624,5 +625,91 @@ func TestListAllIssues_SemanticTopKBoundary(t *testing.T) {
 				t.Errorf("walk = %v\nwant   %v", got, want)
 			}
 		})
+	}
+}
+
+// TestListAllIssues_SearchCursorFormsAfterSemanticRow: a search cursor
+// carries no sort pair, and its fields are read as before. After a
+// semantic row (s: true) of a mixed walk, the cursor the walk wrote and the
+// same position written as a literal payload of the form search cursors
+// had before the pair existed continue with the same rows. The filters of
+// the synchronisation pass reach the search path: they narrow the set, and
+// the rows keep the relevance order.
+func TestListAllIssues_SearchCursorFormsAfterSemanticRow(t *testing.T) {
+	w := seedSemanticWorld(t, "tapirlantern")
+	first, err := w.list(t, len(w.ftsIDs)+1, nil, bhEmbedder{})
+	if err != nil || first.NextCursor == nil {
+		t.Fatalf("first page: %v, %+v", err, first)
+	}
+	if last := first.Items[len(first.Items)-1].ID; !w.semIDs[last] {
+		t.Fatalf("the last row of the first page %s is not a semantic row", last)
+	}
+	cur, err := decodeSearchCursor(*first.NextCursor)
+	if err != nil || !cur.pos.semantic || cur.mode != searchModeMixed {
+		t.Fatalf("the cursor of the first page: %+v, %v; want a semantic row of a mixed walk", cur, err)
+	}
+	k := cur.pos.key
+	oldRaw, _ := json.Marshal(map[string]any{
+		"t": scoreToCursorTime(cur.pos.legacyKey()), "i": cur.pos.id,
+		"m": searchModeMixed, "k": k, "s": true,
+	})
+	old := base64.RawURLEncoding.EncodeToString(oldRaw)
+
+	ids := func(r *ListResult) []string {
+		out := make([]string, 0, len(r.Items))
+		for _, it := range r.Items {
+			out = append(out, it.ID)
+		}
+		return out
+	}
+	byNew, err := w.list(t, 50, first.NextCursor, bhEmbedder{})
+	if err != nil {
+		t.Fatalf("cursor of the walk: %v", err)
+	}
+	byOld, err := w.list(t, 50, &old, bhEmbedder{})
+	if err != nil {
+		t.Fatalf("cursor of the old form: %v", err)
+	}
+	if len(byNew.Items) == 0 || !slices.Equal(ids(byNew), ids(byOld)) || byNew.Total != byOld.Total {
+		t.Errorf("after the semantic row: walk cursor %v (total %d), old form %v (total %d); want the same non-empty rows",
+			ids(byNew), byNew.Total, ids(byOld), byOld.Total)
+	}
+
+	// The filters narrow the search; the order stays the relevance order.
+	full, err := w.list(t, 50, nil, bhEmbedder{})
+	if err != nil {
+		t.Fatalf("whole search: %v", err)
+	}
+	var keep []string
+	for _, id := range ids(full) {
+		if w.ftsIDs[id] && len(keep) < 2 {
+			keep = append(keep, id)
+		}
+	}
+	search := func(args ListAllIssuesArgs) []string {
+		t.Helper()
+		args.Scope, args.Caller, args.Q, args.Limit, args.Embedder = authz.ForUser(w.owner), w.owner, w.word, 50, bhEmbedder{}
+		res, err := w.store.ListAllIssues(context.Background(), args)
+		if err != nil {
+			t.Fatalf("search %+v: %v", args, err)
+		}
+		return ids(res)
+	}
+	if got := search(ListAllIssuesArgs{IDs: keep}); !slices.Equal(got, keep) {
+		t.Errorf("search with ids %v = %v, want them in the relevance order of the whole search", keep, got)
+	}
+	other := uuid.New()
+	if got := search(ListAllIssuesArgs{CreatedByUser: &other}); len(got) != 0 {
+		t.Errorf("search by another author = %v, want none", got)
+	}
+	if got := search(ListAllIssuesArgs{CreatedByUser: &w.owner}); !slices.Equal(got, ids(full)) {
+		t.Errorf("search by the author of every row = %v, want the whole search %v", got, ids(full))
+	}
+	future := full.Items[0].UpdatedAt.Add(time.Hour)
+	if got := search(ListAllIssuesArgs{UpdatedSince: &future}); len(got) != 0 {
+		t.Errorf("search updated since a later moment = %v, want none", got)
+	}
+	if got := search(ListAllIssuesArgs{CreatedBefore: &future}); !slices.Equal(got, ids(full)) {
+		t.Errorf("search created before a later moment = %v, want the whole search %v", got, ids(full))
 	}
 }

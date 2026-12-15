@@ -393,7 +393,7 @@ SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
 	var nextCursor *string
 	if hasMore && len(items) > 0 {
 		last := items[len(items)-1]
-		c := EncodeCursor(last.UpdatedAt, last.ID)
+		c := EncodeCursor(last.UpdatedAt, last.ID, SortUpdated, OrderDesc)
 		nextCursor = &c
 	}
 

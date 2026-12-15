@@ -155,12 +155,31 @@ type ListAllIssuesArgs struct {
 	// Pinned filters on the pinned flag; nil = no filter (never "false").
 	Pinned *bool
 
-	Cursor *string
-	Limit  int
+	// The filters of the synchronisation pass, as in ListIssuesArgs: the
+	// time window (…Since inclusive, …Before exclusive), the ids, the
+	// exact author. Applied in buildAllIssuesWhere, so the plain path, the
+	// search path and the count see them alike.
+	UpdatedSince, UpdatedBefore *time.Time
+	CreatedSince, CreatedBefore *time.Time
+	IDs                         []string
+	CreatedByUser               *uuid.UUID
+
+	// Cursor is the raw cursor: the search path's (Q set), and the plain
+	// path's for the callers that pass it undecoded. CursorTime/CursorID
+	// are the plain path's position already decoded by the caller;
+	// exclusive with Cursor.
+	Cursor     *string
+	CursorTime *time.Time
+	CursorID   *string
+	Limit      int
 	// SortBy is the row order — "updated" (default) | "created". Search
 	// (Q != "") always orders by FTS score first, with the SortBy column
 	// as tiebreaker so search results stay stable across pages.
 	SortBy string
+	// Order is the direction of the plain walk: "" or "desc" (default),
+	// "asc" — the oldest first. A search (Q set) orders by relevance and
+	// takes only the default.
+	Order string
 
 	// Embedder is the optional cosine-similarity embedder for the
 	// semantic rerank layer. nil falls back to FTS-only. Available()
@@ -205,8 +224,17 @@ func (s *Store) ListAllIssues(ctx context.Context, args ListAllIssuesArgs) (*Lis
 		args.Limit = ListIssuesMaxLimit
 	}
 
+	if args.Cursor != nil && *args.Cursor != "" && (args.CursorTime != nil || args.CursorID != nil) {
+		return nil, errors.New("listing all issues: Cursor and CursorTime/CursorID are exclusive")
+	}
 	q := strings.TrimSpace(args.Q)
 	if q != "" {
+		if args.Order != "" && args.Order != OrderDesc {
+			return nil, errors.New("listing all issues: a search orders by relevance only")
+		}
+		if args.CursorTime != nil || args.CursorID != nil {
+			return nil, errors.New("listing all issues: a search continues by its raw cursor")
+		}
 		return s.listAllIssuesWithSearch(ctx, args, q)
 	}
 	return s.listAllIssuesPlain(ctx, args)
@@ -241,14 +269,24 @@ func (s *Store) listAllIssuesPlain(ctx context.Context, args ListAllIssuesArgs) 
 	countClauses := append([]string(nil), whereClauses...)
 	countParams := append([]any(nil), whereParams...)
 
+	dir := walkDirection(args.Order)
+	var (
+		cursorTime *time.Time
+		cursorID   *string
+	)
 	if args.Cursor != nil && *args.Cursor != "" {
 		t, idStr, err := DecodeCursor(*args.Cursor)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %w", ErrInvalidCursor, err)
 		}
+		cursorTime, cursorID = &t, &idStr
+	} else if args.CursorTime != nil && args.CursorID != nil {
+		cursorTime, cursorID = args.CursorTime, args.CursorID
+	}
+	if cursorTime != nil {
 		whereClauses = append(whereClauses, fmt.Sprintf(
-			"(i.%s, i.id) < (%s, %s)",
-			sortColumn, addRowParam(t), addRowParam(idStr),
+			"(i.%s, i.id) %s (%s, %s)",
+			sortColumn, dir.after, addRowParam(*cursorTime), addRowParam(*cursorID),
 		))
 	}
 
@@ -286,9 +324,9 @@ SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
   LEFT JOIN users uc ON uc.id = i.created_by
   `+assignee.LeftJoin("ua", "i")+`
  WHERE %s
- ORDER BY i.%s DESC, i.id DESC
+ ORDER BY i.%s %s, i.id %s
  LIMIT %s`, iAssignedExpr, readerBlockedBinder(h, addRowParam)(), epicProgressCols,
-		whereSQL, sortColumn, limitPh)
+		whereSQL, sortColumn, dir.sql, dir.sql, limitPh)
 
 	items, err := s.queryIssueSummaries(ctx, sql, rowParams, args.Limit+1)
 	if err != nil {
@@ -308,7 +346,7 @@ SELECT i.id, i.project_id, `+parentCol+`, i.version, i.title,
 		if sortColumn == "created_at" {
 			t = last.CreatedAt
 		}
-		c := EncodeCursor(t, last.ID)
+		c := EncodeCursor(t, last.ID, args.SortBy, args.Order)
 		nextCursor = &c
 	}
 
@@ -823,6 +861,11 @@ func buildAllIssuesWhere(h, sh readerHorizon, args ListAllIssuesArgs) ([]string,
 	if args.Pinned != nil {
 		clauses = append(clauses, fmt.Sprintf("i.pinned = %s", addParam(*args.Pinned)))
 	}
+	clauses = append(clauses, syncFilters{
+		UpdatedSince: args.UpdatedSince, UpdatedBefore: args.UpdatedBefore,
+		CreatedSince: args.CreatedSince, CreatedBefore: args.CreatedBefore,
+		IDs: args.IDs, CreatedByUser: args.CreatedByUser,
+	}.clauses(addParam)...)
 
 	return clauses, params
 }

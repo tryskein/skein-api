@@ -41,7 +41,7 @@ func TestIssuesAllREST_InvalidCursor(t *testing.T) {
 		{"search, position of the wrong type", "q=wombatcursor", b64(`{"t":"1970-01-01T00:00:00.5Z","i":"a-1","m":"fts","k":"x"}`)},
 		{"search, semantic row in a full-text walk", "q=wombatcursor", b64(`{"t":"1970-01-01T00:00:00.5Z","i":"a-1","m":"fts","k":0.5,"s":true}`)},
 		// similarity 0.75 − 2: a semantic row of a cursor from before the walk mode.
-		{"search, legacy semantic cursor", "q=wombatcursor", issues.EncodeCursor(time.Unix(0, -1_250_000_000).UTC(), "a-1")},
+		{"search, legacy semantic cursor", "q=wombatcursor", b64(`{"t":"1969-12-31T23:59:58.75Z","i":"a-1"}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := url.Values{}
@@ -117,7 +117,8 @@ func TestIssuesAllREST_LegacyFullTextCursorWithoutEmbedder(t *testing.T) {
 	if err := json.Unmarshal(raw, &pos); err != nil {
 		t.Fatalf("cursor: %v", err)
 	}
-	legacy := issues.EncodeCursor(pos.T, pos.I)
+	legacyRaw, _ := json.Marshal(pos)
+	legacy := base64.RawURLEncoding.EncodeToString(legacyRaw)
 
 	code, next, body := get(legacy)
 	if code != http.StatusOK {
@@ -125,5 +126,66 @@ func TestIssuesAllREST_LegacyFullTextCursorWithoutEmbedder(t *testing.T) {
 	}
 	if len(next.Items) != 1 || next.Items[0].ID == first.Items[0].ID || next.Total != 2 || next.HasMore {
 		t.Errorf("legacy cursor: %s, want the other full-text row of 2", body)
+	}
+}
+
+// TestIssuesAllREST_CursorPairNotChecked: the internal API does not check
+// the sort pair of a cursor (only the public API does). On the plain path
+// a cursor in the form written before the pair existed, a cursor of the
+// current form and a cursor naming another pair at the same position all
+// continue the walk the request names, with the same rows.
+func TestIssuesAllREST_CursorPairNotChecked(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	owner, _ := testsupport.SeedUser(t, pool, "user")
+	p, pref := testsupport.SeedProject(t, pool, owner, "iapair")
+	for i := 1; i <= 3; i++ {
+		testsupport.SeedIssue(t, pool, p, owner, pref+"-"+string(rune('0'+i)), "pair row", "open", 2)
+	}
+
+	h := NewIssuesAllHandler(pool, issues.NewStore(pool), nil)
+	get := func(cursor string) (int, issues.ListResult, string) {
+		v := url.Values{"limit": {"1"}}
+		if cursor != "" {
+			v.Set("cursor", cursor)
+		}
+		req := httptest.NewRequest(http.MethodGet, "/ui/v1/issues?"+v.Encode(), nil)
+		rctx := auth.WithUserRole(auth.WithUserID(req.Context(), owner), "user")
+		rec := httptest.NewRecorder()
+		h.List(rec, req.WithContext(rctx))
+		var res issues.ListResult
+		_ = json.Unmarshal(rec.Body.Bytes(), &res)
+		return rec.Code, res, rec.Body.String()
+	}
+
+	code, first, body := get("")
+	if code != http.StatusOK || len(first.Items) != 1 || first.NextCursor == nil {
+		t.Fatalf("first page: %d %s, want 200 with one row and a cursor", code, body)
+	}
+	pos, err := issues.DecodeCursorPosition(*first.NextCursor)
+	if err != nil {
+		t.Fatalf("cursor: %v", err)
+	}
+	legacyRaw, _ := json.Marshal(struct {
+		T time.Time `json:"t"`
+		I string    `json:"i"`
+	}{T: pos.Time, I: pos.ID})
+
+	_, want, _ := get(*first.NextCursor)
+	if len(want.Items) != 1 || want.Items[0].ID == first.Items[0].ID {
+		t.Fatalf("current cursor: %+v, want the next row", want.Items)
+	}
+	for _, tc := range []struct{ name, cursor string }{
+		{"legacy form", base64.RawURLEncoding.EncodeToString(legacyRaw)},
+		{"another pair", issues.EncodeCursor(pos.Time, pos.ID, issues.SortCreated, issues.OrderAsc)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			code, got, body := get(tc.cursor)
+			if code != http.StatusOK {
+				t.Fatalf("%d %s, want 200", code, body)
+			}
+			if len(got.Items) != 1 || got.Items[0].ID != want.Items[0].ID {
+				t.Errorf("rows %+v, want %+v", got.Items, want.Items)
+			}
+		})
 	}
 }

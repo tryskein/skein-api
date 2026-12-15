@@ -40,7 +40,7 @@ func TestSearchCursor_ExactPosition(t *testing.T) {
 // score of a full-text row is read as that position, the mode left
 // undecided.
 func TestSearchCursor_Legacy(t *testing.T) {
-	cur, err := decodeSearchCursor(EncodeCursor(scoreToCursorTime(0.5), "a-1"))
+	cur, err := decodeSearchCursor(legacyCursor(scoreToCursorTime(0.5), "a-1"))
 	if err != nil {
 		t.Fatalf("decode: %v", err)
 	}
@@ -56,7 +56,7 @@ func TestSearchCursor_Legacy(t *testing.T) {
 // would be after the cursor and listed again.
 func TestSearchCursor_LegacySemanticRefused(t *testing.T) {
 	row := searchPos{semantic: true, key: 0.25 + 1e-12, id: "a-1"}
-	legacy := EncodeCursor(scoreToCursorTime(row.legacyKey()), row.id)
+	legacy := legacyCursor(scoreToCursorTime(row.legacyKey()), row.id)
 	if cur, err := decodeSearchCursor(legacy); err == nil {
 		t.Fatalf("decoded as %+v mode %q, want a refusal", cur.pos, cur.mode)
 	}
