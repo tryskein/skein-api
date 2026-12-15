@@ -27,6 +27,7 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"mime"
 	"mime/multipart"
 	"net/http"
 	"net/http/httptest"
@@ -93,6 +94,15 @@ type publicOp struct {
 	// noFields: a read with no fields to choose — a count answers {count}
 	// and refuses fields= of any value with field "fields" (row 104).
 	noFields bool
+	// markdown: a read answered as text/markdown (getThemeGuide): no
+	// fields to choose, fields= of any value is 400 with field "fields"
+	// (row 105).
+	markdown bool
+	// answers are the members the success of a write carries with or
+	// without Prefer (row 105); noBody: a write answered 204 without a
+	// body.
+	answers []string
+	noBody  bool
 }
 
 // publicOps is the literal of the spec: the operations of T022, then the
@@ -209,12 +219,16 @@ var publicOps = []publicOp{
 
 	// The themes (G05): the caller's own state; a theme write records no
 	// event and its body takes no kind.
-	{id: "getThemeGuide", method: http.MethodGet, path: "me/themes/guide", right: "read", read: true},
+	{id: "getThemeGuide", method: http.MethodGet, path: "me/themes/guide", right: "read", read: true, markdown: true},
 	{id: "describeThemes", method: http.MethodGet, path: "me/themes", right: "read", read: true, field: "builtinPref"},
-	{id: "forkTheme", method: http.MethodPost, path: "me/themes", right: "write", idempotent: true, body: true, noEvent: true, noKind: true},
-	{id: "previewThemeVariables", method: http.MethodPost, path: "me/themes/preview", right: "write", body: true, noEvent: true, noKind: true},
-	{id: "clearInspectSelections", method: http.MethodDelete, path: "me/themes/inspect-selections", right: "write", body: true, noEvent: true, noKind: true},
-	{id: "updateThemeVariables", method: http.MethodPatch, path: "me/themes/{theme}", right: "write", body: true, noEvent: true, noKind: true},
+	{id: "forkTheme", method: http.MethodPost, path: "me/themes", right: "write", idempotent: true, body: true, noEvent: true, noKind: true,
+		answers: []string{"id", "name", "base", "variables"}},
+	{id: "previewThemeVariables", method: http.MethodPost, path: "me/themes/preview", right: "write", body: true, noEvent: true, noKind: true,
+		answers: []string{"ok"}},
+	{id: "clearInspectSelections", method: http.MethodDelete, path: "me/themes/inspect-selections", right: "write", body: true, noEvent: true, noKind: true,
+		noBody: true},
+	{id: "updateThemeVariables", method: http.MethodPatch, path: "me/themes/{theme}", right: "write", body: true, noEvent: true, noKind: true,
+		answers: []string{"id", "name", "base", "variables"}},
 }
 
 // TestPublicAPIClasses_LiteralIsRoutesGo — rows 100 and 101, the literal
@@ -1117,6 +1131,23 @@ func TestPublicAPIClasses_FieldsAndPrefer(t *testing.T) {
 			// A key per operation: the run makes more requests than one key's
 			// rate limit lets through in a minute.
 			key := w.keyFor(op, w.key(w.owner, levelKey(apikeys.LevelManage)))
+			if op.markdown {
+				c := w.call(op, w.p, key)
+				full := w.do(key, c, "", nil)
+				if mt, _, _ := mime.ParseMediaType(full.header.Get("Content-Type")); full.status != http.StatusOK || mt != "text/markdown" {
+					t.Fatalf("without fields: %d %q, want 200 text/markdown", full.status, full.header.Get("Content-Type"))
+				}
+				if len(bytes.TrimSpace(full.body)) == 0 {
+					t.Error("the Markdown body is empty")
+				}
+				for _, f := range []string{"id", "nosuchfield"} {
+					a := w.do(key, c, "fields="+f, nil)
+					if a.status != http.StatusBadRequest || a.code() != "validation_error" || a.object(t)["field"] != "fields" {
+						t.Errorf("fields=%s: %d %s, want 400 validation_error with field fields", f, a.status, a.body)
+					}
+				}
+				return
+			}
 			if op.read && op.noFields {
 				c := w.call(op, w.p, key)
 				full := w.do(key, c, "", nil)
@@ -1205,6 +1236,17 @@ func TestPublicAPIClasses_FieldsAndPrefer(t *testing.T) {
 			}
 			if !success(a.status) {
 				t.Fatalf("with Prefer: %d %s", a.status, a.body)
+			}
+			if op.noBody && (a.status != http.StatusNoContent || len(a.body) != 0) {
+				t.Errorf("with Prefer: %d %s, want 204 without a body", a.status, a.body)
+			}
+			if len(op.answers) > 0 {
+				m := a.object(t)
+				for _, k := range op.answers {
+					if _, ok := m[k]; !ok {
+						t.Errorf("with Prefer: the answer has no %s: %s", k, a.body)
+					}
+				}
 			}
 			if h := a.header.Get("Preference-Applied"); h != "" {
 				t.Errorf("Preference-Applied %q on an operation Prefer does not apply to", h)
