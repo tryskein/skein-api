@@ -684,7 +684,12 @@ func TestListIssuesSync_WritesOfEveryChannel(t *testing.T) {
 	})
 	t.Run("import", func(t *testing.T) {
 		ir := newImportRig(t)
-		started := time.Now().Add(-time.Second)
+		// The lower bound comes from the clock that writes updated_at: the
+		// database's, read before the import starts.
+		var started time.Time
+		if err := ir.pool.QueryRow(context.Background(), `SELECT now()`).Scan(&started); err != nil {
+			t.Fatalf("read the database clock: %v", err)
+		}
 		done := ir.multipartImport(ir.key, nil, ir.manifest("sync-channel", []string{impItem("a", "")}, nil))
 		a := decodeImp(t, done)
 		if done.status != http.StatusOK || len(a.Items) != 1 {
