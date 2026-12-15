@@ -561,7 +561,8 @@ func TestMCPThemeSetVariables_MergesAndPublishes(t *testing.T) {
 }
 
 // TestMCPThemeSetVariables_RejectsEmptyMap verifies the validation
-// rule that an empty patch is rejected (would be a no-op merge).
+// rule that an empty patch is rejected (would be a no-op merge), without a
+// rule code, and that a value the theme rules refuse carries their code.
 func TestMCPThemeSetVariables_RejectsEmptyMap(t *testing.T) {
 	pool := newTestPool(t)
 	userID, _ := seedUser(t, pool, "user")
@@ -594,11 +595,27 @@ func TestMCPThemeSetVariables_RejectsEmptyMap(t *testing.T) {
 	if !res.IsError {
 		t.Fatalf("expected error for empty variables")
 	}
-	if !strings.Contains(firstTextContent(t, res), "validation_error") {
-		t.Fatalf("error = %q, want validation_error", firstTextContent(t, res))
+	body := extractToolJSON(t, res)
+	if body["error"] != ErrCodeValidationError {
+		t.Fatalf("error = %v, want validation_error", body)
+	}
+	// No theme rule refused the patch, so there is no rule code.
+	if code, ok := body["code"]; ok {
+		t.Errorf("empty patch: code %v, want no code member", code)
+	}
+
+	// A value the theme rules refuse is the same refusal, carrying their
+	// code — the answer set_variables gave before the shared input check.
+	res = callToolDirect(ctx, t, handler, map[string]any{
+		"themeId":   seed.ID.String(),
+		"variables": map[string]any{"--primary": "red; color: blue"},
+	})
+	body = extractToolJSON(t, res)
+	if !res.IsError || body["error"] != ErrCodeValidationError || body["code"] != "invalid_variables" {
+		t.Errorf("forbidden character: error %v, body %v; want %s with code invalid_variables", res.IsError, body, ErrCodeValidationError)
 	}
 	if pub.Count() != 0 {
-		t.Fatalf("publisher recorded %d events on empty patch", pub.Count())
+		t.Fatalf("publisher recorded %d events on refused patches", pub.Count())
 	}
 }
 
