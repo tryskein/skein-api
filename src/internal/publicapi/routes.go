@@ -25,6 +25,7 @@ import (
 	"skein-api/internal/reminders"
 	"skein-api/internal/search"
 	"skein-api/internal/spaces"
+	"skein-api/internal/themes"
 	"skein-api/internal/users"
 )
 
@@ -143,6 +144,8 @@ const (
 	ObjectIssue   ObjectKind = "issue"
 	ObjectComment ObjectKind = "comment"
 	ObjectProject ObjectKind = "project"
+	// ObjectTheme is a theme of the owner of the key, by its UUID.
+	ObjectTheme ObjectKind = "theme"
 )
 
 // ObjectRef names one object of a response: an issue by its hierarchical
@@ -244,6 +247,13 @@ type Deps struct {
 	// Imports are the services of the import of an issue tree, the ones the
 	// MCP tool skein_import is wired with.
 	Imports ImportDeps
+	// Themes, ThemePublisher and InspectCache are the theme store, the
+	// publisher of live updates and the inspector selections of this
+	// replica, the ones the MCP tool skein_theme is wired with;
+	// InspectCache nil — no selections.
+	Themes         *themes.Store
+	ThemePublisher themes.Publisher
+	InspectCache   *themes.InspectCache
 	// Agenda are the sources of the sections of getAgenda; the zero value
 	// means the stores above (agenda.NewDeps). Set, every source is set.
 	Agenda agenda.Deps
@@ -275,6 +285,7 @@ func ProductRoutes(d Deps) []Route {
 	im := &importsAPI{pool: d.Pool, projects: d.Projects, deps: d.Imports}
 	ag := &agendaAPI{issuesAPI: ia, sections: d.Agenda}
 	ac := &activityAPI{issues: ia, projects: pa}
+	th := &themesAPI{store: d.Themes, publisher: d.ThemePublisher, cache: d.InspectCache, outcomes: d.Outcomes}
 	if ag.sections.Projects == nil && ag.sections.Assigned == nil && ag.sections.Ready == nil && ag.sections.Events == nil {
 		ag.sections = agenda.NewDeps(d.Pool, d.Issues, d.Dependencies)
 	}
@@ -304,6 +315,16 @@ func ProductRoutes(d Deps) []Route {
 		key(OperationGetMe, http.MethodGet, "me", authz.KeyRequirement{Right: authz.KeyRightNone}, ObjectNone, nil, pa.getMe),
 		key(OperationGetAgenda, http.MethodGet, "me/agenda", read, ObjectNone, nil, ag.getAgenda),
 		key(OperationListMyActivity, http.MethodGet, "me/activity", read, ObjectNone, nil, ac.listMyActivity),
+		key(OperationGetThemeGuide, http.MethodGet, "me/themes/guide", read, ObjectNone, nil, th.getThemeGuide),
+		key(OperationDescribeThemes, http.MethodGet, "me/themes", read, ObjectNone, nil, th.describeThemes),
+		writeRoute(OperationForkTheme, http.MethodPost, "me/themes", ObjectNone, th.forkTheme,
+			routeFlags{noActions: true, idempotent: true, hydrate: th.hydrateTheme, location: ThemeLocation}),
+		writeRoute(OperationPreviewThemeVariables, http.MethodPost, "me/themes/preview", ObjectNone, th.previewThemeVariables,
+			routeFlags{noActions: true}),
+		writeRoute(OperationClearInspectSelections, http.MethodDelete, "me/themes/inspect-selections", ObjectNone,
+			th.clearInspectSelections, routeFlags{noActions: true}),
+		writeRoute(OperationUpdateThemeVariables, http.MethodPatch, "me/themes/{theme}", ObjectNone, th.updateThemeVariables,
+			routeFlags{noActions: true}),
 		key(OperationListProjects, http.MethodGet, "projects", read, ObjectNone, nil, pa.listProjects),
 		key(OperationResolveProject, http.MethodGet, "projects/resolve", read, ObjectNone, nil, pa.resolveProject),
 		key(OperationCreateProject, http.MethodPost, "projects",
@@ -455,6 +476,10 @@ type Outcomes interface {
 	// answers status with the comment it wrote: it records the comment's id
 	// and version in the comment's own transaction.
 	CommentBeforeCommit(status int) func(ctx context.Context, tx pgx.Tx, c *issues.CommentDTO) error
+	// ThemeBeforeCommit is the before-commit hook of forkTheme, which
+	// answers status with the theme it created: it records the theme's id
+	// in the theme's own transaction.
+	ThemeBeforeCommit(status int) func(ctx context.Context, tx pgx.Tx, t *themes.ThemeDTO) error
 	// NoteTarget names the object the operation acts on.
 	NoteTarget(ctx context.Context, ref ObjectRef)
 	// NoteObjects names the objects of a response produced without a

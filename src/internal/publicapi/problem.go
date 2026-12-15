@@ -207,6 +207,8 @@ type ProblemDocument struct {
 	Space string `json:"space,omitempty"`
 	// ParentID is the parent of parent_not_found.
 	ParentID string `json:"parentId,omitempty"`
+	// ThemeID is the theme of theme_not_found.
+	ThemeID string `json:"themeId,omitempty"`
 }
 
 // problemType is the RFC 9457 type of every problem: the code, not a URI,
@@ -288,6 +290,7 @@ var objectMembers = map[errcode.Code]struct {
 	errcode.MemberNotFound:       {"user", []string{"userId", "id"}},
 	errcode.SpaceNotFound:        {"space", []string{"spaceId", "id"}},
 	errcode.ParentNotFound:       {"parentId", []string{"id"}},
+	errcode.ThemeNotFound:        {"themeId", []string{"id"}},
 }
 
 // nameObject moves the object of a refusal of code from an alias member of

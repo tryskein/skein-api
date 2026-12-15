@@ -12,12 +12,14 @@ import (
 	skmcp "skein-api/internal/mcp"
 )
 
-// themeInstructionsBody is the canonical agent guide for theme editing.
+// ThemeInstructions is the canonical agent guide for theme editing, the
+// text of skein_theme(action="instructions") and of the public operation
+// getThemeGuide.
 // Embedded at compile time so the running service has zero filesystem
 // dependency on the source tree — same pattern as instructions/full.md.
 //
 //go:embed theme_instructions.md
-var themeInstructionsBody string
+var ThemeInstructions string
 
 // handleThemeInstructions backs skein_theme(action="instructions") —
 // the canonical agent guide for the fork → preview → confirm → persist
@@ -44,9 +46,9 @@ func handleThemeInstructions() server.ToolHandlerFunc {
 		slog.InfoContext(ctx, "mcp tool ok",
 			"tool", "skein_theme", "action", "instructions",
 			"userId", userID.String(),
-			"bytes", len(themeInstructionsBody),
+			"bytes", len(ThemeInstructions),
 			"latencyMs", time.Since(start).Milliseconds())
 
-		return mcpgo.NewToolResultText(themeInstructionsBody), nil
+		return mcpgo.NewToolResultText(ThemeInstructions), nil
 	}
 }

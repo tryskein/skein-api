@@ -111,6 +111,8 @@ OpenAPI document; the table of the routes is
 | `getAgenda` | `read` |
 | `countIssues` | `read` |
 | `listIssueActivity`, `listProjectActivity`, `listMyActivity` | `read` |
+| `getThemeGuide`, `describeThemes` | `read` |
+| `forkTheme`, `updateThemeVariables`, `previewThemeVariables`, `clearInspectSelections` | `write` |
 | `getOpenApi` | no key |
 
 Owner roles a few operations need on top of the key right
@@ -231,8 +233,8 @@ keys.
 
 ## Repeating a request: `Idempotency-Key`
 
-`createIssue`, `createEpic`, `createComment` and `closeIssue` accept the
-optional header `Idempotency-Key` (at most 255 characters) — the routes with
+`createIssue`, `createEpic`, `createComment`, `closeIssue` and `forkTheme`
+accept the optional header `Idempotency-Key` (at most 255 characters) — the routes with
 `Idempotent` in `internal/publicapi/routes.go#ProductRoutes`. Any other
 operation answers 400 `idempotency_not_supported` to it, batches included.
 
@@ -352,7 +354,7 @@ Statuses (`internal/publicapi/problem.go#Status`):
 | 400 | malformed request: body, unknown parameter, field or filter, `limit` out of range (`validation_error`), unsupported `Idempotency-Key`; an import body that did not arrive within the read limit of its route (`request_body_timeout`) |
 | 401 | no key, or a key that does not authenticate (`unauthenticated`) |
 | 403 | missing key right (`insufficient_scope`) or owner role |
-| 404 | the object named by the path does not exist or is outside the key's scope (`issue_not_found`, `component_not_found`, `notification_not_found`, `watch_filter_not_found`, …); unknown path (`route_not_found`) |
+| 404 | the object named by the path does not exist or is outside the key's scope (`issue_not_found`, `component_not_found`, `notification_not_found`, `watch_filter_not_found`, `theme_not_found`, …); a `source` of `forkTheme` that names no theme of the caller (`theme_not_found`, the one reference in a body answered 404); unknown path (`route_not_found`) |
 | 405 | the path exists, the method does not; `Allow` lists the methods |
 | 409 | `idempotency_in_progress` |
 | 412 | stale `If-Match` (`version_conflict`) |
@@ -762,6 +764,54 @@ of `listMyActivity` is 400 `validation_error`, as is a malformed one. A key
 whose scope narrowed between two pages gets the next page masked by the new
 scope. An issue out of reach is 404 `issue_not_found`, a project 404
 `project_not_found`. `listIssueEvents` stays as it is.
+
+## Themes
+
+Six operations under `/api/v1/me/themes` do what the MCP tool `skein_theme`
+does, on the same functions of the themes domain
+(`internal/themes/ops.go`, `internal/themes/store.go#ForkTheme`,
+`#MergeThemeVariables`): `getThemeGuide` (the guide as `text/markdown`, the
+text of `action=instructions`; `fields` is 400), `describeThemes`,
+`forkTheme`, `updateThemeVariables`, `previewThemeVariables` and
+`clearInspectSelections`.
+
+- **Only the caller's own themes.** Another user's theme is neither listed
+  nor addressed: a `{theme}` that is not a UUID, another user's or missing is
+  404 `theme_not_found` with `themeId`; so is a UUID in `forkTheme`'s
+  `source`. Built-in themes are named only as a `source`
+  (`builtin-light`, `builtin-dark`). MCP and the web UI keep their own codes.
+- **`forkTheme`** takes exactly `{source, name}` and copies the source's
+  variables and base; change the copy with `updateThemeVariables`. The checks
+  run in the order body, `name` (400, `field: "name"`), `source` (400,
+  `field: "source"`; 404 for a UUID), then the name taken among the caller's
+  themes, case ignored (422 `validation_error`, `field: "name"`). The theme is
+  created and made active in one transaction; 201 means it was active when the
+  write committed (choosing another theme right after is legitimate).
+  `source=active` keeps the caller's built-in choice; the other sources set it
+  to the base of the copy. A repeat with the same `Idempotency-Key` follows
+  "Repeating a request"; when the created theme is gone, the repeat is 404
+  `theme_not_found`.
+- **`updateThemeVariables` merges**: the roles sent are overwritten, the
+  others kept, in one statement, so concurrent merges through any channel keep
+  each other's roles. A replacement of the whole map through the web
+  interface stays last-writer-wins and may overwrite a merge running at the
+  same time. A key that is not a role of the current dictionary refuses the
+  whole request with 422 `unknown_theme_role` and `roles`; nothing is
+  written. A theme has no version: `If-Match` is 400.
+- **Inputs of variables** (`updateThemeVariables`, `previewThemeVariables`):
+  the body is `{variables}`, a non-empty object of string values; a refusal
+  is 400 `validation_error` with `field` (`variables`, or `variables.<key>`
+  for one value) and, for a rule of the themes, its code in `validation`.
+- **Live updates.** A write publishes a live update to the caller's open
+  tabs; a failed publication is logged and the write stands.
+  `previewThemeVariables` only publishes: without an event bus it is 503
+  `preview_unavailable` (`retryable`), a failed publication 500; a key that
+  is not a role is sent as is and named in `warning` and `roles`.
+- **Inspector selections** live in the memory of one replica:
+  `describeThemes` answers the selections of the replica that serves the
+  request (at most a fixed number of entries and bytes, the freshest;
+  `selectedTargetsOmitted` counts the rest) and `clearInspectSelections`
+  (204) clears that replica's.
 
 ## Shorter responses
 

@@ -180,7 +180,7 @@ type Description struct {
 	// ActiveTheme is non-nil iff the caller's mode='custom' AND the
 	// referenced themeId exists. nil for mode='builtin' OR
 	// customThemeId pointing at a deleted row.
-	ActiveTheme *ThemeDTO `json:"activeTheme"`
+	ActiveTheme *ThemeDTO `json:"activeTheme" extensions:"x-nullable"`
 
 	// BuiltinPref is "light" or "dark" — the caller's fallback when
 	// no custom theme is active. Mirrors users.builtin_theme.

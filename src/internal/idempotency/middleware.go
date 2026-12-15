@@ -30,6 +30,7 @@ import (
 	"skein-api/internal/errcode"
 	"skein-api/internal/issues"
 	"skein-api/internal/publicapi"
+	"skein-api/internal/themes"
 )
 
 // maxKeyLength is the longest Idempotency-Key accepted.
@@ -140,6 +141,21 @@ func CommentBeforeCommit(status int) func(ctx context.Context, tx pgx.Tx, c *iss
 		return RecordInTx(ctx, tx, Outcome{
 			Status: status, ID: c.ID.String(), Version: c.Version,
 			Refs: Refs{Objects: []publicapi.ObjectRef{comment}},
+		})
+	}
+}
+
+// ThemeBeforeCommit is the themes.Store.ForkTheme hook of forkTheme, which
+// answers status with the theme it created: it records the theme's id, the
+// theme as the object of the response, in the theme's own transaction (D-8
+// rule 2), so a repeat neither creates a theme nor makes one active again.
+// It does nothing for a request without Idempotency-Key.
+func ThemeBeforeCommit(status int) func(ctx context.Context, tx pgx.Tx, t *themes.ThemeDTO) error {
+	return func(ctx context.Context, tx pgx.Tx, t *themes.ThemeDTO) error {
+		theme := publicapi.ObjectRef{Kind: publicapi.ObjectTheme, ID: t.ID.String()}
+		return RecordInTx(ctx, tx, Outcome{
+			Status: status, ID: t.ID.String(),
+			Refs: Refs{Objects: []publicapi.ObjectRef{theme}},
 		})
 	}
 }
@@ -510,13 +526,28 @@ const (
 	commentProjectSQL = `
 SELECT i.project_id FROM comments c JOIN issues i ON i.id = c.issue_id
 WHERE c.id = $1`
+	// A theme belongs to its author and to no project.
+	ownThemeSQL = `SELECT EXISTS (SELECT 1 FROM themes WHERE id = $1 AND author_id = $2)`
 )
 
 // access is the scope's level on the project of ref; visible is false when
-// the object is missing or out of reach (the key's scope included).
+// the object is missing or out of reach (the key's scope included). A theme
+// has no project: it is visible while it exists and is the caller's, and
+// has no level.
 func (m *Middleware) access(ctx context.Context, scope authz.Scope, ref publicapi.ObjectRef) (authz.Level, bool, error) {
 	var project uuid.UUID
 	switch ref.Kind {
+	case publicapi.ObjectTheme:
+		id, err := uuid.Parse(ref.ID)
+		if err != nil {
+			return "", false, fmt.Errorf("stored theme reference %q: %w", ref.ID, err)
+		}
+		caller, _ := auth.UserIDFrom(ctx)
+		var own bool
+		if err := m.pool.QueryRow(ctx, ownThemeSQL, id, caller).Scan(&own); err != nil {
+			return "", false, fmt.Errorf("reading the theme %s: %w", ref.ID, err)
+		}
+		return "", own, nil
 	case publicapi.ObjectProject:
 		id, err := uuid.Parse(ref.ID)
 		if err != nil {
@@ -560,6 +591,8 @@ func notFoundCode(kind publicapi.ObjectKind) errcode.Code {
 		return errcode.IssueNotFound
 	case publicapi.ObjectComment:
 		return errcode.CommentNotFound
+	case publicapi.ObjectTheme:
+		return errcode.ThemeNotFound
 	}
 	return errcode.ProjectNotFound
 }
@@ -676,6 +709,11 @@ func (Hooks) IssueBeforeCommit(status int) func(ctx context.Context, tx pgx.Tx, 
 // CommentBeforeCommit implements publicapi.Outcomes.
 func (Hooks) CommentBeforeCommit(status int) func(ctx context.Context, tx pgx.Tx, c *issues.CommentDTO) error {
 	return CommentBeforeCommit(status)
+}
+
+// ThemeBeforeCommit implements publicapi.Outcomes.
+func (Hooks) ThemeBeforeCommit(status int) func(ctx context.Context, tx pgx.Tx, t *themes.ThemeDTO) error {
+	return ThemeBeforeCommit(status)
 }
 
 // NoteTarget implements publicapi.Outcomes.

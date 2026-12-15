@@ -27,9 +27,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"maps"
+	"mime"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -225,6 +227,9 @@ func responseProblems(doc *openapi3.T, rt publicapi.Route, c opCall, a answer) [
 	if operation == nil {
 		return []string{"no operation " + rt.Method + " " + rt.Path + " in the document"}
 	}
+	if mt, _, _ := mime.ParseMediaType(a.header.Get("Content-Type")); mt == "text/markdown" {
+		return markdownProblems(operation, a)
+	}
 	var problems []string
 	in := &openapi3filter.ResponseValidationInput{
 		RequestValidationInput: &openapi3filter.RequestValidationInput{
@@ -260,6 +265,23 @@ func responseProblems(doc *openapi3.T, rt publicapi.Route, c opCall, a answer) [
 	}
 	undeclaredMembers(media.Schema, body, "", &problems)
 	return problems
+}
+
+// markdownProblems checks a text/markdown response (getThemeGuide) by the
+// document: the status declares text/markdown, and the body is not empty.
+// A Markdown body has no schema to read it by, so it is not parsed.
+func markdownProblems(operation *openapi3.Operation, a answer) []string {
+	resp := operation.Responses.Status(a.status)
+	if resp == nil || resp.Value == nil {
+		return []string{fmt.Sprintf("status %d is not declared", a.status)}
+	}
+	if resp.Value.Content.Get("text/markdown") == nil {
+		return []string{fmt.Sprintf("status %d does not declare text/markdown", a.status)}
+	}
+	if len(bytes.TrimSpace(a.body)) == 0 {
+		return []string{"the Markdown body is empty"}
+	}
+	return nil
 }
 
 // undeclaredMembers appends to out each member of the objects of v that s

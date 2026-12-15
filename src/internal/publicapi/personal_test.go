@@ -565,6 +565,10 @@ VALUES ($1, $2, 'related', '{}'::jsonb, 1, $3, now())`, issue, other, w.owner)
 	}
 	// deleteProjectMember answers 204 in its own tests (projects_test.go).
 	asked[publicapi.OperationDeleteProjectMember] = true
+	// clearInspectSelections answers 204 without a body, and the reset
+	// empties the next description, in its own tests (themes_test.go,
+	// TestThemes_DescribeGuideAndClear): this rig has no inspector.
+	asked[publicapi.OperationClearInspectSelections] = true
 	for _, rt := range publicapi.ProductRoutes(publicapi.Deps{}) {
 		if rt.Method == http.MethodDelete && !asked[rt.OperationID] {
 			t.Errorf("DELETE %s is not asked here", rt.OperationID)

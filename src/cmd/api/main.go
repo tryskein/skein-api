@@ -1207,6 +1207,11 @@ func main() {
 		},
 		// The import service of skein_import (buildRouter).
 		Imports: publicImportDeps(cfg, routers.imports),
+		// The theme store, publisher and inspector selections of
+		// skein_theme (RegisterTheme).
+		Themes:         themesStore,
+		ThemePublisher: themesPublisher,
+		InspectCache:   inspectCache,
 	}, slog.Default())
 	if err != nil {
 		slog.Error("public API setup failed", "error", err.Error())

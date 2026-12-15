@@ -58,6 +58,7 @@ import (
 	"skein-api/internal/spaces"
 	"skein-api/internal/storage"
 	"skein-api/internal/testsupport"
+	"skein-api/internal/themes"
 	"skein-api/internal/users"
 )
 
@@ -205,6 +206,15 @@ var publicOps = []publicOp{
 	{id: "listIssueActivity", method: http.MethodGet, path: "issues/{issue}/activity", right: "read", read: true, field: "type"},
 	{id: "listProjectActivity", method: http.MethodGet, path: "projects/{project}/activity", right: "read", read: true, field: "type"},
 	{id: "listMyActivity", method: http.MethodGet, path: "me/activity", right: "read", read: true, field: "type"},
+
+	// The themes (G05): the caller's own state; a theme write records no
+	// event and its body takes no kind.
+	{id: "getThemeGuide", method: http.MethodGet, path: "me/themes/guide", right: "read", read: true},
+	{id: "describeThemes", method: http.MethodGet, path: "me/themes", right: "read", read: true, field: "builtinPref"},
+	{id: "forkTheme", method: http.MethodPost, path: "me/themes", right: "write", idempotent: true, body: true, noEvent: true, noKind: true},
+	{id: "previewThemeVariables", method: http.MethodPost, path: "me/themes/preview", right: "write", body: true, noEvent: true, noKind: true},
+	{id: "clearInspectSelections", method: http.MethodDelete, path: "me/themes/inspect-selections", right: "write", body: true, noEvent: true, noKind: true},
+	{id: "updateThemeVariables", method: http.MethodPatch, path: "me/themes/{theme}", right: "write", body: true, noEvent: true, noKind: true},
 }
 
 // TestPublicAPIClasses_LiteralIsRoutesGo — rows 100 and 101, the literal
@@ -354,6 +364,12 @@ VALUES ('issue.created', 'owner', $1, 'human', 'issue', $2, $3)`, w.owner, w.iss
 	w.seedFilter()
 	testsupport.SeedReminder(t, pool, w.issue, w.owner)
 	t.Cleanup(func() {
+		// The owner's themes (forkTheme, seedTheme), before the owner.
+		ctx := context.Background()
+		_, _ = pool.Exec(ctx, `UPDATE users SET custom_theme_id = NULL, theme_mode = 'builtin' WHERE id = $1`, w.owner)
+		_, _ = pool.Exec(ctx, `DELETE FROM themes WHERE author_id = $1`, w.owner)
+	})
+	t.Cleanup(func() {
 		ctx := context.Background()
 		_, _ = pool.Exec(ctx, `DELETE FROM comments WHERE issue_id = ANY($1)`, []string{w.issue, w.ready, w.qIssue})
 		_, _ = pool.Exec(ctx, `DELETE FROM dependencies WHERE from_id = ANY($1) OR to_id = ANY($1)`, []string{w.issue, w.ready, w.qIssue})
@@ -480,14 +496,19 @@ func classDeps(pool *pgxpool.Pool) publicapi.Deps {
 		panic("search.NewService: " + err.Error())
 	}
 	return publicapi.Deps{
-		Projects:      projects.NewStore(pool),
-		Users:         users.NewStore(pool, auth.MinBcryptCost, apikeys.New(pool), "local", "", nil),
-		Issues:        issues.NewStore(pool),
-		Dependencies:  dependencies.NewStore(pool),
-		Search:        searchSvc,
-		Spaces:        spaces.NewService(pool, spaces.Options{Creation: spaces.CreationAll}),
-		Notifications: notifications.NewStore(pool),
-		Reminders:     reminders.NewStore(pool),
+		// The live updates of themes go to a recorder: the world has no
+		// event bus.
+		Themes:         themes.NewStore(pool),
+		ThemePublisher: themes.NewRecordingPublisher(),
+		InspectCache:   themes.NewInspectCache(themes.DefaultInspectLimits()),
+		Projects:       projects.NewStore(pool),
+		Users:          users.NewStore(pool, auth.MinBcryptCost, apikeys.New(pool), "local", "", nil),
+		Issues:         issues.NewStore(pool),
+		Dependencies:   dependencies.NewStore(pool),
+		Search:         searchSvc,
+		Spaces:         spaces.NewService(pool, spaces.Options{Creation: spaces.CreationAll}),
+		Notifications:  notifications.NewStore(pool),
+		Reminders:      reminders.NewStore(pool),
 		Attachments: issueops.AttachmentDeps{Store: attachments.NewStore(pool), S3: routingS3{}, Bucket: "classes",
 			MaxSize: 10 << 20, URLTTL: 10 * time.Minute},
 	}
@@ -529,6 +550,23 @@ func (w *classWorld) seedFilter() string {
 	w.exec(`INSERT INTO custom_watchers (id, user_id, name, filter) VALUES ($1, $2, $3, jsonb_build_object('projects', jsonb_build_array($4::text)))`,
 		id, w.owner, w.fresh("filter"), w.p.String())
 	return id.String()
+}
+
+// seedTheme creates a theme of the owner and returns its id.
+func (w *classWorld) seedTheme() string {
+	w.t.Helper()
+	dto, err := themes.NewStore(w.pool).CreateTheme(context.Background(), themes.CreateThemeInput{
+		Name: w.fresh("theme"), Base: "light", Variables: map[string]string{w.themeRole(): "#000000"}, CreatedBy: w.owner,
+	})
+	if err != nil {
+		w.t.Fatalf("seed theme: %v", err)
+	}
+	return dto.ID.String()
+}
+
+// themeRole is a role of the current theme dictionary.
+func (w *classWorld) themeRole() string {
+	return themes.TokenSchema[0].Tokens[0].Key
 }
 
 // seedComment inserts a comment of the owner on issue and returns its id.
@@ -710,6 +748,18 @@ VALUES ($1, $2, 'blocks', '{}'::jsonb, 1, $3, now())`, blocked, w.issue, w.owner
 		return opCall{http.MethodGet, proj + "/activity", nil, nil}
 	case "listMyActivity":
 		return opCall{http.MethodGet, base + "me/activity", nil, nil}
+	case "getThemeGuide":
+		return opCall{http.MethodGet, base + "me/themes/guide", nil, nil}
+	case "describeThemes":
+		return opCall{http.MethodGet, base + "me/themes", nil, nil}
+	case "forkTheme":
+		return opCall{http.MethodPost, base + "me/themes", map[string]any{"source": "builtin-light", "name": w.fresh("theme")}, nil}
+	case "previewThemeVariables":
+		return opCall{http.MethodPost, base + "me/themes/preview", map[string]any{"variables": map[string]any{w.themeRole(): "#123456"}}, nil}
+	case "clearInspectSelections":
+		return opCall{http.MethodDelete, base + "me/themes/inspect-selections", nil, nil}
+	case "updateThemeVariables":
+		return opCall{http.MethodPatch, base + "me/themes/" + w.seedTheme(), map[string]any{"variables": map[string]any{w.themeRole(): "#654321"}}, nil}
 	case "listDependencies":
 		return opCall{http.MethodGet, base + "issues/" + w.issue + "/dependencies", nil, nil}
 	case "listComments":

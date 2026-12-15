@@ -30,6 +30,10 @@ var (
 	// (MCP names them by argument and answers validation_error).
 	NotificationNotFound = define("notification_not_found", ClassNotFound, Permanent)
 	WatchFilterNotFound  = define("watch_filter_not_found", ClassNotFound, Permanent)
+	// ThemeNotFound — the theme a public API request names (the {theme}
+	// of a path, the UUID of forkTheme's source) is not a theme of the
+	// caller (MCP and the web UI answer as before).
+	ThemeNotFound = define("theme_not_found", ClassNotFound, Permanent)
 	// RouteNotFound — no operation of the public API has this path.
 	RouteNotFound = define("route_not_found", ClassNotFound, Permanent)
 
