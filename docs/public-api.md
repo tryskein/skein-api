@@ -113,6 +113,7 @@ OpenAPI document; the table of the routes is
 | `listIssueActivity`, `listProjectActivity`, `listMyActivity` | `read` |
 | `getThemeGuide`, `describeThemes` | `read` |
 | `listProjectLabels` | `read` |
+| `listIssueWatchers`, `listProjectWatchers` | `read`; the key's scope bounds the issue or project, never its watchers |
 | `forkTheme`, `updateThemeVariables`, `previewThemeVariables`, `clearInspectSelections` | `write` |
 | `getOpenApi` | no key |
 

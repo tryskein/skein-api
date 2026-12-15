@@ -145,25 +145,36 @@ func (s *Store) RemoveIssueWatch(ctx context.Context, issueID string, userID uui
 	return nil
 }
 
-// ListIssueWatchers returns the watchers of one issue, joined to users for
-// rendering. Sorted by since ASC so the original subscriber appears first.
-// Every row is a live subscription (R2's CHECK, INV-1).
-func (s *Store) ListIssueWatchers(ctx context.Context, issueID string) ([]WatcherDTO, error) {
-	sql := `
-SELECT iw.user_id, u.username, u.name, iw.reasons, iw.since,
+// issueWatchersSQL selects the watchers of the issue $1, joined to users
+// for rendering: every subscription of the issue, each a live one (R2's
+// CHECK, INV-1). The alias of the subscription is w. The one statement of
+// who watches an issue: the web UI list and the public pages read it.
+func issueWatchersSQL() string {
+	return `
+SELECT w.user_id, u.username, u.name, w.reasons, w.since,
        ` + person.StatusInProjectExpr("u", "i.project_id") + `
-  FROM issue_watchers iw
-  JOIN users u ON u.id = iw.user_id
-  JOIN issues i ON i.id = iw.issue_id
- WHERE iw.issue_id = $1
- ORDER BY iw.since ASC
-`
-	rows, err := s.pool.Query(ctx, sql, issueID)
-	if err != nil {
-		return nil, fmt.Errorf("listing issue watchers: %w", err)
-	}
-	defer rows.Close()
+  FROM issue_watchers w
+  JOIN users u ON u.id = w.user_id
+  JOIN issues i ON i.id = w.issue_id
+ WHERE w.issue_id = $1`
+}
 
+// projectWatchersSQL selects the watchers of the project $1, as
+// issueWatchersSQL does for an issue: the project's subscriptions without
+// the sticky-unwatched ones. The alias of the subscription is w.
+func projectWatchersSQL() string {
+	return `
+SELECT w.user_id, u.username, u.name, w.reasons, w.since,
+       ` + person.StatusInProjectExpr("u", "w.project_id") + `
+  FROM project_watchers w
+  JOIN users u ON u.id = w.user_id
+ WHERE w.project_id = $1
+   AND NOT 'unwatched' = ANY(w.reasons)`
+}
+
+// scanWatchers reads the rows of issueWatchersSQL or projectWatchersSQL.
+func scanWatchers(rows pgx.Rows) ([]WatcherDTO, error) {
+	defer rows.Close()
 	out := make([]WatcherDTO, 0, 16)
 	for rows.Next() {
 		var w WatcherDTO
@@ -177,6 +188,66 @@ SELECT iw.user_id, u.username, u.name, iw.reasons, iw.since,
 		out = append(out, w)
 	}
 	return out, rows.Err()
+}
+
+// WatcherPosition is a place in a page of watchers: the watcher who started
+// watching at Since, with the user id UserID. The pages are ordered by
+// (Since, UserID); the next page starts after the position.
+type WatcherPosition struct {
+	Since  time.Time
+	UserID uuid.UUID
+}
+
+// watchersPage reads one page of the watchers selected by base ($1 the
+// object): ordered by since, then user id, after the position after (nil —
+// from the start), at most limit rows; more is whether a row follows.
+func (s *Store) watchersPage(ctx context.Context, base string, object any, after *WatcherPosition, limit int) (page []WatcherDTO, more bool, err error) {
+	sql := base
+	args := []any{object, limit + 1}
+	if after != nil {
+		sql += `
+   AND (w.since, w.user_id) > ($3, $4)`
+		args = append(args, after.Since, after.UserID)
+	}
+	sql += `
+ ORDER BY w.since ASC, w.user_id ASC
+ LIMIT $2`
+	rows, err := s.pool.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, false, err
+	}
+	out, err := scanWatchers(rows)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(out) > limit {
+		return out[:limit], true, nil
+	}
+	return out, false, nil
+}
+
+// ListIssueWatchers returns the watchers of one issue, joined to users for
+// rendering. Sorted by since ASC so the original subscriber appears first.
+// Every row is a live subscription (R2's CHECK, INV-1).
+func (s *Store) ListIssueWatchers(ctx context.Context, issueID string) ([]WatcherDTO, error) {
+	rows, err := s.pool.Query(ctx, issueWatchersSQL()+`
+ ORDER BY w.since ASC`, issueID)
+	if err != nil {
+		return nil, fmt.Errorf("listing issue watchers: %w", err)
+	}
+	return scanWatchers(rows)
+}
+
+// IssueWatchersPage returns one page of the watchers of an issue — the set
+// of ListIssueWatchers — ordered by since, then user id: at most limit
+// watchers after the position after (nil — the first page), and whether
+// more follow.
+func (s *Store) IssueWatchersPage(ctx context.Context, issueID string, after *WatcherPosition, limit int) ([]WatcherDTO, bool, error) {
+	page, more, err := s.watchersPage(ctx, issueWatchersSQL(), issueID, after, limit)
+	if err != nil {
+		return nil, false, fmt.Errorf("listing a page of issue watchers: %w", err)
+	}
+	return page, more, nil
 }
 
 // ----------------- Project watchers -----------------
@@ -222,34 +293,22 @@ SET reasons = (
 // ListProjectWatchers returns watchers for one project; sticky-unwatched
 // rows are excluded.
 func (s *Store) ListProjectWatchers(ctx context.Context, projectID uuid.UUID) ([]WatcherDTO, error) {
-	sql := `
-SELECT pw.user_id, u.username, u.name, pw.reasons, pw.since,
-       ` + person.StatusInProjectExpr("u", "pw.project_id") + `
-  FROM project_watchers pw
-  JOIN users u ON u.id = pw.user_id
- WHERE pw.project_id = $1
-   AND NOT 'unwatched' = ANY(pw.reasons)
- ORDER BY pw.since ASC
-`
-	rows, err := s.pool.Query(ctx, sql, projectID)
+	rows, err := s.pool.Query(ctx, projectWatchersSQL()+`
+ ORDER BY w.since ASC`, projectID)
 	if err != nil {
 		return nil, fmt.Errorf("listing project watchers: %w", err)
 	}
-	defer rows.Close()
+	return scanWatchers(rows)
+}
 
-	out := make([]WatcherDTO, 0, 16)
-	for rows.Next() {
-		var w WatcherDTO
-		var status *person.Status
-		if err := rows.Scan(&w.UserID, &w.Username, &w.Name, &w.Reasons, &w.Since, &status); err != nil {
-			return nil, fmt.Errorf("scanning watcher row: %w", err)
-		}
-		if status != nil {
-			w.Status = *status
-		}
-		out = append(out, w)
+// ProjectWatchersPage returns one page of the watchers of a project — the
+// set of ListProjectWatchers — as IssueWatchersPage does for an issue.
+func (s *Store) ProjectWatchersPage(ctx context.Context, projectID uuid.UUID, after *WatcherPosition, limit int) ([]WatcherDTO, bool, error) {
+	page, more, err := s.watchersPage(ctx, projectWatchersSQL(), projectID, after, limit)
+	if err != nil {
+		return nil, false, fmt.Errorf("listing a page of project watchers: %w", err)
 	}
-	return out, rows.Err()
+	return page, more, nil
 }
 
 // ----------------- Notifications inbox -----------------

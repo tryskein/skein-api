@@ -87,11 +87,17 @@ const (
 // JOIN to users is done in the store so the UI can render rows without
 // resolving each userId separately.
 type WatcherDTO struct {
-	UserID   uuid.UUID `json:"userId"`
-	Username string    `json:"username"`
-	Name     string    `json:"name"`
-	Reasons  []string  `json:"reasons"`
-	Since    time.Time `json:"since"`
+	// UserID is the watcher's user id.
+	UserID uuid.UUID `json:"userId"`
+	// Username is the watcher's username.
+	Username string `json:"username"`
+	// Name is the watcher's display name.
+	Name string `json:"name"`
+	// Reasons are why the watcher is subscribed (manual, assignee,
+	// creator, commenter, mention, …).
+	Reasons []string `json:"reasons"`
+	// Since is when the subscription started.
+	Since time.Time `json:"since"`
 	// The person marks in the project's space (sk-674.18 T027,
 	// spaces/contract.go).
 	person.Status

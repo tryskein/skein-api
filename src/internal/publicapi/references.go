@@ -1,24 +1,42 @@
 package publicapi
 
 // references.go — the reference reads: the labels of a project's issues
-// (listProjectLabels). They read the stores the web UI reads, through the
-// list envelopes of cursor.go.
+// (listProjectLabels) and the watchers of an issue or a project
+// (listIssueWatchers, listProjectWatchers). They read the stores the web UI
+// reads, through the list envelopes of cursor.go.
 
 import (
 	"net/http"
+	"time"
+
+	"github.com/google/uuid"
 
 	"skein-api/internal/issues"
+	"skein-api/internal/notifications"
 )
 
 // The operationIds of the reference reads.
 const (
-	OperationListProjectLabels = "listProjectLabels"
+	OperationListProjectLabels   = "listProjectLabels"
+	OperationListIssueWatchers   = "listIssueWatchers"
+	OperationListProjectWatchers = "listProjectWatchers"
 )
+
+// watchersLimit is the range of limit= of the watcher lists.
+var watchersLimit = Limit{Min: 1, Max: 100, Default: 50}
+
+// watcherCursor is the position of a watcher cursor: the watcher the page
+// stopped at, by the order of the list (since, then user id).
+type watcherCursor struct {
+	Since  time.Time `json:"since"`
+	UserID uuid.UUID `json:"userId"`
+}
 
 // referencesAPI serves the reference reads.
 type referencesAPI struct {
-	projects *projectsAPI
-	issues   *issues.Store
+	projects      *projectsAPI
+	issues        *issuesAPI
+	notifications *notifications.Store
 }
 
 // listProjectLabels lists the labels of the issues of a project.
@@ -49,7 +67,7 @@ func (a *referencesAPI) listProjectLabels(w http.ResponseWriter, r *http.Request
 		return
 	}
 	// One row past the bound tells whether the project has more.
-	items, err := a.issues.ListLabelsInProject(r.Context(), projectID, issues.ProjectLabelsLimit+1)
+	items, err := a.issues.issues.ListLabelsInProject(r.Context(), projectID, issues.ProjectLabelsLimit+1)
 	if err != nil {
 		WriteInternalError(w, r, "listing project labels", err)
 		return
@@ -59,4 +77,128 @@ func (a *referencesAPI) listProjectLabels(w http.ResponseWriter, r *http.Request
 		items = items[:issues.ProjectLabelsLimit]
 	}
 	WriteJSON(w, r, http.StatusOK, Bounded[issues.LabelStat]{Items: items, HasMore: more})
+}
+
+// listIssueWatchers lists the watchers of an issue.
+//
+// @Summary List the watchers of an issue
+// @Description Returns who watches the issue named by the path — the set the web UI shows for it: every subscription to the issue. Each watcher carries the user id, username and name, the reasons of the subscription (such as manual, assignee, creator, commenter, mention) and since, the time the subscription started, and the person marks in the issue's project: departed (left the project's space), deleted, and pseudonym (the stable alias of a deleted account). The key's scope does not narrow the watchers of an issue within reach. Ordered by since, then by user id; keyset paging: pass nextCursor back as cursor while hasMore is true; a cursor of another issue's list is refused. fields projects the items. Read-only.
+// @Tags Issues
+// @Produce json
+// @Security SkeinApiKey[read]
+// @Param issue path string true "The issue's hierarchical id"
+// @Param limit query int false "Page size, 1..100 (default 50); a value outside the range is refused, never clamped" minimum(1) maximum(100) default(50)
+// @Param cursor query string false "The nextCursor of the previous page of this list"
+// @Param fields query string false "Comma-separated fields of each item to return"
+// @Success 200 {object} List[notifications.WatcherDTO] "A page of the watchers"
+// @Failure 400 {object} ProblemDocument "Unknown parameter or field, limit out of range, a malformed cursor or a cursor of another list (code validation_error)"
+// @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
+// @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
+// @Failure 404 {object} ProblemDocument "No such issue within reach (code issue_not_found)"
+// @Failure 429 {object} ProblemDocument "Rate limited (code rate_limited, Retry-After)"
+// @Failure 500 {object} ProblemDocument "Internal error (code internal_error)"
+// @Failure 503 {object} ProblemDocument "The database is unavailable (code database_unavailable)"
+// @Router /api/v1/issues/{issue}/watchers [get]
+// @ID listIssueWatchers
+func (a *referencesAPI) listIssueWatchers(w http.ResponseWriter, r *http.Request) {
+	limit, ok := watchersQuery(w, r)
+	if !ok {
+		return
+	}
+	issue, ok := a.issues.visibleIssue(w, r)
+	if !ok {
+		return
+	}
+	watchersPage(w, r, "issue:"+issue.ID, func(after *notifications.WatcherPosition) ([]notifications.WatcherDTO, bool, error) {
+		return a.notifications.IssueWatchersPage(r.Context(), issue.ID, after, limit)
+	})
+}
+
+// listProjectWatchers lists the watchers of a project.
+//
+// @Summary List the watchers of a project
+// @Description Returns who watches the project named by the path — the set the web UI shows for it: the project's subscriptions, without the people who stopped watching it. Each watcher carries the user id, username and name, the reasons of the subscription and since, the time the subscription started, and the person marks in the project: departed (left the project's space), deleted, and pseudonym (the stable alias of a deleted account). The key's scope does not narrow the watchers of a project within reach. Ordered by since, then by user id; keyset paging: pass nextCursor back as cursor while hasMore is true; a cursor of another project's list is refused. fields projects the items. Read-only.
+// @Tags Projects
+// @Produce json
+// @Security SkeinApiKey[read]
+// @Param project path string true "The project's UUID, prefix or alias (URL-encoded)"
+// @Param limit query int false "Page size, 1..100 (default 50); a value outside the range is refused, never clamped" minimum(1) maximum(100) default(50)
+// @Param cursor query string false "The nextCursor of the previous page of this list"
+// @Param fields query string false "Comma-separated fields of each item to return"
+// @Success 200 {object} List[notifications.WatcherDTO] "A page of the watchers"
+// @Failure 400 {object} ProblemDocument "Unknown parameter or field, limit out of range, a malformed cursor or a cursor of another list (code validation_error)"
+// @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
+// @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
+// @Failure 404 {object} ProblemDocument "No such project within reach (code project_not_found)"
+// @Failure 429 {object} ProblemDocument "Rate limited (code rate_limited, Retry-After)"
+// @Failure 500 {object} ProblemDocument "Internal error (code internal_error)"
+// @Failure 503 {object} ProblemDocument "The database is unavailable (code database_unavailable)"
+// @Router /api/v1/projects/{project}/watchers [get]
+// @ID listProjectWatchers
+func (a *referencesAPI) listProjectWatchers(w http.ResponseWriter, r *http.Request) {
+	limit, ok := watchersQuery(w, r)
+	if !ok {
+		return
+	}
+	projectID, ok := a.projects.pathProject(w, r)
+	if !ok || !a.projects.requireVisible(w, r, projectID) {
+		return
+	}
+	watchersPage(w, r, "project:"+projectID.String(), func(after *notifications.WatcherPosition) ([]notifications.WatcherDTO, bool, error) {
+		return a.notifications.ProjectWatchersPage(r.Context(), projectID, after, limit)
+	})
+}
+
+// watchersQuery checks the query of a watcher list and reads its limit.
+func watchersQuery(w http.ResponseWriter, r *http.Request) (int, bool) {
+	if !CheckQuery(w, r, "limit", "cursor") {
+		return 0, false
+	}
+	limit, err := ParseLimit(r, watchersLimit)
+	if err != nil {
+		WriteParseError(w, err)
+		return 0, false
+	}
+	return limit, true
+}
+
+// watchersPage answers one page of a watcher list whose cursors belong to
+// owner: the page after the position of cursor= (the first page without
+// one), read by list.
+func watchersPage(w http.ResponseWriter, r *http.Request, owner string,
+	list func(after *notifications.WatcherPosition) ([]notifications.WatcherDTO, bool, error)) {
+	var after *notifications.WatcherPosition
+	if vals, present := r.URL.Query()["cursor"]; present {
+		if len(vals) != 1 || vals[0] == "" {
+			WriteParseError(w, ErrBadCursor)
+			return
+		}
+		var cur watcherCursor
+		if err := DecodeOwnedCursor(vals[0], owner, &cur); err != nil {
+			WriteParseError(w, err)
+			return
+		}
+		// An issued cursor names a watcher: both members are set.
+		if cur.Since.IsZero() || cur.UserID == uuid.Nil {
+			WriteParseError(w, ErrBadCursor)
+			return
+		}
+		after = &notifications.WatcherPosition{Since: cur.Since, UserID: cur.UserID}
+	}
+	items, more, err := list(after)
+	if err != nil {
+		WriteInternalError(w, r, "listing watchers", err)
+		return
+	}
+	out := List[notifications.WatcherDTO]{Items: items}
+	if more {
+		last := items[len(items)-1]
+		c, err := EncodeOwnedCursor(owner, watcherCursor{Since: last.Since, UserID: last.UserID})
+		if err != nil {
+			WriteInternalError(w, r, "encoding a cursor", err)
+			return
+		}
+		out.NextCursor, out.HasMore = &c, true
+	}
+	WriteJSON(w, r, http.StatusOK, out)
 }

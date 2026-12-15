@@ -219,6 +219,8 @@ var publicOps = []publicOp{
 
 	// The reference reads (G06).
 	{id: "listProjectLabels", method: http.MethodGet, path: "projects/{project}/labels", right: "read", read: true, field: "count"},
+	{id: "listIssueWatchers", method: http.MethodGet, path: "issues/{issue}/watchers", right: "read", read: true, field: "reasons"},
+	{id: "listProjectWatchers", method: http.MethodGet, path: "projects/{project}/watchers", right: "read", read: true, field: "reasons"},
 
 	// The themes (G05): the caller's own state; a theme write records no
 	// event and its body takes no kind.
@@ -775,6 +777,16 @@ VALUES ($1, $2, 'blocks', '{}'::jsonb, 1, $3, now())`, blocked, w.issue, w.owner
 		}
 		w.exec(`INSERT INTO issue_labels (issue_id, label) VALUES ($1, $2) ON CONFLICT DO NOTHING`, labelled, "cls-label")
 		return opCall{http.MethodGet, proj + "/labels", nil, nil}
+	case "listIssueWatchers":
+		// A watcher of its own, so the list is not empty whatever the
+		// owner's watch writes did to that subscription.
+		u, _ := testsupport.SeedUser(w.t, w.pool, "")
+		w.exec(`INSERT INTO issue_watchers (issue_id, user_id, reasons, since) VALUES ($1, $2, ARRAY['manual']::text[], now())`, w.issue, u)
+		return opCall{http.MethodGet, base + "issues/" + w.issue + "/watchers", nil, nil}
+	case "listProjectWatchers":
+		u, _ := testsupport.SeedUser(w.t, w.pool, "")
+		w.exec(`INSERT INTO project_watchers (project_id, user_id, reasons, since) VALUES ($1, $2, ARRAY['manual']::text[], now())`, p, u)
+		return opCall{http.MethodGet, proj + "/watchers", nil, nil}
 	case "listMyActivity":
 		return opCall{http.MethodGet, base + "me/activity", nil, nil}
 	case "getThemeGuide":

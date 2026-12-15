@@ -286,7 +286,7 @@ func ProductRoutes(d Deps) []Route {
 	ag := &agendaAPI{issuesAPI: ia, sections: d.Agenda}
 	ac := &activityAPI{issues: ia, projects: pa}
 	th := &themesAPI{store: d.Themes, publisher: d.ThemePublisher, cache: d.InspectCache, outcomes: d.Outcomes}
-	rf := &referencesAPI{projects: pa, issues: d.Issues}
+	rf := &referencesAPI{projects: pa, issues: ia, notifications: d.Notifications}
 	if ag.sections.Projects == nil && ag.sections.Assigned == nil && ag.sections.Ready == nil && ag.sections.Events == nil {
 		ag.sections = agenda.NewDeps(d.Pool, d.Issues, d.Dependencies)
 	}
@@ -338,6 +338,7 @@ func ProductRoutes(d Deps) []Route {
 		key(OperationListComponents, http.MethodGet, "projects/{project}/components", read, ObjectPathProject, view, pa.listComponents),
 		key(OperationListProjectActivity, http.MethodGet, "projects/{project}/activity", read, ObjectPathProject, view, ac.listProjectActivity),
 		key(OperationListProjectLabels, http.MethodGet, "projects/{project}/labels", read, ObjectPathProject, view, rf.listProjectLabels),
+		key(OperationListProjectWatchers, http.MethodGet, "projects/{project}/watchers", read, ObjectPathProject, view, rf.listProjectWatchers),
 		key(OperationCreateComponent, http.MethodPost, "projects/{project}/components", manage, ObjectPathProject, manageProject, pa.createComponent),
 		key(OperationUpdateComponent, http.MethodPatch, "projects/{project}/components/{component}", manage, ObjectPathProject, manageProject, pa.updateComponent),
 		key(OperationArchiveComponent, http.MethodPost, "projects/{project}/components/{component}/archive", manage, ObjectPathProject, manageProject, pa.archiveComponent),
@@ -349,6 +350,7 @@ func ProductRoutes(d Deps) []Route {
 		key(OperationGetIssue, http.MethodGet, "issues/{issue}", read, ObjectPathIssueProject, view, ia.getIssue),
 		key(OperationListIssueEvents, http.MethodGet, "issues/{issue}/events", read, ObjectPathIssueProject, view, ia.listIssueEvents),
 		key(OperationListIssueActivity, http.MethodGet, "issues/{issue}/activity", read, ObjectPathIssueProject, view, ac.listIssueActivity),
+		key(OperationListIssueWatchers, http.MethodGet, "issues/{issue}/watchers", read, ObjectPathIssueProject, view, rf.listIssueWatchers),
 		key(OperationListDependencies, http.MethodGet, "issues/{issue}/dependencies", read, ObjectPathIssueProject, view, ia.listDependencies),
 		key(OperationListComments, http.MethodGet, "issues/{issue}/comments", read, ObjectPathIssueProject, view, ia.listComments),
 		key(OperationGetIssueMovePlan, http.MethodGet, "issues/{issue}/move-plan", read, ObjectPathIssueProject,
