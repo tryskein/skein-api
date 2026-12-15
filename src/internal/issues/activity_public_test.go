@@ -232,7 +232,9 @@ func (w *publicWorld) byName(t *testing.T, items []PublicActivityEntry, name str
 // the project feed holds the events written in the project; the reader's
 // feed the projects he sees within the key's scope. Newest first by event
 // id, against the times; only the web UI's types. The cursor walks the
-// whole feed without a loss or a repeat.
+// whole feed without a loss or a repeat. A page with no event is an empty
+// array: past the end of a feed, and the reader's feed when the key's scope
+// holds no project he sees.
 func TestPublicActivity_FeedBounds(t *testing.T) {
 	w := newPublicWorld(t)
 	ctxA := w.readerCtx(w.a)
@@ -268,6 +270,27 @@ func TestPublicActivity_FeedBounds(t *testing.T) {
 	for _, e := range issueFeed {
 		if e.ID == w.ev["auditOnly"] {
 			t.Error("the feed shows an audit-only type")
+		}
+	}
+
+	// An empty page goes on the wire as [], never null (the List
+	// envelope), and ends the feed.
+	oldest := w.ev[w.order[0]]
+	for _, c := range []struct {
+		name   string
+		ctx    context.Context
+		feed   PublicFeed
+		cursor *int64
+	}{
+		{"past the end of the project feed", ctxA, PublicFeed{Kind: PublicFeedProject, ProjectID: w.a}, &oldest},
+		{"my feed with a key of a project the reader is not a member of", w.readerCtx(w.h), PublicFeed{Kind: PublicFeedMe}, nil},
+	} {
+		items, next, err := w.store.ListPublicActivity(c.ctx, c.feed, c.cursor, 10)
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		if b, err := json.Marshal(items); err != nil || string(b) != "[]" || next != nil {
+			t.Errorf("%s: items %s (%v), next %v; want [] and no cursor", c.name, b, err, next)
 		}
 	}
 }
@@ -418,12 +441,38 @@ func keysOfMap(m map[string]any) []string {
 	return out
 }
 
+// seedUnclaimBy writes, under name, an issue.unclaimed of a1 whose actor
+// the row names without a user id: the system actor (the stale-lock
+// reaper's form), or a person recorded by name only.
+func (w *publicWorld) seedUnclaimBy(t *testing.T, name, actorName, actorType string) {
+	t.Helper()
+	var id int64
+	if err := w.pool.QueryRow(context.Background(), `
+INSERT INTO events (occurred_at, type, actor, actor_user_id, actor_type,
+                    entity_type, entity_id, project_id, field, old_data, new_data, payload)
+VALUES (now(), 'issue.unclaimed', $1, NULL, $2, 'issue', $3, $4, 'lockedBy',
+        '{"lockedBy": "session-1", "lockedAt": null}'::jsonb,
+        '{"lockedBy": null, "lockedAt": null}'::jsonb, '{}'::jsonb)
+RETURNING id`, actorName, actorType, w.a1, w.a).Scan(&id); err != nil {
+		t.Fatalf("seed %s: %v", name, err)
+	}
+	t.Cleanup(func() {
+		_, _ = w.pool.Exec(context.Background(), `DELETE FROM events WHERE id = $1`, id)
+	})
+	w.ev[name] = id
+}
+
 // TestPublicActivity_People — row 78: each reference to a person is
 // checked on its own; a hidden or unresolved one is null; a summary built
 // from a hidden actor is null; neither the name nor the id of the hidden
-// person is anywhere in the page.
+// person is anywhere in the page. An actor recorded without a user id: the
+// system actor is no person and is shown with its summary; a person
+// recorded by name only passes the rule of people by that name.
 func TestPublicActivity_People(t *testing.T) {
 	w := newPublicWorld(t)
+	w.seedUnclaimBy(t, "bySystem", "system", "system")
+	w.seedUnclaimBy(t, "byVisibleName", w.ownerName, "human")
+	w.seedUnclaimBy(t, "byHiddenName", w.ghostName, "human")
 	feed := w.list(t, w.readerCtx(w.a), PublicFeed{Kind: PublicFeedIssue, IssueID: w.a1, ProjectID: w.a})
 
 	created := w.byName(t, feed, "created")
@@ -462,6 +511,16 @@ func TestPublicActivity_People(t *testing.T) {
 	assertNullKey(t, "link creator", hp.NewValue.(map[string]any), "createdBy")
 	if out := w.byName(t, feed, "linkOut").NewValue.(map[string]any)["createdBy"]; out != w.owner.String() {
 		t.Errorf("a visible link creator %v, want %s", out, w.owner)
+	}
+
+	if sys := w.byName(t, feed, "bySystem"); sys.Actor == nil || sys.Actor.Type != "system" || sys.Actor.UserID != nil || sys.Summary == nil {
+		t.Errorf("system actor: actor %+v, summary %v; want the system actor without a user id and a summary", sys.Actor, sys.Summary)
+	}
+	if v := w.byName(t, feed, "byVisibleName"); v.Actor == nil || v.Actor.Username != w.ownerName || v.Actor.UserID != nil || v.Summary == nil {
+		t.Errorf("a visible person by name only: actor %+v, summary %v; want %s without a user id and a summary", v.Actor, v.Summary, w.ownerName)
+	}
+	if h := w.byName(t, feed, "byHiddenName"); h.Actor != nil || h.Summary != nil {
+		t.Errorf("a hidden person by name only: actor %+v, summary %v; want null", h.Actor, h.Summary)
 	}
 
 	b, _ := json.Marshal(feed)
