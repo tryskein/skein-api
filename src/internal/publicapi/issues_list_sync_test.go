@@ -318,7 +318,9 @@ func TestListIssuesSync_Refusals(t *testing.T) {
 		wantField(t, fmt.Sprintf("ids with %q", bad), c, "ids")
 	}
 
-	for _, bad := range []string{"x", "a b", "user!", "-abc", strings.Repeat("a", 31), "me ", "ME"} {
+	// Every query value is trimmed before it is read, so "me " is me and
+	// is not among the refusals.
+	for _, bad := range []string{"x", "a b", "user!", "-abc", strings.Repeat("a", 31), "ME"} {
 		c := w.get(w.key, "createdBy="+url.QueryEscape(bad))
 		wantProblem(t, "createdBy="+bad, c, http.StatusBadRequest, "validation_error")
 	}

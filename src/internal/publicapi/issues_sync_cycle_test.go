@@ -96,9 +96,11 @@ func (c *syncClient) mustPage(query string) ([]syncRow, string) {
 	return rows, next
 }
 
-// apply puts r into the copy unless the copy holds a later state.
+// apply puts r into the copy unless the copy holds a later state: a row
+// replaces the copy when its rowSeq is not less than the stored one, so a
+// reconciliation refreshes the computed fields of an unchanged row.
 func (c *syncClient) apply(r syncRow) {
-	if old, ok := c.copy[r.ID]; !ok || r.RowSeq > old.RowSeq {
+	if old, ok := c.copy[r.ID]; !ok || r.RowSeq >= old.RowSeq {
 		c.copy[r.ID] = r
 	}
 }
