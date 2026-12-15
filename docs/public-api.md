@@ -445,6 +445,223 @@ date. Each is given at most once; a repeat is 400.
   whose `updatedSince` is not later than its `updatedAt`. With `q` the
   semantic layer may lag as before.
 
+## Synchronising issues
+
+A client keeps a local copy of a set of issues with `listIssues`, in two
+kinds of pass: frequent incremental passes, which bring what changed, and
+periodic full reconciliations, which find what disappeared or appeared
+without a change. Both are part of the cycle; the frequency of the
+reconciliation is the client's choice.
+
+### The target set
+
+The set is what one key sees (what its user sees, narrowed by the key's
+scope) under one fixed set of the client's filters (`project`, `statuses`,
+`labels`, `createdBy` and so on; never `ids`, `q` or `fields`). The copy
+remembers which set it belongs to. Name the objects of the filters by
+identifiers that do not change: `project` by the project's UUID (a name, an
+alias or a prefix is resolved again on each request and after a rename may
+name another project); `createdBy` by the username as it was when the set was
+set up — a renamed user means a new set, set up again with a full
+reconciliation.
+
+### What a pass tracks
+
+A pass brings the issue's own state: whatever moves its `updatedAt` when it
+changes. These writes move it:
+
+- the fields of the issue (title, description and the other texts, type,
+  priority, assignee, dates, estimate, external reference), its status
+  (claim, unclaim, close, reopen, standing), its pin and its acceptance;
+- its labels and its components;
+- a change of its parent: reparent, and adding or removing a `parent-child`
+  edge, on the child;
+- a lock released by the server (a stale lock reaped, an unlock by an owner)
+  and an assignment or lock dropped when the assignee loses access.
+
+These do not move it: comments, attachments, commit references, watchers,
+edges other than `parent-child`, and the review flag and mark.
+
+`updatedAt` is given to the microsecond, the precision of the database; this
+is part of the cycle's contract. The time is set by the database at the start
+of the writing transaction, so the order of `updatedAt` is not the order of
+commits.
+
+Fields of the row that a pass does not track — computed when the row is read
+or taken from other objects, so they change without the issue's
+`updatedAt` moving:
+
+| Field | Why it is not tracked |
+|---|---|
+| `isBlocked` | derived from the `blocks` and `waits-for` edges and the status of the issues at their other ends |
+| `epicProgress` | counted over the children the reader sees |
+| `iAssigned` | depends on the caller |
+| `parentIdCurrent` | the parent is hidden from a reader who cannot see it, and a child is detached when its parent's space is deleted; a reparent itself is tracked |
+| `createdByUsername`, `assigneeUserId` | resolved from the user accounts: a rename, a new account matching the assignee's name, an anonymised account |
+| `assignee` | tracked, except when the assignee's account is anonymised |
+| `assigneeStatus`, `createdByStatus` | the state of the accounts (deactivated, deleted, external) |
+| `spaceId` | the space of the issue's project |
+
+`id`, `projectId`, `createdBy` and `createdAt` never change for an issue.
+To refresh the untracked fields, read the issues again (`ids=`,
+`isBlocked=true`, `parentId=`) or take them from the next full
+reconciliation.
+
+### The incremental pass
+
+Passes of one client over one set run strictly one after another. Every
+request of a pass is sent without `fields`: only a whole row replaces the
+copy.
+
+1. **Bound.** Before the first page, read the newest issue of the set:
+   `sortBy=updated&order=desc&limit=1` with the set's filters. Its
+   `updatedAt` is `M`; the bound of the pass is `T = M + 1 µs`
+   (`updatedBefore` is exclusive, so `M` and every issue with the same
+   `updatedAt` are in the pass). `T` and the `updatedAt` of the rows come from
+   one clock, the database's; the clocks of the API's replicas do not matter.
+2. **Pages.** Walk `sortBy=updated&order=asc&updatedSince=<W − window>&updatedBefore=<T>`
+   with the cursor until `hasMore` is `false`. `W` is the watermark of the
+   last completed pass. The first pass of a set has no `W`: it is a full
+   reconciliation (below).
+3. **Empty set, or a bound that went back.** If the set is empty, or
+   `T ≤ W − window` (the newest issue of the set was deleted or left the set),
+   the pass is empty: send nothing more and keep `W`. Only a full
+   reconciliation sees such a change.
+4. **Replacement.** A row replaces the copy of its issue when its `rowSeq` is
+   not less than the stored one (a missing `rowSeq` reads as 0); otherwise it
+   is dropped. An equal `rowSeq` replaces: the own state is the same and the
+   computed fields are fresher. A row with `rowSeq` 0 never replaces a copy
+   with a positive one. Do not compare `version`: labels, components and a
+   parent change without a new version, while `rowSeq` grows on every write
+   of the issue. This keeps a delayed answer of an earlier read from rolling
+   a fresher copy back.
+5. **Watermark.** Only after the last page has been read, set
+   `W = max(W, T)`. A broken pass (an error, a lost cursor) is repeated whole
+   with the old `W` and a new `T`.
+
+A row may come twice in one pass or in two passes; the replacement rule makes
+that harmless.
+
+### The overlap window
+
+The window is **300 seconds**; a client may take a longer one. It covers the
+longest write transaction of an issue: a write gets its `updatedAt` when its
+transaction starts and becomes visible when it commits, possibly after a pass
+has walked past its position. The longest writes are bounded as follows: one
+pass of an import ends within 120 seconds (see "Importing an issue tree"),
+and an operation of this API within `SKEIN_PUBLIC_API_WRITE_TIMEOUT` (30
+seconds by default; an operator who raises it above the window leaves the
+guarantee below). Writes through MCP and the web interface have no limit in
+the code: for them the guarantee holds while the condition below holds.
+
+What a pass sees. Pages read the rows committed at the moment of reading. A
+change with `updatedAt ≥ T` is not in this pass; it comes in a later one. A
+change with `updatedAt < T` is in this pass if it committed before the page
+holding its position (`updatedAt`, `id`) was read; if it committed later, it
+comes in the **first pass started after its commit** — passes completed before
+the commit do not see it, however many there are. Such a change may also move
+an issue already delivered forward past the cursor: below `T` it comes again
+in this pass, otherwise in the next one.
+
+**The condition.** In the database's clock: for every write with
+`updatedAt = u`, every `M` that a pass started before the commit of that write
+(completed before or after the commit, including a pass that walked past the
+write's position before it committed) took into `W` satisfies `M − u < window`
+— on the grid of microseconds, `M − u ≤ window − 1 µs`. Then with
+`W = M + 1 µs`, `u ≥ W − window`, and the inclusive lower bound
+`updatedSince = W − window` does not cut the write off; `u = W − window`
+exactly is kept. `M − u` is the real time the write stays open plus every
+adjustment of the database's clock in that time, forwards and backwards,
+summed. A sufficient operating condition: write transactions are bounded by
+database timeouts and the database's clock is adjusted only by slewing, so
+that the length of a transaction plus the total adjustment in either
+direction during it is strictly less than the window.
+
+**The guarantee.** For a client that runs this cycle with a window not shorter
+than the one above, while the condition holds, no change of the own state of
+an issue that it sees and that stays in its set between the passes and the
+write is lost: it comes no later than the first pass started after its
+commit, or a later change of the same issue overrides it and comes the same
+way. When an issue stops changing, the copy equals its own state after the
+first completed pass started after its last commit. Untracked fields,
+disappearances (including an issue leaving the set by a filter that changes)
+and issues appearing without a change are outside the guarantee: the full
+reconciliation covers them.
+
+Examples:
+
+- **A pass across a commit.** A pass starts before the commit of a write with
+  `updatedAt = u`, takes `M` from another row and walks past the write's
+  position; the write commits between its pages. The pass completes with
+  `W = M + 1 µs`. The next pass starts from `updatedSince = W − window` and
+  brings the write when `M − u < window`; when `M − u ≥ window`, the condition
+  is broken: an incident.
+- **Exactly at the bound.** `M − u = window − 1 µs`, `W = M + 1 µs`,
+  `u = W − window`: the write comes (the bound is inclusive).
+- **The clock jumps forward while a write is open.** Write A has its
+  `updatedAt`; the database's clock jumps forward by the window or more;
+  another write commits with a new `updatedAt` and is taken into `W` before A
+  commits. The condition is broken and A may be lost: an incident.
+- **Steps back.** Two backward adjustments, each shorter than the window,
+  together not shorter than it — or one of exactly the window — break the
+  condition: an incident outside the guarantee, even when a fresher issue is
+  in the set.
+
+**A clock incident.** A jump of the database's clock in either direction,
+including one accumulated from several adjustments, is an operating incident
+the operator announces. For its duration the client drops `W` and
+synchronises only by full reconciliations; afterwards it resumes with
+`W = T` of the next full reconciliation (not the maximum with the old `W`).
+
+### The full reconciliation
+
+A walk over every page of the set **without** `updatedSince` and
+`updatedBefore`, in the order `sortBy=created&order=asc`, applying the
+replacement rule. The creation time never changes, so an issue updated
+between pages does not move against the cursor and does not drop out.
+
+- Read `T` before the first page, as in a pass. After the walk, if `T` was
+  read, set `W = max(W, T)` (`W = T` for the first one); if the set was empty
+  and there is no `T`, keep `W`, and with no `W` the next cycle starts with a
+  full reconciliation again, until the set is not empty.
+- An empty set does not skip the reconciliation: one with no rows is a
+  successful result.
+- Only after it completed may the client delete the copies **of this set**
+  that were not in it. Absence from another set (another `project`, another
+  filter, another key), from a broken walk or from a walk with `fields` proves
+  nothing.
+- An issue created by a transaction that committed after the cursor passed
+  its creation time may be absent; the copy has nothing to delete, and the
+  issue comes in an incremental pass.
+- Beyond the exception below, the reconciliation is the only way the client
+  learns that issues disappeared (deleted, out of reach, out of the key's
+  scope, their space deleted, or out of the set by a filter that changes — a
+  status or a label), that issues appeared without a change (access given to
+  a project, a wider key scope), and the current computed fields.
+- Absence of an issue from a successful reconciliation means it was not in
+  the set the key saw when its page was read. The set is consistent page by
+  page, not at one moment: an issue closed after its page was read under
+  `statuses=open` stays in the copy until the next reconciliation removes it;
+  an issue that left the set before its page was read and came back after it
+  (a label taken off and put back) is absent and removed, and its return —
+  a change of its own state — comes in the first pass started after the
+  return committed. "The copy equals the set" holds for a reconciliation
+  during which neither rights nor membership in the set changed.
+- A change of rights between pages may give a missing or an extra row. A
+  client that got a refusal of visibility, or noticed a change of rights,
+  repeats the reconciliation.
+
+**A lost filter object.** As in the rest of `listIssues`: only `project` (by
+UUID) answers a lost project with 422 `project_not_found`. It means the whole
+set is gone for the key: the client deletes every copy of the set, at any
+moment — also in the middle of a broken reconciliation or of a pass. The other
+object filters give no refusal: an unknown `space` gives an empty list;
+`parentId` without `project` and a parent out of reach gives an empty list;
+`parentId` with `project` checks the parent–child edge, and a visible child of
+a parent in another project out of the key's scope is still returned. An
+empty list is handled as an empty set: a reconciliation with no rows deletes
+the set's copies.
+
 ## Shorter responses
 
 - `fields=a,b` on a read keeps only those fields plus `id`; on a list it
