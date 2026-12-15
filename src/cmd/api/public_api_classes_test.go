@@ -221,6 +221,7 @@ var publicOps = []publicOp{
 	{id: "listProjectLabels", method: http.MethodGet, path: "projects/{project}/labels", right: "read", read: true, field: "count"},
 	{id: "listIssueWatchers", method: http.MethodGet, path: "issues/{issue}/watchers", right: "read", read: true, field: "reasons"},
 	{id: "listProjectWatchers", method: http.MethodGet, path: "projects/{project}/watchers", right: "read", read: true, field: "reasons"},
+	{id: "listPeople", method: http.MethodGet, path: "people", right: "read", read: true, field: "username"},
 
 	// The themes (G05): the caller's own state; a theme write records no
 	// event and its body takes no kind.
@@ -838,6 +839,10 @@ VALUES ($1, $2, 'blocks', '{}'::jsonb, 1, $3, now())`, blocked, w.issue, w.owner
 		return opCall{http.MethodDelete, base + "me/watch-filters/" + w.seedFilter(), nil, nil}
 	case "listReminders":
 		return opCall{http.MethodGet, base + "reminders", nil, nil}
+	case "listPeople":
+		// The owner sees the members of the owned projects, so the list is not
+		// empty.
+		return opCall{http.MethodGet, base + "people", nil, nil}
 	case "listUsers":
 		return opCall{http.MethodGet, base + "users", nil, nil}
 	case "createUser":

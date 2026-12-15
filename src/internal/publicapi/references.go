@@ -2,10 +2,12 @@ package publicapi
 
 // references.go — the reference reads: the labels of a project's issues
 // (listProjectLabels) and the watchers of an issue or a project
-// (listIssueWatchers, listProjectWatchers). They read the stores the web UI
-// reads, through the list envelopes of cursor.go.
+// (listIssueWatchers, listProjectWatchers), and the directory of people
+// (listPeople). They read the stores the web UI reads, through the list
+// envelopes of cursor.go.
 
 import (
+	"fmt"
 	"net/http"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 
 	"skein-api/internal/issues"
 	"skein-api/internal/notifications"
+	"skein-api/internal/users"
 )
 
 // The operationIds of the reference reads.
@@ -20,6 +23,7 @@ const (
 	OperationListProjectLabels   = "listProjectLabels"
 	OperationListIssueWatchers   = "listIssueWatchers"
 	OperationListProjectWatchers = "listProjectWatchers"
+	OperationListPeople          = "listPeople"
 )
 
 // watchersLimit is the range of limit= of the watcher lists.
@@ -37,6 +41,7 @@ type referencesAPI struct {
 	projects      *projectsAPI
 	issues        *issuesAPI
 	notifications *notifications.Store
+	users         *users.Store
 }
 
 // listProjectLabels lists the labels of the issues of a project.
@@ -201,4 +206,55 @@ func watchersPage(w http.ResponseWriter, r *http.Request, owner string,
 		out.NextCursor, out.HasMore = &c, true
 	}
 	WriteJSON(w, r, http.StatusOK, out)
+}
+
+// peopleLimit is the range of limit= of the directory of people.
+var peopleLimit = Limit{Min: 1, Max: users.DirectoryMaxLimit, Default: users.DirectoryDefaultLimit}
+
+// listPeople lists the people the caller sees.
+//
+// @Summary List the people the caller sees
+// @Description Returns the active people the caller sees by the people visibility rule: the participants of the caller's spaces and the external members of the projects the caller can access (an external caller sees the co-members of their projects) — the directory the web UI offers when picking a person. Each person carries the id, username and display name, and deleted with pseudonym for a deleted account; never an email or a role. The key's scope does not narrow the people. Without q the people are ordered by username. q (case-insensitive, at most 128 characters after trimming) searches username and display name: shorter than 3 characters by prefix, username matches first, then display-name matches; from 3 characters by substring, ordered exact username, username prefix, display-name prefix, other matches. Within each group the order is by username. The list is bounded, not paged: at most limit people, and hasMore says that more people match — narrow q to reach them. fields projects the items. Read-only.
+// @Tags Users
+// @Produce json
+// @Security SkeinApiKey[read]
+// @Param q query string false "Search term over username and display name, case-insensitive" maxLength(128)
+// @Param limit query int false "The most people to return, 1..100 (default 50); a value outside the range is refused, never clamped" minimum(1) maximum(100) default(50)
+// @Param fields query string false "Comma-separated fields of each item to return"
+// @Success 200 {object} Bounded[users.UserDirectoryEntry] "The people"
+// @Failure 400 {object} ProblemDocument "Unknown parameter or field, q longer than 128 characters or given twice (field q), limit out of range (code validation_error)"
+// @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
+// @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
+// @Failure 429 {object} ProblemDocument "Rate limited (code rate_limited, Retry-After)"
+// @Failure 500 {object} ProblemDocument "Internal error (code internal_error)"
+// @Failure 503 {object} ProblemDocument "The database is unavailable (code database_unavailable)"
+// @Router /api/v1/people [get]
+// @ID listPeople
+func (a *referencesAPI) listPeople(w http.ResponseWriter, r *http.Request) {
+	if !CheckQuery(w, r, "q", "limit") {
+		return
+	}
+	var search string
+	if vals, present := r.URL.Query()["q"]; present {
+		if len(vals) != 1 {
+			WriteParseError(w, &fieldError{field: "q", msg: "q must be given once"})
+			return
+		}
+		if users.DirectorySearchTooLong(vals[0]) {
+			WriteParseError(w, &fieldError{field: "q", msg: fmt.Sprintf("q must be at most %d characters", users.DirectorySearchMaxRunes)})
+			return
+		}
+		search = vals[0]
+	}
+	limit, err := ParseLimit(r, peopleLimit)
+	if err != nil {
+		WriteParseError(w, err)
+		return
+	}
+	res, err := a.users.ListDirectory(r.Context(), callerOf(r), users.DirectoryInput{Search: search, Limit: limit})
+	if err != nil {
+		WriteInternalError(w, r, "listing people", err)
+		return
+	}
+	WriteJSON(w, r, http.StatusOK, Bounded[users.UserDirectoryEntry]{Items: res.Items, HasMore: res.HasMore})
 }

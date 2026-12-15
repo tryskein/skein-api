@@ -114,6 +114,7 @@ OpenAPI document; the table of the routes is
 | `getThemeGuide`, `describeThemes` | `read` |
 | `listProjectLabels` | `read` |
 | `listIssueWatchers`, `listProjectWatchers` | `read`; the key's scope bounds the issue or project, never its watchers |
+| `listPeople` | `read`; the people the user sees, never narrowed by the key's scope |
 | `forkTheme`, `updateThemeVariables`, `previewThemeVariables`, `clearInspectSelections` | `write` |
 | `getOpenApi` | no key |
 
@@ -841,10 +842,12 @@ text of `action=instructions`; `fields` is 400), `describeThemes`,
   Both are checked against the behaviour by
   `src/cmd/api/public_spec_limits_test.go#TestPublicSpecLimitsMatchBehaviour`.
 - A bounded list has no cursor: `items` and `hasMore` only, and it takes no
-  `limit` or `cursor`. It returns everything up to a bound its operation
-  states; `hasMore: true` says there was more, and the rest cannot be read
-  by any request. `listProjectLabels` returns at most 500 labels, most used
-  first, then by label. `fields` applies to each item.
+  `cursor`. It returns everything up to a bound; `hasMore: true` says there
+  was more, and the rest cannot be read by paging. `listProjectLabels`
+  returns at most 500 labels, most used first, then by label, and takes no
+  `limit`. `listPeople` returns at most `limit` people (1..100, 50 by
+  default); the people past it are reached by narrowing `q`. `fields`
+  applies to each item.
 
 ## Limits
 

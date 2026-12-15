@@ -145,9 +145,12 @@ type ListUsersResult struct {
 // role stay admin-only. Adding a key here widens that public surface —
 // do it deliberately.
 type UserDirectoryEntry struct {
-	ID       uuid.UUID `json:"id"`
-	Username string    `json:"username"`
-	Name     string    `json:"name"`
+	// ID is the person's user id.
+	ID uuid.UUID `json:"id"`
+	// Username is the person's username.
+	Username string `json:"username"`
+	// Name is the person's display name.
+	Name string `json:"name"`
 	// The person marks (sk-674.18 T027, spaces/contract.go): no context
 	// here, so only a deleted account is marked.
 	person.Status

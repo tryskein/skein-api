@@ -286,7 +286,7 @@ func ProductRoutes(d Deps) []Route {
 	ag := &agendaAPI{issuesAPI: ia, sections: d.Agenda}
 	ac := &activityAPI{issues: ia, projects: pa}
 	th := &themesAPI{store: d.Themes, publisher: d.ThemePublisher, cache: d.InspectCache, outcomes: d.Outcomes}
-	rf := &referencesAPI{projects: pa, issues: ia, notifications: d.Notifications}
+	rf := &referencesAPI{projects: pa, issues: ia, notifications: d.Notifications, users: d.Users}
 	if ag.sections.Projects == nil && ag.sections.Assigned == nil && ag.sections.Ready == nil && ag.sections.Events == nil {
 		ag.sections = agenda.NewDeps(d.Pool, d.Issues, d.Dependencies)
 	}
@@ -460,6 +460,7 @@ func ProductRoutes(d Deps) []Route {
 		// Users (T028): the key right admin; the owner's admin role is the
 		// operation's gate.
 		key(OperationListUsers, http.MethodGet, "users", admin, ObjectNone, nil, wa.listUsers),
+		key(OperationListPeople, http.MethodGet, "people", read, ObjectNone, nil, rf.listPeople),
 		key(OperationCreateUser, http.MethodPost, "users", admin, ObjectNone, nil, wa.createUser),
 		key(OperationUpdateUser, http.MethodPatch, "users/{user}", admin, ObjectNone, nil, wa.updateUser),
 		key(OperationAddSpaceMember, http.MethodPost, "spaces/{space}/members", admin, ObjectNone, nil, wa.addSpaceMember),
