@@ -10492,7 +10492,7 @@
                                 }
                             }
                         },
-                        "description": "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), order=asc or ids with q, a createdBy that is not me, not-me or a username, a cursor of another sortBy or order, a cursor issued before the pair was recorded with order=asc, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)",
+                        "description": "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), order=asc or ids with q, a createdBy that is not me, not-me or a username, or me or not-me in another case (field createdBy), a cursor of another sortBy or order, a cursor issued before the pair was recorded with order=asc, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)",
                         "headers": {
                             "X-Request-Id": {
                                 "$ref": "#/components/headers/X-Request-Id"
@@ -11617,7 +11617,7 @@
                                 }
                             }
                         },
-                        "description": "Unknown or repeated parameter (cursor, limit, sortBy, order and q among them), fields of any value, a value outside its set, a filter of the other mode, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), a createdBy that is not me, not-me or a username (code validation_error)",
+                        "description": "Unknown or repeated parameter (cursor, limit, sortBy, order and q among them), fields of any value, a value outside its set, a filter of the other mode, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), a createdBy that is not me, not-me or a username, or me or not-me in another case (field createdBy) (code validation_error)",
                         "headers": {
                             "X-Request-Id": {
                                 "$ref": "#/components/headers/X-Request-Id"

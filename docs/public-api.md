@@ -437,9 +437,10 @@ date. Each is given at most once; a repeat is 400.
   `demo-42.1`, `my-proj-7`; no whitespace) is 400 with `field: "ids"`.
 - `createdBy` takes `me`, `not-me` (the issues the caller did not create) or
   a username. `me` and `not-me` are reserved: a user named `not-me` is not
-  selected by name. A username no user has gives an empty list; a project the
-  key cannot reach is still 422 `project_not_found` first. Another value is
-  400.
+  selected by name, and another spelling of them (`ME`, `Not-Me`) is 400
+  with `field: "createdBy"`, before any user is looked up. A username no user
+  has gives an empty list; a project the key cannot reach is still 422
+  `project_not_found` first. Another value is 400.
 - A cursor carries the `sortBy` and `order` it was issued for. A cursor of
   another pair is 400 `validation_error`; restart from the first page. A
   cursor issued before the pair was recorded continues a walk with the

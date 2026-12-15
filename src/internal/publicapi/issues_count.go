@@ -75,7 +75,7 @@ func CountIssuesRoute(d Deps) Route {
 // @Param createdBefore query string false "Issues created before this moment (RFC 3339, exclusive); later than createdSince" format(date-time)
 // @Param ids query []string false "Comma-separated full issue ids, 1..100" collectionFormat(csv) extensions(x-max-items=100,x-explode=false)
 // @Success 200 {object} IssueCount "The number of issues"
-// @Failure 400 {object} ProblemDocument "Unknown or repeated parameter (cursor, limit, sortBy, order and q among them), fields of any value, a value outside its set, a filter of the other mode, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), a createdBy that is not me, not-me or a username (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Unknown or repeated parameter (cursor, limit, sortBy, order and q among them), fields of any value, a value outside its set, a filter of the other mode, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), a createdBy that is not me, not-me or a username, or me or not-me in another case (field createdBy) (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
 // @Failure 422 {object} ProblemDocument "The project of the filter is not within reach (code project_not_found) or ambiguous (code ambiguous_project)"

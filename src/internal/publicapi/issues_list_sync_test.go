@@ -451,6 +451,20 @@ func TestListIssuesSync_CreatedBy(t *testing.T) {
 	if !slices.Contains(got, w.pp+"-3") || !slices.Contains(got, w.pp+"-77") {
 		t.Errorf("createdBy=not-me: %v, want every issue the caller did not create, not that user's alone", got)
 	}
+	// Another spelling of a selector is refused before any user is looked
+	// up: it neither selects the caller nor names the user called not-me,
+	// in the list and in the count.
+	for _, v := range []string{"NOT-ME", "Not-Me", "not-ME", "ME", "Me"} {
+		for _, op := range []struct{ name, path string }{
+			{"listIssues", "/api/v1/issues?"},
+			{"countIssues", "/api/v1/issues/count?"},
+		} {
+			c := w.rg.rest(w.key, http.MethodGet, op.path+"project="+w.p.String()+"&createdBy="+v, nil, nil)
+			name := op.name + " createdBy=" + v
+			wantProblem(t, name, c, http.StatusBadRequest, "validation_error")
+			wantField(t, name, c, "createdBy")
+		}
+	}
 
 	c := w.get(w.key, "project="+uuid.NewString()+"&createdBy=nosuchauthor42")
 	wantProblem(t, "unreachable project, unknown author", c, http.StatusUnprocessableEntity, "project_not_found")

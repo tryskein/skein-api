@@ -291,7 +291,7 @@ type listIssuesFilters struct {
 // @Param cursor query string false "The nextCursor of the previous page"
 // @Param fields query string false "Comma-separated fields of each item to return (plus id)"
 // @Success 200 {object} List[issues.IssueSummary] "A page of issues"
-// @Failure 400 {object} ProblemDocument "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), order=asc or ids with q, a createdBy that is not me, not-me or a username, a cursor of another sortBy or order, a cursor issued before the pair was recorded with order=asc, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)"
+// @Failure 400 {object} ProblemDocument "Unknown or repeated parameter, a value outside its set, a filter of the other mode, limit out of range, a bound that is not RFC 3339 or a Since not before its Before (field names the parameter), more than 100 ids or one that is not a full issue id (field ids), order=asc or ids with q, a createdBy that is not me, not-me or a username, or me or not-me in another case (field createdBy), a cursor of another sortBy or order, a cursor issued before the pair was recorded with order=asc, a foreign cursor or one the walk cannot continue — malformed or tampered, a search cursor of an earlier version in the semantic rows, a mixed walk for a search of 20 or more full-text matches; restart from the first page (code validation_error)"
 // @Failure 401 {object} ProblemDocument "No key, or the key is invalid, expired or revoked (code unauthenticated)"
 // @Failure 403 {object} ProblemDocument "The key lacks the read right (code insufficient_scope)"
 // @Failure 422 {object} ProblemDocument "The project of the filter is not within reach (code project_not_found) or ambiguous (code ambiguous_project)"
@@ -506,6 +506,11 @@ func (a *issuesAPI) listFilters(q *query) (listIssuesFilters, bool) {
 		case v == "not-me":
 			id := callerID
 			f.createdByExclude = &id
+		case name == "me" || name == "not-me":
+			// The reserved selectors are written in lower case only:
+			// another spelling is neither the selector nor a username.
+			q.failField("createdBy", "createdBy must be me or not-me in lower case, or a username")
+			return f, false
 		case accounts.UsernameRegex.MatchString(name):
 			f.authorName = name
 		default:
