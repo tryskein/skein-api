@@ -23,6 +23,28 @@ type List[T any] struct {
 
 func (List[T]) itemType() reflect.Type { return reflect.TypeFor[T]() }
 
+// Bounded is the envelope of a list that is never paged: every item up to a
+// bound the operation states, and hasMore when there were more. It has no
+// cursor. fields= projects Items as on a List; items is always an array.
+type Bounded[T any] struct {
+	Items   []T  `json:"items"`
+	HasMore bool `json:"hasMore"`
+}
+
+func (Bounded[T]) itemType() reflect.Type { return reflect.TypeFor[T]() }
+
+// MarshalJSON writes an empty Items as [], never null.
+func (b Bounded[T]) MarshalJSON() ([]byte, error) {
+	items := b.Items
+	if items == nil {
+		items = []T{}
+	}
+	return json.Marshal(struct {
+		Items   []T  `json:"items"`
+		HasMore bool `json:"hasMore"`
+	}{items, b.HasMore})
+}
+
 // Limit is the range of limit= of one list operation.
 type Limit struct {
 	Min, Max, Default int
@@ -68,6 +90,44 @@ func DecodeCursor(cursor string, position any) error {
 		return ErrBadCursor
 	}
 	if err := decodeStrict(raw, position); err != nil {
+		return ErrBadCursor
+	}
+	return nil
+}
+
+// ownedCursor is the payload of a cursor bound to one list: its owner (the
+// feed it continues, such as "issue:<id>", "project:<uuid>" or "me") and the
+// keyset position in it.
+type ownedCursor struct {
+	Owner    string          `json:"o"`
+	Position json.RawMessage `json:"p"`
+}
+
+// EncodeOwnedCursor makes the opaque cursor of position in the list of
+// owner. owner must not be empty.
+func EncodeOwnedCursor(owner string, position any) (string, error) {
+	if owner == "" {
+		return "", errors.New("encoding a cursor: no owner")
+	}
+	p, err := json.Marshal(position)
+	if err != nil {
+		return "", fmt.Errorf("encoding a cursor: %w", err)
+	}
+	return EncodeCursor(ownedCursor{Owner: owner, Position: p})
+}
+
+// DecodeOwnedCursor reads a cursor of the list of owner into position
+// (strictly). A malformed cursor, or a cursor of another owner's list, is
+// ErrBadCursor (400).
+func DecodeOwnedCursor(cursor, owner string, position any) error {
+	var c ownedCursor
+	if err := DecodeCursor(cursor, &c); err != nil {
+		return err
+	}
+	if c.Owner == "" || c.Owner != owner || len(c.Position) == 0 {
+		return ErrBadCursor
+	}
+	if err := decodeStrict(c.Position, position); err != nil {
 		return ErrBadCursor
 	}
 	return nil

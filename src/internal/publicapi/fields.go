@@ -70,6 +70,17 @@ type projectable interface {
 	itemType() reflect.Type
 }
 
+// sectioned is a response whose members include lists of rows of one type
+// (the sections of a summary): WriteJSON checks fields= against the row
+// type and projects the rows of each section, leaving every other member
+// as it is.
+type sectioned interface {
+	// sectionRowType is the type of a row of every section.
+	sectionRowType() reflect.Type
+	// sectionNames are the JSON names of the members that are sections.
+	sectionNames() []string
+}
+
 // WriteJSON writes v as the JSON response of the operation with status:
 //
 //   - a read with fields= keeps the named fields plus id — of each item of a
@@ -136,6 +147,9 @@ func project(v any, body []byte, fields []string) ([]byte, error) {
 		env["items"] = raw
 		return json.Marshal(env)
 	}
+	if s, ok := v.(sectioned); ok {
+		return projectSections(s, body, fields)
+	}
 	if err := knownFields(reflect.TypeOf(v), fields); err != nil {
 		return nil, err
 	}
@@ -144,6 +158,38 @@ func project(v any, body []byte, fields []string) ([]byte, error) {
 		return nil, err
 	}
 	return json.Marshal(keep(obj, fields))
+}
+
+// projectSections keeps fields plus id of each row of each section of the
+// object body; a field the row type does not have is refused. The other
+// members, and a section that is absent or null, are left as they are.
+func projectSections(s sectioned, body []byte, fields []string) ([]byte, error) {
+	if err := knownFields(s.sectionRowType(), fields); err != nil {
+		return nil, err
+	}
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(body, &obj); err != nil {
+		return nil, err
+	}
+	for _, name := range s.sectionNames() {
+		raw, ok := obj[name]
+		if !ok || string(raw) == "null" {
+			continue
+		}
+		var rows []map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &rows); err != nil {
+			return nil, err
+		}
+		for i := range rows {
+			rows[i] = keep(rows[i], fields)
+		}
+		projected, err := json.Marshal(rows)
+		if err != nil {
+			return nil, err
+		}
+		obj[name] = projected
+	}
+	return json.Marshal(obj)
 }
 
 // keep is obj restricted to fields and id.
