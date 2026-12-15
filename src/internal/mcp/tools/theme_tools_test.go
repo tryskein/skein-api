@@ -471,6 +471,33 @@ func TestMCPThemeFork_RejectsBadSource(t *testing.T) {
 	}
 }
 
+// TestMCPThemeFork_UserGone: a fork of the active theme by a caller whose
+// user row no longer exists is refused with user_not_found — the answer
+// fork gave before the shared source resolution — and creates no theme and
+// publishes nothing. The other sources do not read the user's choice, so
+// only "active" reaches this refusal.
+func TestMCPThemeFork_UserGone(t *testing.T) {
+	pool := newTestPool(t)
+	gone := uuid.New() // no users row
+	pub := themes.NewRecordingPublisher()
+	res := callToolDirect(withCtx(t, gone, "user"), t, handleThemeFork(themes.NewStore(pool), pub), map[string]any{
+		"source": "active",
+		"name":   "gone-" + uuid.NewString()[:8],
+	})
+	body := extractToolJSON(t, res)
+	if !res.IsError || body["error"] != ErrCodeUserNotFound {
+		t.Fatalf("fork by a user without a row: error %v, body %v; want %s", res.IsError, body, ErrCodeUserNotFound)
+	}
+	var themesOfGone int
+	if err := pool.QueryRow(context.Background(),
+		`SELECT count(*) FROM themes WHERE author_id = $1 OR created_by = $1`, gone).Scan(&themesOfGone); err != nil {
+		t.Fatalf("count the themes: %v", err)
+	}
+	if themesOfGone != 0 || pub.Count() != 0 {
+		t.Errorf("a refused fork created %d theme(s) and published %d event(s)", themesOfGone, pub.Count())
+	}
+}
+
 // TestMCPThemeSetVariables_MergesAndPublishes covers the merge
 // semantics (existing values preserved, new values overwrite) plus the
 // theme.updated publish.
