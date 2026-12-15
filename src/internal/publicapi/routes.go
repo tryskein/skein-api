@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"skein-api/internal/agenda"
 	"skein-api/internal/authz"
 	"skein-api/internal/dependencies"
 	"skein-api/internal/issueops"
@@ -243,6 +244,9 @@ type Deps struct {
 	// Imports are the services of the import of an issue tree, the ones the
 	// MCP tool skein_import is wired with.
 	Imports ImportDeps
+	// Agenda are the sources of the sections of getAgenda; the zero value
+	// means the stores above (agenda.NewDeps). Set, every source is set.
+	Agenda agenda.Deps
 }
 
 // ProductRoutes is the route table of the public API. Every operation of
@@ -269,6 +273,10 @@ func ProductRoutes(d Deps) []Route {
 		attachments: att,
 	}
 	im := &importsAPI{pool: d.Pool, projects: d.Projects, deps: d.Imports}
+	ag := &agendaAPI{issuesAPI: ia, sections: d.Agenda}
+	if ag.sections.Projects == nil && ag.sections.Assigned == nil && ag.sections.Ready == nil && ag.sections.Events == nil {
+		ag.sections = agenda.NewDeps(d.Pool, d.Issues, d.Dependencies)
+	}
 	read := authz.KeyRequirement{Right: authz.KeyRightRead}
 	manage := authz.KeyRequirement{Right: authz.KeyRightManage}
 	admin := authz.KeyRequirement{Right: authz.KeyRightAdmin}
@@ -293,6 +301,7 @@ func ProductRoutes(d Deps) []Route {
 
 		// Projects (T022).
 		key(OperationGetMe, http.MethodGet, "me", authz.KeyRequirement{Right: authz.KeyRightNone}, ObjectNone, nil, pa.getMe),
+		key(OperationGetAgenda, http.MethodGet, "me/agenda", read, ObjectNone, nil, ag.getAgenda),
 		key(OperationListProjects, http.MethodGet, "projects", read, ObjectNone, nil, pa.listProjects),
 		key(OperationResolveProject, http.MethodGet, "projects/resolve", read, ObjectNone, nil, pa.resolveProject),
 		key(OperationCreateProject, http.MethodPost, "projects",

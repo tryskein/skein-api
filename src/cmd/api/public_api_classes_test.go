@@ -186,6 +186,9 @@ var publicOps = []publicOp{
 	{id: "createImportUpload", method: http.MethodPost, path: "imports/uploads", right: "write", body: true, noEvent: true},
 	{id: "importIssues", method: http.MethodPost, path: "imports", right: "write", body: true},
 	{id: "retryImport", method: http.MethodPost, path: "imports/retry", right: "write", body: true, noEvent: true, noKind: true},
+
+	// The read parity of MCP (G02): the start-of-work summary.
+	{id: "getAgenda", method: http.MethodGet, path: "me/agenda", right: "read", read: true, field: "title"},
 }
 
 // TestPublicAPIClasses_LiteralIsRoutesGo — rows 100 and 101, the literal
@@ -622,6 +625,21 @@ func (w *classWorld) call(op publicOp, p uuid.UUID, key string) opCall {
 	switch op.id {
 	case "getMe":
 		return opCall{http.MethodGet, base + "me", nil, nil}
+	case "getAgenda":
+		// The owner holds one issue in each section: in progress, ready, and
+		// blocked by an issue he sees; the world's event is his activity.
+		owner := testsupport.Username(w.t, w.pool, w.owner)
+		inProgress, ready, blocked := w.freshIssue(p), w.freshIssue(p), w.freshIssue(p)
+		for _, id := range []string{inProgress, ready, blocked} {
+			testsupport.SetAssignee(w.t, w.pool, id, owner)
+		}
+		testsupport.SetStatus(w.t, w.pool, inProgress, "in_progress")
+		w.exec(`INSERT INTO dependencies (from_id, to_id, type, metadata, version, created_by, created_at)
+VALUES ($1, $2, 'blocks', '{}'::jsonb, 1, $3, now())`, blocked, w.issue, w.owner)
+		w.t.Cleanup(func() {
+			_, _ = w.pool.Exec(context.Background(), `DELETE FROM dependencies WHERE from_id = $1`, blocked)
+		})
+		return opCall{http.MethodGet, base + "me/agenda", nil, nil}
 	case "listProjects":
 		return opCall{http.MethodGet, base + "projects", nil, nil}
 	case "resolveProject":

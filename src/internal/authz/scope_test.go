@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"skein-api/internal/apikeys"
 	"skein-api/internal/auth"
+	"skein-api/internal/testsupport"
 )
 
 // The scope names WHOSE relation a request reads, never how far it reaches:
@@ -153,4 +156,100 @@ func TestBind_VisibilityOfEachScope(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestInlineVisibleExpr_SameSetAsTheBoundOne — matrix row 37 (INV-2). The
+// fragment computed inside a statement selects, among the projects of the
+// tenancy fixture, exactly the set loadVisibleSet reads for the same caller
+// and the same key: without a key, with a key of projects, of spaces, of
+// "all", and with a key without a grant (nothing). The unrestricted scope
+// selects every project, the empty scope none. Red when the limit of the key
+// is not applied inside the statement.
+func TestInlineVisibleExpr_SameSetAsTheBoundOne(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	f := testsupport.SeedTenancy(t, pool)
+	u := f.User(t, testsupport.ActorBoth)
+	var fixture []uuid.UUID
+	for _, p := range f.Projects() {
+		fixture = append(fixture, p.ID)
+	}
+	slices.SortFunc(fixture, func(a, b uuid.UUID) int { return strings.Compare(a.String(), b.String()) })
+
+	selected := func(t *testing.T, s Scope) []uuid.UUID {
+		t.Helper()
+		args := []any{fixture}
+		sql := `SELECT p.id FROM projects p WHERE p.id = ANY($1::uuid[]) AND ` +
+			s.InlineVisibleExpr("p.id", &args) + ` ORDER BY p.id::text`
+		rows, err := pool.Query(context.Background(), sql, args...)
+		if err != nil {
+			t.Fatalf("select through the fragment: %v", err)
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+		if err != nil {
+			t.Fatalf("read the selection: %v", err)
+		}
+		return ids
+	}
+	// among is the part of a set that lies in the fixture, in its order.
+	among := func(set []uuid.UUID) []uuid.UUID {
+		out := []uuid.UUID{}
+		for _, id := range fixture {
+			if slices.Contains(set, id) {
+				out = append(out, id)
+			}
+		}
+		return out
+	}
+
+	keyCtx := func(g *apikeys.Grant) context.Context {
+		ctx := auth.WithUserRole(auth.WithUserID(context.Background(), u.ID), u.Role)
+		if g == nil {
+			return ctx
+		}
+		ctx = auth.WithAPIKeyID(ctx, uuid.New())
+		if g.Level != "" {
+			ctx = auth.WithKeyGrant(ctx, *g)
+		}
+		return ctx
+	}
+	grant := func(sc apikeys.Scope) *apikeys.Grant { return &apikeys.Grant{Level: apikeys.LevelRead, Scope: sc} }
+	for _, c := range []struct {
+		name  string
+		grant *apikeys.Grant
+	}{
+		{"no key", nil},
+		{"key of a project", grant(apikeys.Scope{Mode: apikeys.ScopeProjects, Projects: []uuid.UUID{f.AMembers.ID}})},
+		{"key of a space", grant(apikeys.Scope{Mode: apikeys.ScopeSpaces, Spaces: []uuid.UUID{f.SpaceB}})},
+		{"key of all", grant(apikeys.Scope{Mode: apikeys.ScopeAll})},
+		{"key without a grant", &apikeys.Grant{}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := keyCtx(c.grant)
+			s := FromContext(ctx)
+			bound, err := loadVisibleSet(ctx, pool, s.callerID, s.key)
+			if err != nil {
+				t.Fatalf("loadVisibleSet: %v", err)
+			}
+			want := among(bound)
+			if c.name == "key without a grant" && len(want) != 0 {
+				t.Fatalf("the bound set of a key without a grant holds %v: the reference is broken", want)
+			}
+			if c.name != "key without a grant" && len(want) == 0 {
+				t.Fatal("the bound set holds no project of the fixture: the case compares nothing")
+			}
+			if got := selected(t, s); !slices.Equal(got, want) {
+				t.Errorf("the fragment selects %v, the bound set is %v", got, want)
+			}
+		})
+	}
+	t.Run("unrestricted", func(t *testing.T) {
+		if got := selected(t, Unrestricted()); !slices.Equal(got, fixture) {
+			t.Errorf("the fragment selects %v, want every project %v", got, fixture)
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		if got := selected(t, FromContext(context.Background())); len(got) != 0 {
+			t.Errorf("the fragment selects %v, want none", got)
+		}
+	})
 }

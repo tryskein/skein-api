@@ -230,7 +230,7 @@ func Compute(ctx context.Context, deps Deps, in Input) Result {
 	if res.Activity == nil {
 		res.Activity = []issues.UserEventDTO{}
 	}
-	res.Summary = summary(res.InProgress, res.Ready, res.Blocked, res.Activity)
+	res.Summary = Summarize(len(res.InProgress), len(res.Ready), len(res.Blocked), res.Activity)
 	return res
 }
 
@@ -327,19 +327,15 @@ SELECT i.project_id
 	return out, nil
 }
 
-// summary is the deterministic one-line summary of the sections: the
-// counts, then the latest event. Same rows, same text; the clock is never
-// read.
-func summary(
-	inProgress []issues.IssueSummary,
-	ready []dependencies.IssueSummary,
-	blocked []issues.IssueSummary,
-	events []issues.UserEventDTO,
-) string {
+// Summarize is the deterministic one-line summary of the sections: the
+// counts of the three task sections given out, then the latest event. Same
+// input, same text; the clock is never read. A channel that drops rows of a
+// section after Compute counts what it gives out.
+func Summarize(inProgress, ready, blocked int, events []issues.UserEventDTO) string {
 	var b strings.Builder
 	b.Grow(128)
 	fmt.Fprintf(&b, "You have %d in-progress, %d ready, %d blocked.",
-		len(inProgress), len(ready), len(blocked))
+		inProgress, ready, blocked)
 	if len(events) > 0 {
 		latest := events[0]
 		fmt.Fprintf(&b, " Latest activity: %s on %s",

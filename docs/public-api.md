@@ -108,6 +108,7 @@ OpenAPI document; the table of the routes is
 | Creating a project | `manage`, and a key scope of spaces or all; a key limited to spaces creates projects only inside them |
 | User operations (`listUsers`, `createUser`, `updateUser`, `addSpaceMember`) | `admin` |
 | `getMe` | any valid key |
+| `getAgenda` | `read` |
 | `getOpenApi` | no key |
 
 Owner roles a few operations need on top of the key right
@@ -364,6 +365,29 @@ Successes: 200, 201 for a creation, 204 with no body for every `DELETE`, 207
 for a batch with per-item results (`bulkUpdateIssues`, `bulkCloseIssues`,
 `bulkAddDependencies`; a refusal of the whole batch — rights, format, limit —
 is an ordinary error with nothing executed).
+
+## The start-of-work summary
+
+`getAgenda` (`GET /api/v1/me/agenda`) answers in one call what the MCP tool
+`skein_prime` answers: the key's owner, the executor of the request, the
+owner's issues in progress, ready to start and blocked, the recent activity of
+his issues and a one-line summary. The sections are computed by the same code
+as the tool's (`internal/agenda`), within the key's scope; the differences are
+these:
+
+- **Whole or nothing.** When any section cannot be read the request answers
+  500; the tool answers that section empty.
+- **The component.** A component that does not exist, is archived, or whose
+  project is out of reach of the owner or of the key is 422
+  `component_not_found`, which names neither the component nor its project.
+- **The ready rows** carry no `labels` member: readiness does not read the
+  labels, and an absent member means "not given", not "no labels". They are
+  read in one statement with their visibility, so an issue that went out of
+  reach while the request ran is left out, and `summary` counts the rows
+  given out.
+- **`limit`** is 1..25 (default 10); out of range is 400, never clipped.
+- **`fields=`** projects the rows of the three issue sections; `user`,
+  `executor`, `scope`, `recentActivity` and `summary` are not projected.
 
 ## Shorter responses
 

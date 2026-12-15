@@ -23,6 +23,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/mark3labs/mcp-go/server"
 
+	"skein-api/internal/agenda"
 	"skein-api/internal/apikeys"
 	"skein-api/internal/attachments"
 	"skein-api/internal/auth"
@@ -72,6 +73,13 @@ func newResourceRigWithStorage(t *testing.T, pool *pgxpool.Pool, s3 attachments.
 // issue search on both channels; nil — full-text only.
 func newResourceRigWith(t *testing.T, pool *pgxpool.Pool, s3 attachments.S3Access, embedder issues.QueryEmbedder) *resourceRig {
 	t.Helper()
+	return newResourceRigOf(t, pool, s3, embedder, agenda.Deps{})
+}
+
+// newResourceRigOf is newResourceRigWith with the sources of the sections
+// of getAgenda; the zero value — the stores of the rig.
+func newResourceRigOf(t *testing.T, pool *pgxpool.Pool, s3 attachments.S3Access, embedder issues.QueryEmbedder, sections agenda.Deps) *resourceRig {
+	t.Helper()
 	attStore := attachments.NewStore(pool)
 	notifStore := notifications.NewStore(pool)
 	remindersStore := reminders.NewStore(pool)
@@ -112,6 +120,7 @@ func newResourceRigWith(t *testing.T, pool *pgxpool.Pool, s3 attachments.S3Acces
 			Reminders:     remindersStore,
 			Spaces:        spacesSvc,
 			Attachments:   issueops.AttachmentDeps{Store: attStore, S3: s3, Bucket: "rig", MaxSize: attMax, URLTTL: attTTL},
+			Agenda:        sections,
 		}))
 	mcpHandler, _ := mcppkg.Setup(pool, 0, func(s *server.MCPServer) {
 		tools.RegisterWhoami(s, pool)

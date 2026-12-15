@@ -38,6 +38,35 @@ func VisibleExpr(projectIDExpr, unrestrictedPlaceholder, visiblePlaceholder stri
 		" = ANY(" + visiblePlaceholder + "::uuid[]))"
 }
 
+// InlineVisibleExpr renders the SQL boolean "the project projectIDExpr is
+// visible to the scope", computed inside the statement that carries it:
+// the same relation and the same limit of the key as Bind's set, read on
+// the statement's own snapshot rather than bound from an earlier read or
+// from the request's memo. The values it needs are appended to args. The
+// unrestricted scope renders TRUE, the empty scope FALSE:
+//
+//	(projectIDExpr IN (SELECT va.project_id FROM skein_project_access_set($c) va
+//	                   [WHERE <limit of the key>]))
+//
+// The relation is evaluated in every statement that carries the fragment,
+// so it is for a statement that must not see a visibility older than its
+// own rows — the hydration of rows whose ids were chosen by an earlier
+// statement — and not a replacement of ProjectVisibleExpr.
+func (s Scope) InlineVisibleExpr(projectIDExpr string, args *[]any) string {
+	if s.unrestricted {
+		return "TRUE"
+	}
+	if s.callerID == uuid.Nil {
+		return "FALSE"
+	}
+	bind := Placeholders(args)
+	sub := "SELECT va.project_id FROM skein_project_access_set(" + bind(s.callerID) + "::uuid) va"
+	if s.key.Limits() {
+		sub += " WHERE " + s.key.Expr("va.project_id", bind)
+	}
+	return "(" + projectIDExpr + " IN (" + sub + "))"
+}
+
 // VisibleSetExpr renders the same visible set as a semi-join:
 //
 //	projectIDExpr IN (SELECT unnest($v::uuid[]))

@@ -517,7 +517,7 @@ SELECT id, depth, parent_id, parent_depth, edge_type, path
 		uniqueIDs = append(uniqueIDs, id)
 	}
 
-	summaries, err := s.summariesForIDs(ctx, uniqueIDs, args.Caller, parentCanonical)
+	summaries, err := s.summariesForIDs(ctx, uniqueIDs, args.Caller, parentCanonical, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1347,7 +1347,11 @@ SELECT d.to_id,
 // recursion through a hidden issue's stub stays as it is, sk-977.7.68);
 // a card handed to a reader (SummariesForIDs) gets it only when visible
 // (parentForReader, parentIDForReaderExpr — sk-1007 K9).
-func (s *Store) summariesForIDs(ctx context.Context, ids []string, caller uuid.UUID, parent parentProjection) (map[string]IssueSummary, error) {
+//
+// visibleTo, when set, keeps only the rows whose project the scope sees,
+// decided inside the same statement (authz.Scope.InlineVisibleExpr); nil
+// keeps every row of ids.
+func (s *Store) summariesForIDs(ctx context.Context, ids []string, caller uuid.UUID, parent parentProjection, visibleTo *authz.Scope) (map[string]IssueSummary, error) {
 	if len(ids) == 0 {
 		return map[string]IssueSummary{}, nil
 	}
@@ -1384,7 +1388,12 @@ SELECT i.id, i.project_id, ` + parentCol + `, i.version, i.title,
   ` + assignee.LeftJoin("ua", "i") + `
  WHERE i.id = ANY(` + idsPh + `)`
 
-	rows, err := s.pool.Query(ctx, sql, ids, caller, epicUnrestricted, epicCaller, h.spaces)
+	args := []any{ids, caller, epicUnrestricted, epicCaller, h.spaces}
+	if visibleTo != nil {
+		sql += `
+   AND ` + visibleTo.InlineVisibleExpr("i.project_id", &args)
+	}
+	rows, err := s.pool.Query(ctx, sql, args...)
 	if err != nil {
 		return nil, fmt.Errorf("loading tree summaries: %w", err)
 	}
@@ -1462,7 +1471,17 @@ const (
 // parent only when the reader (authz.FromContext, with the key's scope)
 // sees it now, otherwise nil (sk-1007 K9).
 func (s *Store) SummariesForIDs(ctx context.Context, ids []string, caller uuid.UUID) (map[string]IssueSummary, error) {
-	return s.summariesForIDs(ctx, ids, caller, parentForReader)
+	return s.summariesForIDs(ctx, ids, caller, parentForReader, nil)
+}
+
+// SummariesForIDsVisible is SummariesForIDs restricted to the issues whose
+// project scope sees at the moment of the read: visibility and rows come
+// from one statement, so an issue that went out of reach after its id was
+// chosen — by an earlier statement, or against a visible set memoised for
+// the request — is not handed out. Issues not returned are absent from the
+// map; the caller keeps its own order of ids.
+func (s *Store) SummariesForIDsVisible(ctx context.Context, ids []string, caller uuid.UUID, scope authz.Scope) (map[string]IssueSummary, error) {
+	return s.summariesForIDs(ctx, ids, caller, parentForReader, &scope)
 }
 
 // AllowedTreeTypes returns the closed set of dependency types accepted

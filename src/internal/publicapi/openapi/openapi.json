@@ -1424,6 +1424,33 @@
                 ],
                 "type": "object"
             },
+            "issues.UserEventDTO": {
+                "properties": {
+                    "actor": {
+                        "type": "string"
+                    },
+                    "at": {
+                        "type": "string"
+                    },
+                    "issueId": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "actor",
+                    "at",
+                    "issueId",
+                    "title",
+                    "type"
+                ],
+                "type": "object"
+            },
             "notifications.ActorDTO": {
                 "properties": {
                     "deleted": {
@@ -2144,6 +2171,300 @@
                     "id",
                     "name",
                     "url"
+                ],
+                "type": "object"
+            },
+            "publicapi.Agenda": {
+                "properties": {
+                    "blocked": {
+                        "description": "Blocked are the owner's open, in-progress and deferred issues with a\nblocker he sees.",
+                        "items": {
+                            "$ref": "#/components/schemas/issues.IssueSummary"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "executor": {
+                        "$ref": "#/components/schemas/publicapi.AgendaExecutor",
+                        "description": "Executor is who runs the request: the key, and the worker of\nX-Skein-Worker-Id when the request names one."
+                    },
+                    "myInProgress": {
+                        "description": "MyInProgress are the owner's issues in progress.",
+                        "items": {
+                            "$ref": "#/components/schemas/issues.IssueSummary"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "readyForMe": {
+                        "description": "ReadyForMe are the owner's issues ready to start, in the order of\nreadiness: priority, then freshness, then id. Their rows carry no\nlabels member: readiness does not read the labels, and an absent\nmember says \"not given\", not \"no labels\".",
+                        "items": {
+                            "$ref": "#/components/schemas/publicapi.AgendaReadyRow"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "recentActivity": {
+                        "description": "RecentActivity are the latest events of the issues the owner acted\non, holds or created, newest first.",
+                        "items": {
+                            "$ref": "#/components/schemas/issues.UserEventDTO"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "scope": {
+                        "description": "Scope is the project and the component the summary was narrowed to;\nnull when neither was given.",
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/publicapi.AgendaScope"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "summary": {
+                        "description": "Summary is one line: the counts of the sections and the latest event.",
+                        "type": "string"
+                    },
+                    "user": {
+                        "$ref": "#/components/schemas/publicapi.AgendaUser",
+                        "description": "User is the key's owner."
+                    }
+                },
+                "required": [
+                    "blocked",
+                    "executor",
+                    "myInProgress",
+                    "readyForMe",
+                    "recentActivity",
+                    "scope",
+                    "summary",
+                    "user"
+                ],
+                "type": "object"
+            },
+            "publicapi.AgendaExecutor": {
+                "properties": {
+                    "keyId": {
+                        "description": "KeyID is the API key of the request.",
+                        "type": "string"
+                    },
+                    "workerId": {
+                        "description": "WorkerID is X-Skein-Worker-Id of the request; null without it.",
+                        "type": [
+                            "string",
+                            "null"
+                        ]
+                    }
+                },
+                "required": [
+                    "keyId",
+                    "workerId"
+                ],
+                "type": "object"
+            },
+            "publicapi.AgendaReadyRow": {
+                "properties": {
+                    "acceptedAt": {
+                        "description": "AcceptedAt mirrors IssueDetail.AcceptedAt but at the summary\nlevel so the Inbox / list views can render the \"needs acceptance\"\nchip without round-tripping for the full detail. AcceptedBy /\nAcceptedByUsername are NOT carried on the summary — only needed\nwhen the user opens the issue.",
+                        "type": "string"
+                    },
+                    "assignee": {
+                        "type": "string"
+                    },
+                    "assigneeStatus": {
+                        "$ref": "#/components/schemas/person.Status",
+                        "description": "AssigneeStatus / CreatedByStatus — the person marks of the assignee\nand the author in the issue's space (sk-674.18 T027,\nspaces/contract.go): departed, or deleted with the pseudonym. Absent\nwhen there is nothing to mark, or when the assignee is free text."
+                    },
+                    "assigneeUserId": {
+                        "type": "string"
+                    },
+                    "closeOutcome": {
+                        "description": "CloseOutcome mirrors IssueDetail.CloseOutcome on the row (sk-489,\nUS-1): the same key, the same Go type, the same rule \"present exactly for\na closed one\" (INV-1). One type on the card and on the row — so that\nthe consumer does not have to know which surface answered.\n\nIn MCP rows the field is \"selectable, not default\": the default set\ndoes not contain it, and it arrives only on an explicit `fields`\n(`mcp/tools/issuerow.go`, the classification is in its guard test).\nThe task column and the board do not show the field — it is on the wire, and\nit has two surfaces: the card and the rows of the epic section.",
+                        "type": "string"
+                    },
+                    "componentIds": {
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "createdAt": {
+                        "type": "string"
+                    },
+                    "createdBy": {
+                        "type": "string"
+                    },
+                    "createdByStatus": {
+                        "$ref": "#/components/schemas/person.Status"
+                    },
+                    "createdByUsername": {
+                        "type": "string"
+                    },
+                    "epicProgress": {
+                        "$ref": "#/components/schemas/issues.EpicProgress",
+                        "description": "EpicProgress carries the cheap (closed,total) child-count pair on\nepic rows so the task list can render inline progress without a\nper-row IssueDetail fetch. nil/omitted on every non-epic row.\nSlice 2 of sk-32 — children sourced from the dependencies graph\n(parent-child edges). sk-35 restored this as canonical."
+                    },
+                    "iAssigned": {
+                        "description": "IAssigned is true when the caller created the issue and assigned it\nto someone else. Used by the UI to highlight \"tasks I delegated\" in\ndefault mode. Computed in ListIssues based on the caller's user id\n(passed via ListIssuesArgs.Caller); absent (false) for unauthenticated\ncallers and for issues the caller is also the assignee of (no point\nhighlighting your own work). Phase 2 ui-redesign — B5.",
+                        "type": "boolean"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "isBlocked": {
+                        "description": "IsBlocked is the derived \"this issue is blocked\" flag (sk-31), for\nthe reader (sk-423: only blockers inside the reader's horizon count) —\nEXISTS over the dep graph at SELECT time (isBlockedExprFor). List\nendpoints surface it on every row so cards can render the [blocked]\nchip without a per-row Get round-trip. The detail's\nIssueDetail.IsBlocked is no longer this expression: since sk-421.1 it\nis derived from the detail's own blockers list (non-empty ⇔ blocked),\nover the same set of blocking statuses.",
+                        "type": "boolean"
+                    },
+                    "labels": {
+                        "description": "Labels is never sent in this section: readiness does not read the\nlabels (it shadows the member of the summary, left unset).",
+                        "items": {
+                            "type": "string"
+                        },
+                        "type": "array",
+                        "uniqueItems": false
+                    },
+                    "parentIdCurrent": {
+                        "description": "sk-35: derived from the parent-child dep graph (first edge by\ncreated_at). Wire field is `parentIdCurrent` — see IssueDetail\nfor the full rationale; absent when the reader cannot see the\nparent (sk-674.18 T009).",
+                        "type": "string"
+                    },
+                    "pinned": {
+                        "type": "boolean"
+                    },
+                    "priority": {
+                        "type": "integer"
+                    },
+                    "projectId": {
+                        "type": "string"
+                    },
+                    "rowSeq": {
+                        "description": "RowSeq is the row freshness order (sk-622.21, US-15, decision K16):\nthe value of the issues row's freshness sequence after the last\ncommitted change of ANY of its columns — including writes that do not\nbump Version (label add/remove, component replace). For one issue a\ngreater RowSeq is always a later committed state; values of different\nissues are not comparable in any useful way. It is the same order the\nphase-2 event row ([NeutralRow.RowSeq]) carries, so a client compares\nthe two directly — see [NeutralRow] for the substitution rule.\n\nPopulated on every REST list, tree and card read since migration\n000064 (T026): the column `issues.row_seq` is NOT NULL and a trigger\nassigns the next value of the global sequence on every INSERT and\nUPDATE of the issue row, after the row lock is taken — so the order of\nRowSeq for one issue is the order of its commits. Writes that touch\nonly side tables (labels, components, the child's parent-child edge —\ndependencies/store.go#touchChildRow) also UPDATE the issue row and\ntherefore move it. Every REST read takes a row's labels and component\nids in the SAME statement as its RowSeq (store.go#rowComponentsLabelsCols,\ndecision R26 item 2), so a row is one snapshot: its fields are exactly\nthe state its RowSeq names, never newer or older.\n\nZero means \"order unknown\", and on the wire it is the ABSENT key\n(`omitempty`, deliberately: absent ≡ 0, a client reads a missing\n`rowSeq` as 0). Two sources of zero:\n  - the issue row has not been written since the phase-2 rollout:\n    migration 000064 adds the column without a backfill (decision R26,\n    no table rewrite), so untouched rows read 0 until their next write;\n  - a carrier that does not read the column (a redacted `<hidden>`\n    tree stub, the Ready surface).\nAny write after the rollout gives the row a positive value, and an\nevent row is read from the issue's current state, so an event row\nwith a positive RowSeq is always fresher than a shown zero; an event\nolder than a REST row showing zero cannot exist. An event row with\nzero carries the same state as a shown zero row. The value fits a\nJSON number exactly (a global sequence stays far below 2^53).",
+                        "type": "integer"
+                    },
+                    "spaceId": {
+                        "description": "SpaceID is the short id of the space of the issue's project\n(sk-674.18 T032), not of its id prefix.",
+                        "type": "string"
+                    },
+                    "status": {
+                        "type": "string"
+                    },
+                    "title": {
+                        "type": "string"
+                    },
+                    "type": {
+                        "type": "string"
+                    },
+                    "updatedAt": {
+                        "type": "string"
+                    },
+                    "version": {
+                        "type": "integer"
+                    }
+                },
+                "required": [
+                    "componentIds",
+                    "createdAt",
+                    "createdBy",
+                    "id",
+                    "isBlocked",
+                    "pinned",
+                    "priority",
+                    "projectId",
+                    "status",
+                    "title",
+                    "type",
+                    "updatedAt",
+                    "version"
+                ],
+                "type": "object"
+            },
+            "publicapi.AgendaScope": {
+                "properties": {
+                    "component": {
+                        "description": "Component is the component given; null without one.",
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/publicapi.AgendaScopeComponent"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    },
+                    "project": {
+                        "description": "Project is the project given, or the project of the component when\nonly the component was given.",
+                        "anyOf": [
+                            {
+                                "$ref": "#/components/schemas/publicapi.AgendaScopeProject"
+                            },
+                            {
+                                "type": "null"
+                            }
+                        ]
+                    }
+                },
+                "required": [
+                    "component",
+                    "project"
+                ],
+                "type": "object"
+            },
+            "publicapi.AgendaScopeComponent": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "name"
+                ],
+                "type": "object"
+            },
+            "publicapi.AgendaScopeProject": {
+                "properties": {
+                    "id": {
+                        "type": "string"
+                    },
+                    "idPrefix": {
+                        "type": "string"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "id",
+                    "idPrefix",
+                    "name"
+                ],
+                "type": "object"
+            },
+            "publicapi.AgendaUser": {
+                "properties": {
+                    "email": {
+                        "type": "string"
+                    },
+                    "id": {
+                        "type": "string"
+                    },
+                    "isAdmin": {
+                        "type": "boolean"
+                    },
+                    "name": {
+                        "type": "string"
+                    }
+                },
+                "required": [
+                    "email",
+                    "id",
+                    "isAdmin",
+                    "name"
                 ],
                 "type": "object"
             },
@@ -17602,6 +17923,280 @@
                     {
                         "$ref": "#/components/parameters/X-Request-Id"
                     }
+                ]
+            }
+        },
+        "/api/v1/me/agenda": {
+            "get": {
+                "description": "Returns, in one call, who the key's owner is, the executor of the request, and his issues: in progress, ready to start, blocked, and the recent activity of his issues, with a one-line summary — the same sections as the MCP tool skein_prime, chosen by the same rules within the key's scope.\n\nWithout project the issue sections walk the projects where the owner has an issue that is not closed, freshest first, and fill each section project by project up to limit; there is no global re-sort. With project only that project is read, in every section. A component narrows the three issue sections to its issues and does not narrow the recent activity; with a component alone its project is echoed in scope. An issue is ready when it is open and no blocks or waits-for link points to an issue that still blocks — any status but closed and standing, hidden ones included; it is blocked when it is open, in progress or deferred and blocked by an issue the owner sees, so an issue whose only blocker is hidden is in neither section. The rows of readyForMe carry no labels member.\n\nThe summary is answered whole: when any section cannot be read the request fails with 500, never with an empty section. fields= projects the rows of the three issue sections (id always stays); user, executor, scope, recentActivity and summary are not projected. Read-only.",
+                "operationId": "getAgenda",
+                "parameters": [
+                    {
+                        "description": "Project handle: UUID, prefix, alias or name of a project within reach. Narrows every section",
+                        "in": "query",
+                        "name": "project",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Component UUID: narrows the three issue sections to its issues",
+                        "in": "query",
+                        "name": "component",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "Rows per section, 1..25 (default 10); a value outside the range is refused, never clamped",
+                        "in": "query",
+                        "name": "limit",
+                        "schema": {
+                            "default": 10,
+                            "maximum": 25,
+                            "minimum": 1,
+                            "type": "integer"
+                        }
+                    },
+                    {
+                        "description": "Comma-separated fields of each row of the issue sections to return (plus id)",
+                        "in": "query",
+                        "name": "fields",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "description": "The worker of the key running the request, echoed in executor.workerId",
+                        "in": "header",
+                        "name": "X-Skein-Worker-Id",
+                        "schema": {
+                            "type": "string"
+                        }
+                    },
+                    {
+                        "$ref": "#/components/parameters/X-Request-Id"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.Agenda"
+                                }
+                            }
+                        },
+                        "description": "The summary",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "400": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Unknown or repeated parameter, limit out of range, a component that is not a UUID or not of the given project (field component), an unknown field in fields (code validation_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "401": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "No key, or the key is invalid, expired or revoked (code unauthenticated)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            }
+                        }
+                    },
+                    "403": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The key lacks the read right (code insufficient_scope)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "404": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The user of the API key no longer exists (code user_not_found)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "422": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The project is not within reach (code project_not_found) or ambiguous (code ambiguous_project); the component does not exist, is archived or is not within reach of the key (code component_not_found)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "429": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Rate limited (code rate_limited, Retry-After)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "500": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "Internal error, a section included (code internal_error)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    },
+                    "503": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/publicapi.ProblemDocument"
+                                }
+                            }
+                        },
+                        "description": "The database is unavailable (code database_unavailable)",
+                        "headers": {
+                            "X-Request-Id": {
+                                "$ref": "#/components/headers/X-Request-Id"
+                            },
+                            "RateLimit-Limit": {
+                                "$ref": "#/components/headers/RateLimit-Limit"
+                            },
+                            "RateLimit-Remaining": {
+                                "$ref": "#/components/headers/RateLimit-Remaining"
+                            },
+                            "RateLimit-Reset": {
+                                "$ref": "#/components/headers/RateLimit-Reset"
+                            }
+                        }
+                    }
+                },
+                "security": [
+                    {
+                        "SkeinApiKey": [
+                            "read"
+                        ]
+                    }
+                ],
+                "summary": "Start-of-work summary",
+                "tags": [
+                    "Me"
                 ]
             }
         },
