@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
@@ -209,5 +210,85 @@ func TestFields_WireFormAndSyntax(t *testing.T) {
 				t.Errorf("code %q, want validation_error", code)
 			}
 		})
+	}
+}
+
+// sectionRow is the row of the test summary; tagged has labels, the other
+// rows do not.
+type sectionRow struct {
+	ID     string   `json:"id"`
+	Title  string   `json:"title"`
+	Status string   `json:"status"`
+	Labels []string `json:"labels,omitempty"`
+}
+
+// summary is a response with two sections of rows and members of its own.
+type summary struct {
+	Title    string       `json:"title"`
+	Total    int          `json:"total"`
+	Overdue  []sectionRow `json:"overdue"`
+	Upcoming []sectionRow `json:"upcoming"`
+	Empty    []sectionRow `json:"empty"`
+}
+
+func (summary) SectionRowType() reflect.Type { return reflect.TypeFor[sectionRow]() }
+func (summary) SectionNames() []string       { return []string{"overdue", "upcoming", "empty"} }
+
+// TestFields_Sections — row 22 (US-1 «Строки разделов»): fields= on a
+// response with sections projects the rows of every named section keeping
+// id; the members of the response itself stay whole; a member a row does
+// not have is not added; a name the row type does not have is 400.
+func TestFields_Sections(t *testing.T) {
+	v := summary{
+		Title: "today", Total: 3,
+		Overdue:  []sectionRow{{ID: "s1", Title: "one", Status: "open", Labels: []string{"x"}}},
+		Upcoming: []sectionRow{{ID: "s2", Title: "two", Status: "open"}, {ID: "s3", Title: "three", Status: "closed"}},
+	}
+	h := publicapi.NewRouter(publicapi.RouterOptions{OperationTimeout: 30 * time.Second}, []publicapi.Route{{
+		OperationID: "testSummary", Method: http.MethodGet, Path: "/api/v1/summary",
+		Auth: publicapi.AuthKey, Key: authz.KeyRequirement{Right: authz.KeyRightRead},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { publicapi.WriteJSON(w, r, http.StatusOK, v) }),
+	}})
+
+	_, obj := getJSON(t, h, http.MethodGet, "/api/v1/summary?fields=title,labels")
+	if obj == nil {
+		t.Fatal("fields=title,labels did not answer 200")
+	}
+	if got := keysOf(obj); got != "empty,overdue,title,total,upcoming" {
+		t.Errorf("top-level members %s, want every member of the response", got)
+	}
+	if string(obj["title"]) != `"today"` || string(obj["total"]) != "3" {
+		t.Errorf("the members of the response changed: title %s, total %s", obj["title"], obj["total"])
+	}
+	rows := func(name string) []map[string]json.RawMessage {
+		var r []map[string]json.RawMessage
+		if err := json.Unmarshal(obj[name], &r); err != nil {
+			t.Fatalf("%s: %v (%s)", name, err, obj[name])
+		}
+		return r
+	}
+	overdue, upcoming := rows("overdue"), rows("upcoming")
+	if len(overdue) != 1 || keysOf(overdue[0]) != "id,labels,title" {
+		t.Errorf("overdue rows %v, want one with id, labels, title", overdue)
+	}
+	if len(upcoming) != 2 {
+		t.Fatalf("upcoming rows %v, want two", upcoming)
+	}
+	for _, r := range upcoming {
+		if keysOf(r) != "id,title" {
+			t.Errorf("upcoming row %v: members %s, want id,title (labels it lacks is not added)", r, keysOf(r))
+		}
+	}
+	if string(obj["empty"]) != "null" {
+		t.Errorf("an empty section %s, want it as the response wrote it", obj["empty"])
+	}
+
+	rec, _ := getJSON(t, h, http.MethodGet, "/api/v1/summary?fields=total")
+	if rec.Code != http.StatusBadRequest || problemCode(t, rec) != "validation_error" {
+		t.Errorf("fields=total (a member of the response, not of a row): %d %s, want 400 validation_error", rec.Code, rec.Body.String())
+	}
+	rec, _ = getJSON(t, h, http.MethodGet, "/api/v1/summary?fields=nope")
+	if rec.Code != http.StatusBadRequest || problemCode(t, rec) != "validation_error" {
+		t.Errorf("fields=nope: %d %s, want 400 validation_error", rec.Code, rec.Body.String())
 	}
 }
