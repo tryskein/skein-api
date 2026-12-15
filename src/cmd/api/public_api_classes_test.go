@@ -94,6 +94,9 @@ type publicOp struct {
 	// noFields: a read with no fields to choose — a count answers {count}
 	// and refuses fields= of any value with field "fields" (row 104).
 	noFields bool
+	// bounded: a bounded list without a cursor — it answers {items,
+	// hasMore} and never nextCursor; fields= projects its items (row 103).
+	bounded bool
 	// markdown: a read answered as text/markdown (getThemeGuide): no
 	// fields to choose, fields= of any value is 400 with field "fields"
 	// (row 105).
@@ -218,10 +221,10 @@ var publicOps = []publicOp{
 	{id: "listMyActivity", method: http.MethodGet, path: "me/activity", right: "read", read: true, field: "type"},
 
 	// The reference reads (G06).
-	{id: "listProjectLabels", method: http.MethodGet, path: "projects/{project}/labels", right: "read", read: true, field: "count"},
+	{id: "listProjectLabels", method: http.MethodGet, path: "projects/{project}/labels", right: "read", read: true, field: "count", bounded: true},
 	{id: "listIssueWatchers", method: http.MethodGet, path: "issues/{issue}/watchers", right: "read", read: true, field: "reasons"},
 	{id: "listProjectWatchers", method: http.MethodGet, path: "projects/{project}/watchers", right: "read", read: true, field: "reasons"},
-	{id: "listPeople", method: http.MethodGet, path: "people", right: "read", read: true, field: "username"},
+	{id: "listPeople", method: http.MethodGet, path: "people", right: "read", read: true, field: "username", bounded: true},
 
 	// The themes (G05): the caller's own state; a theme write records no
 	// event and its body takes no kind.
@@ -1157,7 +1160,8 @@ func TestPublicAPIClasses_KeyRight(t *testing.T) {
 
 // TestPublicAPIClasses_FieldsAndPrefer — row 101 (US-8, SC-008, OST-3-7).
 // Each read keeps with fields= the named field plus id — on each item of a
-// list, whose nextCursor and hasMore stay — and refuses an unknown field
+// list, whose nextCursor and hasMore stay; a bounded list keeps hasMore and
+// carries no nextCursor (row 103) — and refuses an unknown field
 // with 400; each write refuses fields= with 400 and writes nothing; each
 // write where Prefer does not apply answers Prefer: return=minimal as
 // without it, with no Preference-Applied. Red when a flag of routes.go
@@ -1214,7 +1218,21 @@ func TestPublicAPIClasses_FieldsAndPrefer(t *testing.T) {
 				if len(op.sections) > 0 {
 					wantSectionsProjected(t, op, full, got)
 				} else if items, isList := full["items"]; isList {
-					for _, k := range []string{"items", "nextCursor", "hasMore"} {
+					envelope := []string{"items", "nextCursor", "hasMore"}
+					if op.bounded {
+						// A bounded list has no cursor at all, with or
+						// without fields=.
+						envelope = []string{"items", "hasMore"}
+						for name, m := range map[string]map[string]any{"without fields": full, "with fields": got} {
+							if _, ok := m["nextCursor"]; ok {
+								t.Errorf("a bounded list carries nextCursor %s: %v", name, m["nextCursor"])
+							}
+						}
+						if len(got) != len(envelope) {
+							t.Errorf("fields= on a bounded list kept %v, want %v", keysOf(got), envelope)
+						}
+					}
+					for _, k := range envelope {
 						if _, ok := got[k]; !ok {
 							t.Errorf("fields= on a list dropped %s: %s", k, a.body)
 						}
