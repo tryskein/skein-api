@@ -341,6 +341,120 @@ RETURNING theme_mode, builtin_theme, custom_theme_id`
 	}, nil
 }
 
+// BuiltinChoice is what a fork does to the user's built-in theme choice
+// (users.builtin_theme): keep it as it is at the write, or set a base.
+type BuiltinChoice struct {
+	keep bool
+	base string
+}
+
+// KeepBuiltin keeps the user's built-in choice as the row holds it when
+// the fork is written (an empty one becomes "light").
+func KeepBuiltin() BuiltinChoice { return BuiltinChoice{keep: true} }
+
+// SetBuiltin makes base the user's built-in choice.
+func SetBuiltin(base string) BuiltinChoice { return BuiltinChoice{base: base} }
+
+// ForkInput is the validated input of Store.ForkTheme: Name trimmed,
+// Variables the canonical map of the source.
+type ForkInput struct {
+	Owner     uuid.UUID
+	Name      string
+	Base      string
+	Variables map[string]string
+	Builtin   BuiltinChoice
+}
+
+// ForkTheme creates owner's theme and makes it the active one, in one
+// transaction: the insert (ErrNameTaken when owner already has a theme of
+// that name, case-insensitively), then the user's choice — mode custom,
+// the new theme, and the built-in choice of in.Builtin written from the
+// row under its lock, so a choice made after the source was resolved is
+// not overwritten — then beforeCommit (nil: none) with the transaction
+// and the new theme. Any error rolls everything back: no theme, no change
+// of the choice. ErrUserNotFound when owner has no user row.
+func (s *Store) ForkTheme(ctx context.Context, in ForkInput, beforeCommit func(ctx context.Context, tx pgx.Tx, theme *ThemeDTO) error) (*ThemeDTO, error) {
+	variablesJSON, err := marshalVariables(in.Variables)
+	if err != nil {
+		return nil, err
+	}
+	const insertSQL = `
+INSERT INTO themes (name, base, variables, created_by, updated_by, author_id)
+VALUES ($1, $2, $3::jsonb, $4, $4, $4)
+RETURNING id, name, base, variables, created_by, created_at, updated_at, updated_by`
+	const activateSQL = `
+UPDATE users
+   SET theme_mode      = 'custom',
+       custom_theme_id = $2,
+       builtin_theme   = CASE WHEN $3 THEN COALESCE(NULLIF(builtin_theme, ''), 'light') ELSE $4 END
+ WHERE id = $1`
+	var dto *ThemeDTO
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		var row themeRow
+		if err := tx.QueryRow(ctx, insertSQL, in.Name, in.Base, string(variablesJSON), in.Owner).Scan(
+			&row.ID, &row.Name, &row.Base, &row.VariablesJSON,
+			&row.CreatedBy, &row.CreatedAt, &row.UpdatedAt, &row.UpdatedBy,
+		); err != nil {
+			if isUniqueViolation(err) {
+				return ErrNameTaken
+			}
+			return fmt.Errorf("inserting theme: %w", err)
+		}
+		tag, err := tx.Exec(ctx, activateSQL, in.Owner, row.ID, in.Builtin.keep, in.Builtin.base)
+		if err != nil {
+			return fmt.Errorf("activating theme: %w", err)
+		}
+		if tag.RowsAffected() == 0 {
+			return ErrUserNotFound
+		}
+		d, err := hydrateAndBuildDTO(ctx, tx, &row)
+		if err != nil {
+			return err
+		}
+		if beforeCommit != nil {
+			if err := beforeCommit(ctx, tx, d); err != nil {
+				return err
+			}
+		}
+		dto = d
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return dto, nil
+}
+
+// MergeThemeVariables writes patch over the variables of owner's theme id
+// in one statement: the roles of patch are replaced, the others kept. The
+// row lock of the UPDATE orders concurrent merges, so none loses the roles
+// of another. actor is recorded as the updater, as by UpdateTheme.
+// ErrNotFound when the theme is missing or another author's.
+func (s *Store) MergeThemeVariables(ctx context.Context, id, owner, actor uuid.UUID, patch map[string]string) (*ThemeDTO, error) {
+	patchJSON, err := marshalVariables(patch)
+	if err != nil {
+		return nil, err
+	}
+	const sql = `
+UPDATE themes
+   SET variables  = variables || $3::jsonb,
+       updated_by = $4,
+       updated_at = now()
+ WHERE id = $1 AND author_id = $2
+RETURNING id, name, base, variables, created_by, created_at, updated_at, updated_by`
+	var row themeRow
+	if err := s.pool.QueryRow(ctx, sql, id, owner, string(patchJSON), actor).Scan(
+		&row.ID, &row.Name, &row.Base, &row.VariablesJSON,
+		&row.CreatedBy, &row.CreatedAt, &row.UpdatedAt, &row.UpdatedBy,
+	); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrNotFound
+		}
+		return nil, fmt.Errorf("merging theme variables: %w", err)
+	}
+	return s.hydrateAndBuildDTO(ctx, &row)
+}
+
 // ---------- helpers ----------
 
 // hydrateAndBuildDTO loads usernames for createdBy / updatedBy via a
@@ -348,13 +462,23 @@ RETURNING theme_mode, builtin_theme, custom_theme_id`
 // can't natively JOIN; doing the lookup separately keeps the primary
 // SQL small.
 func (s *Store) hydrateAndBuildDTO(ctx context.Context, row *themeRow) (*ThemeDTO, error) {
+	return hydrateAndBuildDTO(ctx, s.pool, row)
+}
+
+// querier is what hydrateAndBuildDTO reads through: the pool, or the
+// transaction of a write whose DTO is needed before its commit.
+type querier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func hydrateAndBuildDTO(ctx context.Context, q querier, row *themeRow) (*ThemeDTO, error) {
 	ids := []uuid.UUID{row.CreatedBy}
 	if row.UpdatedBy != row.CreatedBy {
 		ids = append(ids, row.UpdatedBy)
 	}
 	usernames := map[uuid.UUID]string{}
 	const sql = `SELECT id, username FROM users WHERE id = ANY($1)`
-	rows, err := s.pool.Query(ctx, sql, ids)
+	rows, err := q.Query(ctx, sql, ids)
 	if err != nil {
 		return nil, fmt.Errorf("resolving theme authors: %w", err)
 	}

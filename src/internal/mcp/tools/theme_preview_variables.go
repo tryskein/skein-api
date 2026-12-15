@@ -59,39 +59,17 @@ func handleThemePreviewVariables(publisher themes.Publisher) server.ToolHandlerF
 			return errResp, nil
 		}
 
+		// The input check shared with the public API
+		// (themes.CheckVariablesInput).
 		args := req.GetArguments()
-		raw, ok := args["variables"]
-		if !ok || raw == nil {
-			return skmcp.ToolError(ErrCodeValidationError,
-				"variables is required", nil), nil
-		}
-		patch, vErr := decodeStringMap(raw, "variables")
-		if vErr != nil {
-			return skmcp.ToolError(ErrCodeValidationError,
-				vErr.Error(), nil), nil
-		}
-		if len(patch) == 0 {
-			return skmcp.ToolError(ErrCodeValidationError,
-				"variables must contain at least one key", nil), nil
-		}
-		// Validate values — defence in depth so a preview can't ship
-		// CSS-injection payloads via the NATS firehose to other
-		// admin-tab subscribers. Same rules as the persisted path.
-		patch, valErr := themes.ValidateVariables(patch)
-		if valErr != nil {
-			if ve, ok := themes.IsValidationError(valErr); ok {
-				return skmcp.ToolError(ErrCodeValidationError,
-					ve.Message, map[string]any{"code": ve.Code}), nil
+		patch, issues, inErr := themes.CheckVariablesInput(args["variables"])
+		if inErr != nil {
+			var details map[string]any
+			if inErr.Code != "" {
+				details = map[string]any{"code": inErr.Code}
 			}
-			return skmcp.ToolError(ErrCodeValidationError,
-				valErr.Error(), nil), nil
+			return skmcp.ToolError(ErrCodeValidationError, inErr.Message, details), nil
 		}
-
-		// Classify BEFORE publishing so the log line below can report
-		// what went out; the result changes nothing about what is sent.
-		// See the docblock on themePreviewResponse for why this warns
-		// rather than refusing or filtering.
-		issues := themes.ClassifyRoles(patch)
 
 		if err := publisher.PublishThemePreview(ctx, userID, patch); err != nil {
 			if errors.Is(err, themes.ErrNATSDisabled) {

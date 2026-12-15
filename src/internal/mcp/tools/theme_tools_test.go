@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -108,7 +109,7 @@ func TestMCPThemeDescribe_ReturnsSchema(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("unexpected error result: %s", firstTextContent(t, res))
 	}
-	var body themeDescribeResponse
+	var body themes.Description
 	if err := json.Unmarshal([]byte(firstTextContent(t, res)), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -239,7 +240,7 @@ func TestMCPThemeDescribe_PicksUpInspectSelection(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("unexpected error: %s", firstTextContent(t, res))
 	}
-	var body themeDescribeResponse
+	var body themes.Description
 	if err := json.Unmarshal([]byte(firstTextContent(t, res)), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -270,7 +271,7 @@ func TestMCPThemeDescribe_MultipleSelections(t *testing.T) {
 	if res.IsError {
 		t.Fatalf("unexpected error: %s", firstTextContent(t, res))
 	}
-	var body themeDescribeResponse
+	var body themes.Description
 	if err := json.Unmarshal([]byte(firstTextContent(t, res)), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -324,7 +325,7 @@ func TestMCPThemeInspectClear_Empties(t *testing.T) {
 	// Describe must now report an empty list.
 	describeHandler := handleThemeDescribe(store, cache)
 	res = callToolDirect(ctx, t, describeHandler, map[string]any{})
-	var describeBody themeDescribeResponse
+	var describeBody themes.Description
 	if err := json.Unmarshal([]byte(firstTextContent(t, res)), &describeBody); err != nil {
 		t.Fatalf("unmarshal describe: %v", err)
 	}
@@ -1114,7 +1115,7 @@ func TestMCPThemeDescribe_TruncatesAndReportsOmitted(t *testing.T) {
 	}
 	ctx := withCtx(t, userID, "user")
 	res := callToolDirect(ctx, t, handleThemeDescribe(store, cache), map[string]any{})
-	var body themeDescribeResponse
+	var body themes.Description
 	if err := json.Unmarshal([]byte(firstTextContent(t, res)), &body); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -1135,5 +1136,148 @@ func TestMCPThemeDescribe_TruncatesAndReportsOmitted(t *testing.T) {
 	}
 	if clearBody.Cleared != 3 {
 		t.Fatalf("cleared %d, want 3 (shown and omitted)", clearBody.Cleared)
+	}
+}
+
+// waitForLockWaiters waits until n statements whose text contains one of
+// needles wait for a lock.
+func waitForLockWaiters(t *testing.T, pool *pgxpool.Pool, n int, needles ...string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		var waiting int
+		if err := pool.QueryRow(context.Background(), `
+SELECT count(*) FROM pg_stat_activity
+ WHERE wait_event_type = 'Lock' AND EXISTS (SELECT 1 FROM unnest($1::text[]) AS n(s) WHERE query LIKE '%' || n.s || '%')`,
+			needles).Scan(&waiting); err != nil {
+			t.Fatalf("read the lock waiters: %v", err)
+		}
+		if waiting >= n {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%d statements wait for the lock, want %d", waiting, n)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// TestMCPThemeSetVariables_MergesWithDomainUnderLock — row 89 (INV-9,
+// MCP ↔ domain): with the theme's row lock held, skein_theme set_variables
+// and themes.Store.MergeThemeVariables with different roles both wait for
+// it; after it is released the theme holds both roles.
+func TestMCPThemeSetVariables_MergesWithDomainUnderLock(t *testing.T) {
+	pool := newTestPool(t)
+	userID, _ := seedUser(t, pool, "user")
+	store := themes.NewStore(pool)
+	var roles []string
+	for _, sec := range themes.TokenSchema {
+		for _, tok := range sec.Tokens {
+			roles = append(roles, tok.Key)
+		}
+	}
+	ctx := context.Background()
+	seed, err := store.CreateTheme(ctx, themes.CreateThemeInput{
+		Name: "lock-merge-" + uuid.NewString()[:8], Base: "light",
+		Variables: map[string]string{roles[0]: "#000001", roles[1]: "#000002", roles[2]: "#000003"}, CreatedBy: userID,
+	})
+	if err != nil {
+		t.Fatalf("seed theme: %v", err)
+	}
+	t.Cleanup(func() { _, _ = pool.Exec(context.Background(), `DELETE FROM themes WHERE id = $1`, seed.ID) })
+
+	holder, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `SELECT 1 FROM themes WHERE id = $1 FOR UPDATE`, seed.ID); err != nil {
+		t.Fatal(err)
+	}
+	mcpDone := make(chan *mcpgo.CallToolResult, 1)
+	domainDone := make(chan error, 1)
+	handler := handleThemeSetVariables(store, themes.NewRecordingPublisher())
+	callCtx := withCtx(t, userID, "user")
+	go func() {
+		req := mcpgo.CallToolRequest{}
+		req.Params.Arguments = map[string]any{"themeId": seed.ID.String(), "variables": map[string]any{roles[0]: "#0000aa"}}
+		res, _ := handler(callCtx, req)
+		mcpDone <- res
+	}()
+	go func() {
+		_, err := store.MergeThemeVariables(ctx, seed.ID, userID, userID, map[string]string{roles[1]: "#0000bb"})
+		domainDone <- err
+	}()
+	waitForLockWaiters(t, pool, 2, "variables || ")
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if res := <-mcpDone; res == nil || res.IsError {
+		t.Fatalf("set_variables: %v", res)
+	}
+	if err := <-domainDone; err != nil {
+		t.Fatalf("MergeThemeVariables: %v", err)
+	}
+	got, err := store.GetTheme(ctx, seed.ID, userID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{roles[0]: "#0000aa", roles[1]: "#0000bb", roles[2]: "#000003"}
+	if !reflect.DeepEqual(got.Variables, want) {
+		t.Errorf("after both merges %v, want %v", got.Variables, want)
+	}
+}
+
+// TestMCPThemeFork_ActiveKeepsChoiceMadeMeanwhile — row 89 (R-1): a
+// built-in choice made after skein_theme fork resolved "active" and
+// before it wrote is not overwritten by the fork.
+func TestMCPThemeFork_ActiveKeepsChoiceMadeMeanwhile(t *testing.T) {
+	pool := newTestPool(t)
+	userID, _ := seedUser(t, pool, "user")
+	store := themes.NewStore(pool)
+	ctx := context.Background()
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `UPDATE users SET custom_theme_id = NULL WHERE id = $1`, userID)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM themes WHERE author_id = $1`, userID)
+	})
+	if _, err := pool.Exec(ctx, `UPDATE users SET theme_mode = 'builtin', builtin_theme = 'light', custom_theme_id = NULL WHERE id = $1`, userID); err != nil {
+		t.Fatal(err)
+	}
+	// The user's row held: the fork resolves its source (a plain read),
+	// then waits to write.
+	holder, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = holder.Rollback(ctx) }()
+	if _, err := holder.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan *mcpgo.CallToolResult, 1)
+	handler := handleThemeFork(store, themes.NewRecordingPublisher())
+	callCtx := withCtx(t, userID, "user")
+	go func() {
+		req := mcpgo.CallToolRequest{}
+		req.Params.Arguments = map[string]any{"source": "active", "name": "meanwhile-" + uuid.NewString()[:8]}
+		res, _ := handler(callCtx, req)
+		done <- res
+	}()
+	waitForLockWaiters(t, pool, 1, "INSERT INTO themes", "custom_theme_id")
+	if _, err := holder.Exec(ctx, `UPDATE users SET builtin_theme = 'dark' WHERE id = $1`, userID); err != nil {
+		t.Fatal(err)
+	}
+	if err := holder.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	res := <-done
+	if res == nil || res.IsError {
+		t.Fatalf("fork: %v", res)
+	}
+	var mode, builtin string
+	if err := pool.QueryRow(ctx, `SELECT theme_mode, builtin_theme FROM users WHERE id = $1`, userID).Scan(&mode, &builtin); err != nil {
+		t.Fatal(err)
+	}
+	if mode != "custom" || builtin != "dark" {
+		t.Errorf("after the fork: mode %s, built-in %s; want custom and the dark chosen meanwhile", mode, builtin)
 	}
 }
