@@ -43,6 +43,23 @@ func TestOwnedCursor(t *testing.T) {
 	if _, err := publicapi.EncodeOwnedCursor("", pos); err == nil {
 		t.Error("a cursor without an owner was encoded")
 	}
+	if _, err := publicapi.EncodeOwnedCursor("issue:demo-1", nil); err == nil {
+		t.Error("a cursor without a position (null) was encoded")
+	}
+	var nilPos *ownedPosition
+	if _, err := publicapi.EncodeOwnedCursor("issue:demo-1", nilPos); err == nil {
+		t.Error("a cursor with a nil pointer position (null) was encoded")
+	}
+	t.Run("a null position leaves a filled position untouched", func(t *testing.T) {
+		token := base64.RawURLEncoding.EncodeToString([]byte(`{"o":"issue:demo-1","p":null}`))
+		prefilled := ownedPosition{At: 42, ID: "kept"}
+		if err := publicapi.DecodeOwnedCursor(token, "issue:demo-1", &prefilled); !errors.Is(err, publicapi.ErrBadCursor) {
+			t.Errorf("error %v, want ErrBadCursor", err)
+		}
+		if prefilled != (ownedPosition{At: 42, ID: "kept"}) {
+			t.Errorf("the position changed to %+v", prefilled)
+		}
+	})
 	plain, err := publicapi.EncodeCursor(pos)
 	if err != nil {
 		t.Fatal(err)
@@ -54,6 +71,8 @@ func TestOwnedCursor(t *testing.T) {
 		{"a broken token", "!!not-base64!!", "issue:demo-1"},
 		{"not JSON", base64.RawURLEncoding.EncodeToString([]byte("nope")), "issue:demo-1"},
 		{"a cursor without an owner", plain, "issue:demo-1"},
+		{"a null position", base64.RawURLEncoding.EncodeToString([]byte(`{"o":"issue:demo-1","p":null}`)), "issue:demo-1"},
+		{"no position", base64.RawURLEncoding.EncodeToString([]byte(`{"o":"issue:demo-1"}`)), "issue:demo-1"},
 		{"an owned cursor with a foreign position", mustOwned(t, "issue:demo-1", map[string]any{"other": 1}), "issue:demo-1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {

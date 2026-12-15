@@ -4,6 +4,7 @@ package publicapi
 // nextCursor, hasMore; limit outside its range is refused, never clamped.
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -113,18 +114,26 @@ func EncodeOwnedCursor(owner string, position any) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("encoding a cursor: %w", err)
 	}
+	if isJSONNull(p) {
+		return "", errors.New("encoding a cursor: no position")
+	}
 	return EncodeCursor(ownedCursor{Owner: owner, Position: p})
 }
 
+// isJSONNull reports whether raw is the JSON literal null.
+func isJSONNull(raw json.RawMessage) bool {
+	return string(bytes.TrimSpace(raw)) == "null"
+}
+
 // DecodeOwnedCursor reads a cursor of the list of owner into position
-// (strictly). A malformed cursor, or a cursor of another owner's list, is
-// ErrBadCursor (400).
+// (strictly). A malformed cursor, a cursor without a position (absent or
+// null), or a cursor of another owner's list, is ErrBadCursor (400).
 func DecodeOwnedCursor(cursor, owner string, position any) error {
 	var c ownedCursor
 	if err := DecodeCursor(cursor, &c); err != nil {
 		return err
 	}
-	if c.Owner == "" || c.Owner != owner || len(c.Position) == 0 {
+	if c.Owner == "" || c.Owner != owner || len(c.Position) == 0 || isJSONNull(c.Position) {
 		return ErrBadCursor
 	}
 	if err := decodeStrict(c.Position, position); err != nil {
