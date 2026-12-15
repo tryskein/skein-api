@@ -104,21 +104,32 @@ func stringsOf(t *testing.T, items any, key string) []string {
 }
 
 // TestIssuesRead_ParityWithMCP — row 83. Red when an answer of REST differs
-// from the MCP tool's.
+// from the MCP tool's, or when pinned or acceptedAt=not-null of a project's
+// list gives other issues than the ones the flag names.
 func TestIssuesRead_ParityWithMCP(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
 	rg := newResourceRig(t, pool)
 	w := seedReadWorld(t, pool)
 
 	t.Run("listIssues of a project", func(t *testing.T) {
+		// b pinned, c accepted: pinned and acceptedAt of the project mode
+		// keep exactly the issues they name, in both channels.
+		testsupport.SetPinned(t, pool, w.b, true)
+		testsupport.Accept(t, pool, w.c, w.owner, true)
 		for _, filter := range []struct {
 			rest string
 			mcp  map[string]any
+			// exact is the whole answer the filter gives; nil checks parity
+			// and a non-empty answer only.
+			exact []string
 		}{
-			{"", map[string]any{}},
-			{"&statuses=open", map[string]any{"statuses": []string{"open"}}},
-			{"&isBlocked=true", map[string]any{"isBlocked": "true"}},
-			{"&priority=2", map[string]any{"priority": 2}},
+			{"", map[string]any{}, nil},
+			{"&statuses=open", map[string]any{"statuses": []string{"open"}}, nil},
+			{"&isBlocked=true", map[string]any{"isBlocked": "true"}, nil},
+			{"&priority=2", map[string]any{"priority": 2}, nil},
+			{"&pinned=true", map[string]any{"pinned": true}, []string{w.b}},
+			{"&pinned=false", map[string]any{"pinned": false}, []string{w.a, w.c}},
+			{"&acceptedAt=not-null", map[string]any{"acceptedAt": "not-null"}, []string{w.c}},
 		} {
 			rest := rg.rest(w.all, http.MethodGet, "/api/v1/issues?project="+w.pPrefix+filter.rest, nil, nil)
 			args := map[string]any{"project": w.pPrefix, "limit": 100}
@@ -127,8 +138,14 @@ func TestIssuesRead_ParityWithMCP(t *testing.T) {
 			}
 			mcp := rg.tool(w.all, "skein_list", args)
 			parity(t, "listIssues"+filter.rest, rest, mcp, "")
-			if got, want := stringsOf(t, rest.json(t)["items"], "id"), stringsOf(t, mcp.json(t)["items"], "id"); !slices.Equal(got, want) || len(got) == 0 {
+			got := stringsOf(t, rest.json(t)["items"], "id")
+			if want := stringsOf(t, mcp.json(t)["items"], "id"); !slices.Equal(got, want) || len(got) == 0 {
 				t.Errorf("listIssues%s %v, MCP %v", filter.rest, got, want)
+			}
+			if filter.exact != nil {
+				if want := slices.Sorted(slices.Values(filter.exact)); !slices.Equal(got, want) {
+					t.Errorf("listIssues%s %v, want exactly %v", filter.rest, got, want)
+				}
 			}
 		}
 		parity(t, "listIssues of a missing project",
