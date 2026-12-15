@@ -150,25 +150,33 @@ func TestCountIssuesFilters_IDs(t *testing.T) {
 	setPrefix(t, pool, hyphen, hprefix)
 
 	base := time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)
-	long := strings.Repeat("a", 500)
 	family := []struct {
 		project uuid.UUID
 		id      string
 	}{
-		{w.p, w.pp + "-42"},             // counter
-		{w.p, w.pp + "-k7x2m9"},         // hash
-		{w.p, w.pp + "-migration-0_4"},  // custom suffix
-		{w.p, w.pp + "-43."},            // custom root ending with a dot
-		{w.p, w.pp + "-42.1"},           // child
-		{w.p, w.pp + "-42.5.1"},         // grandchild
-		{hyphen, hprefix + "-7"},        // prefix with a hyphen
-		{w.p, w.pp + "-" + long + ".1"}, // child of a root with a 500-character suffix
+		{w.p, w.pp + "-42"},            // counter
+		{w.p, w.pp + "-k7x2m9"},        // hash
+		{w.p, w.pp + "-migration-0_4"}, // custom suffix
+		{w.p, w.pp + "-42.1"},          // child
+		{w.p, w.pp + "-42.5.1"},        // grandchild
+		{hyphen, hprefix + "-7"},       // prefix with a hyphen
 	}
 	var ids []string
 	for i, f := range family {
 		lsSeedID(t, pool, f.project, w.owner, f.id, base.Add(time.Duration(i)*time.Minute))
 		ids = append(ids, f.id)
 	}
+	// A custom root ending with a dot and the child of a root with a
+	// 500-character suffix, as the product creates them, both in P.
+	dotRoot, longChild := lsCreateEdgeFamilies(t, pool, w.p, w.pp, w.owner, w.ownerName, base.Add(time.Hour))
+	ids = append(ids, dotRoot, longChild)
+	family = append(family, struct {
+		project uuid.UUID
+		id      string
+	}{w.p, dotRoot}, struct {
+		project uuid.UUID
+		id      string
+	}{w.p, longChild})
 	ghost := w.pp + "-999999"
 	named := url.QueryEscape(strings.Join(append(append([]string{}, ids...), ghost), ","))
 	if got := w.count(t, w.key, "ids="+named); got != len(ids) {

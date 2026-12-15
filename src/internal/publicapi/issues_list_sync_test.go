@@ -341,6 +341,43 @@ func lsSeedID(t *testing.T, pool *pgxpool.Pool, project, owner uuid.UUID, id str
 	lsSetTimes(t, pool, id, at, at)
 }
 
+// lsCreateEdgeFamilies creates, through the product's issue creation, the
+// two id families a fixture cannot be trusted to spell: a custom root that
+// ends with a dot, and the child of a root whose suffix has the maximum
+// 500 characters. It checks that the product made exactly those forms and
+// returns the ids it gave, each at its own time from at on.
+func lsCreateEdgeFamilies(t *testing.T, pool *pgxpool.Pool, project uuid.UUID, prefix string, owner uuid.UUID, ownerName string, at time.Time) (dotRoot, longChild string) {
+	t.Helper()
+	ctx := context.Background()
+	store := issues.NewStore(pool)
+	actor := issues.HumanActor(owner, ownerName)
+	create := func(mode string, in issues.CreateIssueInput) string {
+		t.Helper()
+		in.Type, in.Priority = "task", 2
+		dto, err := store.CreateIssue(ctx, project, prefix, mode, in, owner, actor)
+		if err != nil {
+			t.Fatalf("create %q (parent %v): %v", in.ID, in.ParentID, err)
+		}
+		return dto.ID
+	}
+	dotRoot = create("custom", issues.CreateIssueInput{ID: prefix + "-43.", Title: "family root ending with a dot"})
+	if dotRoot != prefix+"-43." {
+		t.Fatalf("the custom root ending with a dot was created as %q", dotRoot)
+	}
+	longRoot := create("custom", issues.CreateIssueInput{ID: prefix + "-" + strings.Repeat("a", 500), Title: "family root of 500 characters"})
+	if longRoot != prefix+"-"+strings.Repeat("a", 500) {
+		t.Fatalf("the root of 500 characters was created as %.60q…", longRoot)
+	}
+	longChild = create("counter", issues.CreateIssueInput{ParentID: &longRoot, Title: "family child of the longest root"})
+	if longChild != longRoot+".1" {
+		t.Fatalf("the child of the longest root was created as %.60q…, want the root with .1", longChild)
+	}
+	// The long root itself stays: every query of these tests names its ids.
+	lsSetTimes(t, pool, dotRoot, at, at)
+	lsSetTimes(t, pool, longChild, at.Add(time.Minute), at.Add(time.Minute))
+	return dotRoot, longChild
+}
+
 // TestListIssuesSync_IDs: an issue of each form the id generators make is
 // found by ids; repeats count once; a well-formed id that names nothing, an
 // issue out of the key's scope and an issue of another project with project
@@ -354,25 +391,26 @@ func TestListIssuesSync_IDs(t *testing.T) {
 	setPrefix(t, pool, hyphen, hprefix)
 
 	base := time.Date(2025, 5, 1, 0, 0, 0, 0, time.UTC)
-	long := strings.Repeat("a", 500)
 	family := []struct {
 		project uuid.UUID
 		id      string
 	}{
-		{w.p, w.pp + "-42"},             // counter
-		{w.p, w.pp + "-k7x2m9"},         // hash
-		{w.p, w.pp + "-migration-0_4"},  // custom suffix
-		{w.p, w.pp + "-43."},            // custom root ending with a dot
-		{w.p, w.pp + "-42.1"},           // child
-		{w.p, w.pp + "-42.5.1"},         // grandchild
-		{hyphen, hprefix + "-7"},        // prefix with a hyphen
-		{w.p, w.pp + "-" + long + ".1"}, // child of a root with a 500-character suffix
+		{w.p, w.pp + "-42"},            // counter
+		{w.p, w.pp + "-k7x2m9"},        // hash
+		{w.p, w.pp + "-migration-0_4"}, // custom suffix
+		{w.p, w.pp + "-42.1"},          // child
+		{w.p, w.pp + "-42.5.1"},        // grandchild
+		{hyphen, hprefix + "-7"},       // prefix with a hyphen
 	}
 	var ids []string
 	for i, f := range family {
 		lsSeedID(t, pool, f.project, w.owner, f.id, base.Add(time.Duration(i)*time.Minute))
 		ids = append(ids, f.id)
 	}
+	// A custom root ending with a dot and the child of a root with a
+	// 500-character suffix, as the product creates them.
+	dotRoot, longChild := lsCreateEdgeFamilies(t, pool, w.p, w.pp, w.owner, w.ownerName, base.Add(time.Hour))
+	ids = append(ids, dotRoot, longChild)
 	ghost := w.pp + "-999999"
 	other := w.qp + "-1"
 
@@ -395,10 +433,10 @@ func TestListIssuesSync_IDs(t *testing.T) {
 		t.Errorf("default order %v, want the reverse of asc %v", desc, asc)
 	}
 
-	if got := lsIDs(t, w.get(w.keyP, query)); slices.Contains(got, other) || slices.Contains(got, ids[6]) {
+	if got := lsIDs(t, w.get(w.keyP, query)); slices.Contains(got, other) || slices.Contains(got, hprefix+"-7") {
 		t.Errorf("key of P: %v lists an issue out of its scope", got)
 	}
-	if got := lsIDs(t, w.get(w.key, query+"&project="+w.p.String())); slices.Contains(got, other) || slices.Contains(got, ids[6]) {
+	if got := lsIDs(t, w.get(w.key, query+"&project="+w.p.String())); slices.Contains(got, other) || slices.Contains(got, hprefix+"-7") {
 		t.Errorf("project P: %v lists an issue of another project", got)
 	}
 }
