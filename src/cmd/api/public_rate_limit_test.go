@@ -111,7 +111,7 @@ func TestPublicRateLimit_Headers(t *testing.T) {
 				w.h.ServeHTTP(rec, req)
 				got[i] = -1
 				if rec.Code == http.StatusOK {
-					if n, err := strconv.Atoi(rec.Header().Get("RateLimit-Remaining")); err == nil {
+					if n, err := strconv.Atoi(rec.Result().Header.Get("RateLimit-Remaining")); err == nil {
 						got[i] = n
 					}
 				}

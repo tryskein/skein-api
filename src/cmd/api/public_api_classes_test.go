@@ -871,7 +871,7 @@ func (w *classWorld) do(key string, c opCall, query string, headers map[string]s
 	}
 	rec := httptest.NewRecorder()
 	w.h.ServeHTTP(rec, req)
-	return answer{status: rec.Code, header: rec.Header(), body: rec.Body.Bytes()}
+	return answer{status: rec.Code, header: rec.Result().Header, body: rec.Body.Bytes()}
 }
 
 // doRaw sends body as is, with contentType, under key.
@@ -882,7 +882,7 @@ func (w *classWorld) doRaw(key, method, path, contentType string, body []byte) a
 	req.Header.Set(auth.HeaderAPIKey, key)
 	rec := httptest.NewRecorder()
 	w.h.ServeHTTP(rec, req)
-	return answer{status: rec.Code, header: rec.Header(), body: rec.Body.Bytes()}
+	return answer{status: rec.Code, header: rec.Result().Header, body: rec.Body.Bytes()}
 }
 
 // importMultipart is the multipart body of an import: the part params
