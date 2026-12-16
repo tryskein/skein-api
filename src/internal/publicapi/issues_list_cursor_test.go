@@ -6,6 +6,7 @@ package publicapi_test
 // MCP skein_list answers validation_error, not internal_error.
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -138,5 +139,59 @@ func TestListIssues_CursorWithoutTime(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestListIssues_CursorBeforeTheEpoch: a list walk pages on past an issue
+// changed before 1970. The cursor it hands out holds that time; read as a
+// search cursor, whose legacy key is a time since the epoch, it would point
+// into the semantic rows and be refused. Without q the cursor is read as a
+// list cursor only, in both modes, so the next page is 200 with the next
+// issue. Red when the list walk applies the reading of a search cursor.
+func TestListIssues_CursorBeforeTheEpoch(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	rg := newResourceRigWithStorage(t, pool, rigStorage{})
+	owner, _ := testsupport.SeedUser(t, pool, "")
+	space, _ := seedOwnSpace(t, pool, owner)
+	p, pp := seedProject(t, pool, owner, space, "epo")
+	for i, at := range []string{"1969-06-01T00:00:00Z", "1969-03-01T00:00:00Z"} {
+		id := fmt.Sprintf("%s-%d", pp, i+1)
+		testsupport.SeedIssue(t, pool, p, owner, id, "an issue of the sixties", "open", 2)
+		if _, err := pool.Exec(context.Background(), `UPDATE issues SET updated_at = $2 WHERE id = $1`, id, at); err != nil {
+			t.Fatalf("date %s: %v", id, err)
+		}
+	}
+	key := projectsKey(t, pool, owner, apikeys.LevelRead)
+
+	page := func(t *testing.T, path string) ([]string, string) {
+		t.Helper()
+		c := rg.rest(key, http.MethodGet, path, nil, nil)
+		if c.status != http.StatusOK {
+			t.Fatalf("%s: %d %s, want 200", path, c.status, c.body)
+		}
+		var body struct {
+			Items []struct {
+				ID string `json:"id"`
+			} `json:"items"`
+			NextCursor string `json:"nextCursor"`
+		}
+		if err := json.Unmarshal([]byte(c.body), &body); err != nil {
+			t.Fatalf("%s: %v (%s)", path, err, c.body)
+		}
+		var ids []string
+		for _, it := range body.Items {
+			ids = append(ids, it.ID)
+		}
+		return ids, body.NextCursor
+	}
+	for _, base := range []string{"/api/v1/issues?limit=1", "/api/v1/issues?limit=1&project=" + p.String()} {
+		first, next := page(t, base)
+		if len(first) != 1 || first[0] != pp+"-1" || next == "" {
+			t.Fatalf("%s: %v next %q, want %s-1 and a cursor", base, first, next, pp)
+		}
+		second, _ := page(t, base+"&cursor="+url.QueryEscape(next))
+		if len(second) != 1 || second[0] != pp+"-2" {
+			t.Errorf("%s, second page: %v, want %s-2", base, second, pp)
+		}
 	}
 }
