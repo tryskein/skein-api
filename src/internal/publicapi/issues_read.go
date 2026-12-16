@@ -311,7 +311,7 @@ func (a *issuesAPI) listIssues(w http.ResponseWriter, r *http.Request) {
 	if !CheckQuery(w, r, listIssuesParams...) {
 		return
 	}
-	req, ok := a.parseIssueList(w, r)
+	req, ok := a.parseIssueList(w, r, true)
 	if !ok {
 		return
 	}
@@ -369,7 +369,10 @@ type issueListRequest struct {
 // refusals: the filters, the mode's own filters, the project of the
 // filter, then the author. It answers the refusal itself and returns
 // false. listIssues and countIssues share it, so both refuse alike.
-func (a *issuesAPI) parseIssueList(w http.ResponseWriter, r *http.Request) (issueListRequest, bool) {
+// takesQ says whether the operation takes the search q (listIssues does,
+// countIssues does not): the refusal of a title fragment without project
+// points to q only where q is accepted.
+func (a *issuesAPI) parseIssueList(w http.ResponseWriter, r *http.Request, takesQ bool) (issueListRequest, bool) {
 	var req issueListRequest
 	q := &query{w: w, r: r}
 	f, ok := a.listFilters(q)
@@ -402,9 +405,14 @@ func (a *issuesAPI) parseIssueList(w http.ResponseWriter, r *http.Request) (issu
 		req.project = args
 	} else {
 		for _, name := range f.projectOnlyFilter {
-			q.failField(name, name+" applies only with project (a title fragment); without project use q, "+
-				"the full-text search over the title, the description, the acceptance criteria, "+
-				"the design and the notes, ordered by relevance")
+			if takesQ {
+				q.failField(name, name+" applies only with project (a title fragment); without project use q, "+
+					"the full-text search over the title, the description, the acceptance criteria, "+
+					"the design and the notes, ordered by relevance")
+			} else {
+				q.failField(name, name+" applies only with project (a title fragment): add project to count "+
+					"by a title fragment; a search has no count")
+			}
 			return req, false
 		}
 		args := issues.ListAllIssuesArgs{Caller: callerID, Scope: authz.FromContext(ctx), Embedder: a.embedder}

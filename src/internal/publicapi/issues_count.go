@@ -96,7 +96,7 @@ func (a *issuesAPI) countIssues(w http.ResponseWriter, r *http.Request) {
 	if !CheckQuery(w, r, countIssuesParams...) {
 		return
 	}
-	req, ok := a.parseIssueList(w, r)
+	req, ok := a.parseIssueList(w, r, false)
 	if !ok {
 		return
 	}

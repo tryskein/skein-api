@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 	"testing"
 	"time"
 
@@ -208,6 +209,19 @@ func TestCountIssues_Refusals(t *testing.T) {
 	// read, before the operation: 400 as well.
 	c := rg.rest(key, http.MethodGet, "/api/v1/issues/count?fields=", nil, nil)
 	wantProblem(t, "fields=", c, http.StatusBadRequest, "validation_error")
+
+	// sk-1250: text without project is refused with field text, and its
+	// detail does not send the client to q, which a count refuses. The
+	// way it names — the same text with project — is answered.
+	c = rg.rest(key, http.MethodGet, "/api/v1/issues/count?text=word", nil, nil)
+	wantProblem(t, "text without project", c, http.StatusBadRequest, "validation_error")
+	wantField(t, "text without project", c, "text")
+	if detail, _ := c.json(t)["detail"].(string); strings.Contains(detail, "use q") {
+		t.Errorf("text without project: detail %q points to q, which countIssues refuses", detail)
+	}
+	if n := countOf(t, rg, key, "project="+a.String()+"&text=word"); n != 0 {
+		t.Errorf("text with project: count %d, want 0 in an empty project", n)
+	}
 
 	admin, _ := testsupport.SeedUser(t, pool, "admin")
 	noLevel := rigKey(t, pool, admin, apikeys.Grant{Admin: true, Scope: apikeys.Scope{Mode: apikeys.ScopeAll}})
