@@ -309,10 +309,12 @@ assigned before authentication and routing:
   import, without the request id: the response has ended.
 - A reverse proxy or gateway in front of skein-api may replace the
   `X-Request-Id` of the request with an id of its own, or set one when the
-  client sent none. skein-api then takes over the proxy's id: the response
-  and `requestId` carry it, not the client's. Whether a client's id reaches
-  skein-api depends on the deployment; an operator who wants it kept
-  configures the proxy to pass the header through.
+  client sent none. skein-api reads the id it receives by the rules above: a
+  proxy's id that meets them is taken over, and the response and
+  `requestId` carry it, not the client's; another value is replaced by a new
+  id. The `X-Request-Id` of the response is the id to quote. Whether a
+  client's id reaches skein-api depends on the deployment; an operator who
+  wants it kept configures the proxy to pass the header through.
 
 ## The duplicate gate
 
