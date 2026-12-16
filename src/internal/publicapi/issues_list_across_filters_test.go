@@ -8,6 +8,7 @@ package publicapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/url"
 	"slices"
@@ -220,7 +221,8 @@ func TestListIssuesAcross_SecondPage(t *testing.T) {
 }
 
 // TestListIssuesAcross_Refusals — text is refused across projects with the
-// parameter named, and a value of the wrong type is refused, never coerced.
+// parameter named, an unknown type is refused, and a value of the wrong type
+// is refused, never coerced.
 func TestListIssuesAcross_Refusals(t *testing.T) {
 	w, rg := seedAcrossWorld(t)
 
@@ -232,6 +234,9 @@ func TestListIssuesAcross_Refusals(t *testing.T) {
 	}
 	if mcpField(t, mcp) != "text" {
 		t.Errorf("MCP %s, want field text", mcp.text)
+	}
+	if c := rg.rest(w.all, http.MethodGet, "/api/v1/issues?type=nope", nil, nil); c.status != http.StatusBadRequest || c.code() != "validation_error" {
+		t.Errorf("type=nope across projects: %d %s, want 400 validation_error", c.status, c.body)
 	}
 
 	for _, tc := range []struct {
@@ -252,6 +257,37 @@ func TestListIssuesAcross_Refusals(t *testing.T) {
 		a := rg.tool(w.all, "skein_list", map[string]any{"crossProject": true, tc.field: tc.value})
 		if a.code != "validation_error" || mcpField(t, a) != tc.field {
 			t.Errorf("%s=%v: MCP %q %s, want validation_error with field %s", tc.field, tc.value, a.code, a.text, tc.field)
+		}
+	}
+}
+
+// TestListIssues_NoMatchIsAnEmptyArray — a list the store answered with no
+// issue (a status no issue has, not an unknown author) carries items as an
+// empty array, never null, with project and without.
+func TestListIssues_NoMatchIsAnEmptyArray(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	rg := newResourceRig(t, pool)
+	owner, _ := testsupport.SeedUser(t, pool, "")
+	space, _ := seedOwnSpace(t, pool, owner)
+	p, pp := seedProject(t, pool, owner, space, "afe")
+	testsupport.SeedIssue(t, pool, p, owner, pp+"-1", "empty page task", "open", 2)
+	key := projectsKey(t, pool, owner, apikeys.LevelRead)
+
+	for _, path := range []string{
+		"/api/v1/issues?project=" + p.String() + "&statuses=closed",
+		"/api/v1/issues?statuses=closed",
+	} {
+		c := rg.rest(key, http.MethodGet, path, nil, nil)
+		if c.status != http.StatusOK {
+			t.Errorf("%s: %d %s, want 200", path, c.status, c.body)
+			continue
+		}
+		var body map[string]json.RawMessage
+		if err := json.Unmarshal(c.body, &body); err != nil {
+			t.Fatalf("%s: %v (%s)", path, err, c.body)
+		}
+		if string(body["items"]) != "[]" {
+			t.Errorf("%s: items %s, want []", path, body["items"])
 		}
 	}
 }
