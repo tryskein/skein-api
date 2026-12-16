@@ -292,3 +292,44 @@ func TestFields_Sections(t *testing.T) {
 		t.Errorf("fields=nope: %d %s, want 400 validation_error", rec.Code, rec.Body.String())
 	}
 }
+
+// sparseSummary is a response whose first section is never written (absent)
+// and whose second is null, both before a section with rows.
+type sparseSummary struct {
+	Missing []sectionRow `json:"missing,omitempty"`
+	Empty   []sectionRow `json:"empty"`
+	Rows    []sectionRow `json:"rows"`
+}
+
+func (sparseSummary) SectionRowType() reflect.Type { return reflect.TypeFor[sectionRow]() }
+func (sparseSummary) SectionNames() []string       { return []string{"missing", "empty", "rows"} }
+
+// TestFields_SectionsAbsentOrNull — a section that is absent stays absent and
+// a null one stays null, and neither stops the projection of the sections
+// named after them.
+func TestFields_SectionsAbsentOrNull(t *testing.T) {
+	v := sparseSummary{Rows: []sectionRow{{ID: "s1", Title: "one", Status: "open"}}}
+	h := publicapi.NewRouter(publicapi.RouterOptions{OperationTimeout: 30 * time.Second}, []publicapi.Route{{
+		OperationID: "testSparseSummary", Method: http.MethodGet, Path: "/api/v1/sparse",
+		Auth: publicapi.AuthKey, Key: authz.KeyRequirement{Right: authz.KeyRightRead},
+		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { publicapi.WriteJSON(w, r, http.StatusOK, v) }),
+	}})
+
+	rec, obj := getJSON(t, h, http.MethodGet, "/api/v1/sparse?fields=title")
+	if obj == nil {
+		t.Fatalf("fields=title: %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	if got := keysOf(obj); got != "empty,rows" {
+		t.Errorf("top-level members %s, want empty and rows (the absent section stays absent)", got)
+	}
+	if string(obj["empty"]) != "null" {
+		t.Errorf("the null section %s, want null", obj["empty"])
+	}
+	var rows []map[string]json.RawMessage
+	if err := json.Unmarshal(obj["rows"], &rows); err != nil {
+		t.Fatalf("rows: %v (%s)", err, obj["rows"])
+	}
+	if len(rows) != 1 || keysOf(rows[0]) != "id,title" {
+		t.Errorf("rows %s, want one row with id and title only", obj["rows"])
+	}
+}
