@@ -307,6 +307,12 @@ assigned before authentication and routing:
   success has no `requestId` member.
 - An import that goes on after its 202 logs that work with the id of the
   import, without the request id: the response has ended.
+- A reverse proxy or gateway in front of skein-api may replace the
+  `X-Request-Id` of the request with an id of its own, or set one when the
+  client sent none. skein-api then takes over the proxy's id: the response
+  and `requestId` carry it, not the client's. Whether a client's id reaches
+  skein-api depends on the deployment; an operator who wants it kept
+  configures the proxy to pass the header through.
 
 ## The duplicate gate
 
