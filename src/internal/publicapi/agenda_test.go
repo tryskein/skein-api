@@ -256,7 +256,9 @@ func TestGetAgenda_Refusals(t *testing.T) {
 
 // TestGetAgenda_Answer — matrix row 32 (US-1, INV-2): the members of the
 // answer, the shapes of the rows of each section, and a key of one project
-// that sees nothing of another project of the owner.
+// that sees nothing of another project of the owner. user.isAdmin follows
+// the role of the key's owner, and a component given, with or without its
+// project, is echoed in scope with its id and name.
 func TestGetAgenda_Answer(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
 	rg := newResourceRig(t, pool)
@@ -305,6 +307,41 @@ func TestGetAgenda_Answer(t *testing.T) {
 		_ = json.Unmarshal(top["scope"], &scope)
 		if scope.Project["id"] != o.p.String() || scope.Project["idPrefix"] != o.px || scope.Component != nil {
 			t.Errorf("scope with project = %s, want the project %s and component null", top["scope"], o.px)
+		}
+	})
+	t.Run("administrator", func(t *testing.T) {
+		admin, _ := testsupport.SeedUser(t, pool, "admin")
+		adminKey := rigKey(t, pool, admin, apikeys.Grant{Level: apikeys.LevelRead, Scope: apikeys.Scope{Mode: apikeys.ScopeAll}})
+		top, _ := decodeAgenda(t, rg.rest(adminKey, http.MethodGet, "/api/v1/me/agenda", nil, nil))
+		var user struct {
+			ID      string `json:"id"`
+			IsAdmin *bool  `json:"isAdmin"`
+		}
+		_ = json.Unmarshal(top["user"], &user)
+		if user.ID != admin.String() || user.IsAdmin == nil || !*user.IsAdmin {
+			t.Errorf("user of an administrator's key = %s, want id %s and isAdmin true", top["user"], admin)
+		}
+	})
+	t.Run("scope of a component", func(t *testing.T) {
+		comp := testsupport.SeedComponent(t, pool, o.p, o.id, "agascopecomp", "")
+		var compName string
+		if err := pool.QueryRow(context.Background(), `SELECT name FROM components WHERE id = $1`, comp).Scan(&compName); err != nil {
+			t.Fatal(err)
+		}
+		for _, query := range []string{"?component=" + comp.String(), "?project=" + o.px + "&component=" + comp.String()} {
+			top, _ := decodeAgenda(t, rg.rest(o.key, http.MethodGet, "/api/v1/me/agenda"+query, nil, nil))
+			var scope struct {
+				Project   map[string]any `json:"project"`
+				Component map[string]any `json:"component"`
+			}
+			_ = json.Unmarshal(top["scope"], &scope)
+			if scope.Project["id"] != o.p.String() {
+				t.Errorf("%s: scope.project = %v, want the project %s of the component", query, scope.Project, o.px)
+			}
+			want := map[string]any{"id": comp.String(), "name": compName}
+			if fmt.Sprint(scope.Component) != fmt.Sprint(want) {
+				t.Errorf("%s: scope.component = %v, want %v", query, scope.Component, want)
+			}
 		}
 	})
 	t.Run("rows", func(t *testing.T) {
