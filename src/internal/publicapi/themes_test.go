@@ -486,7 +486,8 @@ func TestThemes_ForkRepeat(t *testing.T) {
 // the merge; forkTheme sends user-pref to the owner, and the id of the
 // active theme is that of the 201; a failed or absent bus keeps the write
 // and the success. A {theme} that is not a UUID, another user's, missing
-// or deleted is 404; a role outside the dictionary is 422
+// or deleted is 404, and one that is not a UUID is 404 before If-Match,
+// the body and the dictionary are checked; a role outside the dictionary is 422
 // unknown_theme_role with roles; a bad map is 400 with field; If-Match is
 // 400; a refusal writes and publishes nothing.
 func TestThemes_UpdateThemeVariables(t *testing.T) {
@@ -535,6 +536,22 @@ func TestThemes_UpdateThemeVariables(t *testing.T) {
 		if got.status == http.StatusNotFound && got.json(t)["themeId"] != c.id {
 			t.Errorf("%s: themeId %v", c.name, got.json(t)["themeId"])
 		}
+	}
+	// A {theme} that is not a UUID is 404 before any check that follows the
+	// path: the condition, the body and the dictionary are not read.
+	for _, c := range []struct {
+		name   string
+		body   any
+		header map[string]string
+	}{
+		{"with If-Match", map[string]any{"variables": map[string]any{roles[0]: "#ffffff"}}, map[string]string{"If-Match": `"1"`}},
+		{"with a body that is not JSON", "{", nil},
+		{"with an unknown member", map[string]any{"variables": map[string]any{roles[0]: "#ffffff"}, "x": 1}, nil},
+		{"with variables not an object", map[string]any{"variables": "x"}, nil},
+		{"with a role outside the dictionary", map[string]any{"variables": map[string]any{"--no-such-role": "#ffffff"}}, nil},
+	} {
+		got := tr.rest(tr.key, http.MethodPatch, "/api/v1/me/themes/not-a-uuid", c.body, c.header)
+		wantProblem(t, "not a UUID "+c.name, got, http.StatusNotFound, "theme_not_found")
 	}
 	if v, _ := tr.store.GetTheme(context.Background(), foreign.ID, tr.other); v == nil || len(v.Variables) != 0 {
 		t.Errorf("another user's theme changed: %+v", v)
