@@ -48,9 +48,14 @@ func TestSupportsIterativeScan(t *testing.T) {
 
 // TestVectorScan_SettingsByVersion: the settings a vector-scan transaction
 // carries, read back from the transaction. pgvector 0.8+ gets ef_search and
-// iterative_scan; an older one gets ef_search only — iterative_scan stays at
-// pgvector's default — because the setting does not exist there. The
+// iterative_scan; an older one gets ef_search only — iterative_scan is left
+// as the transaction had it — because the setting does not exist there. The
 // version is read once and kept.
+//
+// Each transaction sets both settings to values the code never writes
+// before the code runs, so what is read back shows what the code changed and
+// does not depend on the defaults of the pgvector the fixture has (the
+// default of iterative_scan is off before 1.0 and strict_order from 1.0 on).
 func TestVectorScan_SettingsByVersion(t *testing.T) {
 	url := os.Getenv(testsupport.TestDatabaseURL)
 	if url == "" {
@@ -71,13 +76,16 @@ func TestVectorScan_SettingsByVersion(t *testing.T) {
 			t.Fatalf("begin: %v", err)
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		if err := apply(tx); err != nil {
-			t.Fatalf("apply vector scan settings: %v", err)
-		}
-		// Load pgvector's library in this backend, so its settings exist
-		// with their defaults where they were not set.
+		// Load pgvector's library in this backend, so its settings exist.
 		if _, err := tx.Exec(ctx, `SELECT '[1]'::vector`); err != nil {
 			t.Fatalf("load pgvector: %v", err)
+		}
+		if _, err := tx.Exec(ctx, `SELECT set_config('hnsw.ef_search', '7', true),
+       set_config('hnsw.iterative_scan', 'relaxed_order', true)`); err != nil {
+			t.Fatalf("preset settings: %v", err)
+		}
+		if err := apply(tx); err != nil {
+			t.Fatalf("apply vector scan settings: %v", err)
 		}
 		if err := tx.QueryRow(ctx,
 			`SELECT current_setting('hnsw.ef_search'), current_setting('hnsw.iterative_scan')`).Scan(&efSearch, &iterative); err != nil {
@@ -90,7 +98,7 @@ func TestVectorScan_SettingsByVersion(t *testing.T) {
 		version       string
 		wantIterative string
 	}{
-		{version: "0.7.4", wantIterative: "off"},
+		{version: "0.7.4", wantIterative: "relaxed_order"},
 		{version: "0.8.0", wantIterative: "strict_order"},
 	} {
 		t.Run("pgvector "+tc.version, func(t *testing.T) {
