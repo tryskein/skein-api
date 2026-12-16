@@ -72,15 +72,22 @@ func seedTask(t *testing.T, pool *pgxpool.Pool, project, creator uuid.UUID, id, 
 	return id
 }
 
-// seedEvent appends an event of the entity, done by actor at the minute.
+// seedEvent appends an event of the entity, done by actor at the minute, and
+// removes it when the test ends: the row is unpublished, and the outbox
+// dispatcher of a later package in the same database would claim it.
 func seedEvent(t *testing.T, pool *pgxpool.Pool, entityType, entityID string, project, actor uuid.UUID, actorName string, minute int) {
 	t.Helper()
-	if _, err := pool.Exec(context.Background(), `
+	var id int64
+	if err := pool.QueryRow(context.Background(), `
 INSERT INTO events (occurred_at, type, actor, actor_user_id, actor_type, entity_type, entity_id, project_id, payload)
-VALUES ($1, 'issue.updated', $2, $3, 'human', $4, $5, $6, '{}'::jsonb)`,
-		at(minute), actorName, actor, entityType, entityID, project); err != nil {
+VALUES ($1, 'issue.updated', $2, $3, 'human', $4, $5, $6, '{}'::jsonb)
+RETURNING id`,
+		at(minute), actorName, actor, entityType, entityID, project).Scan(&id); err != nil {
 		t.Fatalf("seed a %s event on %s: %v", entityType, entityID, err)
 	}
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM events WHERE id = $1`, id)
+	})
 }
 
 // world is the fixture of the agenda tests. The caller (me) has tasks in
@@ -109,7 +116,8 @@ VALUES ($1, 'issue.updated', $2, $3, 'human', $4, $5, $6, '{}'::jsonb)`,
 // Events, in the order of their ids (time in minutes):
 //
 //	n1 by me (100), m1 by me (90), n2 by the other (80; me holds n2),
-//	a comment event on n1 by me (200), a project event of p1 by me (210),
+//	a comment event in p1 by me (200; the entity id of a comment event is
+//	the comment's UUID), a project event of p1 by me (210),
 //	o1 by the other (300), c1 by the other (1; me created c1),
 //	h1 by me (400, project outside the horizon).
 type world struct {
@@ -175,7 +183,7 @@ func newWorld(t *testing.T, pool *pgxpool.Pool) *world {
 	seedEvent(t, pool, "issue", n(1), w.p1, w.me, w.meName, 100)
 	seedEvent(t, pool, "issue", m(1), w.p2, w.me, w.meName, 90)
 	seedEvent(t, pool, "issue", n(2), w.p1, w.other, w.otherName, 80)
-	seedEvent(t, pool, "comment", n(1), w.p1, w.me, w.meName, 200)
+	seedEvent(t, pool, "comment", uuid.NewString(), w.p1, w.me, w.meName, 200)
 	seedEvent(t, pool, "project", w.p1.String(), w.p1, w.me, w.meName, 210)
 	seedEvent(t, pool, "issue", o1, w.p1, w.other, w.otherName, 300)
 	seedEvent(t, pool, "issue", w.c1, w.p1, w.other, w.otherName, 1)
