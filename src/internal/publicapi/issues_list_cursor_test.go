@@ -35,6 +35,10 @@ func TestListIssuesAcross_InvalidCursor(t *testing.T) {
 		{"semantic row in a full-text walk", b64(`{"t":"1970-01-01T00:00:00.5Z","i":"a-1","m":"fts","k":0.5,"s":true}`)},
 		// similarity 0.75 − 2: a semantic row of a cursor from before the walk mode.
 		{"legacy semantic cursor", b64(`{"t":"1969-12-31T23:59:58.75Z","i":"a-1"}`)},
+		// sk-1243: a cursor of the list without q is not a position of a
+		// search, with its sort pair or from before the pair.
+		{"list cursor", b64(`{"t":"2026-12-16T10:00:00Z","i":"` + pp + `-1","sb":"updated","ob":"desc"}`)},
+		{"list cursor from before the pair", b64(`{"t":"2026-12-16T10:00:00Z","i":"` + pp + `-1"}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := rg.rest(key, http.MethodGet, "/api/v1/issues?q="+word+"&cursor="+url.QueryEscape(tc.cursor), nil, nil)

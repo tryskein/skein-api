@@ -3,6 +3,7 @@ package issues
 import (
 	"encoding/base64"
 	"testing"
+	"time"
 )
 
 // TestSearchCursor_ExactPosition: the cursor of a search walk gives back
@@ -74,5 +75,36 @@ func TestSearchCursor_Refused(t *testing.T) {
 		if cur, err := decodeSearchCursor(base64.RawURLEncoding.EncodeToString([]byte(payload))); err == nil {
 			t.Errorf("%s: decoded as %+v, want a refusal", payload, cur)
 		}
+	}
+}
+
+// TestSearchCursor_ListCursorRefused: a cursor the issue list hands out is
+// not a position of a search walk. One with the sort pair, and one from
+// before the pair (its time is a moment of a row, far beyond any legacy
+// search key), are refused, not read as a score. A legacy search cursor
+// at the largest key a search writes is still read.
+func TestSearchCursor_ListCursorRefused(t *testing.T) {
+	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	for _, tc := range []struct{ name, cursor string }{
+		{"list cursor with the default pair", EncodeCursor(at, "a-1", "", "")},
+		{"list cursor sorted by created, ascending", EncodeCursor(at, "a-1", SortCreated, OrderAsc)},
+		{"list cursor from before the pair", legacyCursor(at, "a-1")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if cur, err := decodeSearchCursor(tc.cursor); err == nil {
+				t.Errorf("decoded as %+v mode %q, want a refusal", cur.pos, cur.mode)
+			}
+			if err := CheckSearchCursor(tc.cursor); err == nil {
+				t.Error("CheckSearchCursor accepted it, want a refusal")
+			}
+		})
+	}
+	top := legacyCursor(scoreToCursorTime(5e6), "a-1")
+	cur, err := decodeSearchCursor(top)
+	if err != nil {
+		t.Fatalf("a legacy search cursor at the largest key: %v, want it read", err)
+	}
+	if cur.pos.key != 1e6 || cur.pos.semantic {
+		t.Errorf("decoded %+v, want the full-text key 1e6", cur.pos)
 	}
 }

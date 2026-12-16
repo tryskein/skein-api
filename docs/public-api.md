@@ -448,7 +448,9 @@ date. Each is given at most once; a repeat is 400.
   another pair is 400 `validation_error`; restart from the first page. A
   cursor issued before the pair was recorded continues a walk with the
   default `order=desc` and is refused with `order=asc`. A search cursor
-  (`q`) keeps its own rules.
+  (`q`) keeps its own rules. A cursor of a walk without `q` does not
+  continue a search: with `q` it is 400 `validation_error`, with or without
+  its pair.
 - A write the server has confirmed is in the next `listIssues` without `q`
   whose `updatedSince` is not later than its `updatedAt`. With `q` the
   semantic layer may lag as before.

@@ -997,12 +997,16 @@ func (s *Store) countAllIssues(ctx context.Context, clauses []string, params []a
 // keeps working without a schema change. Mirrors the helper in
 // internal/projects/list_search.go. It is the legacy key of a search
 // cursor (searchPos.legacyKey), rounded to 1e-9: a key may be negative (a
-// semantic row), and a time before the epoch carries it.
+// semantic row), and a time before the epoch carries it. The key is
+// clamped to ±maxCursorScore.
 func scoreToCursorTime(score float64) time.Time {
-	const maxScore = 1e6
-	score = max(min(score, maxScore), -maxScore)
+	score = max(min(score, maxCursorScore), -maxCursorScore)
 	return time.Unix(0, int64(score*1e9)).UTC()
 }
+
+// maxCursorScore bounds the legacy key a search cursor carries: no search
+// cursor holds a time further than this many seconds from the epoch.
+const maxCursorScore = 1e6
 
 func scoreFromCursorTime(t time.Time) float64 {
 	return float64(t.UnixNano()) / 1e9

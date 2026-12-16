@@ -116,12 +116,21 @@ func CheckSearchCursor(s string) error {
 // 1e-9, while the tier is now paged by the exact distance, so the row of
 // the cursor itself could be read as after it and listed again. The client
 // starts the walk again.
+//
+// A cursor of the issue list is not a search cursor and is refused: one
+// that carries a sort pair (a search cursor never writes sb or ob), and
+// one written before the pair existed, whose time lies beyond the legacy
+// key of any search cursor (maxCursorScore seconds from the epoch).
 func decodeSearchCursor(s string) (*searchCursor, error) {
-	t, id, err := DecodeCursor(s)
+	listPos, err := DecodeCursorPosition(s)
 	if err != nil {
 		return nil, err
 	}
-	raw, _ := base64.RawURLEncoding.DecodeString(s) // DecodeCursor read it
+	if listPos.HasPair {
+		return nil, errors.New("a cursor of the issue list, not of a search")
+	}
+	t, id := listPos.Time, listPos.ID
+	raw, _ := base64.RawURLEncoding.DecodeString(s) // DecodeCursorPosition read it
 	var p searchCursorPayload
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return nil, errors.New("malformed cursor (not JSON)")
@@ -129,6 +138,9 @@ func decodeSearchCursor(s string) (*searchCursor, error) {
 	switch p.M {
 	case "":
 		key := scoreFromCursorTime(t)
+		if key > maxCursorScore {
+			return nil, errors.New("a cursor of the issue list, not of a search")
+		}
 		if key < 0 {
 			return nil, errors.New("a cursor of the semantic rows written before the walk mode; restart the search")
 		}
