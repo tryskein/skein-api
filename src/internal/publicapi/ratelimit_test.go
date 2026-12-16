@@ -208,3 +208,24 @@ func TestWindowLimiter_ConcurrentTakes(t *testing.T) {
 		t.Errorf("Remaining of %d concurrent counts %v, want %v", k, got, want)
 	}
 }
+
+// TestWindowLimiter_ResetAtMostTheWindow — Reset is within 1 and the length
+// of the window: a wait equal to the window gives the window's seconds, and
+// a wait longer than the window (the clock stepped back after the window
+// started) gives the window's seconds as well, not the longer wait.
+func TestWindowLimiter_ResetAtMostTheWindow(t *testing.T) {
+	clock := newFakeClock()
+	l := publicapi.NewWindowLimiter(5, time.Minute, 1000, clock.Now)
+
+	if got := l.Take("key").Reset; got != 60 {
+		t.Errorf("Reset %d for a wait equal to the window, want 60", got)
+	}
+	clock.Advance(-30 * time.Second) // the window ends 90 s from now
+	s := l.Take("key")
+	if !s.Allowed || s.Remaining != 3 {
+		t.Fatalf("snapshot %+v, want the second count of the same window", s)
+	}
+	if s.Reset != 60 {
+		t.Errorf("Reset %d for a wait of 90 s, want the window's 60", s.Reset)
+	}
+}

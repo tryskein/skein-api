@@ -2,7 +2,11 @@ package publicapi_test
 
 import (
 	"encoding/json"
+	"io"
+	"net/http"
 	"net/http/httptest"
+	"slices"
+	"strings"
 	"testing"
 
 	"skein-api/internal/errcode"
@@ -192,5 +196,38 @@ func TestWriteProblem_RequestIDFromTheResponse(t *testing.T) {
 				t.Errorf("requestId %v, want the X-Request-Id %q: %s", got, c.header, rec.Body.String())
 			}
 		})
+	}
+}
+
+// TestWriteProblem_StatesTheLengthOfALargeBody — the length is stated for a
+// body of any size. A problem whose body is far larger than the buffer
+// net/http fills before it falls back to chunked encoding is read over a
+// real connection: the response carries Content-Length equal to the body it
+// delivers and is not chunked.
+func TestWriteProblem_StatesTheLengthOfALargeBody(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(publicapi.RequestIDHeader, "req-large")
+		publicapi.WriteProblem(w, publicapi.Problem{Code: errcode.DependencyCycle, Origin: publicapi.OriginDomain,
+			Extensions: map[string]any{"note": strings.Repeat("x", 64<<10)}})
+	}))
+	t.Cleanup(srv.Close)
+
+	resp, err := srv.Client().Get(srv.URL)
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	defer resp.Body.Close()
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read the body: %v", err)
+	}
+	if len(body) < 64<<10 {
+		t.Fatalf("the body holds %d bytes, want the large extension in it", len(body))
+	}
+	if resp.ContentLength != int64(len(body)) {
+		t.Errorf("Content-Length %d, want the length of the body %d", resp.ContentLength, len(body))
+	}
+	if slices.Contains(resp.TransferEncoding, "chunked") {
+		t.Errorf("the response is chunked (%v), want a stated length", resp.TransferEncoding)
 	}
 }

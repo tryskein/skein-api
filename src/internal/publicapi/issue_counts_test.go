@@ -179,7 +179,8 @@ var counterMembers = []string{"depsCounts", "childrenCount", "unclosedChildrenCo
 
 // TestGetIssueCounts_Contract — matrix row 47 (US-2, INV-1, R-4): without
 // include the body carries no counter and the ETag is the version; with it
-// the ETag and every other member are the same; the projection keeps the
+// the ETag and every other member are the same; an element with spaces
+// around it is the same value (the counters are given); the projection keeps the
 // counters with id; the refusals of include and of a counter in fields
 // without include; the served document declares include and the counter
 // schemas. Red when the projection loses the counters or id.
@@ -234,6 +235,17 @@ func TestGetIssueCounts_Contract(t *testing.T) {
 		for _, m := range []string{"blockers", "unavailableBlockingLinks", "isBlocked"} {
 			if _, ok := plain[m]; !ok {
 				t.Errorf("the issue lacks %s", m)
+			}
+		}
+	})
+	t.Run("spaces around an element", func(t *testing.T) {
+		with := object(get("?include=depsCounts"))
+		for _, q := range []string{"?include=%20depsCounts", "?include=depsCounts%20"} {
+			got := object(get(q))
+			for _, m := range counterMembers {
+				if v, ok := got[m]; !ok || string(v) != string(with[m]) {
+					t.Errorf("%s: %s = %s (present %v), want %s as with include=depsCounts", q, m, v, ok, with[m])
+				}
 			}
 		}
 	})
