@@ -280,7 +280,9 @@ func TestListActivity_Limit(t *testing.T) {
 
 // TestListActivity_ForeignCursor — row 80: a cursor of another issue,
 // another project, of the reader's feed for a project, and a malformed one
-// are 400 validation_error.
+// are 400 validation_error; so are a position this API never issues — before
+// missing, null, not positive, or with an unknown member — and a cursor sent
+// twice. A position of before one is a page, not a refusal.
 func TestListActivity_ForeignCursor(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
 	rg := newResourceRig(t, pool)
@@ -325,6 +327,9 @@ func TestListActivity_ForeignCursor(t *testing.T) {
 		{"before null", `{"before":null}`},
 		{"before zero", `{"before":0}`},
 		{"before negative", `{"before":-1}`},
+		// The position decodes its before before it meets the unknown
+		// member: the refusal of the decoding is what stops it.
+		{"a positive before with an unknown member", `{"before":5,"x":1}`},
 	} {
 		cur, err := publicapi.EncodeOwnedCursor("me", json.RawMessage(c.position))
 		if err != nil {
@@ -336,6 +341,20 @@ func TestListActivity_ForeignCursor(t *testing.T) {
 	// A cursor the feed issued continues it.
 	if a := rg.rest(w.key, http.MethodGet, "/api/v1/me/activity?cursor="+url.QueryEscape(me), nil, nil); a.status != http.StatusOK {
 		t.Errorf("the reader feed's own cursor: %d %s", a.status, a.body)
+	}
+	// The smallest positive position is one: an empty page, not a refusal.
+	one, err := publicapi.EncodeOwnedCursor("me", json.RawMessage(`{"before":1}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if a := rg.rest(w.key, http.MethodGet, "/api/v1/me/activity?cursor="+url.QueryEscape(one), nil, nil); a.status != http.StatusOK {
+		t.Errorf("before one: %d %s, want 200", a.status, a.body)
+	}
+	// A cursor sent twice, even the feed's own, is refused.
+	for _, c := range []struct{ path, cursor string }{{"/api/v1/me/activity", me}, {projectX, projX}} {
+		q := url.QueryEscape(c.cursor)
+		a := rg.rest(w.key, http.MethodGet, c.path+"?cursor="+q+"&cursor="+q, nil, nil)
+		wantProblem(t, c.path+" cursor twice", a, http.StatusBadRequest, "validation_error")
 	}
 }
 
