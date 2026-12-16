@@ -233,7 +233,9 @@ func wantThemeField(t *testing.T, name string, c restCall, status int, field str
 
 // TestThemes_ForkTheme — row 90 (US-4 forkTheme, INV-3, INV-8): the body
 // is exactly {source, name}; the checks run body → name → source → name
-// taken, each refusal with its field; a UUID of a theme that is not the
+// taken, each refusal with its field; a name the theme rules refuse
+// carries the rule's code in validation and its message in detail, a name
+// missing, null or not a string no validation; a UUID of a theme that is not the
 // caller's is 404 theme_not_found; a refusal leaves no theme, no change of
 // the choice and no publication; 201 makes the copy active, with its
 // Location; active and the UUID of one theme differ in the built-in choice
@@ -282,6 +284,38 @@ func TestThemes_ForkTheme(t *testing.T) {
 		}
 		if after := tr.choice(tr.owner); !sameChoice(before, after) || tr.themeCount(tr.owner) != count || tr.pub.asked() != asked {
 			t.Errorf("%s: the refusal left a theme, a change of the choice or a publication", c.name)
+		}
+	}
+
+	// A name the theme rules refuse: validation is the rule's code and
+	// detail its message. A name that is missing, null or not a string is
+	// refused before the rules: no validation.
+	_, nameErr := themes.ValidateName("  ")
+	rule, ok := themes.IsValidationError(nameErr)
+	if !ok || rule.Code == "" {
+		t.Fatalf("the rules accept a blank name or refuse it without a code: %v", nameErr)
+	}
+	got := tr.fork(map[string]any{"source": "builtin-light", "name": "  "}, nil)
+	wantThemeField(t, "blank name", got, http.StatusBadRequest, "name")
+	if m := got.json(t); m["validation"] != rule.Code || m["detail"] != rule.Message {
+		t.Errorf("blank name: validation %v, detail %v; want %q and the rule's message %q", m["validation"], m["detail"], rule.Code, rule.Message)
+	}
+	for _, c := range []struct {
+		name string
+		body map[string]any
+	}{
+		{"name missing", map[string]any{"source": "builtin-light"}},
+		{"name null", map[string]any{"source": "builtin-light", "name": nil}},
+		{"name not a string", map[string]any{"source": "builtin-light", "name": 7}},
+	} {
+		count := tr.themeCount(tr.owner)
+		got := tr.fork(c.body, nil)
+		wantThemeField(t, c.name, got, http.StatusBadRequest, "name")
+		if v, present := got.json(t)["validation"]; present {
+			t.Errorf("%s: validation %v, want none", c.name, v)
+		}
+		if tr.themeCount(tr.owner) != count {
+			t.Errorf("%s: the refusal left a theme", c.name)
 		}
 	}
 
@@ -592,7 +626,8 @@ func TestThemes_UpdateThemeVariables(t *testing.T) {
 
 // TestThemes_PreviewThemeVariables — row 93 (US-4 previewThemeVariables,
 // US-7): the preview goes to the caller and nothing is saved; a bad map
-// is 400 with field and goes nowhere; a role outside the dictionary is
+// is 400 with field and goes nowhere, with the code of the theme rule in
+// validation when a rule refused it and no validation otherwise; a role outside the dictionary is
 // sent and named in warning and roles; without a bus it is 503
 // preview_unavailable, retryable, with the rate limit headers and the
 // requestId of its header; a failed publication is 500.
@@ -626,18 +661,33 @@ func TestThemes_PreviewThemeVariables(t *testing.T) {
 		t.Errorf("unknown role: %d publications, want the preview sent", n)
 	}
 
+	// A refusal of a theme rule carries the rule's code in validation; a
+	// refusal of the shape of the body carries none.
+	refusedKey := map[string]any{"a<b": "#fff"}
+	_, _, ruleErr := themes.CheckVariablesInput(refusedKey)
+	if ruleErr == nil || ruleErr.Code == "" {
+		t.Fatalf("the rules accept %v or refuse it without a code: %+v", refusedKey, ruleErr)
+	}
 	for _, c := range []struct {
 		name  string
 		vars  any
 		field string
+		rule  string // "" — the problem carries no validation
 	}{
-		{"missing", nil, "variables"},
-		{"empty", map[string]any{}, "variables"},
-		{"a value not a string", map[string]any{role: true}, "variables." + role},
-		{"a key the rules refuse", map[string]any{"a<b": "#fff"}, "variables"},
+		{"missing", nil, "variables", ""},
+		{"not an object", 5, "variables", ""},
+		{"empty", map[string]any{}, "variables", ""},
+		{"a value not a string", map[string]any{role: true}, "variables." + role, ""},
+		{"a key the rules refuse", refusedKey, "variables", ruleErr.Code},
 	} {
 		asked := tr.pub.asked()
-		wantThemeField(t, c.name, preview(c.vars), http.StatusBadRequest, c.field)
+		got := preview(c.vars)
+		wantThemeField(t, c.name, got, http.StatusBadRequest, c.field)
+		if v, present := got.json(t)["validation"]; c.rule == "" && present {
+			t.Errorf("%s: validation %v, want none", c.name, v)
+		} else if c.rule != "" && v != c.rule {
+			t.Errorf("%s: validation %v, want %q", c.name, v, c.rule)
+		}
 		if tr.pub.asked() != asked {
 			t.Errorf("%s: a refused preview was published", c.name)
 		}
@@ -667,7 +717,8 @@ func TestThemes_PreviewThemeVariables(t *testing.T) {
 // schema, the choice and only the caller's themes, the selections within
 // the limits with the count of the rest; its statements do not grow with
 // the number of themes; fields keeps top-level members; the guide is the
-// Markdown of skein_theme(action=instructions) and refuses fields; the
+// Markdown of skein_theme(action=instructions) and refuses fields; a reset
+// with a query parameter or a bad body is 400 and clears nothing; the
 // reset is 204 without a body and empties the next description.
 func TestThemes_DescribeGuideAndClear(t *testing.T) {
 	pool := testsupport.NewTestPool(t)
@@ -712,6 +763,24 @@ func TestThemes_DescribeGuideAndClear(t *testing.T) {
 	}
 	wantThemeField(t, "guide with fields", tr.rest(tr.key, http.MethodGet, "/api/v1/me/themes/guide?fields=x", nil, nil),
 		http.StatusBadRequest, "fields")
+
+	// A refused reset clears nothing: the next description still lists
+	// the selections.
+	for _, c := range []struct {
+		name, path string
+		body       any
+	}{
+		{"a query parameter", "/api/v1/me/themes/inspect-selections?x=1", nil},
+		{"an unknown member", "/api/v1/me/themes/inspect-selections", map[string]any{"x": 1}},
+		{"a body that is not JSON", "/api/v1/me/themes/inspect-selections", "{"},
+	} {
+		wantProblem(t, "clear with "+c.name, tr.rest(tr.key, http.MethodDelete, c.path, c.body, nil),
+			http.StatusBadRequest, "validation_error")
+		after := tr.rest(tr.key, http.MethodGet, "/api/v1/me/themes?fields=selectedTargets", nil, nil)
+		if s, _ := after.json(t)["selectedTargets"].([]any); after.status != http.StatusOK || len(s) != 2 {
+			t.Errorf("describe after a clear with %s: %d %s, want the 2 selections kept", c.name, after.status, after.body)
+		}
+	}
 
 	got = tr.rest(tr.key, http.MethodDelete, "/api/v1/me/themes/inspect-selections", nil, nil)
 	if got.status != http.StatusNoContent || len(got.body) != 0 {
