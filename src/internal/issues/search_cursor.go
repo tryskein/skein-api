@@ -99,6 +99,14 @@ func encodeSearchCursor(pos searchPos, mode string) string {
 	return base64.RawURLEncoding.EncodeToString(b)
 }
 
+// errListCursorInSearch refuses a cursor of the issue list given to a
+// search (decodeSearchCursor).
+var errListCursorInSearch = errors.New("a cursor of the issue list, not of a search")
+
+// maxLegacyCursorTime is the latest time a search cursor without a walk
+// mode carries: its legacy key is at most maxCursorScore seconds.
+var maxLegacyCursorTime = time.Unix(maxCursorScore, 0)
+
 // CheckSearchCursor reports whether s is a search cursor this version can
 // continue, by the same reading the search walk applies. It needs no
 // database, so a caller can refuse a malformed cursor before it decides an
@@ -127,7 +135,7 @@ func decodeSearchCursor(s string) (*searchCursor, error) {
 		return nil, err
 	}
 	if listPos.HasPair {
-		return nil, errors.New("a cursor of the issue list, not of a search")
+		return nil, errListCursorInSearch
 	}
 	t, id := listPos.Time, listPos.ID
 	raw, _ := base64.RawURLEncoding.DecodeString(s) // DecodeCursorPosition read it
@@ -137,14 +145,16 @@ func decodeSearchCursor(s string) (*searchCursor, error) {
 	}
 	switch p.M {
 	case "":
-		key := scoreFromCursorTime(t)
-		if key > maxCursorScore {
-			return nil, errors.New("a cursor of the issue list, not of a search")
+		// The bounds are compared as times, before the key is read: the
+		// nanoseconds of a time far from the epoch overflow int64, and the
+		// key read from them could land inside the range.
+		if t.After(maxLegacyCursorTime) {
+			return nil, errListCursorInSearch
 		}
-		if key < 0 {
+		if t.Before(time.Unix(0, 0)) {
 			return nil, errors.New("a cursor of the semantic rows written before the walk mode; restart the search")
 		}
-		return &searchCursor{pos: searchPos{key: key, id: id}}, nil
+		return &searchCursor{pos: searchPos{key: scoreFromCursorTime(t), id: id}}, nil
 	case searchModeFTS, searchModeMixed:
 	default:
 		return nil, fmt.Errorf("malformed cursor (unknown walk mode %q)", p.M)

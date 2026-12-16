@@ -455,8 +455,11 @@ date. Each is given at most once; a repeat is 400.
   cursor issued before the pair was recorded continues a walk with the
   default `order=desc` and is refused with `order=asc`. A search cursor
   (`q`) keeps its own rules. A cursor of a walk without `q` does not
-  continue a search: with `q` it is 400 `validation_error`, with or without
-  its pair.
+  continue a search: with `q`, a cursor that carries its pair is 400
+  `validation_error`. A cursor issued before the pair was recorded is
+  refused too when its time lies beyond the scores a search cursor of that
+  form carried (later than 1970-01-12T13:46:40Z); one within that range
+  has the very form of such a search cursor and is read as one.
 - A write the server has confirmed is in the next `listIssues` without `q`
   whose `updatedSince` is not later than its `updatedAt`. With `q` the
   semantic layer may lag as before.

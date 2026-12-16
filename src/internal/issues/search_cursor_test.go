@@ -81,14 +81,22 @@ func TestSearchCursor_Refused(t *testing.T) {
 // TestSearchCursor_ListCursorRefused: a cursor the issue list hands out is
 // not a position of a search walk. One with the sort pair, and one from
 // before the pair (its time is a moment of a row, far beyond any legacy
-// search key), are refused, not read as a score. A legacy search cursor
-// at the largest key a search writes is still read.
+// search key), are refused, not read as a score — also when the time lies
+// outside the range of int64 nanoseconds. A legacy search cursor at the
+// largest key a search writes is still read.
 func TestSearchCursor_ListCursorRefused(t *testing.T) {
 	at := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
 	for _, tc := range []struct{ name, cursor string }{
 		{"list cursor with the default pair", EncodeCursor(at, "a-1", "", "")},
 		{"list cursor sorted by created, ascending", EncodeCursor(at, "a-1", SortCreated, OrderAsc)},
 		{"list cursor from before the pair", legacyCursor(at, "a-1")},
+		// Half a second after the epoch is a valid legacy search key: only
+		// the pair tells this list cursor apart.
+		{"list cursor with a pair at a time of the score range", EncodeCursor(time.Unix(0, 5e8), "a-1", "", "")},
+		// Its nanoseconds since the epoch overflow int64 and would wrap to
+		// a key of about 1526 seconds.
+		{"list cursor from before the pair, beyond the nanosecond range", legacyCursor(time.Date(2554, 7, 22, 0, 0, 0, 0, time.UTC), "a-1")},
+		{"cursor from before the pair, before the nanosecond range", legacyCursor(time.Date(1385, 6, 12, 1, 0, 0, 0, time.UTC), "a-1")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if cur, err := decodeSearchCursor(tc.cursor); err == nil {

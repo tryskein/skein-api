@@ -42,6 +42,8 @@ func TestIssuesAllREST_InvalidCursor(t *testing.T) {
 		{"search, semantic row in a full-text walk", "q=wombatcursor", b64(`{"t":"1970-01-01T00:00:00.5Z","i":"a-1","m":"fts","k":0.5,"s":true}`)},
 		// similarity 0.75 − 2: a semantic row of a cursor from before the walk mode.
 		{"search, legacy semantic cursor", "q=wombatcursor", b64(`{"t":"1969-12-31T23:59:58.75Z","i":"a-1"}`)},
+		// A cursor of the list without q does not continue a search.
+		{"search, list cursor", "q=wombatcursor", b64(`{"t":"2026-12-16T10:00:00Z","i":"a-1","sb":"updated","ob":"desc"}`)},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			v := url.Values{}
