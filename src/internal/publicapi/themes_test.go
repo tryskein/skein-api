@@ -235,7 +235,7 @@ func wantThemeField(t *testing.T, name string, c restCall, status int, field str
 // is exactly {source, name}; the checks run body → name → source → name
 // taken, each refusal with its field; a name the theme rules refuse
 // carries the rule's code in validation and its message in detail, a name
-// missing, null or not a string no validation; a UUID of a theme that is not the
+// missing, null or not a string, and a source of spaces, no validation; a UUID of a theme that is not the
 // caller's is 404 theme_not_found; a refusal leaves no theme, no change of
 // the choice and no publication; 201 makes the copy active, with its
 // Location; active and the UUID of one theme differ in the built-in choice
@@ -301,16 +301,20 @@ func TestThemes_ForkTheme(t *testing.T) {
 		t.Errorf("blank name: validation %v, detail %v; want %q and the rule's message %q", m["validation"], m["detail"], rule.Code, rule.Message)
 	}
 	for _, c := range []struct {
-		name string
-		body map[string]any
+		name  string
+		body  map[string]any
+		field string
 	}{
-		{"name missing", map[string]any{"source": "builtin-light"}},
-		{"name null", map[string]any{"source": "builtin-light", "name": nil}},
-		{"name not a string", map[string]any{"source": "builtin-light", "name": 7}},
+		{"name missing", map[string]any{"source": "builtin-light"}, "name"},
+		{"name null", map[string]any{"source": "builtin-light", "name": nil}, "name"},
+		{"name not a string", map[string]any{"source": "builtin-light", "name": 7}, "name"},
+		// An empty source is refused before it reaches the rules of a
+		// source, so it carries no validation either.
+		{"source of spaces", map[string]any{"source": "   ", "name": "a"}, "source"},
 	} {
 		count := tr.themeCount(tr.owner)
 		got := tr.fork(c.body, nil)
-		wantThemeField(t, c.name, got, http.StatusBadRequest, "name")
+		wantThemeField(t, c.name, got, http.StatusBadRequest, c.field)
 		if v, present := got.json(t)["validation"]; present {
 			t.Errorf("%s: validation %v, want none", c.name, v)
 		}
@@ -734,7 +738,8 @@ func TestThemes_PreviewThemeVariables(t *testing.T) {
 // schema, the choice and only the caller's themes, the selections within
 // the limits with the count of the rest; its statements do not grow with
 // the number of themes; fields keeps top-level members; the guide is the
-// Markdown of skein_theme(action=instructions) and refuses fields; a reset
+// Markdown of skein_theme(action=instructions) with its Content-Length and
+// refuses fields; a reset
 // with a query parameter or a bad body is 400 and clears nothing; the
 // reset is 204 without a body and empties the next description.
 func TestThemes_DescribeGuideAndClear(t *testing.T) {
@@ -777,6 +782,11 @@ func TestThemes_DescribeGuideAndClear(t *testing.T) {
 	if got.status != http.StatusOK || !strings.HasPrefix(got.header.Get("Content-Type"), "text/markdown") ||
 		string(got.body) != tools.ThemeInstructions {
 		t.Errorf("guide: %d %q, %d bytes", got.status, got.header.Get("Content-Type"), len(got.body))
+	}
+	// The length is declared: net/http does not add it to a body larger
+	// than its buffer.
+	if l := got.header.Get("Content-Length"); l != fmt.Sprint(len(tools.ThemeInstructions)) {
+		t.Errorf("guide: Content-Length %q, want %d", l, len(tools.ThemeInstructions))
 	}
 	wantThemeField(t, "guide with fields", tr.rest(tr.key, http.MethodGet, "/api/v1/me/themes/guide?fields=x", nil, nil),
 		http.StatusBadRequest, "fields")
