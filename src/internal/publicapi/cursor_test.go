@@ -25,7 +25,9 @@ type ownedPosition struct {
 // TestOwnedCursor — row 20 (INV-5): a cursor continues the list of its own
 // owner and returns its position; a cursor of issue:A given to issue:B, one
 // of project:<uuid> given to me, and a broken token are ErrBadCursor, which
-// WriteParseError answers 400 validation_error.
+// WriteParseError answers 400 validation_error. So is an envelope with a
+// valid owner and position that carries an unknown member or data after it.
+// A position JSON cannot encode gives an error and no cursor.
 func TestOwnedCursor(t *testing.T) {
 	pos := ownedPosition{At: 1765760000, ID: "demo-7"}
 	issueA, err := publicapi.EncodeOwnedCursor("issue:demo-1", pos)
@@ -49,6 +51,11 @@ func TestOwnedCursor(t *testing.T) {
 	var nilPos *ownedPosition
 	if _, err := publicapi.EncodeOwnedCursor("issue:demo-1", nilPos); err == nil {
 		t.Error("a cursor with a nil pointer position (null) was encoded")
+	}
+	for name, unencodable := range map[string]any{"a channel": make(chan int), "a function": func() {}} {
+		if token, err := publicapi.EncodeOwnedCursor("issue:demo-1", unencodable); err == nil || token != "" {
+			t.Errorf("a position JSON cannot encode (%s): cursor %q, error %v; want no cursor and an error", name, token, err)
+		}
 	}
 	t.Run("a null position leaves a filled position untouched", func(t *testing.T) {
 		token := base64.RawURLEncoding.EncodeToString([]byte(`{"o":"issue:demo-1","p":null}`))
@@ -74,6 +81,10 @@ func TestOwnedCursor(t *testing.T) {
 		{"a null position", base64.RawURLEncoding.EncodeToString([]byte(`{"o":"issue:demo-1","p":null}`)), "issue:demo-1"},
 		{"no position", base64.RawURLEncoding.EncodeToString([]byte(`{"o":"issue:demo-1"}`)), "issue:demo-1"},
 		{"an owned cursor with a foreign position", mustOwned(t, "issue:demo-1", map[string]any{"other": 1}), "issue:demo-1"},
+		{"a valid envelope with an unknown member",
+			base64.RawURLEncoding.EncodeToString([]byte(`{"o":"issue:demo-1","p":{"at":1765760000,"id":"demo-7"},"x":1}`)), "issue:demo-1"},
+		{"a valid envelope with data after it",
+			base64.RawURLEncoding.EncodeToString([]byte(`{"o":"issue:demo-1","p":{"at":1765760000,"id":"demo-7"}} {}`)), "issue:demo-1"},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			var p ownedPosition
