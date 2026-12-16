@@ -7,11 +7,13 @@ package notifications_test
 // boundary included; the set is the one the web UI lists
 // (ListIssueWatchers, ListProjectWatchers: a sticky-unwatched project
 // subscription is not a watcher); hasMore is whether a row follows the
-// page; each watcher carries the person marks the web UI list carries.
+// page; each watcher carries the person marks the web UI list carries. A
+// read whose statement fails returns that error and no watchers.
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"testing"
@@ -211,5 +213,35 @@ func TestWatchersPage_MatchesTheUIList(t *testing.T) {
 	}
 	if slices.ContainsFunc(all, func(w notifications.WatcherDTO) bool { return w.UserID == unwatched }) {
 		t.Error("a sticky-unwatched subscription is listed as a watcher of the project")
+	}
+
+	// A read that fails returns its error, wrapped, and no watchers: the
+	// context is cancelled before the call, so the statement itself fails.
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	for _, c := range []struct {
+		name string
+		read func() ([]notifications.WatcherDTO, bool, error)
+	}{
+		{"IssueWatchersPage", func() ([]notifications.WatcherDTO, bool, error) {
+			return store.IssueWatchersPage(cancelled, issueID, nil, 2)
+		}},
+		{"ProjectWatchersPage", func() ([]notifications.WatcherDTO, bool, error) {
+			return store.ProjectWatchersPage(cancelled, projectID, nil, 2)
+		}},
+		{"ListIssueWatchers", func() ([]notifications.WatcherDTO, bool, error) {
+			list, err := store.ListIssueWatchers(cancelled, issueID)
+			return list, false, err
+		}},
+	} {
+		t.Run("failed read/"+c.name, func(t *testing.T) {
+			list, more, err := c.read()
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v, want the cancellation of the read", err)
+			}
+			if len(list) != 0 || more {
+				t.Errorf("a failed read gave %d watchers, hasMore %v; want none", len(list), more)
+			}
+		})
 	}
 }

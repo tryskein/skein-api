@@ -5,7 +5,10 @@ package agenda_test
 // project and the component narrow them, what the activity is, how a failed
 // source stays inside its own section (R-3), and that the walk over the
 // candidate projects costs the same number of statements however many
-// projects there are (FOR-PLAN A1).
+// projects there are (FOR-PLAN A1). Without a database: the name of a
+// section outside the list, Err of no section, and the caller without a
+// username, who holds no task. The candidate projects of the pool return
+// the first read error.
 //
 // The references are id literals written from the rules of US-1 against the
 // fixture below, never the output of Compute.
@@ -19,6 +22,7 @@ import (
 	"slices"
 	"sort"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -659,5 +663,119 @@ func TestCompute_StatementsDoNotGrowWithProjects(t *testing.T) {
 		if got := count(projects); !maps.Equal(got, statementBudget) {
 			t.Errorf("%d candidate projects: statements by section %v, want %v", projects, got, statementBudget)
 		}
+	}
+}
+
+// TestSection_NameOutsideTheList — a section number outside the list is
+// named section(N): the name the error texts and the logs show for it.
+func TestSection_NameOutsideTheList(t *testing.T) {
+	for _, c := range []struct {
+		s    agenda.Section
+		want string
+	}{
+		{agenda.Section(99), "section(99)"},
+		{agenda.Section(-1), "section(-1)"},
+	} {
+		if got := c.s.String(); got != c.want {
+			t.Errorf("Section(%d).String() = %q, want %q", int(c.s), got, c.want)
+		}
+	}
+}
+
+// TestResult_ErrOfNoSection — a section number outside the list has no
+// result: Err answers with an error, below the first section and from the
+// number of sections on.
+func TestResult_ErrOfNoSection(t *testing.T) {
+	var r agenda.Result
+	for _, s := range []agenda.Section{agenda.Section(-1), agenda.Activity + 1, agenda.Section(99)} {
+		if err := r.Err(s); err == nil {
+			t.Errorf("Err(%d) = nil, want an error: there is no such section", int(s))
+		}
+	}
+}
+
+// countingSources are sources without a database that count their calls
+// and hold nothing.
+type countingSources struct {
+	candidates, assigned, ready, events atomic.Int32
+}
+
+func (c *countingSources) CandidateProjects(context.Context, authz.Scope, string) ([]uuid.UUID, error) {
+	c.candidates.Add(1)
+	return []uuid.UUID{uuid.New()}, nil
+}
+
+func (c *countingSources) ListIssues(context.Context, issues.ListIssuesArgs) (*issues.ListResult, error) {
+	c.assigned.Add(1)
+	return &issues.ListResult{}, nil
+}
+
+func (c *countingSources) ListReadyRanked(context.Context, []uuid.UUID, dependencies.ReadyFilters, int) ([]dependencies.IssueSummary, error) {
+	c.ready.Add(1)
+	return nil, nil
+}
+
+func (c *countingSources) RecentEventsForUser(context.Context, uuid.UUID, authz.Scope, *uuid.UUID, int) ([]issues.UserEventDTO, error) {
+	c.events.Add(1)
+	return nil, nil
+}
+
+// TestCompute_CallerWithoutUsernameHoldsNoTask — a caller without a
+// username and without an explicit project holds no task: the three task
+// sections are empty lists, not nil, and the candidate projects are not
+// listed at all (nor the task lists read).
+func TestCompute_CallerWithoutUsernameHoldsNoTask(t *testing.T) {
+	src := &countingSources{}
+	deps := agenda.Deps{Projects: src, Assigned: src, Ready: src, Events: src}
+	r := agenda.Compute(context.Background(), deps, agenda.Input{UserID: uuid.New(), Limit: 10})
+
+	wantNoErr(t, r)
+	if r.InProgress == nil || len(r.InProgress) != 0 {
+		t.Errorf("inProgress = %#v, want an empty list", r.InProgress)
+	}
+	if r.Ready == nil || len(r.Ready) != 0 {
+		t.Errorf("ready = %#v, want an empty list", r.Ready)
+	}
+	if r.Blocked == nil || len(r.Blocked) != 0 {
+		t.Errorf("blocked = %#v, want an empty list", r.Blocked)
+	}
+	if n := src.candidates.Load(); n != 0 {
+		t.Errorf("the candidate projects were listed %d times, want never", n)
+	}
+	if a, rd := src.assigned.Load(), src.ready.Load(); a != 0 || rd != 0 {
+		t.Errorf("the task lists were read (assigned %d, ready %d), want never", a, rd)
+	}
+}
+
+// TestPoolCandidates_ReturnsTheFirstReadError — a read of the candidate
+// projects that fails returns its error and no projects. The context is
+// cancelled before the call: for a user's scope without a request cache
+// the first statement to fail is the bind of the visible set; for the
+// unrestricted scope the bind reads nothing, so it is the list of the
+// projects.
+func TestPoolCandidates_ReturnsTheFirstReadError(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	ctx, cancel := context.WithCancel(callerCtx(uuid.New(), allProjects))
+	cancel()
+	if user := authz.FromContext(ctx); user.IsUnrestricted() || user.CallerID() == uuid.Nil {
+		t.Fatal("the fixture's scope is not a user's: its bind would read nothing")
+	}
+
+	for _, c := range []struct {
+		name    string
+		horizon authz.Scope
+	}{
+		{"user scope: binding the visible set", authz.FromContext(ctx)},
+		{"unrestricted scope: listing the projects", authz.Unrestricted()},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			got, err := agenda.PoolCandidates{Pool: pool}.CandidateProjects(ctx, c.horizon, "someone")
+			if !errors.Is(err, context.Canceled) {
+				t.Errorf("err = %v, want the cancellation of the read", err)
+			}
+			if got != nil {
+				t.Errorf("projects = %v, want nil", got)
+			}
+		})
 	}
 }
