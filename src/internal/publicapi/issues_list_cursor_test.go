@@ -8,6 +8,7 @@ package publicapi_test
 import (
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/url"
 	"testing"
@@ -60,6 +61,34 @@ func TestListIssuesAcross_InvalidCursor(t *testing.T) {
 	}
 	if items, _ := c.json(t)["items"].([]any); len(items) != 0 {
 		t.Errorf("a well-formed cursor with an unknown author: %v, want no item", items)
+	}
+}
+
+// TestListIssuesAcross_MixedCursorOfAFullMatchSet: a search cursor naming a
+// mixed walk passes the check of the request (an unknown author answers the
+// empty list), but the walk refuses it when 20 or more issues match by full
+// text; that refusal of the store is 400 validation_error, not 500.
+func TestListIssuesAcross_MixedCursorOfAFullMatchSet(t *testing.T) {
+	pool := testsupport.NewTestPool(t)
+	rg := newResourceRigWithStorage(t, pool, rigStorage{})
+	owner, _ := testsupport.SeedUser(t, pool, "")
+	space, _ := seedOwnSpace(t, pool, owner)
+	p, pp := seedProject(t, pool, owner, space, "curm")
+	const word = "wombatledger"
+	for n := 1; n <= 20; n++ {
+		testsupport.SeedIssue(t, pool, p, owner, fmt.Sprintf("%s-%d", pp, n), word+" task", "open", 2)
+	}
+	key := projectsKey(t, pool, owner, apikeys.LevelRead)
+	mixed := url.QueryEscape(base64.RawURLEncoding.EncodeToString(
+		[]byte(`{"t":"1970-01-01T00:00:00.5Z","i":"` + pp + `-20","m":"mixed","k":0.5}`)))
+
+	c := rg.rest(key, http.MethodGet, "/api/v1/issues?q="+word+"&createdBy=nosuchauthor42&cursor="+mixed, nil, nil)
+	if c.status != http.StatusOK {
+		t.Fatalf("the mixed cursor with an unknown author: %d %s, want 200 (the request accepts the cursor)", c.status, c.body)
+	}
+	c = rg.rest(key, http.MethodGet, "/api/v1/issues?q="+word+"&cursor="+mixed, nil, nil)
+	if c.status != http.StatusBadRequest || c.code() != "validation_error" {
+		t.Errorf("the mixed cursor for 20 full-text matches: %d %s, want 400 validation_error", c.status, c.body)
 	}
 }
 
