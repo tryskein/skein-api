@@ -223,7 +223,7 @@ func TestPrecheckDB_StepFailures(t *testing.T) {
 		{name: "the gate of rights", in: plain,
 			pattern: "skein_project_access($2::uuid, $3::uuid)", nth: 1, want: "internal_error"},
 		{name: "reading the project", in: plain,
-			pattern: "count(*) FROM project_members pm", nth: 1, want: "internal_error"},
+			pattern: "SELECT id_prefix, default_id_mode FROM projects WHERE id = $1", nth: 1, want: "internal_error"},
 		{name: "opening the read-only transaction", in: plain,
 			pattern: "begin isolation level repeatable read read only", nth: 1, want: "internal_error"},
 		{name: "reading root.parentId", in: byRoot(mine),

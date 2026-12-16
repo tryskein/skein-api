@@ -463,6 +463,76 @@ SELECT query FROM pg_stat_activity
 	})
 }
 
+// TestPrecheckDB_ReadsNoProjectCounters: the check of a manifest without
+// edges reads the project's id prefix and id mode, not the project card,
+// whose counters aggregate every dependency of the project. A transaction
+// holds dependencies locked: the check finishes without waiting for it.
+// The counters on a project of 10 000 issues once took the whole window of
+// the call.
+func TestPrecheckDB_ReadsNoProjectCounters(t *testing.T) {
+	e := newDBEnv(t)
+	m := parsed(t, e.manifestFor("", []string{it("a", ""), it("b", "")}, nil))
+	bg := context.Background()
+	lock, err := e.pool.Begin(bg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = lock.Rollback(bg) }()
+	if _, err := lock.Exec(bg, `LOCK TABLE dependencies IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+
+	wctx, cancel := context.WithTimeout(bg, 30*time.Second)
+	defer cancel()
+	type result struct {
+		p Precheck
+		f *issueops.Failure
+	}
+	out := make(chan result, 1)
+	go func() {
+		p, f := e.checker.Check(wctx, m, CheckOptions{UserID: e.alice})
+		out <- result{p, f}
+	}()
+	for {
+		select {
+		case r := <-out:
+			if r.f != nil {
+				t.Fatalf("precheck failed: %+v", r.f)
+			}
+			if len(r.p.Diagnostics) != 0 || r.p.ProjectID != e.p {
+				t.Fatalf("precheck: project %s diagnostics %+v, want %s and none", r.p.ProjectID, r.p.Diagnostics, e.p)
+			}
+			return
+		case <-time.After(20 * time.Millisecond):
+		}
+		var waiting []string
+		rows, err := e.pool.Query(bg, `
+SELECT query FROM pg_stat_activity
+ WHERE datname = current_database() AND wait_event_type = 'Lock'
+   AND pid <> pg_backend_pid()`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for rows.Next() {
+			var q string
+			if err := rows.Scan(&q); err != nil {
+				t.Fatal(err)
+			}
+			waiting = append(waiting, q)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			t.Fatal(err)
+		}
+		if len(waiting) > 0 {
+			cancel()
+			_ = lock.Rollback(bg)
+			<-out
+			t.Fatalf("the precheck waited for the dependencies in: %s", strings.Join(strings.Fields(waiting[0]), " "))
+		}
+	}
+}
+
 // TestPrecheckDB_UsesTheProjectOfTheCall: the check works on the project
 // the call resolved the handle to and does not resolve the handle again,
 // so a handle that now names another project does not move the import

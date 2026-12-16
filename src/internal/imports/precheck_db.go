@@ -116,11 +116,16 @@ func (c DBChecker) check(ctx context.Context, m *Manifest, opt CheckOptions) (Pr
 	if f := issueops.ProjectActionGate(ctx, c.Pool, "skein_import", m.Project, projectID, opt.UserID, actions...); f != nil {
 		return Precheck{}, f
 	}
-	project, err := c.Projects.GetProject(ctx, projectID)
-	if err != nil {
+	// Only the two fields the check uses: the project card with its
+	// counters (projects.Store.GetProject) aggregates every issue and
+	// dependency of the project and, on a large project, can take the whole
+	// window of the call.
+	var prefix, idMode string
+	if err := c.Pool.QueryRow(ctx, `SELECT id_prefix, default_id_mode FROM projects WHERE id = $1`, projectID).
+		Scan(&prefix, &idMode); err != nil {
 		return Precheck{}, internalFailure(ctx, "load project", err)
 	}
-	custom := project.DefaultIDMode == "custom"
+	custom := idMode == "custom"
 
 	graph := CheckGraph(m, GraphOptions{CustomProject: custom, PerNode: opt.PerNode})
 	p := Precheck{ProjectID: projectID, Custom: custom, Units: graph.Units,
@@ -132,7 +137,7 @@ func (c DBChecker) check(ctx context.Context, m *Manifest, opt CheckOptions) (Pr
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	r := &dbRun{tx: tx, m: m, projectID: projectID, prefix: project.IDPrefix, custom: custom,
+	r := &dbRun{tx: tx, m: m, projectID: projectID, prefix: prefix, custom: custom,
 		caller: issues.DependenciesCaller{UserID: opt.UserID}}
 	if pg := opt.Progress; pg != nil {
 		r.skipItem, r.skipEdge = pg.Applied, func(e int) bool { return !pg.Waiting(e) }
