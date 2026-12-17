@@ -2,6 +2,22 @@
 
 All notable changes to **skein-api** (Go REST + MCP backend).
 
+## [2.7.0] - 2026-12-17
+
+- Public REST API, step 2, closer to the MCP tools: a start-of-work summary (`/me/agenda`), issue counts (`/issues/count`), the history of an issue, a project and the caller (`activity`), watchers, project labels, people, and the caller's themes (list, create, change, preview, guide); `getIssue` takes `include=depsCounts`, `listComments` takes `since` (sk-907.1).
+- Issue lists support keeping an outside copy in sync: filters by change time, ascending order and counts; the cycle is described in docs/public-api.md (sk-907.1).
+- Every public API answer carries a request id (`X-Request-Id`, also in error bodies and logs); counted requests get `RateLimit-*` headers, and a 429 names the limit it hit. MCP session errors carry the request id too (sk-907.1, sk-1178).
+- Cross-project search pages its results without losing or repeating rows; a cursor it cannot continue is refused with 400 instead of a 500, and an unavailable semantic layer is reported as `semantic_search_unavailable` (sk-1087, sk-1227).
+- Filtered semantic search on pgvector 0.8 or later no longer comes back short when the filter is narrow (sk-674.3).
+- File import fixes: repeated hash id collisions are refused cleanly, an accepted import reports its id at once, and refusal reports name the right project (sk-1216, sk-1218, sk-1220, sk-1223, sk-1244).
+
+### Upgrade notes
+
+- No migrations and no new environment variables.
+- Stricter cursors: a search continued with a cursor of a plain list, or a list cursor without its time, is now refused with 400 (sk-1227, sk-1243).
+- pgvector 0.8 or later is recommended for filtered semantic search; older versions work as before (sk-674.3).
+- A reverse proxy in front of skein-api may replace `X-Request-Id`; see docs/public-api.md (sk-1249).
+
 ## [2.6.0] - 2026-12-10
 
 - Import a whole issue tree from one JSON manifest in one operation: MCP tool `skein_import` and REST `/api/v1/imports`. The file goes from disk straight to storage, the tree with its edges and statuses is created all or nothing, a repeat never duplicates, every error of a bad file is reported at once. The MCP answer stays a few hundred bytes whatever the size of the tree; the id map and details come as a result file. The manifest schema, an example and the error codes are published on the MCP listener (sk-720).
