@@ -4,10 +4,12 @@ import (
 	"context"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/mark3labs/mcp-go/client"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 	"github.com/mark3labs/mcp-go/server"
 
+	"skein-api/internal/auth"
 	"skein-api/internal/mcp/instructions"
 )
 
@@ -287,7 +289,15 @@ func TestGetInstructions_SearchHintSet(t *testing.T) {
 // the recovered bytes are not quietly re-spent: the margin is under the
 // 10% TestGetInstructions_BudgetIsNotSlackDressedAsABudget allows — room
 // for a paragraph, not for a section.
-const fullGuideBudgetBytes = 15000
+//
+// ⚠ RAISED, 15000 → 15689 (sk-1265). The monitor section got the rules of
+// the end of the token: what to do on token_expiring, token_expired and
+// visibility_lost with and without a named time, which of two lines of one
+// monitor wins, and where the journals are. A channel that has no room for
+// the full message sends the agent to these rules by name, so they have to
+// be complete on their own. The raise is the 700 bytes given to that text
+// over the 14778 of the guide before it, plus the 211 of the project header.
+const fullGuideBudgetBytes = 15689
 
 // TestGetInstructions_PayloadFitsCap is the TRUNCATION guard: whatever
 // the tool can return must fit the anthropic/maxResultSizeChars it
@@ -412,6 +422,27 @@ func TestGetInstructions_BudgetIsNotSlackDressedAsABudget(t *testing.T) {
 	}
 	t.Logf("guide %d bytes, budget %d, slack %d (ceiling %d)",
 		guideBytes, fullGuideBudgetBytes, slack, maxSlack)
+}
+
+// TestGetInstructions_WithoutProjectReturnsTheGuide: an agent gets the very
+// text the tests of package instructions check, byte for byte.
+func TestGetInstructions_WithoutProjectReturnsTheGuide(t *testing.T) {
+	ctx := auth.WithUserID(context.Background(), uuid.New())
+
+	res, err := handleGetInstructions(nil, nil)(ctx, mcpgo.CallToolRequest{})
+	if err != nil {
+		t.Fatalf("skein_get_instructions: %v", err)
+	}
+	if res.IsError || len(res.Content) != 1 {
+		t.Fatalf("result = %+v, want one text content and no error", res)
+	}
+	text, ok := res.Content[0].(mcpgo.TextContent)
+	if !ok {
+		t.Fatalf("content is %T, want text", res.Content[0])
+	}
+	if text.Text != instructions.FullGuide {
+		t.Errorf("the answer (%d bytes) is not the guide (%d bytes)", len(text.Text), len(instructions.FullGuide))
+	}
 }
 
 // lookupRegisteredTool drives an in-process MCP client through

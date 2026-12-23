@@ -408,6 +408,7 @@ func monitorClientUsage(r monitorregistry.Resolution, reg *monitorregistry.Regis
 		"session ID from skein_whoami to " + excludePath + ".\n")
 	b.WriteString(monitorNotificationUsage + "\n")
 	b.WriteString("Every stop prints one final JSON line {event, reason, action}: follow its `action`. " +
+		monitorExpiringUsage + " " +
 		"If Python cannot open starter.py, mint a new monitor with the same parameters. " +
 		"Reply to comments with skein_comment as usual.")
 	return b.String()
