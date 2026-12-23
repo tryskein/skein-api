@@ -1766,7 +1766,7 @@ class OwnershipWindowTest(unittest.TestCase):
         attempt = ledger.begin([{"id": "1", "session": "s-1"}], "A").attempt
         real = ledger._change
 
-        def refuse(change):
+        def refuse(change, wait=None):
             raise r.LedgerUnavailable("write_failed")
         ledger._change = refuse
         with self.assertRaises(r.LedgerUnavailable):

@@ -896,9 +896,9 @@ class OneDeliveryTest(Base):
         gate = threading.Event()
         original = ledger._locked
 
-        def locked():
+        def locked(wait=None):
             gate.wait(10)
-            return original()
+            return original(wait)
         ledger._locked = locked
         return gate
 

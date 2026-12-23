@@ -153,7 +153,7 @@ class WorkingStartFailureTest(unittest.TestCase):
             with mock.patch.dict(os.environ, HOME=root, XDG_STATE_HOME=os.path.join(root, "other-state")), \
                     mock.patch.object(RUNNER, "_stopping", False), \
                     mock.patch.object(RUNNER, "Executor"), mock.patch.object(RUNNER, "DETACHED_CALLS"), \
-                    mock.patch.object(RUNNER, "write_stdout") as stdout, \
+                    mock.patch.object(RUNNER, "write_stdout"), \
                     mock.patch.object(RUNNER, "cycle_stop_lines", wraps=RUNNER.cycle_stop_lines) as stop_lines, \
                     mock.patch.object(RUNNER, "finish_client", return_value=23) as finish:
                 stopped = RUNNER.Stop("token_expired")
@@ -171,8 +171,8 @@ class WorkingStartFailureTest(unittest.TestCase):
             # The line of a lost access is in the journal before the files
             # get their fate; printing it goes to the output of the run and
             # adds no second record.
-            stdout.reset_mock()
-            finish.call_args[1]["write"](RUNNER.stop_line(stopped, ISSUE, token_file))
+            with mock.patch.object(RUNNER, "write_stdout") as stdout:
+                finish.call_args[1]["write"](RUNNER.stop_line(stopped, ISSUE, token_file))
             ((texts, out),) = [call[0] for call in stdout.call_args_list]
             self.assertEqual(json.loads(texts[-1])["reason"], "token_expired")
             self.assertIs(out, output.out)
@@ -854,7 +854,11 @@ class ForegroundStartTest(unittest.TestCase):
         self.assertEqual(code, 0)
         stopped = lines[-1]
         self.assertEqual((stopped["event"], stopped["reason"], stopped["status"]), ("closed", "token_expired", 401))
-        self.assertIn('id="%s"' % ISSUE, stopped["action"])
+        # The line limit takes the form that names the issue and the record of
+        # the journal with the call of the mint.
+        self.assertIn(ISSUE, stopped["action"])
+        (record,) = [line for line in box.journal_lines() if line.get("reason") == "token_expired"]
+        self.assertIn('id="%s"' % ISSUE, record["action"])
         self.assertFalse(os.path.exists(box.token))
         self.assertEqual(requests, [(box.server.url() + "/agent/v1/notifications/poll?limit=50", True)])
 
