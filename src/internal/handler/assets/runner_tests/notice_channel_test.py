@@ -239,6 +239,20 @@ class AcceptedTest(Base):
                         self.assertTrue(self.memory(mon).done)
                         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, outcome)] * len(notes))
 
+    def test_the_mint_call_repeats_the_parameters_of_the_monitor(self):
+        world = self.new_world()
+        world.env.update(SKEIN_SUBTREE="1", SKEIN_EVENT_TYPES="comment_added,issue_closed", SKEIN_CLIENT="codex")
+        mon = self.start(world)
+        self.turn(mon)
+        ((_, _, text),) = mon.spy.calls
+        (record,) = self.records(mon)
+        for place, words in (("the text", text), ("the journal", record["action"])):
+            call = words.partition("skein_get_monitor_script(")[2].partition(")")[0]
+            for param in ('id="%s"' % ISSUE, "subtree=true", 'eventTypes=["comment_added", "issue_closed"]',
+                          'client="codex"'):
+                with self.subTest(place=place, param=param):
+                    self.assertIn(param, call)
+
     def test_a_crash_before_the_mark_or_a_lost_state_costs_one_more_warning(self):
         # Row 113.
         for case in ("crash before the mark", "state lost", "state unreadable"):
@@ -505,6 +519,22 @@ class RefusedTest(Base):
         self.assertTrue(self.memory(mon).done)
         self.assertEqual(len(self.records(mon)), 1)
 
+    def test_the_attempt_after_a_refused_one_goes_before_an_event_under_way(self):
+        # Rows 57 and 65: the interval ends between two calls of the event.
+        world = self.new_world()
+        world.prog("chan-a").respond([REFUSE] * 6 + [QUEUED])
+        world.prog("chan-b").respond([REFUSE])
+        mon = self.start(world)
+        self.turn(mon)
+        ended = world.clock.now()
+        self.assertEqual(len(self.warnings(mon)), 8)
+        self.idle(mon, INTERVAL - 10)
+        self.turn(mon, [note(1)])
+        self.assertEqual(self.kinds(mon)[8:], [("chan-a", "event")] * 2 + [("chan-a", "warning"), ("chan-a", "event")])
+        self.assertGreaterEqual(self.warnings(mon)[8][1], ended + INTERVAL)
+        self.assertLess(self.warnings(mon)[8][1], ended + INTERVAL + 2)
+        self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "A")])
+
     def test_the_second_channel_takes_it_and_a_forced_one_has_no_second(self):
         # Row 57.
         for fallbacks, calls in ((("B",), 1), ((), 0)):
@@ -762,6 +792,28 @@ class ThresholdDuringAnEventTest(Base):
         self.assertEqual([kind(text) for program, _, text in mon.spy.calls if program == "insert"],
                          ["event", "warning", "event"])
         self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "turn-started"), (2, "turn-started")])
+
+    def test_an_addressee_that_went_with_the_event_gets_no_warning(self):
+        # Rows 62 and 67: the warning waits for the outcome of the event.
+        world = self.new_world()
+        mon = self.start(world, THRESHOLD + 205)
+        self.refused_before(mon, 2, 1)
+        world.clock.t += 200
+        insert, enter = self.two_steps(mon)
+        enter.respond([{"exit": 7}])
+        mon.sink.drivers["A"].commit["outcomes"].append({"match": {"exitCode": 7}, "outcome": "addressee-gone"})
+
+        def after(program):
+            if program == "insert":
+                world.clock.t += 10
+        mon.spy.after = after
+        with self.assertRaises(world.runner.Stop) as caught:
+            self.turn(mon, [note(1), note(2)])
+        self.assertEqual(caught.exception.reason, "addressee_gone")
+        self.assertTrue(mon.watch.due(), "no warning was waiting")
+        self.assertEqual((len(insert.calls()), len(enter.calls())), (1, 1))
+        self.assertEqual((self.warnings(mon), self.records(mon)), ([], []))
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "addressee-gone"), (2, "addressee-gone")])
 
 
 class SharedLedgerTest(Base):

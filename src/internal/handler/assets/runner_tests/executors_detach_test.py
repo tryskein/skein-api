@@ -14,6 +14,7 @@ Standard library of Python 3.6 only.
 
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import threading
@@ -536,6 +537,37 @@ class DetachedCallLifecycleTest(unittest.TestCase):
         with mock.patch.object(calls, "_watch_call") as watch:
             self.assertFalse(calls.leave("channel", 10))
         watch.assert_not_called()
+
+    def test_a_program_a_kill_left_is_waited_for_but_on_the_last_try(self):
+        # The stop waits for nothing only where a kill has failed before.
+        grace = RUNNER._READER_GRACE_SEC
+        self.assertGreater(grace, 0)
+        for case, open_tries, waits in (("killed at the stop", 0, [grace, 0]),
+                                        ("killed at its deadline before", 2, [grace, grace, 0])):
+            with self.subTest(case=case):
+                waited = []
+
+                def wait(timeout):
+                    waited.append(timeout)
+                    raise subprocess.TimeoutExpired("channel", timeout)
+                proc = mock.Mock(returncode=None)
+                proc.wait = wait
+                tree = mock.Mock()
+                tree.kill.return_value = FAILURE
+                calls = RUNNER.DetachedCalls(clock=lambda: 100)
+                with mock.patch.object(calls, "_watch_call"), \
+                        mock.patch.object(RUNNER, "_ended_unreaped", return_value=False):
+                    calls.reserve("channel")
+                    calls.started("channel", proc, tree)
+                    calls.leave("channel", 100 if open_tries else 200)
+                    for _ in range(open_tries):
+                        calls.reap()
+                    while len(waited) < len(waits):
+                        tries = len(waited)
+                        calls.close()
+                        self.assertEqual(len(waited), tries + 1, "the stop did not kill the tree again")
+                self.assertEqual(waited, waits)
+                self.assertEqual(calls.running(), ["channel"])
 
 
 if __name__ == "__main__":

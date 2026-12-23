@@ -632,6 +632,11 @@ class LostAccessRecordTest(unittest.TestCase):
                                                         "stoppedAt": STOPPED_AT,
                                                         "missedSince": "2026-01-01T00:00:07Z"})
                     self.assertLessEqual(len(last.encode("utf-16-le")) // 2, 400)
+                    # The whole line in the journal says where the events are.
+                    kept = [l["action"] for l in box.journal_lines() if l["event"] == "closed"]
+                    self.assertEqual(len(kept), 1 if journal == "takes the line" else 0)
+                    for action in kept:
+                        self.assertIn("journal file %s" % os.path.basename(box.journal.path), action)
 
     def run_journal(self, box, clock, executor, tails=True):
         """A journal-only monitor to its end, as the detached child runs it;

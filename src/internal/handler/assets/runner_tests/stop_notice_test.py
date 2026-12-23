@@ -87,7 +87,7 @@ class StopBase(Base):
         """A monitor whose working loop gets pages, then status."""
         return self.start(world, name=name, server=LosingServer(world.clock, left, pages, status), **kwargs)
 
-    def run_loop(self, mon, executor=None):
+    def run_loop(self, mon, executor=None, root=None):
         """The working loop until the stop by lost access."""
         r = mon.world.runner
 
@@ -95,7 +95,8 @@ class StopBase(Base):
             mon.world.clock.sleep(sec)
         with mock.patch.object(r, "sleep_or_hand_over", pause), mock.patch("sys.stderr", io.StringIO()), \
                 self.assertRaises(r.Stop) as caught:
-            r.work(executor or mon.server, "http://x", TOKEN, ISSUE, "", mon.token, sink=mon.sink, watch=mon.watch)
+            r.work(executor or mon.server, "http://x", TOKEN, ISSUE, "", mon.token, sink=mon.sink, root=root,
+                   watch=mon.watch)
         return caught.exception
 
     def watch_points(self, mon):
@@ -255,6 +256,24 @@ class OrderTest(StopBase):
         self.assertEqual([kind(text) for _, _, text in mon.spy.calls], ["stop"])
         self.assertEqual(self.outcomes(mon), [("queued", "A")])
         self.assert_ended(mon)
+
+
+    def test_a_root_closed_before_the_start_gets_no_warning(self):
+        # Matrix row 39, by the channels: only the state knows of the close.
+        for closed, reason, called in ((True, "root_closed", []), (False, "token_expired", ["warning"])):
+            with self.subTest(closed=closed):
+                world = self.new_world()
+                r = world.runner
+                mon = self.losing(world, [[]], left=THRESHOLD)
+                if closed:
+                    r.RootClosed(mon.token).received(CURSOR, [], True)
+                    r.save_cursor(mon.token, CURSOR)
+                    mon = self.restart(mon)
+                root = r.RootClosed(mon.token)
+                self.assertEqual(root.active, closed)
+                self.assertEqual(self.run_loop(mon, root=root).reason, reason)
+                self.assertEqual([kind(text) for _, _, text in mon.spy.calls], called)
+                self.assertEqual(len(self.records(mon)), len(called))
 
 
 class WaitingTest(StopBase):
@@ -611,6 +630,36 @@ class ChannelsTest(StopBase):
                 self.assertEqual(called[-1], "chan-b")
                 self.assertEqual("chan-a" in called, case == "refused until too late")
                 self.assertEqual(self.outcomes(mon), [("queued", "B")])
+                self.assert_ended(mon)
+
+    def test_the_clean_up_of_a_staged_message_keeps_to_the_time_left(self):
+        # Row 115: 120 s are left as the stage begins; an unstage has 20 s of
+        # its own.
+        for spent, timeouts, outcome in ((0, [20], "unknown"), (110, [10], "refused-before-send"),
+                                         (120, [], "refused-before-send")):
+            with self.subTest(spent=spent):
+                world, stage, _ = self.staging_world()
+                world.prog("chan-a").respond([UNKNOWN])
+                mon = self.losing(world, fallbacks=())
+                self.stages(mon)
+                stop = self.run_loop(mon)
+                world.clock.t += LIMIT - 120
+                given = []
+                call = mon.spy.call
+
+                def timed(spec, text, timeout):
+                    if spec["argv"][0] == "unstage":
+                        given.append(timeout)
+                    return call(spec, text, timeout)
+
+                def after(program):
+                    if program == "stage":
+                        world.clock.t += spent
+                mon.spy.call, mon.spy.after = timed, after
+                self.finish(mon, stop)
+                self.assertEqual(len(stage.calls()), 1)
+                self.assertEqual(given, timeouts)
+                self.assertEqual(self.outcomes(mon), [(outcome, "A")])
                 self.assert_ended(mon)
 
     def test_an_unknown_outcome_is_the_last(self):

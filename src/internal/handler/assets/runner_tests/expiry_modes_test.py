@@ -292,7 +292,7 @@ class Monitor(object):
         """The process of a journal monitor after its start."""
         lock = runner.take_runner_lock(self.token, self.env)
         journal = runner.Journal(self.token, self.issue, secrets=[TOKEN], env=self.env)
-        sink = runner.JournalSink(journal, JOURNAL, "journal", self.env)
+        sink = runner.JournalSink(journal, JOURNAL, "journal", dict(self.env, **self.settings))
         try:
             outcome = runner.Stop("stopped")
             try:
@@ -366,7 +366,7 @@ class ThresholdInTheModesTest(ModesTest):
                     self.assertEqual(run.cursor, plain.cursor)
 
     def test_the_warning_names_the_mint_of_its_monitor_and_the_command_of_a_cycle_only(self):
-        for method in (STREAM, EXIT):
+        for method in (STREAM, EXIT, JOURNAL):
             with self.subTest(method=method):
                 mon = Monitor(self, settings={"SKEIN_CLIENT": "codex", "SKEIN_SUBTREE": "1",
                                               "SKEIN_EVENT_TYPES": "comment.created,issue.closed"})
@@ -375,7 +375,7 @@ class ThresholdInTheModesTest(ModesTest):
                              'client="codex"', 'platform="posix"'):
                     self.assertIn(part, line["action"])
                 self.assertEqual("working command of preflight %d" % PREFLIGHT in line["action"], method == EXIT)
-                self.assertEqual("Do not stop this monitor" in line["action"], method == STREAM)
+                self.assertEqual("Do not stop this monitor" in line["action"], method != EXIT)
 
     def test_a_recorded_warning_is_not_repeated_by_any_later_run(self):
         # Matrix row 37: a restart, the next cycle, another preflight that
@@ -440,8 +440,9 @@ class ThresholdInTheModesTest(ModesTest):
 
     def test_the_time_a_slow_answer_took_is_not_left_to_the_warning(self):
         # FR-002: 20 seconds left when the server answers, 30 later here.
-        for poll in ("of the loop", "of a hold", "of the access check"):
-            with self.subTest(poll=poll):
+        for method, poll in ((STREAM, "of the loop"), (LEGACY, "of the loop"), (JOURNAL, "of the loop"),
+                             (STREAM, "of a hold"), (STREAM, "of the access check")):
+            with self.subTest(method=method, poll=poll):
                 mon = Monitor(self)
 
                 def slow(nid, ids=()):
@@ -464,7 +465,7 @@ class ThresholdInTheModesTest(ModesTest):
                         nid = int(since or 0) + 1
                         served.append((since, nid))
                         return page([nid], nid, 51)
-                run = mon.run(STREAM, answers, limits=limits)
+                run = mon.run(method, answers, limits=limits)
                 self.assertEqual(bool(nested), poll == "of the access check")
                 events = comments(range(1, max(len(served), 1) + 1))
                 self.assertEqual(run.kinds(without=("degraded", "recovered")), events + ["stopped"])

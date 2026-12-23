@@ -954,6 +954,17 @@ class LimitedStopWriterTest(unittest.TestCase):
         self.assertEqual(line["reason"], "token_expired")
         self.assertNotIn(secret, json.dumps(line))
 
+    def test_the_warning_without_client_shows_no_secret_of_the_monitor(self):
+        secret = "s3cr3t-value"
+        issue = ISSUE + "-" + secret
+        out = Out()
+        with mock.patch("sys.stdout", out):
+            self.assertTrue(RUNNER.StdoutSink(issue, [secret]).expiring(issue, "2026-01-02T12:00:00Z", None))
+        (line,) = out.lines()
+        self.assertEqual((line["event"], line["endsAt"]), ("token_expiring", "2026-01-02T12:00:00Z"))
+        self.assertIn("skein_get_monitor_script(", line["action"])
+        self.assertNotIn(secret, json.dumps(line))
+
 
 class AccessLostInTheHoldTest(unittest.TestCase):
     """Review of wave 8, row 9: lost access while the rest of a page cannot
