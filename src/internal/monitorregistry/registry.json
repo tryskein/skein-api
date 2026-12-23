@@ -22,7 +22,7 @@
         {
           "kind": "stream",
           "conditions": {},
-          "instruction": "Run `command` with the Monitor tool, timeout_ms 1800000 (its maximum, 30 minutes). Each stdout line is an event of the monitor. When Monitor reports the command ended at its deadline, start it with Monitor again: the cursor is kept, no event is lost. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` with the Monitor tool, timeout_ms 1800000 (its maximum, 30 minutes). Each stdout line is an event of the monitor. When Monitor reports the command ended at its deadline, start it with Monitor again: the cursor is kept, no event is lost. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ],
       "windowsShell": "git-bash"
@@ -42,7 +42,7 @@
         {
           "kind": "stream",
           "conditions": {},
-          "instruction": "Run `command` with the monitor tool, persistent: true. Each stdout line is an event of the monitor. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
+          "instruction": "Run `command` with the monitor tool, persistent: true. Each stdout line is an event of the monitor. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
           "limits": {
             "batch": {
               "max": 1,
@@ -70,7 +70,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` with the Bash tool, run_in_background=true, disable_timeout=true, and a description of your choice. It ends after a batch of events with a stop line; handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` with the Bash tool, run_in_background=true, disable_timeout=true, and a description of your choice. It ends after a batch of events with a stop line; handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ],
       "windowsShell": "git-bash"
@@ -130,7 +130,7 @@
               }
             ]
           },
-          "instruction": "Monitor is a deferred tool: find it with ToolSearch first. Run `command` with the Monitor tool, timeout_ms 1800000 (its maximum, 30 minutes). Each stdout line is an event of the monitor. When Monitor reports the command ended at its deadline, start it with Monitor again: the cursor is kept, no event is lost. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
+          "instruction": "Monitor is a deferred tool: find it with ToolSearch first. Run `command` with the Monitor tool, timeout_ms 1800000 (its maximum, 30 minutes). Each stdout line is an event of the monitor. When Monitor reports the command ended at its deadline, start it with Monitor again: the cursor is kept, no event is lost. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
           "limits": {
             "rate": {
               "burst": 10,
@@ -141,7 +141,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` with the Bash tool, run_in_background=true. It ends after a batch of events with a stop line, and its end wakes you: read its output with TaskOutput, handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` with the Bash tool, run_in_background=true. It ends after a batch of events with a stop line, and its end wakes you: read its output with TaskOutput, handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
@@ -162,7 +162,7 @@
         {
           "kind": "stream",
           "conditions": {},
-          "instruction": "Run `command` with the bash tool as {\"command\": <command>, \"notify\": \"^\\\\{\\\"event\\\"\", \"timeout\": 0}: it runs as a background job and every stdout line of the monitor comes to you in a notice. If a notice says the job matched too often and notify is off for it, cancel that job (write empty content to proc://<job id>/kill, the id the notice names) and run `command` again; events printed after that notice are in the monitor's journal. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
+          "instruction": "Run `command` with the bash tool as {\"command\": <command>, \"notify\": \"^\\\\{\\\"event\\\"\", \"timeout\": 0}: it runs as a background job and every stdout line of the monitor comes to you in a notice. If a notice says the job matched too often and notify is off for it, cancel that job (write empty content to proc://<job id>/kill, the id the notice names) and run `command` again; events printed after that notice are in the monitor's journal. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
           "limits": {
             "line": {
               "max": 400,
@@ -205,7 +205,7 @@
         {
           "kind": "stream",
           "conditions": {},
-          "instruction": "Run `command` with the bash tool: script `command`, display_name \"Skein monitor\", run_in_background true, no timeout_secs, monitor {\"filter\": \"^\\\\{\\\"event\\\"\"}. A wake carries no output: read the new lines with task_await, task_ids [the bash:<id> the call returned], timeout_secs 0; each line is an event of the monitor. If the process ends, run `command` the same way again: the cursor is kept, no event is lost. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
+          "instruction": "Run `command` with the bash tool: script `command`, display_name \"Skein monitor\", run_in_background true, no timeout_secs, monitor {\"filter\": \"^\\\\{\\\"event\\\"\"}. A wake carries no output: read the new lines with task_await, task_ids [the bash:<id> the call returned], timeout_secs 0; each line is an event of the monitor. If the process ends, run `command` the same way again: the cursor is kept, no event is lost. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
           "limits": {
             "line": {
               "max": 1024,
@@ -263,7 +263,7 @@
               "--bare"
             ]
           },
-          "instruction": "Run `command` with the monitor tool, idle_timeout_ms 600000 and max_events 10000 (their maximums). Each stdout line is an event of the monitor. When the monitor stops (Idle timeout after ten minutes without an event, or its event limit), run `command` with the monitor tool again: the cursor is kept, no event is lost. If the monitor tool refuses because the maximum of concurrent monitors is reached, stop a monitor you no longer need and run `command` again. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
+          "instruction": "Run `command` with the monitor tool, idle_timeout_ms 600000 and max_events 10000 (their maximums). Each stdout line is an event of the monitor. When the monitor stops (Idle timeout after ten minutes without an event, or its event limit), run `command` with the monitor tool again: the cursor is kept, no event is lost. If the monitor tool refuses because the maximum of concurrent monitors is reached, stop a monitor you no longer need and run `command` again. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
           "limits": {
             "line": {
               "max": 4096,
@@ -282,7 +282,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` with the run_shell_command tool, is_background: true. It ends after a batch of events with a stop line, and its end wakes you; handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` with the run_shell_command tool, is_background: true. It ends after a batch of events with a stop line, and its end wakes you; handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
@@ -421,7 +421,7 @@
               }
             ]
           },
-          "instruction": "Run `command` with the terminal tool: background=true, heartbeat=60, persist_on_release=true, and no notify. Each heartbeat brings the new output of the monitor: each line is an event. If a tick reports omitted output, read the events of the monitor's journal. If the process ends, run `command` the same way again: the cursor is kept, no event is lost. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
+          "instruction": "Run `command` with the terminal tool: background=true, heartbeat=60, persist_on_release=true, and no notify. Each heartbeat brings the new output of the monitor: each line is an event. If a tick reports omitted output, read the events of the monitor's journal. If the process ends, run `command` the same way again: the cursor is kept, no event is lost. A token_expiring line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
           "limits": {
             "line": {
               "max": 2000,
@@ -568,7 +568,7 @@
               }
             ]
           },
-          "instruction": "Run `command` with the run_shell_command tool, is_background: true. It ends after a batch of events with a stop line; its completion comes to you with its output. Handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
+          "instruction": "Run `command` with the run_shell_command tool, is_background: true. It ends after a batch of events with a stop line; its completion comes to you with its output. Handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
           "limits": {
             "batch": {
               "max": 5000,
@@ -594,7 +594,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` with the Bash tool, run_in_background: true (not with Monitor: it reports only the end of a command). It ends after a batch of events with a stop line, and its end wakes you: read its output, handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` with the Bash tool, run_in_background: true (not with Monitor: it reports only the end of a command). It ends after a batch of events with a stop line, and its end wakes you: read its output, handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
@@ -615,7 +615,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` with the Bash tool, run_in_background: true; do not wait for it with a foreground sleep. It ends after a batch of events with a stop line, and its end re-invokes you: read its output with TaskOutput, handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` with the Bash tool, run_in_background: true; do not wait for it with a foreground sleep. It ends after a batch of events with a stop line, and its end re-invokes you: read its output with TaskOutput, handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
@@ -635,7 +635,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` with the bash tool (pwsh on Windows), run_in_background: true; do not wait for it with job_output wait:true, and keep completionDelivery wakeup. It ends after a batch of events with a stop line, and its settlement wakes you with its output (job_output <job id> when it is not inline). Handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
+          "instruction": "Run `command` with the bash tool (pwsh on Windows), run_in_background: true; do not wait for it with job_output wait:true, and keep completionDelivery wakeup. It ends after a batch of events with a stop line, and its settlement wakes you with its output (job_output <job id> when it is not inline). Handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring.",
           "limits": {
             "line": {
               "max": 2048,
@@ -666,7 +666,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` as a background task (or send it to the background with Ctrl+B twice). It ends after a batch of events with a stop line, and its completion follow-up wakes you: handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` as a background task (or send it to the background with Ctrl+B twice). It ends after a batch of events with a stop line, and its completion follow-up wakes you: handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
@@ -684,7 +684,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` as a background shell task, not in the foreground. It ends after a batch of events with a stop line, and its completion wakes you: handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` as a background shell task, not in the foreground. It ends after a batch of events with a stop line, and its completion wakes you: handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
@@ -717,7 +717,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` with monitor_command, checkAfterMs 86400000, notify \"scheduled\", and no maxDurationMs. It ends after a batch of events with a stop line, and its exit wakes you: read its output with monitor_events or shell_output, handle the events, then follow the action of that line. A scheduled check without the exit is no event: do not start the command again then. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` with monitor_command, checkAfterMs 86400000, notify \"scheduled\", and no maxDurationMs. It ends after a batch of events with a stop line, and its exit wakes you: read its output with monitor_events or shell_output, handle the events, then follow the action of that line. A scheduled check without the exit is no event: do not start the command again then. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
@@ -738,7 +738,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` with the bash tool (powershell on Windows) as a detached background command. It ends after a batch of events with a stop line, and its completion notice wakes you: read its output with read_bash, handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` with the bash tool (powershell on Windows) as a detached background command. It ends after a batch of events with a stop line, and its completion notice wakes you: read its output with read_bash, handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
@@ -759,7 +759,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Start a background Task subagent that runs `command` in the foreground and returns its output. It ends after a batch of events with a stop line; the Task ends and its result comes to you as a turn. Handle the events, then follow the action of that line by starting such a Task again. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Start a background Task subagent that runs `command` in the foreground and returns its output. It ends after a batch of events with a stop line; the Task ends and its result comes to you as a turn. Handle the events, then follow the action of that line by starting such a Task again. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
@@ -793,7 +793,7 @@
         {
           "kind": "exit-on-event",
           "conditions": {},
-          "instruction": "Run `command` with the shell tool, background: true, and no timeout (a timeout would stop it). It ends after a batch of events with a stop line, and its end wakes you with its output: handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired, visibility_lost or root_closed (unless the issue was reopened), which voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
+          "instruction": "Run `command` with the shell tool, background: true, and no timeout (a timeout would stop it). It ends after a batch of events with a stop line, and its end wakes you with its output: handle the events, then follow the action of that line. A cycle may also end with a token_expiring line and no events. That line is no event of the issue: follow its action, unless you have read that this monitor stopped by token_expired or visibility_lost, or any monitor of the issue by root_closed (and the issue was not reopened): each of these voids it. After token_expiring do not follow a runner_mismatch, token_file_missing or token_file_insecure line of this monitor: follow token_expiring."
         }
       ]
     },
