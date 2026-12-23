@@ -623,7 +623,8 @@ class SharedLedgerTest(Base):
         looked = []
 
         def after(program):
-            world.clock.t += 30
+            # Past the ordinary window, within the attempt of the channel.
+            world.clock.t += 20
             self.assertGreater(self.refused_entry(old).wait_until, world.clock.now())
             # A write of the older version rewrites the entry, then a merge
             # of two entries does.
@@ -809,14 +810,14 @@ class LongestPathTest(Base):
         return mon
 
     def test_a_call_under_way_and_a_series_window_come_before_it(self):
-        mon = self.slow(THRESHOLD + 85)
+        # The longest pause between two calls of one event.
+        pause = 120
+        mon = self.slow(THRESHOLD + 85 + pause)
         # Four batches: each event has a budget of its own.
         notes = [note(1), note(2), note(3), note(4)]
-        now = mon.world.clock.t
-        mon.world.clock.t = now - 1000
         for spent, event in enumerate(notes):
             self.refused_before(mon, event["id"], spent)
-        mon.world.clock.t = now
+        mon.world.clock.t += pause
         self.turn(mon, notes)
         self.assertEqual([k for _, k in self.kinds(mon)], ["event", "warning"] + ["event"] * 3)
         self.assertGreater(mon.server.first_due, mon.spy.calls[0][1], "the threshold came before the first call")

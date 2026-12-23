@@ -440,9 +440,14 @@ class _NoticeGuard(Guard):
         # The time of the message, not that of the attempt, ends the call.
         self.cut = end < self.deadline
         self.deadline = min(self.deadline, end)
-        # The hold must outlast the calls still to come.
-        hold.need = lambda: (min(self.reserve(), max(self.deadline - pipeline.clock.now(), 0))
-                             + _hold_margin(channel))
+        # The hold must outlast the calls still to come: whole, or up to the
+        # time of the message when that cuts them short.
+        hold.need = lambda: self._time_to_come() + _hold_margin(channel)
+
+    def _time_to_come(self):
+        if self.cut:
+            return min(self.reserve(), max(self.deadline - self.pipeline.clock.now(), 0))
+        return self.reserve()
 
     def check_echo(self, save=True):
         pass
