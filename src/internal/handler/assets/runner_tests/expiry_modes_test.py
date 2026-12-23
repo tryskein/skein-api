@@ -649,6 +649,29 @@ class LimitsOfTheRegistryTest(ModesTest):
         self.assert_new_then_old(run.lines[-1]["action"], events=True)
         self.assert_within(run, limits_of("dsh"))
 
+    def test_a_long_token_folder_leaves_an_event_its_place_without_a_warning(self):
+        # The composition of messages: a full last line that leaves no place
+        # to an event gives way to the short one.
+        for issue in (ISSUE, LONG_ISSUE):
+            with self.subTest(issue=issue, warning="to come"):
+                mon = Monitor(self, issue=issue, env=WINDOWS)
+                run = mon.run(EXIT, [page([1], 1, 51)], limits=limits_of("dsh"))
+                self.assertEqual(run.kinds(), ["c-1", "delivered"])
+                self.assert_within(run, limits_of("dsh"))
+            with self.subTest(issue=issue, warning="given before"):
+                self.assertEqual(mon.run(EXIT, [page([], 1, 50)], limits=limits_of("dsh")).kinds(),
+                                 [WARNING, "delivered"])
+                run = mon.run(EXIT, [page([2], 2, 49)], limits=limits_of("dsh"))
+                self.assertEqual(run.kinds(), ["c-2", "delivered"])
+                self.assert_within(run, limits_of("dsh"))
+            with self.subTest(issue=issue, warning="to come", ends="closed"):
+                mon = Monitor(self, issue=issue, env=WINDOWS)
+                run = mon.run(EXIT, [page([1], 1, 51, closed=True)], limits=limits_of("dsh"))
+                self.assertEqual(run.kinds(), ["c-1", "root_closed"])
+                self.assertIn("do not restart the monitor", run.lines[-1]["action"])
+                self.assertIn("skein_get_monitor_script", run.lines[-1]["action"])
+                self.assert_within(run, limits_of("dsh"))
+
     def closed_after_the_warning(self, env):
         """The output of a dsh cycle that printed the warning and an event and
         ends by the close of the root; returns the lines and the text. The

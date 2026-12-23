@@ -284,6 +284,18 @@ class StreamOutput(object):
             text = _dumps(_redact(warning, self.secrets))
             if self._line_fits(text):
                 self._warning_room = [text]
+        self._shorten_room()
+
+    def _shorten_room(self):
+        """Keep room for the short view of the last line from now on when the
+        full one leaves none to what is still to come, the warning and the
+        first event, and the short one does. The full view is printed all
+        the same when it fits in the end (_last_line)."""
+        if self.warned or self.cycle_events or self.room is not self._full_room:
+            return
+        rest = self._warning_room + self._event_room
+        if not self.fits(self._full_room + rest) and self.fits(self._short_room + rest):
+            self.room = self._short_room
 
     def _longest_room(self, lines):
         longest = self.longest_line(lines)
@@ -305,15 +317,17 @@ class StreamOutput(object):
         event_room = [] if self.cycle_events else self._event_room
         if self.warned:
             return [self.room + event_room]
+        # The full view of the last line is kept while it still fits.
+        kept = self._full_room if self.fits(self._full_room) else self.room
         if not self._warning_room:
-            return [self.room]
+            return [kept]
         rest = self._warning_room + event_room
         if self.fits([short_lifecycle_line(obj, self.limits.line_unit)] + self._full_room + rest):
             return [self._full_room + rest]
         if self.limits.fits(self._short_room + rest):
-            return [self._full_room, self._short_room + rest]
+            return [kept, self._short_room + rest]
         # A limit no warning can get through beside an event: nothing to keep.
-        return [self._full_room]
+        return [kept]
 
     def fits(self, texts):
         """Whether texts fit as the next lines: one batch, or in
@@ -409,6 +423,8 @@ class StreamOutput(object):
             # Not reserved, longer than the room kept, or later than the
             # window of that batch: a batch of its own.
             self.batch([text], events=False)
+        if self.cycle and not stop:
+            self._shorten_room()
         return True
 
     def _slot_open(self, text):
