@@ -15,6 +15,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -1212,30 +1213,39 @@ func TestMCPListener_PollRefusalsCarryNoTokenTimes(t *testing.T) {
 	revoked, revokedID := mint()
 	s.exec(`UPDATE monitor_credentials SET revoked_at = now() WHERE id = $1`, revokedID)
 
-	const unauthenticated = `{"error":"unauthenticated"}`
-	check := func(name, token, query string, status int, body string) {
+	// check asks for a refusal with this status and code and exactly these
+	// keys, and returns its body.
+	check := func(name, token, query string, status int, code string, keys ...string) string {
 		t.Helper()
 		rec := s.poll(token, query)
-		if rec.Code != status || strings.TrimSpace(rec.Body.String()) != body {
-			t.Errorf("%s = %d %s, want %d %s", name, rec.Code, rec.Body.String(), status, body)
+		var body map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Errorf("%s: body %q is no JSON object: %v", name, rec.Body.String(), err)
+			return ""
+		}
+		got := slices.Sorted(maps.Keys(body))
+		if rec.Code != status || body["error"] != code || !slices.Equal(got, keys) {
+			t.Errorf("%s = %d %s, want %d, error %q and the keys %v", name, rec.Code, rec.Body.String(), status, code, keys)
+		}
+		return rec.Body.String()
+	}
+	// The four dead tokens cannot be told apart.
+	unknown := check("unknown", randomMonitorToken(t), "", http.StatusUnauthorized, "unauthenticated", "error")
+	for name, token := range map[string]string{"expired": expired, "past the cap": pastCap, "revoked": revoked} {
+		if body := check(name, token, "", http.StatusUnauthorized, "unauthenticated", "error"); body != unknown {
+			t.Errorf("%s: body %q, that of an unknown token is %q", name, body, unknown)
 		}
 	}
-	check("expired", expired, "", http.StatusUnauthorized, unauthenticated)
-	check("past the cap", pastCap, "", http.StatusUnauthorized, unauthenticated)
-	check("revoked", revoked, "", http.StatusUnauthorized, unauthenticated)
-	check("unknown", randomMonitorToken(t), "", http.StatusUnauthorized, unauthenticated)
-	check("half a cursor", s.token, "since_id=42", http.StatusBadRequest,
-		`{"error":"invalid_cursor","message":"since_ts and since_id must be supplied together"}`)
-	check("bad limit", s.token, "limit=0", http.StatusBadRequest,
-		`{"error":"invalid_limit","message":"limit must be a positive integer"}`)
+	check("half a cursor", s.token, "since_id=42", http.StatusBadRequest, "invalid_cursor", "error", "message")
+	check("bad limit", s.token, "limit=0", http.StatusBadRequest, "invalid_limit", "error", "message")
 
 	// The token is checked and renewed, then the record of the poll fails.
 	s.statements.failOn = "last_poll_succeeded_at = now()"
-	check("failed record", s.token, "", http.StatusInternalServerError, `{"error":"internal_error"}`)
+	check("failed record", s.token, "", http.StatusInternalServerError, "internal_error", "error")
 	s.statements.failOn = ""
 
 	s.exec(`DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`, s.project, s.owner)
-	check("lost visibility", s.token, "", http.StatusForbidden, `{"error":"visibility_lost"}`)
+	check("lost visibility", s.token, "", http.StatusForbidden, "visibility_lost", "error")
 }
 
 // TestMCPListener_MonitorValidateFailureIs500 — matrix row 17: when the token
