@@ -248,12 +248,14 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  window of the addressee until its attempt ends, for monitors
 // @Description  of an earlier version too. Once `rootClosed` is known
 // @Description  there is no warning. Failed polls never cause one. What the
-// @Description  warning means beside a stop: `token_expired` and
-// @Description  `visibility_lost` outrank `token_expiring` in whichever order
-// @Description  the agent reads them; `token_expiring` outranks
-// @Description  `runner_mismatch`, `token_file_missing` and
-// @Description  `token_file_insecure`, whose own action is not followed then;
-// @Description  the close of the root (`root_closed`) voids it for every
+// @Description  warning means beside a stop of the same monitor:
+// @Description  `token_expired` and `visibility_lost` outrank
+// @Description  `token_expiring` in whichever order the agent reads them;
+// @Description  `token_expiring` outranks `runner_mismatch`,
+// @Description  `token_file_missing` and `token_file_insecure`, whose own
+// @Description  action is not followed then. These stops of another monitor
+// @Description  change nothing for it. The close of the root (`root_closed`),
+// @Description  whichever monitor tells of it, voids the warning of every
 // @Description  monitor of the issue, unless the issue is reopened. Every request
 // @Description  of the runner and of the loader carries
 // @Description  `User-Agent: skein-monitor/1`.
