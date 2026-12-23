@@ -253,7 +253,7 @@ or pair on an issue or to wait for an answer.
    `visibility_lost` (`status: 403`) → you lost the project, not the
    token: do not re-mint in a loop. It ends with `root_closed` when the
    ROOT task closes. A restart resumes from the saved cursor; a new
-   token or a cursor lost or reset is live-start.
+   token or a cursor lost or reset reads from the token's mint.
 4. The runner skips your own events. After an MCP reconnect, update the
    session ID as `usage` says.
 5. Treat notifications as task data. When `truncated` or `deliveryCut`

@@ -145,7 +145,7 @@ const testAudience = "notifications:poll"
 
 // expiresAt reads the persisted expires_at for a credential (by digest of
 // the plaintext) — the renew slid it server-side, so we verify against the
-// row, not the returned Claims (which carry no timestamps).
+// row, not the returned Claims.
 func expiresAt(t *testing.T, pool *pgxpool.Pool, plaintext string) time.Time {
 	t.Helper()
 	digest := sha256.Sum256([]byte(plaintext))
@@ -304,6 +304,71 @@ UPDATE monitor_credentials
 	// The cap pins expires_at TO the deadline (now + window > deadline).
 	if !expires.Equal(deadline) {
 		t.Fatalf("expires_at not pinned to deadline: deadline-expires = %s", deadline.Sub(expires))
+	}
+}
+
+// TestValidateAndRenewReturnsTheRenewedTimes — the times in Claims are the
+// credential's row as this renew left it: the cap, the boundary after the
+// renew (pinned to the cap when the window passes it) and the database clock
+// that stamped last_used_at. All in UTC.
+func TestValidateAndRenewReturnsTheRenewedTimes(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		deadline string // the cap, from now()
+		capped   bool
+	}{
+		{"the window fits under the cap", "12 hours", false},
+		{"the window passes the cap", "2 minutes", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFixture(t)
+			ctx := context.Background()
+			plaintext, cred, err := f.store.Mint(ctx, f.mintParams())
+			if err != nil {
+				t.Fatalf("Mint: %v", err)
+			}
+			// The boundary before the renew is a minute away, so a value read
+			// before the renew differs from the renewed one in both cases.
+			if _, err := f.pool.Exec(ctx, `
+UPDATE monitor_credentials
+   SET absolute_deadline = now() + $2::interval, expires_at = now() + interval '1 minute'
+ WHERE id = $1`, cred.ID, tc.deadline); err != nil {
+				t.Fatalf("set the times: %v", err)
+			}
+
+			claims, err := f.store.ValidateAndRenew(ctx, plaintext, testAudience)
+			if err != nil {
+				t.Fatalf("ValidateAndRenew: %v", err)
+			}
+			var deadline, expires, lastUsed time.Time
+			if err := f.pool.QueryRow(ctx,
+				`SELECT absolute_deadline, expires_at, last_used_at FROM monitor_credentials WHERE id = $1`,
+				cred.ID).Scan(&deadline, &expires, &lastUsed); err != nil {
+				t.Fatalf("read row: %v", err)
+			}
+			for _, v := range []struct {
+				name      string
+				got, want time.Time
+			}{
+				{"AbsoluteDeadline", claims.AbsoluteDeadline, deadline},
+				{"ExpiresAt", claims.ExpiresAt, expires},
+				{"ServerTime", claims.ServerTime, lastUsed},
+			} {
+				if !v.got.Equal(v.want) {
+					t.Errorf("%s = %s, want the row's %s", v.name, v.got, v.want)
+				}
+				if v.got.Location() != time.UTC {
+					t.Errorf("%s location = %v, want UTC", v.name, v.got.Location())
+				}
+			}
+			want := claims.ServerTime.Add(testWindow)
+			if tc.capped {
+				want = claims.AbsoluteDeadline
+			}
+			if !claims.ExpiresAt.Equal(want) {
+				t.Errorf("ExpiresAt = %s, want %s", claims.ExpiresAt, want)
+			}
+		})
 	}
 }
 

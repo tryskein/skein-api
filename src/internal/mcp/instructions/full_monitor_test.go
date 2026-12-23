@@ -32,9 +32,9 @@ func TestFullGuide_MonitorOperationalFacts(t *testing.T) {
 		"Claude Code `Monitor`",    // run the bootstrap under Claude Code's Monitor
 		"one JSON object",          // the stdout line protocol
 		// runner behavior facts
-		"live-start",       // no historical backlog
-		"same `bootstrap`", // sk-579: a paused monitor restarts on the same bootstrap
-		"token_expired",    // the stop reason of a dead credential
+		"reads from the token's mint", // where a monitor without a saved cursor starts
+		"same `bootstrap`",            // sk-579: a paused monitor restarts on the same bootstrap
+		"token_expired",               // the stop reason of a dead credential
 		// sk-579: the runner ends itself on root close
 		"root_closed",  // the runner's own stop on the root closing
 		"ROOT task",    // ... only when the ROOT id closes

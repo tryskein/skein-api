@@ -214,9 +214,10 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  `User-Agent: skein-monitor/1`.
 // @Description  The poll cursor is saved next to the token file (state.json)
 // @Description  after every printed page: the first run of a new token, or
-// @Description  of a token whose cursor is lost, unreadable or reset, is
-// @Description  live-start, a restart with the same token file resumes from
-// @Description  the saved cursor, at most one page per poll interval. The
+// @Description  of a token whose cursor is lost, unreadable or reset, reads
+// @Description  from the moment the token was minted, a restart with the same
+// @Description  token file resumes from the saved cursor, at most one page
+// @Description  per poll interval. The
 // @Description  state file shares the token file's fate below. The loader
 // @Description  names its mode to the body (`_SKEIN_LOADER_MODE`, `legacy`
 // @Description  or `client`; none means `legacy`); in `legacy` mode no

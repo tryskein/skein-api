@@ -87,17 +87,18 @@ type Credential struct {
 }
 
 // Claims is what ValidateAndRenew returns on a successful authentication:
-// the scope the poll endpoint needs to build its query. Deliberately narrow
-// — it carries no secret material and no sliding-lifecycle timestamps (the
-// renew already slid expires_at server-side).
+// the scope the poll endpoint needs to build its query, and the credential's
+// times. Deliberately narrow — it carries no secret material.
 //
-// CreatedAt is the one timestamp it does carry: the credential's immutable
-// mint time, used by the poll endpoint as a server-owned lower-bound floor
-// (a "not-before"). A monitor token is live-start by design — it must never
-// surface notifications that predate its mint, even if the presenter forges
-// an old (since_ts, since_id) cursor. The poll clamps the effective cursor
-// lower bound up to CreatedAt, so a forged epoch cursor cannot backfill
-// historical in-scope notifications. See PollForMonitor.
+// CreatedAt is the credential's immutable mint time, used by the poll
+// endpoint as a server-owned lower-bound floor (a "not-before"): a poll
+// without a cursor reads from it, and a cursor older than it is raised to it,
+// so a forged epoch cursor cannot backfill in-scope events that predate the
+// mint. See PollForMonitor.
+//
+// AbsoluteDeadline, ExpiresAt and ServerTime are the credential's row and the
+// database clock as the renew of this very request left them; the poll
+// endpoint reports them to the runner. All times are UTC.
 type Claims struct {
 	// ID is the credential's own id (monitor_credentials.id) — the monitorId
 	// the agent sees (sk-579, US-6). The poll endpoint needs it to mark the
@@ -109,4 +110,12 @@ type Claims struct {
 	ScopeSubtree bool
 	EventTypes   []string
 	CreatedAt    time.Time
+
+	// AbsoluteDeadline is the immutable cap no renew can pass.
+	AbsoluteDeadline time.Time
+	// ExpiresAt is the renewal boundary after this request, never later than
+	// AbsoluteDeadline.
+	ExpiresAt time.Time
+	// ServerTime is the database now() of the renew.
+	ServerTime time.Time
 }

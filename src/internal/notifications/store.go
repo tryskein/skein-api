@@ -789,21 +789,21 @@ type PollParams struct {
 	// matches nothing (the mint path guarantees at least {comment.created}).
 	EventTypes []string
 
-	// SinceTS/SinceID are the watermark cursor lower bound. Both nil =
-	// live-start: the server anchors the cursor at DB-side now() so the
-	// first poll returns no historical backlog. Both must be set together
-	// (the handler enforces this); the store treats "SinceTS == nil" as
-	// live-start.
+	// SinceTS/SinceID are the watermark cursor lower bound. Both nil = no
+	// cursor: the poll reads from Floor. Both must be set together (the
+	// handler enforces this); the store treats either nil as no cursor.
 	SinceTS *time.Time
 	SinceID *int64
 
 	// Floor is the server-owned lower-bound ("not-before") for the cursor —
-	// the credential's mint time (claims.CreatedAt). The effective lower
-	// bound is the LATER of (client cursor, Floor): a forged old cursor
-	// (e.g. since_ts=epoch, since_id=0) is clamped up to Floor so a monitor
-	// token can never backfill notifications created before it was minted.
-	// The zero value disables the floor (no clamp) — used by callers that
-	// have no mint-time concept.
+	// the credential's mint time (claims.CreatedAt). Without a cursor the
+	// poll reads from (Floor, 0), so an event at the mint time is included. A
+	// cursor whose time is strictly before Floor (e.g. a forged
+	// since_ts=epoch, since_id=0) is raised to (Floor, 0), so a monitor token
+	// can never backfill events from before it was minted; a cursor at Floor
+	// keeps its id, or a page of events at the mint time would repeat
+	// forever. The zero value disables the clamp and requires a cursor: a
+	// poll with neither is a caller's error.
 	Floor time.Time
 
 	// Limit caps the page size. Caller clamps to a sane ceiling.
@@ -826,9 +826,9 @@ type PollParams struct {
 // PollResult is the output of PollForMonitor: the page of notifications in
 // ascending (created_at, id) order plus the cursor the runner echoes on the
 // next poll. The cursor is the LAST emitted (created_at, id) tuple in sort
-// order; when the page is empty it is the lower bound that was used (the
-// live-start anchor on the first poll, or the unchanged incoming cursor on
-// a quiet subsequent poll) so the runner always advances correctly.
+// order; when the page is empty it is the lower bound that was used (Floor on
+// a poll without a cursor, or the unchanged incoming cursor on a quiet
+// subsequent poll) so the runner always advances correctly.
 type PollResult struct {
 	Items    []NotificationDTO
 	CursorTS time.Time
@@ -853,23 +853,21 @@ type PollResult struct {
 // dropped — the poll only delivers what it can normalise, which is exactly
 // the set the mint path constrains EventTypes to.
 //
-// Cursor / live-start. The lower bound is a row-value comparison
+// Cursor. The lower bound is a row-value comparison
 // (occurred_at, id) > (boundTS, boundID):
 //   - cursor present  → bound = the supplied (SinceTS, SinceID);
-//   - cursor absent   → live-start: bound = DB-side now() with id 0, so the
-//     first poll returns NO backlog (every already-committed eligible row
-//     has occurred_at <= now() < the watermark, and all are <= the anchor so
-//     the strict ">" excludes them). The anchor is returned as the cursor so
-//     the next poll continues from it.
+//   - cursor absent   → bound = (Floor, 0): the credential's mint time. Event
+//     ids start at 1, so an event at the mint time itself is delivered, and
+//     nothing between the mint and the first poll is lost.
 //
-// Floor (server-owned not-before). The effective lower bound is clamped up
-// to (Floor, 0) whenever the resolved bound is at or before Floor — the
-// credential's mint time. A monitor token is live-start by contract, so a
-// presenter that forges an old cursor (since_ts=epoch, since_id=0) must not
-// be able to backfill in-scope notifications committed before the token was
-// minted. The clamp enforces this without widening any other predicate; a
-// zero Floor disables it. The clamp runs on occurred_at (the events source),
-// so INV-3 live-start/floor holds unchanged after the cutover.
+// Floor (server-owned not-before). A bound whose time is strictly before
+// Floor — the credential's mint time — is raised to (Floor, 0): a presenter
+// that forges an old cursor (since_ts=epoch, since_id=0) must not be able to
+// backfill in-scope events from before the token was minted. A bound AT Floor
+// keeps its id, so a page that ends inside the events of the mint time
+// advances. The clamp widens no other predicate; a zero Floor disables it, and
+// then a poll without a cursor has no bound and is an error. The clamp runs on
+// occurred_at (the events source).
 //
 // Watermark. Only rows with occurred_at <= now() - SafetyLag are eligible
 // (DB-side now(), so no app/DB clock skew). This bounds the commit-order
@@ -1006,7 +1004,9 @@ SELECT e.id, e.type, e.occurred_at,
 // stamps the successful poll and decides the root-closed rule of INV-12 by
 // the predicates "debt repaid" and "closure recorded" of the
 // root-closure design; they are not restated here. Inputs beyond the shared admission layout: $2 SafetyLag, ($3, $4)
-// the cursor pair this poll RETURNS. The decision is sticky: once
+// the cursor pair this poll RETURNS. A poll without a cursor reads from the
+// credential's mint time, so the debt of the close counts from the mint: what
+// happened between the mint and the first poll is owed too. The decision is sticky: once
 // root_closed_at is set it is never cleared (a reopen does not revive the
 // monitor). issued_session_id and token_file_path are not touched, so a
 // credential minted before sk-579 keeps both NULL.
@@ -1159,35 +1159,16 @@ func (s *Store) PollForMonitor(ctx context.Context, p PollParams) (PollResult, e
 		limit = 100
 	}
 
-	// Resolve the lower bound. Live-start anchors at DB-side now() so the
-	// first poll surfaces no historical backlog and hands the runner a
-	// cursor to continue from. now() here is a separate statement from the
-	// poll query's now(); the multi-second SafetyLag dwarfs the microsecond
-	// gap between them, so the first poll is reliably empty.
-	var boundTS time.Time
-	var boundID int64
-	if p.SinceTS != nil && p.SinceID != nil {
-		boundTS = *p.SinceTS
-		boundID = *p.SinceID
-	} else {
-		if err := s.pool.QueryRow(ctx, `SELECT now()`).Scan(&boundTS); err != nil {
-			return PollResult{}, fmt.Errorf("monitor poll anchor: %w", err)
-		}
-		boundID = 0
+	// Resolve the lower bound: the client's cursor, or (Floor, 0) when there
+	// is none or its time is strictly before Floor. See "Cursor" and "Floor"
+	// in the doc comment above.
+	boundTS, boundID := p.Floor, int64(0)
+	hasCursor := p.SinceTS != nil && p.SinceID != nil
+	if !hasCursor && p.Floor.IsZero() {
+		return PollResult{}, errors.New("polling monitor notifications: neither a cursor nor a floor to read from")
 	}
-
-	// Server-owned floor: the effective lower bound is the LATER of (client
-	// cursor, Floor). When the resolved bound is at or before the credential's
-	// mint time, clamp it up to (Floor, 0). This defeats a forged old cursor
-	// (since_ts=epoch, since_id=0) that would otherwise backfill in-scope
-	// notifications committed before the monitor token existed, while leaving
-	// a legitimately-advanced cursor untouched. Live-start already anchors at
-	// now() (>= Floor in practice), so the clamp is a no-op there. A zero
-	// Floor disables the clamp (no mint-time concept). Row-value ">" semantics
-	// downstream are preserved.
-	if !boundTS.After(p.Floor) {
-		boundTS = p.Floor
-		boundID = 0
+	if hasCursor && !p.SinceTS.Before(p.Floor) {
+		boundTS, boundID = *p.SinceTS, *p.SinceID
 	}
 
 	rows, err := s.pool.Query(ctx, pollForMonitorSQL,
@@ -1300,9 +1281,9 @@ func (s *Store) PollForMonitor(ctx context.Context, p PollParams) (PollResult, e
 	}
 
 	// Cursor = last emitted (created_at, id) tuple in sort order. On an
-	// empty page fall back to the lower bound we used: the live-start anchor
-	// (so the next poll continues from now()) or the unchanged incoming
-	// cursor (so a quiet poll doesn't rewind).
+	// empty page fall back to the lower bound we used: Floor (so the next
+	// poll still reads from the mint) or the unchanged incoming cursor (so a
+	// quiet poll doesn't rewind).
 	res := PollResult{Items: items, CursorTS: boundTS, CursorID: boundID}
 	if n := len(items); n > 0 {
 		res.CursorTS = items[n-1].CreatedAt

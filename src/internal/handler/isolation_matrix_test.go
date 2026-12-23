@@ -1802,23 +1802,24 @@ func TestIsolationMatrix_MonitorPoll(t *testing.T) {
 			token := w.mintMonitor(t, u.ID, p)
 			if st == cellVisible {
 				// An event on the scope after the credential was minted is
-				// what the poll must hand over. The epoch cursor is clamped up
-				// to the mint time (the live-start first poll is empty by
-				// design).
+				// what the poll must hand over: without a cursor it reads from
+				// the mint time, and the epoch cursor is raised to it.
 				eid := w.seedIssueEvent(t, p)
-				r := w.pollFrom(token, "since_ts=1970-01-01T00:00:00Z&since_id=0")
-				var res struct {
-					Notifications []struct {
+				for _, query := range []string{"", "since_ts=1970-01-01T00:00:00Z&since_id=0"} {
+					r := w.pollFrom(token, query)
+					var res struct {
+						Notifications []struct {
+							ID int64 `json:"id"`
+						} `json:"notifications"`
+					}
+					decodeInto(t, r, &res)
+					if r.status != http.StatusOK || !slices.ContainsFunc(res.Notifications, func(n struct {
 						ID int64 `json:"id"`
-					} `json:"notifications"`
-				}
-				decodeInto(t, r, &res)
-				if r.status != http.StatusOK || !slices.ContainsFunc(res.Notifications, func(n struct {
-					ID int64 `json:"id"`
-				}) bool {
-					return n.ID == eid
-				}) {
-					t.Errorf("poll of a visible issue: %d %s, want event %d", r.status, r.body, eid)
+					}) bool {
+						return n.ID == eid
+					}) {
+						t.Errorf("poll %q of a visible issue: %d %s, want event %d", query, r.status, r.body, eid)
+					}
 				}
 				return
 			}

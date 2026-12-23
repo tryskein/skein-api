@@ -129,7 +129,8 @@ RETURNING id, user_id, minted_by_api_key_id, audience, capability,
 // own liveness, then checks the parent key — the api key that minted it —
 // and slides expires_at forward (server clock only; expires_at is re-pinned
 // to LEAST(now + renewal window, absolute_deadline), so a renew can never
-// push past the immutable 12h cap).
+// push past the immutable 12h cap). The renewed boundary, the cap and the
+// database time of the renew come back in Claims from that same UPDATE.
 //
 // The parent key is checked on every poll (sk-878.3.1 INV-11, SC-019): the
 // token never gives more than the key that minted it. The key must be
@@ -183,11 +184,13 @@ SELECT mc.id, mc.user_id, mc.project_id, mc.scope_issue_id, mc.scope_subtree, mc
 			return nil
 		}
 
-		if _, err := tx.Exec(ctx, `
+		if err := tx.QueryRow(ctx, `
 UPDATE monitor_credentials
    SET expires_at = LEAST(now() + $2::interval, absolute_deadline),
        last_used_at = now()
- WHERE id = $1`, c.ID, s.idleTTL); err != nil {
+ WHERE id = $1
+RETURNING expires_at, absolute_deadline, now()`, c.ID, s.idleTTL,
+		).Scan(&c.ExpiresAt, &c.AbsoluteDeadline, &c.ServerTime); err != nil {
 			return fmt.Errorf("renewing monitor credential %s: %w", c.ID, err)
 		}
 		return nil
@@ -199,6 +202,9 @@ UPDATE monitor_credentials
 		return Claims{}, ErrInvalidMonitorToken
 	}
 	c.CreatedAt = c.CreatedAt.UTC()
+	c.AbsoluteDeadline = c.AbsoluteDeadline.UTC()
+	c.ExpiresAt = c.ExpiresAt.UTC()
+	c.ServerTime = c.ServerTime.UTC()
 	return c, nil
 }
 

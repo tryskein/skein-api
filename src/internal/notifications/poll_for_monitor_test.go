@@ -23,8 +23,8 @@ import (
 // The old notification-seeded suite asserted the opposite (user-scoped,
 // archived-excluded); those assertions are INVERTED here (F1).
 
-// epochCursor is a permissive watermark lower bound used by every non
-// live-start sub-test: occurred_at > 1970 holds for any real row, so the
+// epochCursor is a permissive watermark lower bound used by every sub-test
+// that polls with a cursor: occurred_at > 1970 holds for any real row, so the
 // cursor never excludes anything and each test isolates a single dimension
 // (scope / type / session / watermark).
 func epochCursor() (*time.Time, *int64) {
@@ -968,12 +968,17 @@ func TestPollForMonitor_Watermark(t *testing.T) {
 	}
 }
 
-// TestPollForMonitor_LiveStart asserts the absent-cursor contract (INV-3): a
-// pre-existing old event is NOT returned on the first (live-start) poll, the
-// returned cursor is the live anchor (~ now()), and an event created after the
-// anchor IS returned on the next poll using that cursor. SafetyLag is 0 so the
-// live-start exclusion is isolated from the watermark.
-func TestPollForMonitor_LiveStart(t *testing.T) {
+// sqlTime renders ts as an SQL timestamptz literal for insertEvent.
+func sqlTime(ts time.Time) string {
+	return "'" + ts.UTC().Format(time.RFC3339Nano) + "'::timestamptz"
+}
+
+// TestPollForMonitor_WithoutCursorReadsFromFloor — a poll without a cursor
+// reads from the credential's mint time: an event at the mint time and one
+// between the mint and this first poll are delivered, an event before the
+// mint is not. On an empty page the cursor is the mint time, so a later poll
+// still reads from it.
+func TestPollForMonitor_WithoutCursorReadsFromFloor(t *testing.T) {
 	pool := newTestPool(t)
 	ctx := context.Background()
 	store := NewStore(pool)
@@ -983,53 +988,121 @@ func TestPollForMonitor_LiveStart(t *testing.T) {
 	cleanupMonitorRows(t, pool, caller, actor)
 	projectID := seedTestProject(t, pool, caller)
 	const issueID = "mpls1"
-
-	eOld := insertEvent(t, pool, actor, projectID, "issue", issueID, "issue.status_changed",
-		"now() - interval '1 hour'", nil)
-
-	params := func(sinceTS *time.Time, sinceID *int64) PollParams {
-		return PollParams{
-			UserID:       caller,
-			ProjectID:    projectID,
-			ScopeIssueID: issueID,
-			EventTypes:   []string{"issue.status_changed"},
-			SinceTS:      sinceTS,
-			SinceID:      sinceID,
-			Limit:        50,
-			SafetyLag:    0,
-		}
+	floor := dbNow(t, pool)
+	params := PollParams{
+		UserID:       caller,
+		ProjectID:    projectID,
+		ScopeIssueID: issueID,
+		EventTypes:   []string{"issue.status_changed"},
+		Floor:        floor,
+		Limit:        50,
+		SafetyLag:    0,
 	}
 
-	before := dbNow(t, pool)
-
-	res, err := store.PollForMonitor(ctx, params(nil, nil))
+	insertEvent(t, pool, actor, projectID, "issue", issueID, "issue.status_changed",
+		sqlTime(floor.Add(-time.Microsecond)), nil)
+	res, err := store.PollForMonitor(ctx, params)
 	if err != nil {
-		t.Fatalf("poll (live-start): %v", err)
+		t.Fatalf("poll with nothing since the mint: %v", err)
 	}
 	if len(res.Items) != 0 {
-		t.Fatalf("live-start poll must return no backlog, got %d rows", len(res.Items))
+		t.Fatalf("an event before the mint was delivered: %v", idSet(res))
 	}
-	after := dbNow(t, pool)
-	if res.CursorTS.Before(before) || res.CursorTS.After(after) {
-		t.Fatalf("live-start cursor %v not within [%v, %v]", res.CursorTS, before, after)
+	if !res.CursorTS.Equal(floor) || res.CursorID != 0 {
+		t.Fatalf("cursor of the empty page = %s/%d, want the mint time %s/0", res.CursorTS, res.CursorID, floor)
 	}
-	if res.CursorID != 0 {
-		t.Errorf("live-start cursor id = %d, want 0", res.CursorID)
-	}
-	anchorTS, anchorID := res.CursorTS, res.CursorID
 
-	eNew := insertEvent(t, pool, actor, projectID, "issue", issueID, "issue.status_changed", "now()", nil)
-
-	res, err = store.PollForMonitor(ctx, params(&anchorTS, &anchorID))
+	atMint := insertEvent(t, pool, actor, projectID, "issue", issueID, "issue.status_changed", sqlTime(floor), nil)
+	later := insertEvent(t, pool, actor, projectID, "issue", issueID, "issue.status_changed", "now()", nil)
+	res, err = store.PollForMonitor(ctx, params)
 	if err != nil {
-		t.Fatalf("poll (continuation): %v", err)
+		t.Fatalf("poll: %v", err)
 	}
-	got := idSet(res)
-	if !got[eNew] {
-		t.Errorf("event %d created after the anchor must surface on the next poll", eNew)
+	if len(res.Items) != 2 || res.Items[0].ID != atMint || res.Items[1].ID != later {
+		t.Fatalf("page = %v, want exactly %d (at the mint time) and %d (after it)", idSet(res), atMint, later)
 	}
-	if got[eOld] {
-		t.Errorf("backlog %d created before the anchor must never surface", eOld)
+}
+
+// TestPollForMonitor_PagesThroughEventsAtFloor — more events at the mint time
+// than a page holds: each returned cursor, whose time equals the floor,
+// resumes after its own id, so every event comes exactly once. A cursor older
+// than the floor starts at the first of them, whatever its id.
+func TestPollForMonitor_PagesThroughEventsAtFloor(t *testing.T) {
+	pool := newTestPool(t)
+	ctx := context.Background()
+	store := NewStore(pool)
+
+	caller := seedTestUser(t, pool, "user")
+	actor := seedTestUser(t, pool, "user")
+	cleanupMonitorRows(t, pool, caller, actor)
+	projectID := seedTestProject(t, pool, caller)
+	const issueID = "mpfp1"
+	floor := dbNow(t, pool)
+	older := floor.Add(-time.Microsecond)
+	insertEvent(t, pool, actor, projectID, "issue", issueID, "issue.status_changed", sqlTime(older), nil)
+	var want []int64
+	for range 3 {
+		want = append(want, insertEvent(t, pool, actor, projectID, "issue", issueID,
+			"issue.status_changed", sqlTime(floor), nil))
+	}
+
+	foreignID := want[2] + 1000
+	for _, start := range []struct {
+		name string
+		ts   *time.Time
+		id   *int64
+	}{
+		{"without a cursor", nil, nil},
+		{"from a cursor older than the mint", &older, &foreignID},
+	} {
+		t.Run(start.name, func(t *testing.T) {
+			ts, id := start.ts, start.id
+			for page := 0; page <= len(want); page++ {
+				res, err := store.PollForMonitor(ctx, PollParams{
+					UserID: caller, ProjectID: projectID, ScopeIssueID: issueID,
+					EventTypes: []string{"issue.status_changed"},
+					SinceTS:    ts, SinceID: id, Floor: floor, Limit: 1,
+				})
+				if err != nil {
+					t.Fatalf("page %d: %v", page, err)
+				}
+				if page == len(want) {
+					if len(res.Items) != 0 {
+						t.Fatalf("page %d = %v, want nothing after the last event", page, idSet(res))
+					}
+					return
+				}
+				if len(res.Items) != 1 || res.Items[0].ID != want[page] {
+					t.Fatalf("page %d = %v, want event %d", page, idSet(res), want[page])
+				}
+				ts, id = &res.CursorTS, &res.CursorID
+			}
+		})
+	}
+}
+
+// TestPollForMonitor_WithoutCursorAndFloorIsAnError — a caller that gives no
+// position at all gets an error, not the history and not a start at now().
+func TestPollForMonitor_WithoutCursorAndFloorIsAnError(t *testing.T) {
+	pool := newTestPool(t)
+	store := NewStore(pool)
+
+	caller := seedTestUser(t, pool, "user")
+	actor := seedTestUser(t, pool, "user")
+	cleanupMonitorRows(t, pool, caller, actor)
+	projectID := seedTestProject(t, pool, caller)
+	const issueID = "mpnf1"
+	insertEvent(t, pool, actor, projectID, "issue", issueID, "issue.status_changed", "now() - interval '1 minute'", nil)
+
+	res, err := store.PollForMonitor(context.Background(), PollParams{
+		UserID: caller, ProjectID: projectID, ScopeIssueID: issueID,
+		EventTypes: []string{"issue.status_changed"}, Limit: 50,
+	})
+	if err == nil {
+		t.Errorf("a poll without a cursor and a floor succeeded")
+	}
+	if len(res.Items) != 0 {
+		t.Errorf("a poll without a cursor and a floor returned events: %v", idSet(res))
 	}
 }
 

@@ -18,14 +18,18 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"regexp"
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 	mcpgo "github.com/mark3labs/mcp-go/mcp"
 
 	"skein-api/internal/auth"
@@ -955,6 +959,283 @@ WHERE user_id = $1 AND audience <> 'events:other'`, s.owner).Scan(&sn.lastUsed, 
 			}
 		}
 	})
+}
+
+// pollStatements records the statements of the marked requests (see
+// countedRequest) and can make one of them fail: a marked statement that
+// contains failOn runs under a cancelled context.
+type pollStatements struct {
+	mu     sync.Mutex
+	sql    []string
+	failOn string
+}
+
+func (p *pollStatements) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	if on, _ := ctx.Value(countedRequest{}).(bool); !on {
+		return ctx
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.sql = append(p.sql, d.SQL)
+	if p.failOn != "" && strings.Contains(d.SQL, p.failOn) {
+		failed, cancel := context.WithCancel(ctx)
+		cancel()
+		return failed
+	}
+	return ctx
+}
+
+func (p *pollStatements) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
+
+// take returns the statements recorded since the last call.
+func (p *pollStatements) take() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	out := p.sql
+	p.sql = nil
+	return out
+}
+
+// pollStack is the assembled listener over a traced pool, with a monitor
+// minted by the MCP tool an hour ago and two events of its issue since.
+type pollStack struct {
+	*wiringStack
+	statements *pollStatements
+	token      string
+	monitorID  uuid.UUID
+}
+
+func newPollStack(t *testing.T) *pollStack {
+	t.Helper()
+	dsn := os.Getenv(testsupport.TestDatabaseURL)
+	if dsn == "" {
+		t.Skipf("set %s to run DB-backed tests", testsupport.TestDatabaseURL)
+	}
+	cfg, err := pgxpool.ParseConfig(dsn)
+	if err != nil {
+		t.Fatalf("parse %s: %v", testsupport.TestDatabaseURL, err)
+	}
+	statements := &pollStatements{}
+	cfg.ConnConfig.Tracer = statements
+	pool, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(pool.Close)
+	s := &pollStack{wiringStack: newWiringStackOn(t, pool, "http://skein-wiring.test", nil), statements: statements}
+
+	var minted struct {
+		MonitorID string `json:"monitorId"`
+		Token     string `json:"token"`
+	}
+	if err := json.Unmarshal([]byte(s.callTool(s.initialize(), "skein_get_monitor_script",
+		map[string]any{"id": s.root, "eventTypes": []string{"comment.created", "issue.status_changed"}})[0]), &minted); err != nil {
+		t.Fatalf("skein_get_monitor_script: %v", err)
+	}
+	s.token, s.monitorID = minted.Token, uuid.MustParse(minted.MonitorID)
+	s.exec(`UPDATE monitor_credentials SET created_at = now() - interval '1 hour' WHERE id = $1`, s.monitorID)
+
+	actor, _ := testsupport.SeedUser(t, pool, "user")
+	t.Cleanup(func() {
+		_, _ = pool.Exec(context.Background(), `DELETE FROM events WHERE project_id = $1`, s.project)
+		_, _ = pool.Exec(context.Background(), `DELETE FROM comments WHERE issue_id = $1`, s.root)
+	})
+	comment := testsupport.SeedComment(t, pool, s.root, actor, strings.Repeat("a long comment ", 100))
+	s.exec(`
+INSERT INTO events (occurred_at, type, entity_type, entity_id, project_id,
+                    actor, actor_user_id, actor_session_id, actor_type, field, old_data, new_data, payload)
+VALUES (now() - interval '2 minutes', 'comment.created', 'comment', $1, $3, 'tester', $4, 'peer-session', 'agent',
+        NULL, NULL, NULL, '{}'::jsonb),
+       (now() - interval '1 minute', 'issue.status_changed', 'issue', $2, $3, 'tester', $4, NULL, 'human',
+        'status', '"open"'::jsonb, '"in_progress"'::jsonb, '{}'::jsonb)`,
+		comment.String(), s.root, s.project, actor)
+	return s
+}
+
+// poll sends one marked poll with token.
+func (s *pollStack) poll(token, query string) *httptest.ResponseRecorder {
+	s.t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/agent/v1/notifications/poll?"+query, nil)
+	req = req.WithContext(context.WithValue(req.Context(), countedRequest{}, true))
+	req.Header.Set(auth.HeaderAPIKey, token)
+	rec := httptest.NewRecorder()
+	s.mcpRouter.ServeHTTP(rec, req)
+	return rec
+}
+
+// pollQueries are the two ways a runner polls: without a saved cursor and
+// with one. Both pages hold the two events of pollStack.
+var pollQueries = map[string]string{
+	"without a cursor": "",
+	"with a cursor":    "since_ts=1970-01-01T00:00:00Z&since_id=0",
+}
+
+// pollBodyBeforeToken is the 200 body of the poll as it was before the
+// `token` object, written out here so that growth of any field shows.
+type pollBodyBeforeToken struct {
+	Notifications []struct {
+		ID             int64           `json:"id"`
+		Type           string          `json:"type"`
+		CreatedAt      json.RawMessage `json:"createdAt"`
+		ActorSessionID *string         `json:"actorSessionId,omitempty"`
+		CommentID      *string         `json:"commentId,omitempty"`
+		BodyPreview    *string         `json:"bodyPreview,omitempty"`
+		Truncated      *bool           `json:"truncated,omitempty"`
+		Actor          struct {
+			Username string  `json:"username"`
+			UserID   *string `json:"userId,omitempty"`
+			Type     string  `json:"type"`
+		} `json:"actor"`
+		Entity struct {
+			Type            string  `json:"type"`
+			ID              string  `json:"id"`
+			Title           string  `json:"title,omitempty"`
+			ProjectID       *string `json:"projectId,omitempty"`
+			ProjectIDPrefix string  `json:"projectIdPrefix,omitempty"`
+		} `json:"entity"`
+		Summary  string          `json:"summary"`
+		Field    *string         `json:"field,omitempty"`
+		OldValue json.RawMessage `json:"oldValue,omitempty"`
+		NewValue json.RawMessage `json:"newValue,omitempty"`
+	} `json:"notifications"`
+	Cursor struct {
+		TS json.RawMessage `json:"ts"`
+		ID int64           `json:"id"`
+	} `json:"cursor"`
+	RootClosed bool `json:"rootClosed"`
+}
+
+// TestMCPListener_PollReportsTokenTimes — a 200 of the assembled poll carries
+// the token's cap, its boundary after this very poll and the server's time,
+// equal to the credential's row, and costs at most 160 bytes over the former
+// body.
+func TestMCPListener_PollReportsTokenTimes(t *testing.T) {
+	const maxGrowth = 160
+	s := newPollStack(t)
+	for name, query := range pollQueries {
+		t.Run(name, func(t *testing.T) {
+			// A boundary read before the renew would be this one.
+			s.exec(`UPDATE monitor_credentials SET expires_at = now() + interval '1 minute' WHERE id = $1`, s.monitorID)
+			rec := s.poll(s.token, query)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("poll = %d; body %s", rec.Code, rec.Body.String())
+			}
+			var body struct {
+				Token map[string]string `json:"token"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("decode: %v\n%s", err, rec.Body.String())
+			}
+			row := map[string]time.Time{}
+			var deadline, expires, lastUsed time.Time
+			if err := s.pool.QueryRow(context.Background(),
+				`SELECT absolute_deadline, expires_at, last_used_at FROM monitor_credentials WHERE id = $1`, s.monitorID).
+				Scan(&deadline, &expires, &lastUsed); err != nil {
+				t.Fatalf("read the credential: %v", err)
+			}
+			row["absoluteDeadline"], row["expiresAt"], row["serverTime"] = deadline, expires, lastUsed
+			if len(body.Token) != len(row) {
+				t.Errorf("token = %v, want exactly absoluteDeadline, expiresAt and serverTime", body.Token)
+			}
+			for field, want := range row {
+				raw := body.Token[field]
+				got, err := time.Parse(time.RFC3339Nano, raw)
+				if err != nil || !strings.HasSuffix(raw, "Z") {
+					t.Errorf("token.%s = %q, want RFC 3339 in UTC", field, raw)
+					continue
+				}
+				if !got.Equal(want) {
+					t.Errorf("token.%s = %s, want the row's %s", field, raw, want.UTC().Format(time.RFC3339Nano))
+				}
+			}
+
+			var former pollBodyBeforeToken
+			if err := json.Unmarshal(rec.Body.Bytes(), &former); err != nil {
+				t.Fatalf("decode the former form: %v", err)
+			}
+			if len(former.Notifications) != 2 {
+				t.Fatalf("the page holds %d events, want 2: its size proves nothing", len(former.Notifications))
+			}
+			var before bytes.Buffer
+			if err := json.NewEncoder(&before).Encode(former); err != nil {
+				t.Fatalf("encode the former form: %v", err)
+			}
+			if growth := rec.Body.Len() - before.Len(); growth > maxGrowth {
+				t.Errorf("the body grew by %d bytes (%d -> %d), want at most %d\n%s",
+					growth, before.Len(), rec.Body.Len(), maxGrowth, rec.Body.String())
+			}
+		})
+	}
+}
+
+// TestMCPListener_PollRoundTrips — one poll of the assembled route is exactly
+// ten round trips to the database, with a cursor and without: six of the
+// token check (begin, the credential, its parent key, the key's scope, the
+// renew, commit) and four of the handler (the owner, the project access, the
+// page, the record of the poll).
+func TestMCPListener_PollRoundTrips(t *testing.T) {
+	const want = 10
+	s := newPollStack(t)
+	for name, query := range pollQueries {
+		t.Run(name, func(t *testing.T) {
+			s.statements.take()
+			if rec := s.poll(s.token, query); rec.Code != http.StatusOK {
+				t.Fatalf("poll = %d; body %s", rec.Code, rec.Body.String())
+			}
+			if got := s.statements.take(); len(got) != want {
+				t.Errorf("one poll = %d round trips, want %d:\n%s", len(got), want, strings.Join(got, "\n---\n"))
+			}
+		})
+	}
+}
+
+// TestMCPListener_PollRefusalsCarryNoTokenTimes — every answer but 200 keeps
+// its former body, without the token's times, and the 401 is the same for an
+// expired, a revoked and an unknown token.
+func TestMCPListener_PollRefusalsCarryNoTokenTimes(t *testing.T) {
+	s := newPollStack(t)
+	mint := func() (string, uuid.UUID) {
+		t.Helper()
+		token, cred, err := monitorcreds.New(s.pool, time.Hour).Mint(context.Background(), monitorcreds.MintParams{
+			UserID: s.owner, MintedByAPIKeyID: s.keyID, Audience: "notifications:poll", Capability: "read",
+			ProjectID: s.project, ScopeIssueID: s.root, EventTypes: []string{"comment.created"},
+		})
+		if err != nil {
+			t.Fatalf("Mint: %v", err)
+		}
+		return token, cred.ID
+	}
+	expired, expiredID := mint()
+	s.exec(`UPDATE monitor_credentials SET expires_at = now() - interval '1 second' WHERE id = $1`, expiredID)
+	pastCap, pastCapID := mint()
+	s.exec(`UPDATE monitor_credentials SET absolute_deadline = now() - interval '1 second' WHERE id = $1`, pastCapID)
+	revoked, revokedID := mint()
+	s.exec(`UPDATE monitor_credentials SET revoked_at = now() WHERE id = $1`, revokedID)
+
+	const unauthenticated = `{"error":"unauthenticated"}`
+	check := func(name, token, query string, status int, body string) {
+		t.Helper()
+		rec := s.poll(token, query)
+		if rec.Code != status || strings.TrimSpace(rec.Body.String()) != body {
+			t.Errorf("%s = %d %s, want %d %s", name, rec.Code, rec.Body.String(), status, body)
+		}
+	}
+	check("expired", expired, "", http.StatusUnauthorized, unauthenticated)
+	check("past the cap", pastCap, "", http.StatusUnauthorized, unauthenticated)
+	check("revoked", revoked, "", http.StatusUnauthorized, unauthenticated)
+	check("unknown", randomMonitorToken(t), "", http.StatusUnauthorized, unauthenticated)
+	check("half a cursor", s.token, "since_id=42", http.StatusBadRequest,
+		`{"error":"invalid_cursor","message":"since_ts and since_id must be supplied together"}`)
+	check("bad limit", s.token, "limit=0", http.StatusBadRequest,
+		`{"error":"invalid_limit","message":"limit must be a positive integer"}`)
+
+	// The token is checked and renewed, then the record of the poll fails.
+	s.statements.failOn = "last_poll_succeeded_at = now()"
+	check("failed record", s.token, "", http.StatusInternalServerError, `{"error":"internal_error"}`)
+	s.statements.failOn = ""
+
+	s.exec(`DELETE FROM project_members WHERE project_id = $1 AND user_id = $2`, s.project, s.owner)
+	check("lost visibility", s.token, "", http.StatusForbidden, `{"error":"visibility_lost"}`)
 }
 
 // TestMCPListener_MonitorValidateFailureIs500 — matrix row 17: when the token

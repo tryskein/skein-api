@@ -85,7 +85,13 @@ func newWiringStack(t *testing.T) *wiringStack {
 // startup (the seam of buildRouterWithRegistry).
 func newWiringStackWith(t *testing.T, publicURL string, registryDoc []byte) *wiringStack {
 	t.Helper()
-	pool := testsupport.NewTestPool(t)
+	return newWiringStackOn(t, testsupport.NewTestPool(t), publicURL, registryDoc)
+}
+
+// newWiringStackOn is newWiringStackWith over the caller's pool, for a test
+// that watches what the assembled router sends to the database.
+func newWiringStackOn(t *testing.T, pool *pgxpool.Pool, publicURL string, registryDoc []byte) *wiringStack {
+	t.Helper()
 
 	t.Setenv("DATABASE_URL", os.Getenv("TEST_DATABASE_URL"))
 	t.Setenv("SKEIN_INTERNAL_SECRET", wiringInternalSecret)
@@ -690,6 +696,11 @@ func wiringJournal(stateHome string) []map[string]any {
 // within the idle window from the first call; with a window of 100 s the
 // calls are at 0, 5 and 35 s and a fourth (at 155 s) is not made, while the
 // default window of 6 h would allow it.
+//
+// The event is a child's, of a type outside the default set, and is written
+// after the mint and before the working command starts: it reaches the channel
+// only if the mint's time, subtree and types all reach the runner's first
+// poll, which has no saved cursor.
 func TestMonitorConfigWiring_IdleWindowReachesTheClientPath(t *testing.T) {
 	if _, err := osexec.LookPath("python3"); err != nil {
 		t.Skip("python3 not available")
@@ -718,7 +729,8 @@ func TestMonitorConfigWiring_IdleWindowReachesTheClientPath(t *testing.T) {
 
 	issuing := s.initialize()
 	minted := s.callTool(issuing, "skein_get_monitor_script", map[string]any{
-		"id": s.root, "client": "alpha", "platform": "posix", "eventTypes": []string{"issue.status_changed"}})
+		"id": s.root, "client": "alpha", "platform": "posix", "subtree": true,
+		"eventTypes": []string{"issue.status_changed"}})
 	var mint struct {
 		MonitorID     string `json:"monitorId"`
 		Token         string `json:"token"`
@@ -784,6 +796,23 @@ func TestMonitorConfigWiring_IdleWindowReachesTheClientPath(t *testing.T) {
 	}
 	command, _ := pre["command"].(string)
 
+	// A child's event after the mint and before the first poll.
+	child := testsupport.SeedIssue(t, s.pool, s.project, s.owner, s.root+".1", "wiring child", "open", 2)
+	s.exec(`INSERT INTO dependencies (from_id, to_id, type, metadata, version, created_by, created_at)
+VALUES ($1, $2, 'parent-child', '{}'::jsonb, 1, $3, now())`, child, s.root, s.owner)
+	s.exec(`INSERT INTO events (occurred_at, type, entity_type, entity_id, project_id,
+                    actor, actor_user_id, actor_session_id, actor_type, payload)
+VALUES (now(), 'issue.status_changed', 'issue', $1, $2, 'tester', $3, NULL, 'human', '{}'::jsonb)`,
+		child, s.project, actor)
+	var polled bool
+	if err := s.pool.QueryRow(context.Background(),
+		`SELECT last_poll_succeeded_at IS NOT NULL FROM monitor_credentials WHERE id = $1`, monitorID).Scan(&polled); err != nil {
+		t.Fatalf("read the poll stamp: %v", err)
+	}
+	if polled {
+		t.Fatalf("the monitor polled before its working command: the event is not before the first poll")
+	}
+
 	// The working command, the detached runner on the virtual clock.
 	runEnv := append(append([]string(nil), env...), "PYTHONPATH="+site, "SKEIN_TEST_SITE=1",
 		"SKEIN_TEST_VCLOCK=1", "SKEIN_TEST_RANDOM=1.0")
@@ -791,26 +820,6 @@ func TestMonitorConfigWiring_IdleWindowReachesTheClientPath(t *testing.T) {
 	if last := started[len(started)-1]; last["event"] != "monitor_started" {
 		t.Fatalf("working command = %v", started)
 	}
-
-	// The first poll anchors the live start: the event comes after it.
-	polled := false
-	for wait := time.Now().Add(60 * time.Second); !polled && time.Now().Before(wait); {
-		if err := s.pool.QueryRow(context.Background(),
-			`SELECT last_poll_succeeded_at IS NOT NULL FROM monitor_credentials WHERE id = $1`, monitorID).Scan(&polled); err != nil {
-			t.Fatalf("read the poll stamp: %v", err)
-		}
-		if !polled {
-			time.Sleep(100 * time.Millisecond)
-		}
-	}
-	if !polled {
-		t.Fatalf("the detached runner never polled")
-	}
-	// An event the token sees, past the safety lag.
-	s.exec(`INSERT INTO events (occurred_at, type, entity_type, entity_id, project_id,
-                    actor, actor_user_id, actor_session_id, actor_type, payload)
-VALUES (now(), 'issue.status_changed', 'issue', $1, $2, 'tester', $3, NULL, 'human', '{}'::jsonb)`,
-		s.root, s.project, actor)
 
 	var outcome map[string]any
 	deadline := time.Now().Add(90 * time.Second)

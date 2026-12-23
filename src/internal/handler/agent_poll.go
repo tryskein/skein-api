@@ -49,6 +49,20 @@ type agentPollCursor struct {
 	ID int64     `json:"id"`
 }
 
+// agentPollToken is the lifetime of the calling monitor token as this poll
+// left it. All three times are RFC 3339 in UTC, read from the database by the
+// validate-and-renew step of the same request.
+type agentPollToken struct {
+	// AbsoluteDeadline is the moment after which no poll can renew the token.
+	AbsoluteDeadline time.Time `json:"absoluteDeadline"`
+	// ExpiresAt is the moment the token dies without another poll; never
+	// later than AbsoluteDeadline.
+	ExpiresAt time.Time `json:"expiresAt"`
+	// ServerTime is the server's clock at this poll: a client measures the
+	// time left against it, not against its own clock.
+	ServerTime time.Time `json:"serverTime"`
+}
+
 // agentPollResponse is the wire shape of GET /agent/v1/notifications/poll.
 type agentPollResponse struct {
 	// Notifications are the new in-scope events, ascending (occurred_at, id).
@@ -62,6 +76,9 @@ type agentPollResponse struct {
 	// reopen of the root does not revive the monitor. Older runners ignore
 	// the field.
 	RootClosed bool `json:"rootClosed"`
+	// Token is the lifetime of the token this poll was made with. Older
+	// runners ignore it.
+	Token agentPollToken `json:"token"`
 }
 
 // Poll handles GET /agent/v1/notifications/poll.
@@ -102,10 +119,12 @@ type agentPollResponse struct {
 // @Description  include them.
 // @Description
 // @Description  Query params: since_ts (RFC3339) + since_id (int) are the
-// @Description  watermark cursor and must be supplied together; omit both
-// @Description  for a live start (the server anchors the cursor at DB-side
-// @Description  now() and returns no historical backlog). limit (default
-// @Description  50) is clamped to [1,100].
+// @Description  watermark cursor and must be supplied together. Omit both to
+// @Description  read from the moment the token was minted: an event at the
+// @Description  mint time is included, an earlier one is never returned. A
+// @Description  cursor older than the mint time is raised to it; a cursor at
+// @Description  the mint time is taken as it is and resumes after its id.
+// @Description  limit (default 50) is clamped to [1,100].
 // @Description
 // @Description  Only events at least MonitorPollSafetyLag old are returned,
 // @Description  bounding the bigserial commit-order skip race.
@@ -186,6 +205,15 @@ type agentPollResponse struct {
 // @Description  stops. It stays true after a reopen of the root. Additive —
 // @Description  older runners ignore it.
 // @Description
+// @Description  `token`: the lifetime of the calling token, three RFC 3339
+// @Description  times in UTC. `absoluteDeadline` is the moment no poll can
+// @Description  renew it past; `expiresAt` is when it dies without another
+// @Description  poll, as renewed by this one and never later than
+// @Description  `absoluteDeadline`; `serverTime` is the server's clock at this
+// @Description  poll, to measure the time left without the client's clock.
+// @Description  Only a 200 carries it: no refusal tells anything about the
+// @Description  lifetime of a token. Additive — older runners ignore it.
+// @Description
 // @Description  A 200 also records this monitor's successful poll
 // @Description  (last_poll_succeeded_at, sk-579 INV-5) and decides the
 // @Description  root-closed rule in one extra statement; if that statement
@@ -225,7 +253,7 @@ func (h *AgentPollHandler) Poll(w http.ResponseWriter, r *http.Request) {
 	var sinceID *int64
 	switch {
 	case rawTS == "" && rawID == "":
-		// live-start — store anchors at DB-side now().
+		// No cursor — the store reads from the token's mint time.
 	case rawTS != "" && rawID != "":
 		ts, err := time.Parse(time.RFC3339Nano, rawTS)
 		if err != nil {
@@ -396,5 +424,10 @@ func (h *AgentPollHandler) Poll(w http.ResponseWriter, r *http.Request) {
 		Notifications: res.Items,
 		Cursor:        agentPollCursor{TS: res.CursorTS, ID: res.CursorID},
 		RootClosed:    finish.RootClosed,
+		Token: agentPollToken{
+			AbsoluteDeadline: claims.AbsoluteDeadline,
+			ExpiresAt:        claims.ExpiresAt,
+			ServerTime:       claims.ServerTime,
+		},
 	})
 }

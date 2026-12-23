@@ -836,6 +836,18 @@ func (f *rcFixture) monitor(t *testing.T, root string, subtree bool, types ...st
 	})
 }
 
+// atMint returns m with the credential's real mint time, for a poll without a
+// cursor. monitor leaves it zero: the checks that poll from the epoch cursor
+// seed their events before the mint.
+func (f *rcFixture) atMint(t *testing.T, m monitorcreds.Claims) monitorcreds.Claims {
+	t.Helper()
+	if err := f.pool.QueryRow(context.Background(),
+		`SELECT created_at FROM monitor_credentials WHERE id = $1`, m.ID).Scan(&m.CreatedAt); err != nil {
+		t.Fatalf("read the mint time: %v", err)
+	}
+	return m
+}
+
 func (f *rcFixture) poll(t *testing.T, claims monitorcreds.Claims, query string) rcEnvelope {
 	t.Helper()
 	rec := doPoll(t, f.h, claims, query)
@@ -999,15 +1011,39 @@ func TestAgentPoll_RootClosedRule(t *testing.T) {
 		}
 	})
 
-	t.Run("d: cursor not before closed_at — true at once; a break event is not delivered", func(t *testing.T) {
+	t.Run("d: closed before the mint — true at once; an event before the mint is not delivered", func(t *testing.T) {
 		f := newRCFixture(t)
 		root := f.issue(t, "")
 		brk := f.comment(t, root, "now() - interval '1 minute'", nil)
 		f.close(t, root, f.otherAct) // fresh: younger than the lag
-		m := f.monitor(t, root, false, "comment.created", "issue.closed")
-		p := f.poll(t, m, "") // live-start: the cursor is now() ≥ closed_at
-		if rcHas(p.ids(), brk) || !p.RootClosed {
-			t.Fatalf("live-start after the close: %v rootClosed=%v, want the break event absent and true", p.ids(), p.RootClosed)
+		m := f.atMint(t, f.monitor(t, root, false, "comment.created", "issue.closed"))
+		p := f.poll(t, m, "") // no cursor: reads from the mint time ≥ closed_at
+		if rcHas(p.ids(), brk) || len(p.Notifications) != 0 || !p.RootClosed {
+			t.Fatalf("closed before the mint: %v rootClosed=%v, want nothing delivered and true", p.ids(), p.RootClosed)
+		}
+	})
+
+	t.Run("commented and closed between the mint and the first poll — delivered, then true", func(t *testing.T) {
+		f := newRCFixture(t)
+		root := f.issue(t, "")
+		m := f.monitor(t, root, false, "comment.created")
+		c1 := f.comment(t, root, "now()", nil)
+		c2 := f.comment(t, root, "now()", nil)
+		f.close(t, root, f.otherAct)
+		// Everything, the mint included, moves past the lag in its order.
+		f.shift(t, minute)
+		if _, err := f.pool.Exec(context.Background(),
+			`UPDATE monitor_credentials SET created_at = created_at - $2::interval WHERE id = $1`, m.ID, minute); err != nil {
+			t.Fatalf("shift the mint: %v", err)
+		}
+		m = f.atMint(t, m)
+		p1 := f.poll(t, m, "limit=1")
+		if !slices.Equal(p1.ids(), []int64{c1}) || p1.RootClosed {
+			t.Fatalf("first poll = %v rootClosed=%v, want %d and false (%d is still owed)", p1.ids(), p1.RootClosed, c1, c2)
+		}
+		p2 := f.poll(t, m, p1.next()+"&limit=1")
+		if !slices.Equal(p2.ids(), []int64{c2}) || !p2.RootClosed {
+			t.Fatalf("second poll = %v rootClosed=%v, want %d and true", p2.ids(), p2.RootClosed, c2)
 		}
 	})
 
@@ -1272,14 +1308,16 @@ func (r *rcTracer) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndDa
 // TestAgentPoll_OneExtraStatement — matrix row 20 (NFR: a poll adds at most one
 // statement). N₀ was measured with this tracer on the tree before T012
 // (commit 2bdb0737): 3 statements for a poll with a cursor (owner lookup,
-// project access, page) and 4 for a live-start poll (plus SELECT now()).
+// project access, page). A poll without a cursor sends the same: its bound is
+// the mint time in the claims, not a read of the database clock.
 func TestAgentPoll_OneExtraStatement(t *testing.T) {
-	const n0Cursor, n0LiveStart = 3, 4
+	const n0 = 3
 	f := newRCFixture(t)
 	root := f.issue(t, "")
 	f.close(t, root, f.otherAct)
 	f.shift(t, time.Minute)
 	m := f.monitor(t, root, false, "comment.created")
+	minted := f.atMint(t, m)
 
 	cfg, err := pgxpool.ParseConfig(os.Getenv(testsupport.TestDatabaseURL))
 	if err != nil {
@@ -1295,19 +1333,19 @@ func TestAgentPoll_OneExtraStatement(t *testing.T) {
 	h := NewAgentPollHandler(pool, rcLag)
 
 	for _, tc := range []struct {
-		name  string
-		query string
-		want  int64
+		name   string
+		claims monitorcreds.Claims
+		query  string
 	}{
-		{"cursor", rcEpoch, n0Cursor + 1},
-		{"live-start", "", n0LiveStart + 1},
+		{"cursor", m, rcEpoch},
+		{"no cursor", minted, ""},
 	} {
 		tracer.n.Store(0)
-		if rec := doPoll(t, h, m, tc.query); rec.Code != http.StatusOK {
+		if rec := doPoll(t, h, tc.claims, tc.query); rec.Code != http.StatusOK {
 			t.Fatalf("%s poll status = %d", tc.name, rec.Code)
 		}
-		if got := tracer.n.Load(); got != tc.want {
-			t.Errorf("%s poll sent %d statements, want %d (N₀ + 1)", tc.name, got, tc.want)
+		if got := tracer.n.Load(); got != n0+1 {
+			t.Errorf("%s poll sent %d statements, want %d (N₀ + 1)", tc.name, got, n0+1)
 		}
 	}
 }
