@@ -916,6 +916,21 @@ class BoundaryPollTest(unittest.TestCase):
                 self.assertEqual(cancel.known(), "visibility_lost")
                 self.assertEqual(len(executor.urls), 2)
 
+    def test_the_time_a_slow_answer_took_is_not_left_to_the_warning(self):
+        # FR-002: 20 seconds left when the server answers.
+        body = json.dumps({"notifications": [], "token": {"absoluteDeadline": "2026-01-02T12:00:00Z",
+                                                          "serverTime": "2026-01-02T11:59:40Z"}})
+        for cost, due in ((0, True), (19, True), (30, False)):
+            with self.subTest(cost=cost):
+                world = World(self, [chan("A", "chan-a")])
+                clock = world.clock
+                watch = world.runner.ExpiryWatch(world.monitor().token, clock.now)
+                cancel = world.runner.PollCancel(_Answers(clock, [(200, body)], cost=cost), "http://x", TOKEN, "",
+                                                 clock, interval=10, watch=watch)
+                clock.t += 10
+                self.assertIsNone(cancel.check())
+                self.assertIs(watch.due(), due)
+
     def test_a_slow_failed_poll_is_paced_from_its_answer(self):
         clock = self.world.clock
         cancel = self.r.PollCancel(_Answers(clock, [(500, "")], cost=30), "http://x", TOKEN, "", clock, interval=10)

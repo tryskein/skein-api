@@ -633,10 +633,11 @@ class LostAccessRecordTest(unittest.TestCase):
                                                         "missedSince": "2026-01-01T00:00:07Z"})
                     self.assertLessEqual(len(last.encode("utf-16-le")) // 2, 400)
 
-    def run_journal(self, box, clock, executor):
-        """A journal-only monitor to its end, as the detached child runs it."""
+    def run_journal(self, box, clock, executor, tails=True):
+        """A journal-only monitor to its end, as the detached child runs it;
+        tails: whether it has the environment of the deferred tails."""
         lock = STREAM.take_runner_lock(box.token, box.env)
-        sink = STREAM.JournalSink(box.journal, "journal", "journal", box.env)
+        sink = STREAM.JournalSink(box.journal, "journal", "journal", box.env if tails else None)
         try:
             with ms.stepped(clock), mock.patch("sys.stdout", io.StringIO()):
                 try:
@@ -666,6 +667,45 @@ class LostAccessRecordTest(unittest.TestCase):
             for refusals in (0, 1, 2):
                 with self.subTest(method=method, tail_refusals=refusals):
                     self.check_refused_journal(method, refusals)
+
+    def test_a_line_that_has_no_tail_goes_to_stderr(self):
+        box = self.token_box("skein-mon-record")
+        clock, err = WallTime(), io.StringIO()
+        with mock.patch.object(STREAM.Journal, "_write", refuse_journal), mock.patch("sys.stderr", err):
+            self.run_journal(box, clock, ms.FakeExecutor([401]), tails=False)
+        (line,) = [json.loads(t) for t in err.getvalue().splitlines() if t.startswith("{")]
+        self.assertEqual((line["event"], line["reason"]), ("closed", "token_expired"))
+
+    def test_a_foreign_ledger_lock_holds_the_end_for_10_seconds_in_all(self):
+        # FR-010: the waits up to the stop line share them.
+        for method in ("stream", "journal"):
+            with self.subTest(method=method):
+                box = self.token_box("skein-mon-record")
+                foreign = harness.ForeignLock(self, STREAM.PosixPlatform, os.path.join(
+                    STREAM._ledger_root(box.env), STREAM.LEDGER_LOCK_NAME))
+                clock = WallTime()
+                answered_at = clock.answered_at(2)
+
+                def on_request(n):
+                    answered_at(n)
+                    if n == 2:
+                        foreign.take()
+                executor = ms.FakeExecutor([server_page([], 7), 401], on_request=on_request)
+                ended, err = [], io.StringIO()
+                with mock.patch.object(STREAM.Journal, "_write", refuse_journal), \
+                        mock.patch.dict(STREAM.FINALIZE_POINTS, descriptors_closed=lambda: ended.append(clock.wall)), \
+                        mock.patch("sys.stderr", err):
+                    if method == "stream":
+                        self.run_foreground(box, {"method": "stream", "preflightId": 4, "limits": None}, ms.ISSUE,
+                                            clock, executor)
+                    else:
+                        self.run_journal(box, clock, executor)
+                (at,) = ended
+                self.assertGreater(at, ANSWERED + 9)
+                self.assertLess(at, ANSWERED + 11)
+                (line,) = [json.loads(t) for t in err.getvalue().splitlines() if t.startswith("{")]
+                self.assertEqual((line["event"], line["reason"]), ("closed", "token_expired"))
+                self.assertEqual(self.tail_lines(box), [])
 
     def check_refused_journal(self, method, refusals):
         box = self.token_box("skein-mon-record")

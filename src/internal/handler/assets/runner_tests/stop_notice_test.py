@@ -169,6 +169,24 @@ class StopBase(Base):
         return lines
 
 
+    def staging_world(self):
+        """A world whose channel A stages its text first, and the programs
+        of the stage and of the unstage."""
+        channel = chan("A", "chan-a")
+        channel["stage"] = {"type": "argv", "argv": ["stage"], "feed": "stdin", "timeoutSec": 20}
+        channel["unstage"] = {"type": "argv", "argv": ["unstage"], "feed": "stdin", "timeoutSec": 20}
+        world = self.new_world([channel])
+        return world, fake_channel.FakeProgram(world.bin, "stage"), fake_channel.FakeProgram(world.bin, "unstage")
+
+    def stages(self, mon):
+        """Channel A of a staging_world as a stage and an insert."""
+        channel = mon.world.reg.channel("A")
+        mon.sink.drivers["A"] = mon.world.runner.TwoStepDriver(
+            channel, mon.spy, {"executor": channel["executor"], "outcomes": [
+                {"match": {"exitCode": 0}, "outcome": "input-written"}]}, None,
+            channel["stage"], channel["unstage"])
+
+
 class OrderTest(StopBase):
     def test_the_line_the_message_its_outcome_then_the_files(self):
         # Row 76.
@@ -208,7 +226,7 @@ class OrderTest(StopBase):
                     (text,) = self.texts(mon)
                     at = instant(lost_at)[:19] + "Z"
                     self.assertEqual((line["reason"], line["status"], line["stoppedAt"]), (reason, status, at))
-                    self.assertIn("action", line)
+                    self.assertIn("journal file %s" % os.path.basename(mon.journal.path), line["action"])
                     self.assertIn(at, text)
                     self.assertIn("reason=" + reason, text)
                     self.assertFalse(os.path.exists(os.path.dirname(mon.token)))
@@ -562,17 +580,9 @@ class ChannelsTest(StopBase):
         # Row 115: a stage of 20 s and a call of 2 s, an unstage of 20 s.
         for left, sent in ((40, 0), (120, 1)):
             with self.subTest(left=left):
-                channel = chan("A", "chan-a")
-                channel["stage"] = {"type": "argv", "argv": ["stage"], "feed": "stdin", "timeoutSec": 20}
-                channel["unstage"] = {"type": "argv", "argv": ["unstage"], "timeoutSec": 20}
-                world = self.new_world([channel])
-                stage = fake_channel.FakeProgram(world.bin, "stage")
-                fake_channel.FakeProgram(world.bin, "unstage")
+                world, stage, _ = self.staging_world()
                 mon = self.losing(world, fallbacks=())
-                mon.sink.drivers["A"] = world.runner.TwoStepDriver(
-                    channel, mon.spy, {"executor": channel["executor"], "outcomes": [
-                        {"match": {"exitCode": 0}, "outcome": "input-written"}]}, None,
-                    channel["stage"], channel["unstage"])
+                self.stages(mon)
                 stop = self.run_loop(mon)
                 self.busy_addressee(world, mon.server.lost_at + LIMIT - left)
                 self.finish(mon, stop)
@@ -650,6 +660,24 @@ class SignalTest(StopBase):
                 self.assertEqual(self.lines_of(mon, "paused"), [])
                 self.assertLess(world.clock.now(), mon.server.lost_at + 5)
                 self.assert_ended(mon)
+
+
+    def test_a_second_signal_does_not_break_the_clean_up_after_the_first(self):
+        world, stage, unstage = self.staging_world()
+        r = world.runner
+        mon = self.start(world, FAR, fallbacks=())
+        self.stages(mon)
+        signalled = []
+
+        def send(program):
+            if program in ("chan-a", "unstage"):
+                signalled.append(program)
+                r._on_signal(signal.SIGTERM, None)
+        mon.spy.before = send
+        with self.assertRaises(r.StopSignal):
+            self.turn(mon, [note(1)])
+        self.assertEqual(signalled, ["chan-a", "unstage"])
+        self.assertEqual((len(stage.calls()), len(world.prog("chan-a").calls()), len(unstage.calls())), (1, 0, 1))
 
 
 class NotSentTest(StopBase):
@@ -737,6 +765,42 @@ class JournalDownTest(StopBase):
                 self.assertEqual((kept[1]["status"], kept[1]["channel"]), ("queued", "A" if takes else "B"))
                 # A reference only to a record the journal has.
                 self.assertEqual("skein_get_monitor_script(" in text, not takes)
+                self.assert_ended(mon)
+
+    def test_a_foreign_ledger_lock_keeps_the_lines_from_the_tail_no_longer_than_the_waits(self):
+        # FR-010: 10 s for all the waits up to the stop line, as much again
+        # for the outcome of the message.
+        for case, kept in (("no message", (["closed"], [])),
+                           ("the outcome in time", (["closed"], ["closed", "notice_outcome"])),
+                           ("the outcome too late", (["closed", "notice_outcome"], []))):
+            with self.subTest(case=case):
+                world = self.new_world()
+                r = world.runner
+                mon = self.losing(world)
+                stop = self.run_loop(mon)
+                foreign = harness.ForeignLock(self, r.PosixPlatform, os.path.join(
+                    r._ledger_root(world.env), r.LEDGER_LOCK_NAME))
+                taken = []
+
+                def refuse(journal, record):
+                    if record["event"] not in [event for event, _ in taken]:
+                        foreign.take()
+                        now = world.clock.now()
+                        taken.append((record["event"], now))
+                        if record["event"] == "notice_outcome" and case == "the outcome in time":
+                            self.at(world, now + 5, foreign.release)
+                        elif record["event"] == "closed" and case != "no message":
+                            self.at(world, now + 30, foreign.release)
+                    raise r.JournalUnavailable("write_failed", journal.path)
+                mon.sink.journal_only = case == "no message"
+                err = io.StringIO()
+                with mock.patch.object(r.Journal, "_write", refuse), mock.patch("sys.stderr", err):
+                    self.finish(mon, stop)
+                self.assertEqual(len(self.stops(mon)), 0 if case == "no message" else 1)
+                on_stderr = [json.loads(line) for line in err.getvalue().splitlines() if line.startswith("{")]
+                self.assertEqual(tuple(sorted(line["event"] for line in lines)
+                                       for lines in (on_stderr, self.tails(world))), kept)
+                self.assertLessEqual(world.clock.now() - taken[-1][1], 10 + 0.5)
                 self.assert_ended(mon)
 
     def check(self, refused, tail, answer):
