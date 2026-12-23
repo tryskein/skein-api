@@ -28,6 +28,7 @@ blind.py
 takeover.py
 detach.py
 rootclosed.py
+expiry.py
 modes_stream.py
 deliver.py
 finalize.py

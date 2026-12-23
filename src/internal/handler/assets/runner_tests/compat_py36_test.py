@@ -129,6 +129,16 @@ class BodyTest(unittest.TestCase):
         compile(harness.starter(client=False), "starter", "exec")
         compile(harness.starter(client=True), "starter", "exec")
 
+    def test_the_end_of_the_token_is_read_remembered_and_told_here(self):
+        runner = harness.load_runner()
+        answer = {"token": {"absoluteDeadline": "2026-01-02T05:04:05.5+02:00", "serverTime": "2026-01-02T02:14:05.5Z"}}
+        self.assertEqual(runner.expiring_deadline(answer), "2026-01-02T03:04:05Z")
+        box = Box(self)
+        runner.ExpiryMemory(box.token, lambda: 1000.0).mark_done()
+        self.assertTrue(runner.ExpiryMemory(box.token, lambda: 1001.0).done)
+        form, text = runner.choose_line(runner.LostAccessMessage("token_expired", ISSUE, 0, None))
+        self.assertEqual((form, json.loads(text)["stoppedAt"]), (runner.FORM_FULL, "1970-01-01T00:00:00Z"))
+
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX minimum")
 class WithoutClientTest(unittest.TestCase):

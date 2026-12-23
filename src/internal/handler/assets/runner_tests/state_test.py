@@ -576,6 +576,27 @@ class StateDirectoryTest(unittest.TestCase):
         self.assertEqual(self.runner.load_root_closed(tok.token), {"pages": 2})
         self.assertTrue(self.runner.addressee_changed(tok.token))
 
+    def test_the_expiry_warning_memory_is_written_at_once_and_outlives_a_lost_cursor(self):
+        tok = TokenDir(self, cursor_id=7)
+        self.runner.save_expiry_state(tok.token, {"doneAt": 5})
+        self.assertEqual(tok.saved_cursor_id(), 7)
+        with open(tok.state, encoding="utf-8") as stored:
+            self.assertEqual(json.load(stored)[self.runner.EXPIRY_STATE_KEY], {"doneAt": 5})
+        self.runner.save_cursor(tok.token, None)
+        self.assertIsNone(self.runner.load_cursor(tok.token))
+        self.assertEqual(self.runner.load_expiry_state(tok.token), {"doneAt": 5})
+
+    def test_an_expiry_warning_memory_that_was_not_written_goes_with_the_next_save(self):
+        tok = TokenDir(self, cursor_id=7)
+        os.chmod(tok.dir, 0o777)
+        with self.assertRaises((OSError, self.runner.PlatformRefusal)):
+            self.runner.save_expiry_state(tok.token, {"doneAt": 5})
+        os.chmod(tok.dir, 0o700)
+        self.assertIsNone(self.runner.load_expiry_state(tok.token))
+        self.runner.save_cursor(tok.token, EventServer.cursor_at(8))
+        self.assertEqual(self.runner.load_expiry_state(tok.token), {"doneAt": 5})
+        self.assertEqual(tok.saved_cursor_id(), 8)
+
     def test_an_addressee_change_mark_names_the_preflight_and_can_be_cleared(self):
         tok = TokenDir(self)
         self.runner.mark_addressee_changed(tok.token, 7)

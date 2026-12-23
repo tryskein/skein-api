@@ -23,9 +23,11 @@ STATE_FILE_NAME = "state.json"
 STATE_VERSION = 1
 # Parts of the state a save of the cursor or of a page keeps as they are:
 # the exclusion value of one's own echo (echo.py), the close of the root
-# (rootclosed.py) and the mark of a runner whose addressee changed
-# (takeover.py).
-STICKY_STATE_KEYS = ("exclude", "rootClosed", "addresseeChanged")
+# (rootclosed.py), the mark of a runner whose addressee changed
+# (takeover.py) and the memory of the warning about the end of the token
+# (expiry.py).
+EXPIRY_STATE_KEY = "expiryWarning"
+STICKY_STATE_KEYS = ("exclude", "rootClosed", "addresseeChanged", EXPIRY_STATE_KEY)
 # Sticky parts this process set (set_state_part), by state file: a save
 # writes them before what the file held.
 _STATE_PARTS = {}
@@ -135,6 +137,24 @@ def mark_addressee_changed(token_file, preflight_id, changed=True):
     PlatformRefusal when it cannot."""
     doc = _load_state_doc(token_file) or {"version": STATE_VERSION, "cursor": None}
     doc["addresseeChanged"] = {"preflightId": preflight_id} if changed else None
+    _save_state_doc(token_file, doc)
+
+
+def load_expiry_state(token_file):
+    """The memory of the warning about the end of the token as the state
+    holds it (expiry.py#ExpiryMemory), or None."""
+    doc = _load_state_doc(token_file)
+    value = doc.get(EXPIRY_STATE_KEY) if doc is not None else None
+    return value if isinstance(value, dict) else None
+
+
+def save_expiry_state(token_file, value):
+    """Keep the memory of the warning in the state at once, beside what the
+    state holds. Raises OSError or PlatformRefusal when it cannot; the next
+    save of the state in this process then writes it."""
+    set_state_part(token_file, EXPIRY_STATE_KEY, value)
+    doc = _load_state_doc(token_file) or {"version": STATE_VERSION, "cursor": None}
+    doc[EXPIRY_STATE_KEY] = value
     _save_state_doc(token_file, doc)
 
 

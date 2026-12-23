@@ -25,6 +25,7 @@
 ../runner/takeover.py
 ../runner/detach.py
 ../runner/rootclosed.py
+../runner/expiry.py
 ../runner/modes_stream.py
 ../runner/deliver.py
 ../runner/finalize.py

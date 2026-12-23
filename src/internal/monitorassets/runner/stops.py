@@ -209,30 +209,36 @@ STOPS = {
 }
 
 
-def mint_call(issue, env=None):
-    """The call that mints a new monitor for issue with the parameters of
-    this one (US-12): in client mode subtree and eventTypes when the start
-    variables carry them (SKEIN_SUBTREE, SKEIN_EVENT_TYPES: set by the
-    command, empty for the mint's default), client and platform, and tokenDir on Windows (the
-    directory the token directory was made in). Without `client` the start
-    variables are not read (INV-7): the issue id alone."""
-    args = ["id=%s" % json.dumps(issue)]
+def mint_params(issue, env=None):
+    """[(name, value)] of the mint of a new monitor for issue with the
+    parameters of this one (US-12): in client mode subtree and eventTypes
+    when the start variables carry them (SKEIN_SUBTREE, SKEIN_EVENT_TYPES:
+    set by the command, empty for the mint's default), client and platform,
+    and tokenDir on Windows (the directory the token directory was made in).
+    Without `client` the start variables are not read (INV-7): the issue id
+    alone."""
+    params = [("id", issue)]
     if LOADER_MODE != "client":
-        return "skein_get_monitor_script(%s)" % ", ".join(args)
+        return params
     env = os.environ if env is None else env
     if env.get("SKEIN_SUBTREE", "") == "1":
-        args.append("subtree=true")
+        params.append(("subtree", True))
     types = [t for t in env.get("SKEIN_EVENT_TYPES", "").split(",") if t]
     if types:
-        args.append("eventTypes=%s" % json.dumps(types))
+        params.append(("eventTypes", types))
     for name, key in (("client", "SKEIN_CLIENT"), ("platform", "SKEIN_PLATFORM")):
         if env.get(key, ""):
-            args.append("%s=%s" % (name, json.dumps(env[key])))
+            params.append((name, env[key]))
     token_file = env.get("SKEIN_TOKEN_FILE", "")
     if env.get("SKEIN_PLATFORM", "") == "windows" and token_file:
-        token_dir = os.path.dirname(os.path.dirname(os.path.abspath(token_file)))
-        args.append("tokenDir=%s" % json.dumps(token_dir))
-    return "skein_get_monitor_script(%s)" % ", ".join(args)
+        params.append(("tokenDir", os.path.dirname(os.path.dirname(os.path.abspath(token_file)))))
+    return params
+
+
+def mint_call(issue, env=None):
+    """The call that mints a new monitor for issue (mint_params)."""
+    return "skein_get_monitor_script(%s)" % ", ".join(
+        "%s=%s" % (name, json.dumps(value)) for name, value in mint_params(issue, env))
 
 
 def stop_action(reason, issue, detail=None, preflight=None):
