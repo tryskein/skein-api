@@ -249,21 +249,21 @@ or pair on an issue or to wait for an answer.
    `action` (without one, read the journal). `paused` before the line of
    `preflight` → run `preflight` again; `duplicate` → do nothing;
    it ends with `root_closed` when the ROOT task closes. A restart
-   resumes from the saved cursor, else reads from the token's mint.
+   resumes from the saved cursor, else from the token's mint.
    Token end (NEW = unless a new monitor runs, mint and start one with
    the same parameters; CHECK = always read the issue from the named
-   time, inclusive, to now; no time → all of it):
+   time, inclusive, to now; no time → all):
    - `token_expiring` (`endsAt`) → NEW; keep the old one running (after
-     NEW, rerun it if it exits) until its own stop. If that is
-     `runner_mismatch`, `token_file_missing` or `token_file_insecure`,
-     ignore it: NEW, CHECK from `checkSince`.
+     NEW, rerun it if it exits) until its own stop. Ignore a
+     `runner_mismatch`, `token_file_missing` or `token_file_insecure`
+     stop: NEW, CHECK from `checkSince`.
    - `token_expired` (`status: 401`; `stoppedAt`) → NEW, CHECK from
      `missedSince`; nothing if you stopped it
      (`skein_watchers(action="monitor_stop", monitorId)`) and are done.
    - `visibility_lost` (`status: 403`) → only once access is back: NEW,
      CHECK from `missedSince`.
-   These two and `root_closed` (unless reopened) void its
-   `token_expiring`, in any order.
+   In any order, these two void its `token_expiring`, `root_closed`
+   (unless reopened) that of every monitor of the issue.
    Journals: `${XDG_STATE_HOME:-~/.local/state}/skein-monitor/journal`,
    Windows `%LOCALAPPDATA%\skein-monitor\journal`.
 4. The runner skips your own events. After an MCP reconnect, update the
