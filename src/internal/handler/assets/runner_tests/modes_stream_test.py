@@ -913,6 +913,48 @@ class LimitedStopWriterTest(unittest.TestCase):
         self.assertEqual(output.lines(), [dict(line, action=SEE_JOURNAL)])
 
 
+    def test_a_stop_by_lost_access_refers_to_a_record_the_journal_holds_within_its_unit(self):
+        # Two characters outside the BMP: more units of UTF-16, and still
+        # more bytes, than characters.
+        name = "\U0001f600\U0001f600.jsonl"
+        message = RUNNER.LostAccessMessage("token_expired", ISSUE, 1767355200, page([], 6)["cursor"], 401, name, {})
+        line = RUNNER.LostAccessLine(message)
+        reference = json.dumps(message.line("reference"), ensure_ascii=False, separators=(",", ":"))
+
+        def early(limits, recorded, out):
+            with mock.patch.object(RUNNER.sys, "stdout", out):
+                RUNNER.limited_write({"method": "stream", "limits": limits}, *recorded)(line)
+
+        def working(limits, recorded, out):
+            box = Box(self)
+            if not recorded:
+                JournalDown(box, 9)
+            with mock.patch("sys.stderr", io.StringIO()):
+                box.output(limits, "stream", out=out).stop_line(line)
+        for writer in (early, working):
+            for unit, length in (("chars", len(reference)), ("bytes", len(reference.encode("utf-8"))),
+                                 ("utf16", len(reference.encode("utf-16-le")) // 2)):
+                for recorded, limit, named in (((True,), length, True), ((True,), length - 1, False),
+                                               ((), length, False)):
+                    with self.subTest(writer=writer.__name__, unit=unit, recorded=recorded, limit=limit - length):
+                        out = Out()
+                        writer({"line": {"max": limit, "unit": unit}}, recorded, out)
+                        printed = [l for l in out.lines() if l["event"] == "closed"]
+                        self.assertEqual([l["reason"] for l in printed], ["token_expired"])
+                        self.assertEqual(name in printed[0].get("action", ""), named)
+
+    def test_the_stop_line_shows_no_secret_of_the_monitor(self):
+        secret = "s3cr3t-value"
+        message = RUNNER.LostAccessMessage("token_expired", ISSUE + "-" + secret, 1767355200, None, 401, "j.jsonl", {})
+        out = Out()
+        output = Box(self).output(None, "stream", out=out)
+        output.secrets = [secret]
+        output.stop_line(RUNNER.LostAccessLine(message))
+        (line,) = out.lines()
+        self.assertEqual(line["reason"], "token_expired")
+        self.assertNotIn(secret, json.dumps(line))
+
+
 class AccessLostInTheHoldTest(unittest.TestCase):
     """Review of wave 8, row 9: lost access while the rest of a page cannot
     be saved gives every event without an outcome "access lost" without the
@@ -952,7 +994,44 @@ class AccessLostInTheHoldTest(unittest.TestCase):
                 self.assertEqual(sorted(l["notificationId"] for l in lost),
                                  [i for i in range(1, 9) if "c-%d" % i not in printed])
                 self.assertFalse(any("bodyPreview" in l for l in lost))
+                self.assertEqual(set((l["method"], l["reason"]) for l in lost), {("exit-on-event", reason)})
                 self.assertFalse(os.path.exists(box.token))
+
+    @unittest.skipUnless(os.name == "posix", "the POSIX file lock")
+    def test_the_events_the_state_never_took_go_to_the_tail_when_the_journal_refuses(self):
+        # The state takes nothing of the page; the wait for a ledger.lock of
+        # another monitor is bounded.
+        def refuse(*args):
+            raise OSError(28, "No space left on device")
+        for case in ("journal", "tail", "nothing"):
+            with self.subTest(kept_by=case):
+                box = Box(self)
+                foreign = harness.ForeignLock(self, RUNNER.PosixPlatform, os.path.join(
+                    RUNNER._ledger_root(box.env), RUNNER.LEDGER_LOCK_NAME))
+                delivery = box.journal.delivery
+
+                def deliver(n, status, **kwargs):
+                    if case != "journal" and status == RUNNER.OUTCOME_ACCESS_LOST:
+                        raise RUNNER.JournalUnavailable("write_failed", box.journal.path)
+                    delivery(n, status, **kwargs)
+
+                def on_request(n):
+                    if n == 2 and case == "nothing":
+                        foreign.take()
+                out = Out()
+                executor = FakeExecutor([page([1, 2, 3, 4], 4), 401], strict=True, on_request=on_request)
+                with mock.patch.object(RUNNER, "save_remainder", refuse), \
+                        mock.patch.object(box.journal, "delivery", deliver):
+                    stop, _ = box.cycle(executor, box.output({"batch": {"max": 3, "unit": "lines"}}, "exit-on-event",
+                                                             out=out), "exit-on-event", env=box.env)
+                self.assertEqual(stop.reason, "token_expired")
+                self.assertEqual([l["notification"]["commentId"] for l in out.lines() if l["event"] == "notification"],
+                                 ["c-1", "c-2"])
+                self.assertEqual(len(box.access_lost()), 2 if case == "journal" else 0)
+                foreign.release()
+                RUNNER.ledger_tails_at_start(box.env)
+                self.assertEqual([(l["notificationId"], l["method"], l["reason"]) for l in box.access_lost()],
+                                 [] if case == "nothing" else [(i, "exit-on-event", "token_expired") for i in (3, 4)])
 
 
 class KeptRestAnyMethodTest(unittest.TestCase):
@@ -1387,6 +1466,22 @@ class CycleOutputTest(unittest.TestCase):
         rendered = limited.line(line)
         self.assertLessEqual(len(rendered.encode("utf-8")), limit)
         self.assertEqual(json.loads(rendered)["cause"], "poll_failing")
+
+
+class PollPauseTest(unittest.TestCase):
+    """The pause between polls: a second more after every page that has
+    nothing new, up to the ceiling; the shortest one after a full page, which
+    may have more behind it."""
+
+    def test_the_pause_grows_on_empty_pages_only(self):
+        box = Box(self)
+        clock = StepTime()
+        full = list(range(1, 51))
+        answers = [page([], 0)] * 11 + [page(full, 50), page(full, 51), page(full[:49], 52), page([], 53),
+                                        page([54], 54), page([], 54)]
+        with mock.patch.object(RUNNER, "POLL_INTERVAL_SEC", 1), mock.patch.object(RUNNER, "BACKOFF_CEILING_SEC", 10):
+            box.stepped_cycle(FakeExecutor(answers), box.output(None, "stream"), "stream", clock)
+        self.assertEqual(clock.sleeps, [2, 3, 4, 5, 6, 7, 8, 9, 10, 10, 10] + [1, 1, 2, 3] + [1, 2])
 
 
 class RateAndUnitsTest(unittest.TestCase):

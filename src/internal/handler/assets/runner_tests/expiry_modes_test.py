@@ -141,7 +141,7 @@ class Script(object):
             raise self.runner.StopSignal()
         if isinstance(answer, dict):
             return {"status": 200, "body": json.dumps(answer)}
-        return {"status": answer}
+        return harness.skein_403() if answer == 403 else {"status": answer}
 
     def stop(self):
         pass
@@ -185,8 +185,11 @@ class Monitor(object):
     """The files of one token and the clock of its machine; run() is one
     process on them."""
 
-    def __init__(self, test, issue=ISSUE, env=None):
+    def __init__(self, test, issue=ISSUE, env=None, settings=None):
         self.issue = issue
+        # What the working command knows of the agent beside the environment
+        # of its process.
+        self.settings = settings or {}
         self.root = tempfile.mkdtemp(prefix="skein-expiry-modes-")
         test.addCleanup(shutil.rmtree, self.root, True)
         token_dir = os.path.join(self.root, "skein-mon-%s-0123456789abcdef" % issue)
@@ -252,8 +255,8 @@ class Monitor(object):
             stack.enter_context(patch)
         return stack
 
-    def run(self, method, answers, limits=None, started=None, preflight=PREFLIGHT):
-        runner = harness.load_runner(None if method == LEGACY else CLIENT)
+    def run(self, method, answers, limits=None, started=None, preflight=PREFLIGHT, runner=None):
+        runner = runner or harness.load_runner(None if method == LEGACY else CLIENT)
         script = Script(runner, self.clock, answers)
         out = ms.Out(self.clock.time)
         before = len(self.journal_lines(runner))
@@ -283,7 +286,7 @@ class Monitor(object):
                 self.line = monitor.started_line(runner, method, **started)
 
         with mock.patch.object(runner, "WorkingStart", Started):
-            return runner.run_foreground(self.token, self.issue, self.env, {})
+            return runner.run_foreground(self.token, self.issue, dict(self.env, **self.settings), {})
 
     def _journal(self, runner, script, preflight):
         """The process of a journal monitor after its start."""
@@ -361,6 +364,18 @@ class ThresholdInTheModesTest(ModesTest):
                     plain = Monitor(self).run(method, [page(ids, nid) for ids, nid, _ in answers])
                     self.assertEqual(run.kinds(without=(WARNING,)), plain.kinds())
                     self.assertEqual(run.cursor, plain.cursor)
+
+    def test_the_warning_names_the_mint_of_its_monitor_and_the_command_of_a_cycle_only(self):
+        for method in (STREAM, EXIT):
+            with self.subTest(method=method):
+                mon = Monitor(self, settings={"SKEIN_CLIENT": "codex", "SKEIN_SUBTREE": "1",
+                                              "SKEIN_EVENT_TYPES": "comment.created,issue.closed"})
+                (line,) = mon.run(method, [page([], 1, 50)]).warnings()
+                for part in ('id="%s"' % ISSUE, "subtree=true", 'eventTypes=["comment.created", "issue.closed"]',
+                             'client="codex"', 'platform="posix"'):
+                    self.assertIn(part, line["action"])
+                self.assertEqual("working command of preflight %d" % PREFLIGHT in line["action"], method == EXIT)
+                self.assertEqual("Do not stop this monitor" in line["action"], method == STREAM)
 
     def test_a_recorded_warning_is_not_repeated_by_any_later_run(self):
         # Matrix row 37: a restart, the next cycle, another preflight that
@@ -614,6 +629,18 @@ class CycleEndTest(ModesTest):
                 self.assertEqual(mon.run(EXIT, [page([2], 2, 47)]).kinds(), ["c-2", "delivered"])
 
 
+    def test_a_page_cut_after_the_warning_ends_the_cycle_with_its_events_first(self):
+        # Five lines a cycle: monitor_started, the warning, two events and
+        # the last line.
+        mon = Monitor(self)
+        limits = {"batch": {"max": 5, "unit": "lines"}}
+        run = mon.run(EXIT, [mon.blocking(page([1, 2, 3, 4], 4, 50)), mon.unblocking(page([], 4, 49))], limits=limits)
+        self.assertEqual(run.kinds(), [WARNING, "c-1", "c-2", "delivered"])
+        self.assert_new_then_old(run.lines[-1]["action"], events=True)
+        self.assertEqual([n["id"] for n in run.rest[0]], [3, 4])
+        self.assertEqual(mon.run(EXIT, [page([], 4, 48)], limits=limits).kinds(), ["c-3", "c-4", "delivered"])
+
+
 class RefusedWarningTest(ModesTest):
     def assert_apart(self, offers):
         times = [at for at, _ in offers]
@@ -821,6 +848,145 @@ class LimitsOfTheRegistryTest(ModesTest):
         self.assertEqual((last["event"], last["stoppedAt"], last["missedSince"]),
                          ("closed", stopped.strftime("%Y-%m-%dT%H:%M:%SZ"), ts(3)))
         self.assertLessEqual(len(run.text.encode("utf-8")), 2048)
+
+
+class RoomOfACycleTest(ModesTest):
+    """The composition of an exit-on-event cycle at every size of its output:
+    a long issue id, a large number of the preflight result and a mint call
+    much longer than its name."""
+
+    NUMBER = 1234567
+    MINT = {"SKEIN_SUBTREE": "1", "SKEIN_EVENT_TYPES": WINDOWS["SKEIN_EVENT_TYPES"]}
+    # The longest shortest line of an event: the type and the comment id.
+    LONG_EVENT = dict(event(1), type="issue.delegation_resumed", commentId="c" * 36,
+                      entity={"type": "issue", "id": LONG_ISSUE})
+    # From a size that holds the shortest start line, the warning, an event
+    # and the last line of this issue together.
+    SIZES = range(1200, 2400, 10)
+
+    @classmethod
+    def setUpClass(cls):
+        cls.runner = harness.load_runner(CLIENT)
+
+    def cycle(self, size, answers_of, before=None, env=MINT, **started):
+        """One cycle within size bytes; answers_of(monitor) are its answers,
+        before(monitor) its earlier life."""
+        mon = Monitor(self, issue=LONG_ISSUE, env=env)
+        if before is not None:
+            before(mon)
+        run = mon.run(EXIT, answers_of(mon), limits={"batch": {"max": size, "unit": "bytes"}}, started=started,
+                      preflight=self.NUMBER, runner=self.runner)
+        run.size = len(run.text.encode("utf-8"))
+        return run
+
+    def test_every_stop_has_its_line_after_the_events(self):
+        def crash():
+            raise RuntimeError("a defect")
+        ids = list(range(1, 21))
+        ways = (("delivered", lambda mon: [page(ids, 20, 51)]),
+                ("root_closed", lambda mon: [page([1], 1, 51, closed=True)]),
+                ("stopped", lambda mon: [mon.blocking(page(ids, 20, 51)), SIGNAL]),
+                ("internal_error", lambda mon: [mon.blocking(page(ids, 20, 51)), crash]),
+                ("token_expired", lambda mon: [mon.blocking(page(ids, 20, 51)), 401]),
+                ("visibility_lost", lambda mon: [mon.blocking(page(ids, 20, 51)), 403]))
+        for reason, answers_of in ways:
+            with self.subTest(reason=reason):
+                bad = []
+                for size in self.SIZES:
+                    run = self.cycle(size, answers_of)
+                    kinds = run.kinds(without=("degraded",))
+                    if run.size > size or kinds[-1] != reason or "c-1" not in kinds or (
+                            reason not in ("token_expired", "visibility_lost") and "action" not in run.lines[-1]):
+                        bad.append((size, run.size, kinds, len(run.lines[-1])))
+                self.assertEqual(bad, [])
+
+    def close(self, mon, pages):
+        """The root closed before, with the largest counts and pages read
+        since."""
+        mon.run(EXIT, [page([], 1, 51)])
+        with open(mon.state) as fh:
+            doc = json.load(fh)
+        counts = dict((key, 999999) for key in ("undelivered", "unknown", "inputWithoutReceipt", "doesNotFit"))
+        doc["rootClosed"] = {"pages": pages, "counts": counts, "page": {"cursor": doc["cursor"], "full": True}}
+        with open(mon.state, "w") as fh:
+            json.dump(doc, fh)
+
+    def test_events_leave_the_longest_last_line_its_full_text(self):
+        # The last page of the reading after the close, a full one.
+        ids = list(range(2, 52))
+        closed, bad = 0, []
+        for size in range(7600, 8600, 10):
+            run = self.cycle(size, lambda mon: [page(ids, 51, 51, closed=True)], lambda mon: self.close(mon, 20))
+            last = run.lines[-1]
+            closed += last["reason"] == "root_closed"
+            if run.size > size or last["reason"] == "root_closed" and MINT_CALL not in last["action"]:
+                bad.append((size, run.size, last))
+        self.assertEqual(bad, [])
+        self.assertTrue(0 < closed < 100, closed)
+
+    def test_a_service_line_goes_beside_the_short_text_of_the_last_line(self):
+        # A mint call longer than its name by more than a start and an event line.
+        env = dict(self.MINT, SKEIN_EVENT_TYPES=",".join([self.MINT["SKEIN_EVENT_TYPES"]] * 10))
+        cut = set()
+        for size in range(1100, 1500, 10):
+            run = self.cycle(size, lambda mon: [400, page([], 2, 51, closed=True)], lambda mon: self.close(mon, 1),
+                             env=env)
+            self.assertLessEqual(run.size, size)
+            self.assertEqual(run.lines[-1]["reason"], "root_closed")
+            self.assertIn("skein_get_monitor_script", run.lines[-1].get("action", ""))
+            if "degraded" in run.kinds() and MINT_CALL not in run.lines[-1]["action"]:
+                cut.add(run.lines[-2].get("action", "see journal") == "see journal")
+        self.assertEqual(cut, {False, True}, "the line as it is and shortened")
+
+    LONG_START = {"warnings": ["w" * 300, "v" * 300]}
+
+    def test_a_long_start_line_leaves_the_warning_and_an_event_their_place(self):
+        def first(answers_of):
+            return lambda mon: [400] + answers_of(mon)
+
+        def warned(mon):
+            return [page([1], 1, 50)]
+
+        def refused(mon):
+            return [mon.blocking(dict(page([], 1, 50), notifications=[self.LONG_EVENT])),
+                    mon.unblocking(page([], 1, 49))]
+        for name, answers_of, want in (
+                ("the warning", warned, [WARNING, "delivered"]),
+                ("an event after it", refused, [WARNING, self.LONG_EVENT["commentId"], "delivered"]),
+                ("the warning after a rejected cursor", first(warned), [WARNING, "delivered"]),
+                ("both after a rejected cursor", first(refused),
+                 [WARNING, self.LONG_EVENT["commentId"], "delivered"])):
+            with self.subTest(case=name):
+                bad = []
+                for size in self.SIZES:
+                    run = self.cycle(size, answers_of, **self.LONG_START)
+                    if run.size > size or run.kinds(without=("degraded", "recovered")) != want:
+                        bad.append((size, run.size, run.kinds()))
+                self.assertEqual(bad, [])
+
+    def test_no_place_is_kept_for_a_warning_that_does_not_come(self):
+        full = list(range(1, 51))
+
+        def cut(size, before=None):
+            run = self.cycle(size, lambda mon: [page([51], 51, 51)], before, **self.LONG_START)
+            return run.lines[0].get("warnings") == "see journal"
+        size = max(size for size in self.SIZES if cut(size))
+        for name, before in (("given before", lambda mon: mon.run(EXIT, [page([], 1, 50)])),
+                             ("the root closed before", lambda mon: mon.run(EXIT, [page(full, 50, 51, closed=True)]))):
+            with self.subTest(case=name):
+                self.assertFalse(cut(size, before))
+
+    def test_the_line_of_a_rejected_cursor_takes_no_place_of_the_event(self):
+        # Where neither its text nor the short view fits beside the places
+        # kept, the line is in the journal only.
+        bad, printed = [], set()
+        for size in self.SIZES:
+            run = self.cycle(size, lambda mon: [400, page([2], 2, 51)], lambda mon: mon.run(EXIT, [page([1], 1, 51)]))
+            if run.size > size or run.kinds(without=("degraded",)) != ["c-2", "delivered"]:
+                bad.append((size, run.size, run.kinds()))
+            printed.update(line["action"] for line in run.lines if line["event"] == "degraded" and "action" in line)
+        self.assertGreater(len(printed), 1, "the text and its short view")
+        self.assertEqual(bad, [])
 
 
 if __name__ == "__main__":
