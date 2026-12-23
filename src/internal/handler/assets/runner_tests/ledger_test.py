@@ -2049,7 +2049,8 @@ class UnusableLedgerTest(Base):
                           ("a reservation that is no object",
                            {"addressees": [{"events": {"1": {"delivering": "x"}}}]}),
                           ("addresses that are no list", {"addressees": [{"events": {}, "addresses": {}}]}),
-                          ("a window that is no object", {"addressees": [{"events": {}, "window": 5}]})):
+                          ("a window that is no object", {"addressees": [{"events": {}, "window": 5}]}),
+                          ("a hold that is no object", {"addressees": [{"events": {}, "holds": {"k": 5}}]})):
             with self.subTest(case=name):
                 with open(path) as fh:
                     version = json.load(fh)["version"]
@@ -2132,6 +2133,191 @@ class UnusableLedgerTest(Base):
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")
+class WindowHoldTest(Base):
+    """sk-1265: an attempt without an event holds the window of its
+    addressee; its end puts back the window that was there, or an ordinary
+    one of 10 s when the text may have reached the addressee."""
+
+    A, B, C = addr("orca", "a"), addr("orca", "b"), addr("orca", "c")
+
+    def setUp(self):
+        Base.setUp(self)
+        self.t0 = self.clock.t
+        self.a, self.b, self.c = [self.ledger("mon-" + one.value, ident([one])) for one in (self.A, self.B, self.C)]
+        self.all = self.ledger("mon-all", ident([self.A, self.B, self.C]))
+
+    def hold(self, ledger, seconds):
+        hold = ledger.hold(seconds, "c1").attempt
+        self.addCleanup(hold.release)
+        return hold
+
+    def end(self, attempt, outcome=REFUSED):
+        attempt.finish(outcome)
+        attempt.release()
+
+    def merge(self):
+        """The three addressees turn out to be one."""
+        self.all.record(["merge"], "own-echo")
+
+    def assert_free(self, at=None):
+        """The addressee takes an attempt now, or from the time at on."""
+        decision = self.all.hold(1, "c1")
+        if decision.attempt is not None:
+            self.end(decision.attempt)
+        self.assertEqual((decision.attempt is None, decision.wait_until), (at is not None, at))
+
+    def assert_in_flight(self):
+        decision = self.all.hold(1, "c1")
+        self.assertEqual((decision.attempt, decision.wait_until), (None, None))
+
+    def test_a_taken_window_names_its_end_and_an_attempt_in_flight_no_time(self):
+        self.deliver(self.a, ["1"])
+        self.assert_free(at=self.t0 + 10)
+        self.clock.t += 10
+        attempt = self.a.begin([ev("2")], "c1").attempt
+        self.addCleanup(attempt.release)
+        # Its window has run out, the attempt has not ended.
+        self.clock.t += 60
+        self.assert_in_flight()
+        self.end(attempt)
+        hold = self.hold(self.a, 5)
+        self.clock.t += 60
+        self.assert_in_flight()
+        self.end(hold)
+        self.assert_free()
+
+    def test_a_part_an_older_version_dropped_comes_back_whole(self):
+        def parts():
+            with open(self.a._path()) as fh:
+                (entry,) = json.load(fh)["addressees"]
+            return entry.get("holds")
+        self.deliver(self.a, ["1"])
+        self.clock.t += 10
+        hold = self.hold(self.a, 100)
+        whole = parts()
+        self.assertEqual([(part["monitor"], part["prev"]) for part in whole.values()], [("mon-a", self.t0 + 10)])
+        old = harness.load_released_runner()
+        old.Ledger(SERVER, "mon-old", old.Identity(None, [old.Address("orca", "a", ())], [], None), env=self.env,
+                   clock=self.clock).record(["2"], "own-echo")
+        self.assertFalse(parts())
+        hold.confirm()
+        self.assertEqual(parts(), whole)
+        # Its owner dies: the part ends the hold.
+        hold.release()
+        self.assert_free(at=self.t0 + 20)
+
+    def test_the_end_of_a_hold_puts_back_the_window_a_merge_brought(self):
+        for case in ("refused", "withdrawn by an owner that could not write"):
+            with self.subTest(case=case):
+                Base.setUp(self)
+                self.setUp()
+                self.deliver(self.a, ["1"])
+                self.clock.t += 1
+                hold = self.hold(self.b, 100)
+                self.merge()
+                self.assert_in_flight()
+                self.clock.t += 2
+                if case == "refused":
+                    self.end(hold)
+                else:
+                    foreign = harness.ForeignLock(self, RUNNER.PosixPlatform, os.path.join(
+                        RUNNER.ledger_dir(self.env), RUNNER.LEDGER_LOCK_NAME))
+                    foreign.take()
+                    with self.assertRaises(RUNNER.LedgerBusy):
+                        hold.abandon(RUNNER.AccessLoss("token_expired", 401, clock=StopClock()))
+                    foreign.release()
+                    hold.release()
+                    # The sweep leaves the file that says so.
+                    RUNNER.append_tails(self.env)
+                    self.assertEqual(self.attempt_files(), [hold.key])
+                self.assert_free(at=self.t0 + 10)
+
+    def test_a_dead_owner_leaves_an_ordinary_window(self):
+        hold = self.hold(self.a, 100)
+        self.clock.t += 3
+        hold.release()
+        self.assert_free(at=self.t0 + 13)
+
+    def test_a_window_with_an_attempt_gives_back_what_the_holds_left(self):
+        # The window of the attempt is the latest; before it stood the
+        # longer of two holds.
+        def merged():
+            self.setUp()
+            attempt = self.b.begin([ev("1")], "c1").attempt
+            self.addCleanup(attempt.release)
+            short, long = self.hold(self.a, 3), self.hold(self.c, 5)
+            self.merge()
+            return attempt, short, long
+
+        attempt, short, long = merged()
+        self.end(long)
+        self.end(attempt)
+        self.end(short)
+        self.assert_free()
+
+        attempt, short, long = merged()
+        self.end(short)
+        self.end(attempt)
+        long.confirm()
+        self.end(long)
+        self.assert_free()
+
+        attempt, short, long = merged()
+        self.end(short, QUEUED)
+        self.end(attempt)
+        self.end(long)
+        self.assert_free(at=self.t0 + 10)
+
+    def test_the_end_of_one_hold_is_the_window_before_the_other(self):
+        short, long = self.hold(self.a, 3), self.hold(self.c, 100)
+        self.merge()
+        self.end(short, QUEUED)
+        long.confirm()
+        self.end(long)
+        self.assert_free(at=self.t0 + 10)
+
+    def test_a_signal_after_the_write_leaves_a_hold_to_its_owner_only(self):
+        class Interrupted(list):
+            def append(self, attempt):
+                list.append(self, attempt)
+                raise RUNNER.StopSignal()
+        save = self.a._save
+
+        def saved(doc):
+            save(doc)
+            raise RUNNER.StopSignal()
+        owner = []
+        with mock.patch.object(self.a, "_save", saved), self.assertRaises(RUNNER.StopSignal):
+            self.a.hold(100, "c1", owner=owner)
+        self.assertEqual((owner, self.attempt_files()), ([], []))
+        self.assert_free()
+
+        owner = Interrupted()
+        with self.assertRaises(RUNNER.StopSignal):
+            self.a.hold(100, "c1", owner=owner)
+        (hold,) = owner
+        self.addCleanup(hold.release)
+        hold.confirm()
+        self.assert_in_flight()
+        self.end(hold)
+        self.assert_free()
+
+    def test_the_addressee_is_known_by_its_addresses_and_its_process(self):
+        def keys(monitor, *args, **kwargs):
+            return self.ledger(monitor, ident(*args, **kwargs)).addressee()
+        for name, one, two, same in (
+                ("one address", keys("m1", [self.A]), keys("m2", [self.A, self.B]), True),
+                ("two addresses", keys("m1", [self.A]), keys("m1", [self.B]), False),
+                ("one process", keys("m1", [self.A], process=(41, "s")), keys("m2", [self.B], process=(41, "s")), True),
+                ("two processes", keys("m1", process=(41, "s")), keys("m1", process=(41, "t")), False),
+                ("one monitor", keys("m1"), keys("m1"), True),
+                ("two monitors", keys("m1"), keys("m2"), False)):
+            with self.subTest(case=name):
+                # As they are read back from the state.
+                self.assertEqual(any(key in two for key in json.loads(json.dumps(one))), same)
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX ledger")
 class StillOursTest(Base):
     """K9 of wave 11 round 3 and K2 of wave 13 round 1 (INV-1): after the
     last check of the addressee the reservation is looked at without
@@ -2151,6 +2337,18 @@ class StillOursTest(Base):
         c._change(lambda entry: entry["events"]["e1"]["delivering"].update(attempt="another-attempt"))
         with self.assertRaises(RUNNER.AttemptLost):
             attempt.still_ours()
+
+    def test_a_ledger_held_right_now_is_no_proof_of_a_hold(self):
+        hold = self.ledger("mon-a", ident([addr("orca", "t-1")])).hold(100, "c1").attempt
+        self.addCleanup(hold.release)
+        foreign = harness.ForeignLock(self, RUNNER.PosixPlatform, os.path.join(
+            RUNNER.ledger_dir(self.env), RUNNER.LEDGER_LOCK_NAME))
+        hold.still_ours()
+        foreign.take()
+        with self.assertRaises(RUNNER.AttemptLost):
+            hold.still_ours()
+        foreign.release()
+        hold.still_ours()
 
     def test_a_ledger_held_right_now_is_busy_without_a_wait(self):
         # The lock is held by another process that lets go after a few
