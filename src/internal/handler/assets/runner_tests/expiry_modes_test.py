@@ -513,11 +513,12 @@ class DeadlineOfTheWarningTest(ModesTest):
 
 class CycleEndTest(ModesTest):
     def test_the_cycle_ends_with_the_warning_and_leaves_the_events(self):
-        # Matrix row 41: the rest of a page kept before (three lines a cycle:
-        # two events and the last line) and the events of the answer itself.
-        three = {"batch": {"max": 3, "unit": "lines"}}
+        # Matrix row 41: the rest of a page kept before (four lines a cycle:
+        # monitor_started, two events and the last line) and the events of
+        # the answer itself.
+        four = {"batch": {"max": 4, "unit": "lines"}}
         for minutes in (50, 35):
-            for name, limits in (("kept rest", three), ("events of the answer", None)):
+            for name, limits in (("kept rest", four), ("events of the answer", None)):
                 with self.subTest(minutes=minutes, events=name):
                     mon = Monitor(self)
                     if limits is None:
