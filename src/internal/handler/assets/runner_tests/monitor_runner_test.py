@@ -249,7 +249,8 @@ class MonitorRunnerTest(unittest.TestCase):
             h.close()
 
     def test_first_poll_has_no_cursor(self):
-        """First poll sends NO since_ts/since_id (server live-anchors)."""
+        """First poll sends NO since_ts/since_id: the server reads from the
+        mint of the token, one of an earlier version from that poll."""
         h = RunnerHarness("empty")
         try:
             h.read_event("monitor_started", timeout=8)

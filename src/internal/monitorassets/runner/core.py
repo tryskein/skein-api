@@ -35,8 +35,8 @@
 #
 # Cursor (spec §6 / §9):
 #   - The FIRST poll of a new token sends NO since_ts/since_id; the server
-#     live-anchors the cursor at its own now() so the runner gets no
-#     historical backlog.
+#     reads from the moment the token was minted, a server of an earlier
+#     version from the moment of the poll.
 #   - Every later poll echoes back the cursor (ts, id) from the prior response.
 #   - The cursor is saved next to the token (state.json, the state part) after
 #     every printed page, so a restart with the same token file resumes from
