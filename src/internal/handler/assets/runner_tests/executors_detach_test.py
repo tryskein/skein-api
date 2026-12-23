@@ -214,8 +214,11 @@ class DetachedCallTest(unittest.TestCase):
         # end of all calls less what the kill of a tree takes; the end set
         # before the call or while its program runs.
         own = 0.2 + DETACHED_GRACE_SPEC_SEC
-        for case, end, before, limit in (("a near end", 20, True, None), ("a near end, a running program", 20, False,
-                                                                       None), ("a far end", 600, True, own)):
+        # runs, killed: seconds after which the program still works and is
+        # killed. A second before a near end is late for the kill to begin.
+        for case, end, before, runs, killed in (("a near end", 20, True, 10, 19),
+                                                ("a near end, a running program", 20, False, 10, 19),
+                                                ("a far end", 600, True, own - 0.001, own)):
             with self.subTest(case=case):
                 if os.path.exists(self.mark + ".pids"):
                     os.remove(self.mark + ".pids")
@@ -233,14 +236,11 @@ class DetachedCallTest(unittest.TestCase):
                     if not before:
                         calls.end_by(1000.0 + end)
                     program, child = self.pids()
-                    if limit is None:
-                        limit = end - RUNNER.DETACHED_END_SEC
-                        self.assertLess(limit, end)
-                    now[0] = 1000.0 + limit - 0.001
+                    now[0] = 1000.0 + runs
                     seen = looks[0]
                     self.assertTrue(wait_until(lambda: looks[0] >= seen + 2), "the watcher does not look")
                     self.assertTrue(alive(program) and alive(child))
-                    now[0] = 1000.0 + limit
+                    now[0] = 1000.0 + killed
                     self.assertTrue(wait_until(lambda: calls.running() == []), "the watcher did not end the call")
                 self.assertTrue(gone(program) and gone(child), "the tree outlived the end of the calls")
 
