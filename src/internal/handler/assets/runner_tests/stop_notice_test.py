@@ -169,24 +169,6 @@ class StopBase(Base):
         return lines
 
 
-    def staging_world(self):
-        """A world whose channel A stages its text first, and the programs
-        of the stage and of the unstage."""
-        channel = chan("A", "chan-a")
-        channel["stage"] = {"type": "argv", "argv": ["stage"], "feed": "stdin", "timeoutSec": 20}
-        channel["unstage"] = {"type": "argv", "argv": ["unstage"], "feed": "stdin", "timeoutSec": 20}
-        world = self.new_world([channel])
-        return world, fake_channel.FakeProgram(world.bin, "stage"), fake_channel.FakeProgram(world.bin, "unstage")
-
-    def stages(self, mon):
-        """Channel A of a staging_world as a stage and an insert."""
-        channel = mon.world.reg.channel("A")
-        mon.sink.drivers["A"] = mon.world.runner.TwoStepDriver(
-            channel, mon.spy, {"executor": channel["executor"], "outcomes": [
-                {"match": {"exitCode": 0}, "outcome": "input-written"}]}, None,
-            channel["stage"], channel["unstage"])
-
-
 class OrderTest(StopBase):
     def test_the_line_the_message_its_outcome_then_the_files(self):
         # Row 76.
@@ -342,9 +324,10 @@ class WaitingTest(StopBase):
                     self.assert_ended(mon)
                     foreign.release()
 
-    def warned_under_a_foreign_lock(self, handed):
-        """A warning cut by the loss of access whose hold of the addressee
-        could not be ended: another process has ledger.lock."""
+    def warned_under_a_foreign_lock(self, handed, freed_after=None):
+        """A warning cut by the loss of access while another process has
+        ledger.lock: its hold of the addressee is not ended, unless the lock
+        is free freed_after seconds later."""
         world = self.new_world()
         r = world.runner
         mon = self.losing(world, status=None, left=THRESHOLD)
@@ -359,6 +342,8 @@ class WaitingTest(StopBase):
                 late.append(True)
                 world.clock.t += 1.5
                 mon.server.stop = 401
+                if freed_after is not None:
+                    self.at(world, world.clock.now() + freed_after, foreign.release)
         if handed:
             mon.spy.after = lose
         else:
@@ -382,6 +367,58 @@ class WaitingTest(StopBase):
                 # The warning cut before Enter has an outcome of its own.
                 self.assertEqual(self.outcomes(mon), [("unknown", "A")] * handed + [("turn-started", "A")])
                 self.assert_ended(mon)
+
+    def test_the_end_of_ones_own_warning_waits_for_the_ledger_as_the_stop_does(self):
+        # FR-010: 10 s for the waits up to the stop line. An older monitor
+        # knows a hold that was not ended by its time alone.
+        world, mon, foreign, _ = self.warned_under_a_foreign_lock(True, 5)
+        foreign.release()
+        old = self.ledger_of(world, "tok-old", runner=harness.load_released_runner())
+        decision = old.begin([{"id": "91", "session": None}], "A")
+        self.assertIsNone(decision.attempt)
+        self.assertEqual(decision.wait_until, mon.server.lost_at + WINDOW)
+
+    def test_a_ledger_lock_held_at_any_end_of_an_attempt_is_waited_for_10_seconds(self):
+        # FR-010: as much again as the waits up to the stop line, which took
+        # all of theirs.
+        gone_table = TABLE + [{"match": {"exitCode": 7}, "outcome": "addressee-gone"}]
+        for case, outcome in (("another addressee", "addressee-changed"), ("the call is interrupted", "unknown"),
+                              ("the addressee is gone", "addressee-gone"), ("the call is accepted", "queued")):
+            with self.subTest(case=case):
+                world = self.new_world(two_channels(a_kw={"table": gone_table}))
+                r = world.runner
+                world.prog("chan-a").respond([{"exit": 7} if case == "the addressee is gone" else QUEUED])
+                mon = self.losing(world)
+                stop = self.run_loop(mon)
+                while stop.loss.wait_for_lock():
+                    pass
+                foreign = harness.ForeignLock(self, r.PosixPlatform, os.path.join(
+                    r._ledger_root(world.env), r.LEDGER_LOCK_NAME))
+                t0 = world.clock.now()
+                checks = []
+
+                def check_addressee(channel, timeout=None, guard=None):
+                    checks.append(timeout)
+                    if len(checks) == 2:
+                        # The last check, right before the hand-over.
+                        foreign.take()
+                        raise r.AddresseeChanged()
+
+                def after(program):
+                    foreign.take()
+                    if case == "the call is interrupted":
+                        raise RuntimeError("the channel broke")
+                if case == "another addressee":
+                    mon.sink.check_addressee = check_addressee
+                else:
+                    mon.spy.after = after
+                with mock.patch("sys.stderr", io.StringIO()):
+                    self.finish(mon, stop)
+                self.assertAlmostEqual(world.clock.now(), t0 + 10, delta=0.5)
+                self.assertEqual(self.outcomes(mon), [(outcome, "A")])
+                self.assertFalse(mon.sink.ledger_off)
+                self.assert_ended(mon)
+                foreign.release()
 
     def test_a_hold_and_a_window_of_another_are_waited_for(self):
         # Row 85.
@@ -478,6 +515,32 @@ class ChannelsTest(StopBase):
         self.assertEqual(kind(call["stdin"]), "stop")
         self.assertEqual(self.outcomes(mon), [("unknown", "A")])
         self.assert_ended(mon)
+
+    def test_a_call_leaves_the_time_its_end_and_its_clean_up_take(self):
+        # FR-010, 30 s before the end: 2 s end a program, 3 s one that is
+        # left to run; the clean-up has its own time, 10 s when it names
+        # none, and 2 s to end.
+        for detach, unstage, kept in ((False, None, 2), (True, None, 3), (False, {"timeoutSec": 7}, 2 + 7 + 2),
+                                      (False, {}, 2 + 10 + 2), (True, {"timeoutSec": 7}, 3 + 7 + 2)):
+            with self.subTest(detach=detach, unstage=unstage):
+                channel = chan("A", "chan-a")
+                channel["executor"].update(timeoutSec=60, detach=detach)
+                if unstage is not None:
+                    channel["unstage"] = dict(unstage, type="argv", argv=["unstage"])
+                world = self.new_world([channel])
+                r = world.runner
+                mon = self.losing(world, fallbacks=())
+                stop = self.run_loop(mon)
+                world.clock.t += LIMIT - 30
+                timeouts = []
+
+                def call(spec, text, timeout):
+                    timeouts.append(timeout)
+                    return r.CallResult(0, b'{"state": "queued"}', b"", False)
+                mon.spy.call = call
+                self.finish(mon, stop)
+                self.assertEqual(timeouts, [30 - kept])
+                self.assertEqual(self.outcomes(mon), [("queued", "A")])
 
     def test_a_clock_set_back_inside_a_call_does_not_prolong_the_stop(self):
         # FR-010: ten minutes of real time, whatever the clock of the machine
@@ -710,6 +773,69 @@ class NotSentTest(StopBase):
                 self.assertEqual(world.clock.now(), mon.server.lost_at)
                 self.assert_ended(mon)
 
+    def test_an_unexpected_error_ends_the_sending_with_what_is_known(self):
+        for case, outcome, answer in (
+                ("before any call", ("refused-before-send", "A"), None),
+                ("after the refusals of the first", ("refused-before-send", "A"), {"exitCode": 3}),
+                ("during a call", ("unknown", "A"), {"interrupted": True})):
+            with self.subTest(case=case):
+                world = self.new_world()
+                world.prog("chan-a").respond([REFUSE])
+                mon = self.losing(world)
+                stop = self.run_loop(mon)
+                broken = "B" if case == "after the refusals of the first" else "A"
+
+                def fail(*args):
+                    if case == "during a call" or args[0]["id"] == broken:
+                        raise RuntimeError("the channel broke")
+                if case == "during a call":
+                    mon.spy.after = fail
+                else:
+                    mon.sink.wait_idle = fail
+                with mock.patch("sys.stderr", io.StringIO()):
+                    self.finish(mon, stop)
+                self.assertEqual(self.outcomes(mon), [outcome])
+                (said,) = self.said(mon)
+                if answer is None:
+                    self.assertTrue(said["channelAnswer"])
+                    self.assertNotIn("exitCode", said["channelAnswer"])
+                else:
+                    self.assertEqual(said["channelAnswer"], answer)
+                self.assertEqual(world.prog("chan-b").calls(), [])
+                self.assert_ended(mon)
+
+    def test_the_outcome_tells_the_refusal_of_the_channel_or_what_ended_the_sending(self):
+        for case, spent, fallbacks, channel, cause in (
+                ("refused until the time ran out", LIMIT - 20, (), "A", None),
+                ("the second refused until the time ran out", LIMIT - 160, ("B",), "B", None),
+                ("no time for a call", LIMIT - 1, (), "A", "time"),
+                ("a signal while the addressee is busy", 0, (), "A", "signal"),
+                ("a signal after the refusals of the first", 0, ("B",), "B", "signal")):
+            with self.subTest(case=case):
+                world = self.new_world()
+                for program in ("chan-a", "chan-b"):
+                    world.prog(program).respond([REFUSE])
+                mon = self.losing(world, fallbacks=fallbacks)
+                stop = self.run_loop(mon)
+                world.clock.t += spent
+
+                def send(*args):
+                    world.runner._on_signal(signal.SIGTERM, None)
+                if case == "a signal while the addressee is busy":
+                    self.busy_addressee(world)
+                    self.at(world, world.clock.now() + 20, send)
+                elif case == "a signal after the refusals of the first":
+                    mon.sink.wait_idle = lambda record, timeout: record["id"] == "B" and send()
+                self.finish(mon, stop)
+                (said,) = self.said(mon)
+                self.assertEqual((said["status"], said["channel"]), ("refused-before-send", channel))
+                if cause is None:
+                    self.assertEqual(said["channelAnswer"], {"exitCode": 3})
+                else:
+                    reason = json.dumps(said["channelAnswer"])
+                    self.assertEqual([word for word in ("time", "signal") if word in reason], [cause])
+                self.assert_ended(mon)
+
 
 class JournalDownTest(StopBase):
     def test_the_message_goes_without_the_journal_and_nothing_is_lost_in_silence(self):
@@ -920,6 +1046,17 @@ class TextTest(StopBase):
                 self.assertNotIn("mark-", text)
                 self.assertNotIn("987654", text)
                 self.assertNotIn(TOKEN, text)
+
+    def test_the_mint_call_repeats_the_parameters_of_the_monitor(self):
+        world = self.new_world()
+        world.env.update(SKEIN_SUBTREE="1", SKEIN_EVENT_TYPES="comment_added,issue_closed", SKEIN_CLIENT="codex")
+        mon = self.losing(world)
+        self.run_out(mon)
+        (text,) = self.texts(mon)
+        call = text.partition("skein_get_monitor_script(")[2].partition(")")[0]
+        for param in ('id="%s"' % ISSUE, "subtree=true", 'eventTypes=["comment_added", "issue_closed"]',
+                      'client="codex"'):
+            self.assertIn(param, call)
 
     def test_a_batch_program_gets_the_form_its_argument_takes(self):
         # Row 89.

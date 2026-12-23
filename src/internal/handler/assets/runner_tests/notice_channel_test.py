@@ -147,6 +147,23 @@ class Base(unittest.TestCase):
         mon.sink.drivers["A"] = mon.world.runner.TwoStepDriver(mon.world.reg.channel("A"), mon.spy, step, commit)
         return insert, enter
 
+    def staging_world(self):
+        """A world whose channel A stages its text first, and the programs
+        of the stage and of the unstage."""
+        channel = chan("A", "chan-a")
+        channel["stage"] = {"type": "argv", "argv": ["stage"], "feed": "stdin", "timeoutSec": 20}
+        channel["unstage"] = {"type": "argv", "argv": ["unstage"], "feed": "stdin", "timeoutSec": 20}
+        world = self.new_world([channel])
+        return world, fake_channel.FakeProgram(world.bin, "stage"), fake_channel.FakeProgram(world.bin, "unstage")
+
+    def stages(self, mon):
+        """Channel A of a staging_world as a stage and an insert."""
+        channel = mon.world.reg.channel("A")
+        mon.sink.drivers["A"] = mon.world.runner.TwoStepDriver(
+            channel, mon.spy, {"executor": channel["executor"], "outcomes": [
+                {"match": {"exitCode": 0}, "outcome": "input-written"}]}, None,
+            channel["stage"], channel["unstage"])
+
     def ledger_of(self, world, name, identity=ADDRESS, runner=None):
         r = runner or world.runner
         return r.Ledger(SERVER, name, r.identity_from_doc(identity), env=world.env, clock=world.clock.now)
@@ -182,6 +199,10 @@ class Base(unittest.TestCase):
 
     def outcomes(self, mon):
         return [(line["status"], line["channel"]) for line in mon.lines() if line["event"] == "notice_outcome"]
+
+    def said(self, mon):
+        """The lines of what became of the messages about the token."""
+        return [line for line in mon.lines() if line["event"] == "notice_outcome"]
 
     def memory(self, mon):
         return mon.world.runner.ExpiryMemory(mon.token, mon.world.clock.now)
@@ -420,6 +441,25 @@ class WaitingTest(Base):
                     self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "access-lost")])
 
 
+    def test_a_close_of_the_root_ends_the_calls_and_the_waits(self):
+        # FR-006: the token has 50 minutes left.
+        for case, calls in (("between two calls", 1), ("while the addressee is busy", 0)):
+            with self.subTest(case=case):
+                world = self.new_world()
+                world.prog("chan-a").respond([REFUSE, QUEUED])
+                mon = self.start(world)
+                t0 = world.clock.now()
+                if not calls:
+                    attempt = self.ledger_of(world, "tok-b").begin([{"id": "90", "session": None}], "A").attempt
+                    self.addCleanup(attempt.release)
+                self.at(world, t0 + 2, lambda: setattr(mon.server, "closed", True))
+                self.turn(mon)
+                self.assertGreaterEqual(world.clock.now(), t0 + 2)
+                self.assertLess(world.clock.now(), t0 + 5)
+                self.assertEqual(self.warnings(mon), [("chan-a", t0)] * calls)
+                self.assertEqual(world.prog("chan-b").calls(), [])
+                self.assertEqual(self.outcomes(mon), [("refused-before-send", "A")] * calls)
+
     def test_a_close_seen_before_enter_withholds_it(self):
         # FR-006: no warning about a monitor whose root is closed.
         for close, entered in ((True, 0), (False, 1)):
@@ -615,6 +655,23 @@ class AddresseeTest(Base):
                 self.assertEqual(self.kinds(successor), [("chan-a", "warning")])
                 self.assertTrue(self.memory(successor).done)
 
+    def test_a_repeat_that_met_another_addressee_leaves_the_warning_to_the_new_one(self):
+        world = self.new_world()
+        world.env["PANE"] = "addr-1"
+        mon = self.start(world, identity=self.identity("addr-1"))
+        insert, enter = self.two_steps(mon)
+        enter.respond([UNKNOWN])
+        self.turn(mon)
+        self.assertEqual(self.outcomes(mon), [("unknown", "A")])
+        mon.spy.after = lambda program: world.env.update(PANE="addr-2")
+        self.idle(mon, INTERVAL + 20)
+        # The addressee changed after the text of the repeat, before Enter.
+        self.assertEqual((len(insert.calls()), len(enter.calls())), (2, 1))
+        self.assertFalse(self.memory(mon).done)
+        successor = self.restart(mon, identity=self.identity("addr-2"))
+        self.turn(successor)
+        self.assertEqual(self.kinds(successor), [("chan-a", "warning")])
+
     def test_an_addressee_that_is_gone_stops_the_monitor(self):
         # Row 62.
         gone = TABLE + [{"match": {"exitCode": 7}, "outcome": "addressee-gone"}]
@@ -673,6 +730,9 @@ class ThresholdDuringAnEventTest(Base):
         self.assertEqual(self.kinds(mon), [("chan-a", "event"), ("chan-a", "warning")] + [("chan-a", "event")] * 3
                          + [("chan-b", "event")])
         self.assertEqual([d[:3] for d in mon.deliveries()], [(1, "queued", "B")])
+        # The page is open: the check begins at the last closed cursor.
+        self.assertEqual([record["checkSince"] for record in self.records(mon)], [CURSOR["ts"]])
+        self.assertIn("checkSince=" + CURSOR["ts"], mon.spy.calls[1][2])
 
     def test_a_close_in_the_same_answer_lets_the_event_go(self):
         # Row 66.
@@ -900,6 +960,124 @@ class SharedLedgerTest(Base):
         now = world.clock.now()
         self.assertEqual(self.refused_entry(self.ledger_of(world, "tok-b")).wait_until, now + 10)
 
+    def test_a_ledger_lock_held_at_any_end_of_an_attempt_is_not_waited_for_without_a_limit(self):
+        # INV-6: the wait of a warning does not stop the polls.
+        gone = TABLE + [{"match": {"exitCode": 7}, "outcome": "addressee-gone"}]
+        for case, outcome in (("the hold is not proven", "queued"), ("another addressee", "addressee-changed"),
+                              ("the call is interrupted", "unknown"), ("the addressee is gone", "addressee-gone")):
+            with self.subTest(case=case):
+                world = self.new_world(two_channels(a_kw={"table": gone}))
+                r = world.runner
+                mon = self.start(world)
+                foreign = self.foreign_lock(world)
+                t0 = world.clock.now()
+                checks = []
+
+                def check_addressee(channel, timeout=None, guard=None):
+                    checks.append(timeout)
+                    if len(checks) == 2:
+                        # The last check, right before the hand-over.
+                        foreign.take()
+                        if case == "another addressee":
+                            raise r.AddresseeChanged()
+
+                def after(program):
+                    foreign.take()
+                    if case == "the call is interrupted":
+                        raise r.StopSignal()
+                if case in ("the hold is not proven", "another addressee"):
+                    mon.sink.check_addressee = check_addressee
+                else:
+                    mon.spy.after = after
+                if case == "the hold is not proven":
+                    self.at(world, t0 + 5, foreign.release)
+                    self.turn(mon)
+                    ((_, sent),) = self.warnings(mon)
+                    self.assertGreaterEqual(sent, t0 + 5)
+                    self.assertLess(sent, t0 + 7)
+                else:
+                    if case == "another addressee":
+                        self.turn(mon)
+                    elif case == "the call is interrupted":
+                        with self.assertRaises(r.StopSignal):
+                            self.turn(mon)
+                    else:
+                        world.prog("chan-a").respond([{"exit": 7}])
+                        with self.assertRaises(r.Stop) as caught:
+                            self.turn(mon)
+                        self.assertEqual(caught.exception.reason, "addressee_gone")
+                    self.assertLess(world.clock.now(), t0 + 2)
+                foreign.release()
+                (line,) = self.said(mon)
+                self.assertEqual((line["status"], line["channel"]), (outcome, "A"))
+                self.assertTrue(line["channelAnswer"])
+                if case == "the addressee is gone":
+                    self.assertEqual(line["channelAnswer"]["exitCode"], 7)
+                self.assertFalse(mon.sink.ledger_off)
+                self.assertEqual(world.prog("chan-b").calls(), [])
+
+    def test_a_ledger_lock_free_within_a_second_is_waited_for_in_the_attempt(self):
+        world = self.new_world()
+        mon = self.start(world, THRESHOLD + 1)
+        # The first page also appends the deferred tails.
+        self.turn(mon)
+        world.clock.t += 1
+        foreign = self.foreign_lock(world)
+        t0 = world.clock.now()
+        self.at(world, t0 + 0.5, foreign.release)
+        foreign.take()
+        self.turn(mon)
+        ((_, sent),) = self.warnings(mon)
+        self.assertGreaterEqual(sent, t0 + 0.5)
+        self.assertLess(sent, t0 + 0.8)
+
+    def test_an_interrupted_call_leaves_an_ordinary_window_and_its_outcome(self):
+        world = self.new_world()
+        r = world.runner
+        mon = self.start(world)
+
+        def after(program):
+            raise r.StopSignal()
+        mon.spy.after = after
+        with self.assertRaises(r.StopSignal):
+            self.turn(mon)
+        ((_, sent),) = self.warnings(mon)
+        (line,) = self.said(mon)
+        self.assertEqual((line["status"], line["channel"], line["channelAnswer"]),
+                         ("unknown", "A", {"interrupted": True}))
+        self.assertEqual(self.refused_entry(self.old(world)).wait_until, sent + 10)
+
+    def test_the_hold_outlasts_the_clean_up_of_a_staged_text(self):
+        # An older monitor knows the hold by its time alone. The attempt is
+        # 44 s: two checks, a stage of 20 s, a call of 2 s and its slack.
+        for own, limit in ((20, 20), (None, 10)):
+            with self.subTest(own=own):
+                world, _, unstage = self.staging_world()
+                if own is None:
+                    # A clean-up that names no time has 10 s.
+                    del world.reg.channel("A")["unstage"]["timeoutSec"]
+                world.prog("chan-a").respond([REFUSE])
+                mon = self.start(world, fallbacks=())
+                self.stages(mon)
+                old = self.old(world)
+                t0 = world.clock.now()
+                spare = []
+
+                def after(program):
+                    if program == "chan-a":
+                        world.clock.t = t0 + 44
+                    elif program == "unstage":
+                        # All of its time and the slack of a call.
+                        world.clock.t += limit + 2
+                        spare.append(self.refused_entry(old).wait_until - world.clock.now())
+                mon.spy.after = after
+                self.turn(mon)
+                self.assertEqual(len(unstage.calls()), 1)
+                # What is kept for the end of its processes and the outcome.
+                self.assertEqual(len(spare), 1)
+                self.assertGreaterEqual(spare[0], 5)
+                self.assertLess(spare[0], 6)
+
     def test_two_monitors_of_one_addressee_take_turns(self):
         # Row 72.
         for case, left, notes in (("both warn", 45 * 60, []), ("the second sends an event", 3 * THRESHOLD, [note(1)])):
@@ -1011,6 +1189,54 @@ class TextTest(Base):
                 self.assertIn("skein_get_monitor_script", text)
                 self.assertEqual("skein_get_monitor_script(" in text, name == "codex.exe")
                 self.assertEqual(self.outcomes(mon), [("queued", "codex-queue")])
+
+    def test_a_text_refused_as_too_long_is_followed_by_a_shorter_one(self):
+        table = TABLE + [{"match": {"exitCode": 8}, "outcome": "refused-before-send", "shorten": True}]
+        world = self.new_world(two_channels(a_kw={"table": table}))
+        world.prog("chan-a").respond([{"exit": 8}])
+        mon = self.start(world)
+        self.turn(mon)
+        sizes = [len(text) for program, _, text in mon.spy.calls if program == "chan-a"]
+        self.assertGreater(len(sizes), 1)
+        self.assertEqual(sizes, sorted(set(sizes), reverse=True))
+        self.assertEqual(self.outcomes(mon), [("refused-before-send", "A"), ("queued", "B")])
+
+    def test_the_notes_of_a_channel_go_with_the_text_but_for_a_batch_program(self):
+        for name, noted in (("chan.exe", True), ("chan.cmd", False)):
+            with self.subTest(program=name):
+                # The program is found on PATH: the preflight names none.
+                channel = chan("A", name)
+                channel["executor"].update(argv=[name, "{text}"], feed="arg")
+                channel["textNotes"] = ["mark-first\x1b\u202e", "mark-second"]
+                world = self.new_world([channel])
+                mon = self.start(world, fallbacks=())
+                with mock.patch.object(world.runner, "is_batch_program", lambda path: path.endswith(".cmd")):
+                    self.turn(mon)
+                self.assertEqual(self.kinds(mon), [(name, "warning")])
+                ((_, _, text),) = mon.spy.calls
+                self.assertEqual(["mark-first" in text, "mark-second" in text], [noted, noted])
+                self.assertNotIn("\x1b", text)
+                self.assertNotIn("\u202e", text)
+                self.assertEqual(self.outcomes(mon), [("queued", "A")])
+
+    def test_the_notes_count_in_the_unit_of_the_limit(self):
+        notes = "\u00e9" * 40
+
+        def sent(limits):
+            channel = chan("A", "chan-a")
+            channel["textNotes"] = [notes]
+            if limits is not None:
+                channel["limits"] = {"line": limits}
+            mon = self.start(self.new_world([channel]), fallbacks=())
+            self.turn(mon)
+            ((_, _, text),) = mon.spy.calls
+            self.assertIn(notes, text)
+            return text
+        whole = sent(None)
+        size = len(whole.encode("utf-8"))
+        self.assertEqual(len(sent({"max": size, "unit": "bytes"})), len(whole))
+        shorter = sent({"max": size - 1, "unit": "bytes"})
+        self.assertLess(len(shorter.encode("utf-8")), size)
 
     def test_nothing_of_an_event_and_no_token_is_in_the_message(self):
         # Row 75.

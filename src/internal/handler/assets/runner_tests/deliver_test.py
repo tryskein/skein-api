@@ -1062,12 +1062,13 @@ class TwoStepUnstageTest(unittest.TestCase):
                 self.assertEqual((unstage[0]["argv"], unstage[1], unstage[2]), (["unstage", name], "", 7))
 
     def test_the_cleanup_of_a_stop_by_lost_access_keeps_to_the_time_left(self):
-        # sk-1265, matrix row 34: 600 s from the answer to the stop.
+        # sk-1265, matrix row 34: 600 s from the answer to the stop. A
+        # clean-up there was no time for leaves the text behind.
         r = self.runner
-        for spent, timeouts in ((0, [7]), (597, [3]), (600, []), (900, [])):
+        for spent, timeouts in ((0, [7]), (597, [3]), (599.5, [0.5]), (600, []), (900, [])):
             with self.subTest(spent=spent):
                 clock = Clock()
-                pipeline = mock.Mock(clock=clock, journal=None)
+                pipeline = mock.Mock(clock=clock)
                 pipeline.access_loss.return_value = None
                 guard = r.Guard(pipeline, {"id": "mux"}, mock.Mock(), 30)
 
@@ -1084,6 +1085,8 @@ class TwoStepUnstageTest(unittest.TestCase):
                 calls = [args for args, _ in self.executor.call.call_args_list]
                 self.assertEqual([c[0]["argv"][0] for c in calls], ["stage"] + ["unstage"] * len(timeouts))
                 self.assertEqual([c[2] for c in calls[1:]], timeouts)
+                self.assertEqual([args[0] for args, _ in pipeline.journal.lifecycle.call_args_list],
+                                 [] if timeouts else ["staged_text_left"])
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")

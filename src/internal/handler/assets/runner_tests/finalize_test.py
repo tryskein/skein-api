@@ -707,6 +707,25 @@ class JournalOutageThenStopTest(unittest.TestCase):
         self.assertEqual(runner.load_page_redacted(mon.token, CURSOR), {"2", "3", "4"})
         self.assertEqual(world.prog("chan-a").calls(), [])
 
+    def test_closing_the_page_waits_for_a_foreign_ledger_lock_10_seconds_in_all(self):
+        # sk-1265, FR-010.
+        world = World(self, [chan("A", "chan-a")])
+        mon = world.monitor()
+        runner = world.runner
+        runner.save_page_outcomes(mon.token, CURSOR, {"1": "queued"}, set())
+        outage = runner.JournalUnavailable("write_failed", mon.journal.path)
+        with mock.patch.object(mon.journal, "delivery", side_effect=outage):
+            with self.assertRaises(runner.JournalUnavailable):
+                mon.page([note(1), note(2), note(3)])
+        foreign = harness.ForeignLock(self, runner.PosixPlatform, os.path.join(
+            runner._ledger_root(world.env), runner.LEDGER_LOCK_NAME))
+        foreign.take()
+        lost_at = world.clock.now()
+        mon.sink.end_open_page("token_expired", runner.AccessLoss("token_expired", 401, clock=world.clock))
+        self.assertAlmostEqual(world.clock.now(), lost_at + 10, delta=0.5)
+        self.assertCountEqual([d[:2] for d in mon.deliveries()],
+                              [(1, "queued"), (2, "access-lost"), (3, "access-lost")])
+
     def test_a_line_written_after_the_journal_is_back_keeps_the_dropped_preview(self):
         # Matrix row 32: the stop reaches the delivery through PollCancel
         # (path 5) as 401 or as Skein's 403, with the same effect.
