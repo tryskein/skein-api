@@ -69,8 +69,9 @@
 # the stop line (finalize.py), with these differences: nothing is polled and
 # no freshness is asked for; one time bounds all of it - waits, repeats,
 # channels, each call - LOST_ACCESS_SEC from the answer that lost the access
-# (stops.py#AccessLoss); accepted and unknown both end it, and so do another
-# addressee and one that is gone. An addressee still busy at the end of that
+# (stops.py#AccessLoss); a channel that has no time left to clean up after its
+# call passes the rest to the next one; accepted and unknown both end it, and
+# so do another addressee and one that is gone. An addressee still busy at the end of that
 # time gives "addressee-busy". Its one outcome is a record of the end.
 
 import os
@@ -557,8 +558,13 @@ class _Warning(object):
         """The time by which a call of the channel must be over."""
         return self.sink.clock.now() + self.left(channel)
 
-    def over(self, channel):
+    def ended(self):
+        """Whether no channel is to be called any more."""
         return self.sink.watch.closed
+
+    def over(self, channel):
+        """Whether this channel is not to be called any more."""
+        return self.ended()
 
     def wait(self, channel, until):
         self.sink._wait(until)
@@ -617,8 +623,11 @@ class _StopNotice(object):
     def end(self, channel):
         return self.sink.clock.now() + self.left(channel)
 
+    def ended(self):
+        return stop_signalled() or self.loss.left() <= 0
+
     def over(self, channel):
-        return stop_signalled() or self.left(channel) <= 0
+        return self.ended() or self.left(channel) <= 0
 
     def wait(self, channel, until):
         until = min(until, self.end(channel))
@@ -1661,8 +1670,9 @@ class DeliverySink(object):
             calls += 1
             last = owner[0].last_call if owner[0].last_call is not None else self.clock.now()
             first = last if first is None else first
+        # The next channel may need less time past its call than this one.
         notice.unsent(channel_id, waiting, sign)
-        return True
+        return notice.ended()
 
     def _send_notice(self, channel_id, channel, driver, hold, text, timeout, notice):
         """One call of the channel with the message. Returns True when the

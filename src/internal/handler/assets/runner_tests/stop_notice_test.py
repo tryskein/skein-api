@@ -506,6 +506,32 @@ class ChannelsTest(StopBase):
                 self.assertEqual(self.outcomes(mon), [("refused-before-send", "A")])
                 self.assert_ended(mon)
 
+    def test_a_channel_without_time_to_clean_up_leaves_the_rest_to_the_next(self):
+        # FR-001, FR-010: the first channel needs 20 s and more to take its
+        # staged text back, the second only its call.
+        for case in ("too late from the start", "busy until too late", "refused until too late"):
+            with self.subTest(case=case):
+                first = chan("A", "chan-a")
+                first["stage"] = {"type": "argv", "argv": ["stage"], "feed": "stdin", "timeoutSec": 1}
+                first["unstage"] = {"type": "argv", "argv": ["unstage"], "timeoutSec": 20}
+                world = self.new_world([first, chan("B", "chan-b")])
+                fake_channel.FakeProgram(world.bin, "stage")
+                fake_channel.FakeProgram(world.bin, "unstage")
+                world.prog("chan-a").respond([REFUSE])
+                mon = self.losing(world)
+                stop = self.run_loop(mon)
+                lost_at = mon.server.lost_at
+                if case == "busy until too late":
+                    self.busy_addressee(world, lost_at + LIMIT - 15)
+                else:
+                    world.clock.t += LIMIT - (15 if case == "too late from the start" else 60)
+                self.finish(mon, stop)
+                called = [program for program, _ in self.stops(mon)]
+                self.assertEqual(called[-1], "chan-b")
+                self.assertEqual("chan-a" in called, case == "refused until too late")
+                self.assertEqual(self.outcomes(mon), [("queued", "B")])
+                self.assert_ended(mon)
+
     def test_an_unknown_outcome_is_the_last(self):
         # Row 80.
         world = self.new_world()
