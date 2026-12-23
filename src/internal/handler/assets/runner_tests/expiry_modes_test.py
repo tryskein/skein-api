@@ -419,6 +419,53 @@ class ThresholdInTheModesTest(ModesTest):
                     self.assert_new_then_old(run.lines[-1]["action"], events=True)
                 self.assertEqual(mon.run(method, [page([3], 3, 47)]).warnings(), [])
 
+    def assert_never_warned(self, mon):
+        """Nothing is remembered of a warning: the next run gives it."""
+        self.assertEqual(mon.run(STREAM, [page([], 60, 45)]).kinds(), [WARNING, "stopped"])
+
+    def test_the_time_a_slow_answer_took_is_not_left_to_the_warning(self):
+        # FR-002: 20 seconds left when the server answers, 30 later here.
+        for poll in ("of the loop", "of a hold", "of the access check"):
+            with self.subTest(poll=poll):
+                mon = Monitor(self)
+
+                def slow(nid, ids=()):
+                    mon.clock.sleep(30)
+                    return page(list(ids), nid, token=left(seconds=20))
+                limits, nested, served = None, [], []
+                if poll == "of the loop":
+                    answers = [lambda: slow(1, [1])]
+                elif poll == "of a hold":
+                    answers = [mon.blocking(page([1], 1, 51)), lambda: slow(1), mon.unblocking(page([], 1))]
+                else:
+                    limits = limits_of("omp")
+
+                    def answers(since):
+                        if nested or len(served) >= 40:
+                            return SIGNAL
+                        if served and since == served[-1][0]:
+                            nested.append(since)
+                            return slow(served[-1][1])
+                        nid = int(since or 0) + 1
+                        served.append((since, nid))
+                        return page([nid], nid, 51)
+                run = mon.run(STREAM, answers, limits=limits)
+                self.assertEqual(bool(nested), poll == "of the access check")
+                events = comments(range(1, max(len(served), 1) + 1))
+                self.assertEqual(run.kinds(without=("degraded", "recovered")), events + ["stopped"])
+                self.assert_never_warned(mon)
+
+    def test_a_warning_whose_turn_comes_after_the_deadline_is_not_printed(self):
+        # FR-002: the line of the start took the only turn of a minute.
+        limits = dict(limits_of("omp"), rate={"burst": 1, "intervalSec": 60}, window=None)
+        for seconds, want in ((20, []), (90, [WARNING])):
+            with self.subTest(left=seconds):
+                mon = Monitor(self)
+                run = mon.run(STREAM, [page([], 1, token=left(seconds=seconds))], limits=limits)
+                self.assertEqual(run.kinds(), want + ["stopped"])
+                if not want:
+                    self.assert_never_warned(mon)
+
     def test_a_closed_root_gets_no_warning(self):
         # Matrix row 39.
         for method in (LEGACY, STREAM, EXIT, JOURNAL):

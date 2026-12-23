@@ -339,12 +339,15 @@ class StreamOutput(object):
         if self.cycle:
             self.cycle_texts.extend(texts)
 
-    def batch(self, texts, reserve=False, events=True):
+    def batch(self, texts, reserve=False, events=True, in_time=None):
         """Write texts as one batch; reserve keeps a line of it for the stop
         line that follows. A batch of events (not a service line) is written
-        only once the access boundary holds after the pace pause."""
+        only once the access boundary holds after the pace pause; one with
+        in_time only while that still says so after it."""
         self.pacer.wait_turn()
         if events and self.access_check is not None and not self.access_check():
+            raise BatchWithheld()
+        if in_time is not None and not in_time():
             raise BatchWithheld()
         self._write(texts)
         self.cycle_events = self.cycle_events or (self.cycle and events)
@@ -393,13 +396,15 @@ class StreamOutput(object):
             return self.line(short)
         return text
 
-    def warning(self, message, record):
+    def warning(self, message, record, in_time=None):
         """Print the warning about the end of the token, an ExpiringMessage,
         in the first form that fits; record: whether the journal holds its
         full text (WrittenRecord). In a cycle it leaves the last line and, as
         long as the cycle printed none, an event line: a cycle whose mark is
         not saved goes on to its events. The full view of the last line is
-        kept when the reference form fits beside it. False: no form fits."""
+        kept when the reference form fits beside it. in_time: whether it may
+        still be printed, asked right before the write. False: no form fits,
+        or its time ran out in the pace pause."""
         room = event_room = []
         if self.cycle:
             event_room = [] if self.cycle_events else self._event_room
@@ -411,7 +416,10 @@ class StreamOutput(object):
                                  fits=lambda t: self.fits([t] + room + event_room), record=record)
         if form is None:
             return False
-        self.batch([text], reserve=self.cycle, events=False)
+        try:
+            self.batch([text], reserve=self.cycle, events=False, in_time=in_time)
+        except BatchWithheld:
+            return False
         self.warned = True
         if self.cycle:
             self.room = room
@@ -641,8 +649,13 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
             return
         message = ExpiringMessage(issue, watch.ends_at, cursor, os.path.basename(output.journal.path),
                                   doc["preflightId"] if exit_on_event else None, env, output.secrets)
-        if output.warning(message, WrittenRecord(watch.recorded(output.journal, message))):
+        if output.warning(message, WrittenRecord(watch.recorded(output.journal, message)),
+                          lambda: watch.left() > 0):
             watch.delivered()
+        elif watch.left() <= 0:
+            # The token ended first: the warning was not given, and nothing
+            # is remembered of it.
+            pass
         elif output.cycle_events:
             # The events of this cycle took the room: it ends as usual, and
             # the next one begins with the warning.
@@ -661,10 +674,15 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
         if exit_on_event and watch.announced and not watch.unrecorded:
             raise delivered(output.cycle_events)
 
-    def nested_answer(payload):
-        """A successful poll of a hold: its events are not delivered."""
-        watch.note(payload)
-        warn()
+    def nested_poll():
+        """A poll of a hold: the function that takes its successful answer,
+        whose events are not delivered."""
+        asked = watch.monotonic()
+
+        def answered(payload):
+            watch.note(payload, asked)
+            warn()
+        return answered
 
     # When the last successful poll answered (the pacer's clock): a batch is
     # written only while it is at most two poll intervals old (US-12).
@@ -673,10 +691,11 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
     def access_check():
         if output.pacer.clock() - fresh[0] <= 2 * POLL_INTERVAL_SEC:
             return True
+        asked = watch.monotonic()
         status, payload, _, lost = poll_once(executor, base, token, cursor, exclude_session)
         if status == 200 and poll_page_ok(payload):
             fresh[0] = output.pacer.clock()
-            watch.note(payload)
+            watch.note(payload, asked)
             # A warning that is due goes before this batch.
             return not watch.due(root.active)
         if lost is not None:
@@ -688,7 +707,7 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
 
     def hold(save, *args):
         _save_or_hold(save, token_file, args, output, executor, base, token, cursor, exclude_session, issue,
-                      lambda loss: close_on_access_lost(save, args, loss), nested_answer)
+                      lambda loss: close_on_access_lost(save, args, loss), nested_poll)
         watch.saved()
 
     def close_on_access_lost(save, args, loss):
@@ -726,6 +745,7 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
     while True:
         if tails is not None:
             tails.maybe()
+        asked = watch.monotonic()
         status, payload, retry_after, lost = poll_once(executor, base, token, cursor, exclude_session,
                                                        POLL_PAGE_LIMIT)
         # The time of the stop runs from this answer; the boundary is the
@@ -738,7 +758,7 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
             series_started = None
             series_degraded = False
             fresh[0] = output.pacer.clock()
-            watch.note(payload)
+            watch.note(payload, asked)
             if remainder is not None:
                 # The rest of a page already received: its events, not those
                 # of this poll, which only kept the access boundary (US-12).
@@ -908,7 +928,7 @@ def limited_write(doc, recorded=False):
 
 
 def _save_or_hold(save, token_file, args, output, executor, base, token, cursor, exclude_session, issue,
-                  on_access_lost=None, on_answer=None):
+                  on_access_lost=None, on_poll=None):
     """Write the monitor state (the cursor, or the ids printed from a
     partial page). The run goes on only once it is written: the cursor in
     memory moves after its state, and exit-on-event prints delivered only
@@ -922,7 +942,8 @@ def _save_or_hold(save, token_file, args, output, executor, base, token, cursor,
     own: only the two working cycles do. Before a stop by lost access,
     on_access_lost(loss) gives the events without an outcome theirs; loss is
     the AccessLoss of the answer, its boundary the last closed page.
-    on_answer(payload) gets the answer of every successful poll."""
+    on_poll() is called before every poll; what it returns gets the answer
+    (payload) of a successful one."""
     failed_at = None
     while True:
         try:
@@ -938,9 +959,10 @@ def _save_or_hold(save, token_file, args, output, executor, base, token, cursor,
                               "and retries on its own, so do not restart it. If this does not clear, check "
                               "that the directory of the token file can be written." % issue})
             time.sleep(jitter(float(POLL_INTERVAL_SEC)))
+            answered = on_poll() if on_poll is not None else None
             status, payload, _, lost = poll_once(executor, base, token, cursor, exclude_session)
-            if on_answer is not None and status == 200 and poll_page_ok(payload):
-                on_answer(payload)
+            if answered is not None and status == 200 and poll_page_ok(payload):
+                answered(payload)
             if lost is not None:
                 loss = AccessLoss(lost, status, cursor)
                 if on_access_lost is not None:
