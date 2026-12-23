@@ -57,7 +57,11 @@ func (h *AgentLoaderHandler) SHA256() string {
 // @Description  reads the token file and downloads the runner from
 // @Description  /agent/v1/monitor-script under the monitor token. Neither
 // @Description  branch of the loader (with or without `client`) reads a 403
-// @Description  of that download as lost access: a 401 is `token_expired`,
+// @Description  of that download as lost access: a 401 is `token_expired`
+// @Description  (its line carries `stoppedAt`, the clock of the agent's machine
+// @Description  at the answer, and `missedSince`, the time of the saved poll
+// @Description  cursor read before the files go, absent when there is no usable
+// @Description  one or, with `client`, when a live runner holds the lock),
 // @Description  while a 403 whatever its body (the body of an error answer
 // @Description  is not read), a network failure, a timeout or another status
 // @Description  is `server_unreachable` (`paused`; the token, the state, the

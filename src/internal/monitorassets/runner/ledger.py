@@ -105,6 +105,14 @@ class LedgerUnavailable(Exception):
         self.reason = reason
 
 
+class LedgerBusy(LedgerUnavailable):
+    """Another monitor held ledger.lock for as long as this change could
+    wait: the ledger itself is usable."""
+
+    def __init__(self):
+        LedgerUnavailable.__init__(self, "busy")
+
+
 class AttemptLost(Exception):
     """A published attempt no longer holds the reservation of an event it
     carries (addressees merged and another attempt kept it): it hands
@@ -135,9 +143,11 @@ def _ledger_root(env):
 
 class _FileLock(object):
     """An exclusive flock of a file in a private directory, held while
-    open. blocking=False raises LockBusy when another process holds it."""
+    open. blocking=False raises LockBusy when another process holds it. wait
+    (an AccessLoss) bounds the wait: the lock is tried without blocking
+    after each of its steps, and LedgerBusy is raised when none is left."""
 
-    def __init__(self, path, blocking=True, create=True):
+    def __init__(self, path, blocking=True, create=True, wait=None):
         if not current_platform().has_file_locks():
             raise LedgerUnavailable("unsupported")
         flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | (os.O_CREAT if create else 0)
@@ -151,9 +161,17 @@ class _FileLock(object):
         except OSError as exc:
             raise LedgerUnavailable(exc.strerror or "open_failed")
         try:
-            current_platform().lock_fd(self.fd, blocking)
+            while True:
+                try:
+                    current_platform().lock_fd(self.fd, blocking and wait is None)
+                    break
+                except BlockingIOError:
+                    if wait is None or not wait.wait_for_lock():
+                        raise
         except BlockingIOError:
             os.close(self.fd)
+            if wait is not None:
+                raise LedgerBusy()
             raise LockBusy(path)
         except OSError as exc:
             os.close(self.fd)
@@ -300,10 +318,11 @@ class Attempt(object):
         if not self.ledger._peek(ours):
             raise AttemptLost()
 
-    def finish(self, outcome):
+    def finish(self, outcome, wait=None):
         """Write the authoritative outcome of the attempt (step 5). Returns
         True when it starts a series of one session (degraded
-        single_session_burst, once)."""
+        single_session_burst, once). wait bounds the wait for ledger.lock
+        (_FileLock), here and in abandon."""
         now = self.ledger.clock()
         result = {}
 
@@ -351,7 +370,7 @@ class Attempt(object):
                     # A refusal of that reservation must restore this delivery's window.
                     window["prev"] = max(window.get("prev") or 0, until)
         try:
-            self.ledger._change(change)
+            self.ledger._change(change, wait)
         except LedgerUnavailable:
             if outcome == OUTCOME_REFUSED:
                 # Refused before send: nothing was handed over.
@@ -378,7 +397,7 @@ class Attempt(object):
         # record reads the mark and removes the file.
         self._keep_file = True
 
-    def abandon(self):
+    def abandon(self, wait=None):
         """Withdraw a published attempt that made no call (a retry not due
         yet, a cancel before the send): its records go back to what they
         were, the window it took is free again."""
@@ -393,7 +412,7 @@ class Attempt(object):
             if window.get("attempt") == self.key:
                 entry["window"] = {"until": window.get("prev", 0)}
         try:
-            self.ledger._change(change)
+            self.ledger._change(change, wait)
         except LedgerUnavailable:
             self._mark_withdrawn()
             raise
@@ -563,8 +582,8 @@ class Ledger(object):
         except OSError as exc:
             raise LedgerUnavailable(exc.strerror or "write_failed")
 
-    def _locked(self):
-        return _FileLock(os.path.join(self._root(), LEDGER_LOCK_NAME))
+    def _locked(self, wait=None):
+        return _FileLock(os.path.join(self._root(), LEDGER_LOCK_NAME), wait=wait)
 
     # --- the addressee -------------------------------------------------------
 
@@ -598,10 +617,10 @@ class Ledger(object):
             doc = self._load()
             return look(self._resolve(doc))
 
-    def _change(self, change):
+    def _change(self, change, wait=None):
         """Run change(entry) on this monitor's addressee under ledger.lock and
         save the ledger."""
-        with self._locked():
+        with self._locked(wait):
             doc = self._load()
             entry = self._resolve(doc)
             out = change(entry)
@@ -752,10 +771,11 @@ class Ledger(object):
                 other.release()
         return True
 
-    def record(self, events, outcome, channel=None):
+    def record(self, events, outcome, channel=None, wait=None):
         """Write an outcome no channel call produced (does not fit, own echo,
         access lost before any send) for events of this monitor, within the
-        limit of the addressee's records (LedgerFull past it)."""
+        limit of the addressee's records (LedgerFull past it). wait bounds
+        the wait for ledger.lock (_FileLock)."""
         now = self.clock()
 
         def change(entry):
@@ -774,7 +794,7 @@ class Ledger(object):
                 else:
                     rec.setdefault("monitors", {})[self.monitor] = {
                         "outcome": outcome, "channel": channel, "calls": 0, "lastCall": None, "at": now}
-        self._change(change)
+        self._change(change, wait)
 
     def outcome_of(self, event_id):
         """(outcome, record) of an event for this monitor as the ledger holds
@@ -891,15 +911,16 @@ def _tail_path(root, journal):
     return os.path.join(root, TAILS_DIR_NAME, key + ".json")
 
 
-def defer_lines(journal, lines, env=None):
+def defer_lines(journal, lines, env=None, wait=None):
     """Keep journal lines (rendered JSON texts, each carrying its lineId) in
     the deferred tail of the journal at path journal. Raises
     LedgerUnavailable when the ledger directory does not take them: then
-    neither the lines nor a summary among them exist anywhere."""
+    neither the lines nor a summary among them exist anywhere. wait bounds
+    the wait for ledger.lock (_FileLock)."""
     root = _ledger_root(env)
     _private_dir(os.path.join(root, TAILS_DIR_NAME))
     path = _tail_path(root, journal)
-    with _FileLock(os.path.join(root, LEDGER_LOCK_NAME)):
+    with _FileLock(os.path.join(root, LEDGER_LOCK_NAME), wait=wait):
         doc = _read_tail(path) or {"journal": journal, "lines": []}
         doc["lines"].extend(lines)
         data = json.dumps(doc, separators=(",", ":"), sort_keys=True).encode("utf-8")

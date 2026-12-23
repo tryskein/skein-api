@@ -323,6 +323,16 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  (`state_unavailable`); a journal that takes no write holds
 // @Description  new sends and the cursor until it does.
 // @Description
+// @Description  A saved or current cursor the poll rejects (400) is dropped:
+// @Description  the monitor says `degraded` `cursor_reset` once, delivers the
+// @Description  rest of a page it kept, then polls without a cursor, which
+// @Description  reads from the mint of the token, so events since then may come
+// @Description  again. `action` names the time of the rejected cursor to check
+// @Description  the issue from (the whole issue when that is no RFC 3339 moment
+// @Description  with a zone), because a server of an earlier version reads from
+// @Description  now instead. The pause between polls does not grow while the
+// @Description  server returns full pages.
+// @Description
 // @Description  Stop protocol (sk-579 US-3): every controlled stop prints
 // @Description  exactly one last stdout line `{event, reason, action[, status]}`
 // @Description  — the only line with `reason` and `action` together (the
@@ -340,7 +350,21 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  fate: `token_expired` (401, `status` 401, file deleted, exit
 // @Description  0); `visibility_lost` (only a 403 of the poll with the
 // @Description  visibility-lost sign; `status` 403, deleted, 0; any other
-// @Description  403 of the poll is a transient failure, not a stop);
+// @Description  403 of the poll is a transient failure, not a stop); the lines
+// @Description  of these two also carry `stoppedAt` (the clock of the agent's
+// @Description  machine at that answer) and `missedSince` (server time: the
+// @Description  cursor of the last page whose events all have an outcome; events
+// @Description  from that moment on, it included, may not have been delivered;
+// @Description  absent when unknown), and their `action` asks for one mint only
+// @Description  when no new monitor runs yet (`visibility_lost`: once the access
+// @Description  is back) and for a check of the issue from `missedSince`, or of
+// @Description  the whole issue; on a tight line limit it gets shorter, refers
+// @Description  to the journal record, and in the minimal form, printed whatever
+// @Description  the limit, `action` and `status` are absent. In `client` mode
+// @Description  that line is recorded before the files go: in the journal, else
+// @Description  in the deferred tail, else on stderr with one more try of both
+// @Description  under the same `lineId`; from the answer to that record the
+// @Description  monitor waits for a ledger lock held by another one 10 s at most;
 // @Description  `root_closed` (the poll reported `rootClosed`, after that
 // @Description  page's notifications; deleted, 0; in `client` mode the flag
 // @Description  is sticky and the runner reads on while the pages are full,
@@ -378,9 +402,10 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  directory and `starter.py` pass the token's privacy check
 // @Description  (else `token_file_insecure`); it maps the answer of this
 // @Description  route: 401 `token_expired` (it ends the monitor under its
-// @Description  one-runner lock: kept events get "access lost" without the
-// @Description  preview, then the files go; a live runner holding the lock
-// @Description  is left to end it); a 403 whatever its body (the body of an
+// @Description  one-runner lock: `missedSince` is the saved cursor, kept events
+// @Description  get "access lost" without the preview, the line is recorded,
+// @Description  then the files go; a live runner holding the lock is left to
+// @Description  end it, and the line has no `missedSince`); a 403 whatever its body (the body of an
 // @Description  error answer is not read: this route never answers 403
 // @Description  itself, so the 403 is an edge's), a network failure, a
 // @Description  timeout or another status `server_unreachable` (`paused`;

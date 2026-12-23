@@ -2,9 +2,10 @@
 # The poll cursor survives a restart with the same token file, in every mode
 # of the loader, the inline loader of a call without `client` included: the
 # runner saves it after every page whose lines it has printed and starts from
-# it on the next run. A new token has no state, so its first poll is
-# live-start. The state file shares the token file's fate: it is deleted with
-# the token and kept when the token is kept.
+# it on the next run. A new token has no state, so its first poll carries
+# no cursor and reads from the mint of the token. The state file shares the
+# token file's fate: it is deleted with the token and kept when the token is
+# kept.
 #
 # The loader puts _SKEIN_LOADER_MODE ("legacy" or "client") into the body's
 # namespace before running it; a body without it is "legacy". The mode
@@ -19,7 +20,7 @@ LOADER_MODE = "client" if globals().get("_SKEIN_LOADER_MODE") == "client" else "
 # The state file, in the directory of the token file.
 STATE_FILE_NAME = "state.json"
 # The version of the state document; a document of another version is not
-# read (the monitor starts live).
+# read (the monitor starts without a cursor).
 STATE_VERSION = 1
 # Parts of the state a save of the cursor or of a page keeps as they are:
 # the exclusion value of one's own echo (echo.py), the close of the root
@@ -40,7 +41,7 @@ def state_file_path(token_file):
 def load_cursor(token_file):
     """The saved poll cursor of this token file, or None: no state, a state
     file that is not ours or others can read, a link, or one that does not
-    parse as a state document. None means a live-start poll."""
+    parse as a state document. None means a poll without a cursor."""
     doc = _load_state_doc(token_file)
     if doc is None:
         return None
@@ -178,7 +179,7 @@ def _load_state_doc(token_file):
 
 
 def save_cursor(token_file, cursor):
-    """Write the cursor (None: live-start next time) to the state file
+    """Write the cursor (None: the next run polls without one) to the state file
     atomically. Raises OSError or PlatformRefusal when it cannot."""
     _save_state_doc(token_file, {"version": STATE_VERSION, "cursor": cursor})
 

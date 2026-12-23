@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """End-to-end failures of the core with the records of wave 1 (SC-003,
-INV-6, INV-12, US-12): matrix rows #86 and #126.
+INV-6, INV-12, US-12): matrix rows #86 and #126; the stop line of a lost
+access (sk-1265): matrix rows 25, 26, 118 and 119.
 
 Each monitor here is built the way the working runner builds it: a real
 preflight over the embedded registry.json gives the result (method,
@@ -527,6 +528,253 @@ class SecretsOnTheOutputTest(unittest.TestCase):
             self.assertNotIn("bodyPreview", l)
         with open(mon.journal.path) as fh:
             self.assert_clean(fh.read(), "journal after the tail")
+
+
+# The runner of the stream helpers: the tests below run its loops.
+STREAM = ms.RUNNER
+# The clock of the agent machine when the answer that ended the access came;
+# the times of the server are another year.
+ANSWERED = 1800000000.0
+STOPPED_AT = "2027-01-15T08:00:00Z"
+SERVER_TOKEN = {"serverTime": "2026-01-01T00:30:00Z", "expiresAt": "2026-01-01T06:00:00Z",
+                "absoluteDeadline": "2026-01-01T12:00:00Z"}
+
+
+class WallTime(ms.StepTime):
+    """The stepped clock with the time of day of the machine beside it."""
+
+    def __init__(self):
+        ms.StepTime.__init__(self)
+        self.wall = ANSWERED - 86400
+
+    def time(self):
+        return self.wall
+
+    def sleep(self, sec):
+        ms.StepTime.sleep(self, sec)
+        self.wall += max(sec, 0)
+
+    def answered_at(self, n):
+        """on_request of a FakeExecutor: the n-th answer comes at ANSWERED."""
+        def on_request(count):
+            if count == n:
+                self.wall = ANSWERED
+        return on_request
+
+
+def server_page(ids, cursor_id):
+    return dict(ms.page(ids, cursor_id), token=SERVER_TOKEN)
+
+
+class Started(STREAM.WorkingStart):
+    """A working start past its checks: the real one-runner lock, the result
+    doc as it is."""
+
+    result = None
+
+    def begin(self, token_file, env, settings, issue):
+        self.token_file, self.issue, self.env = token_file, issue, env
+        self.lock = STREAM.take_runner_lock(token_file, env)
+        self.token, self.doc = TOKEN, dict(self.result)
+        self.line = {"event": "monitor_started", "issue": issue}
+
+
+def refuse_journal(*args, **kwargs):
+    raise STREAM.JournalUnavailable("write_failed", "journal")
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX start")
+class LostAccessRecordTest(unittest.TestCase):
+    """sk-1265, matrix rows 25 and 26."""
+
+    def token_box(self, name):
+        """A Box whose token directory is called name."""
+        box = ms.Box(self)
+        token_dir = os.path.join(box.root, name)
+        os.rename(box.token_dir, token_dir)
+        box.token_dir, box.token = token_dir, os.path.join(token_dir, "token")
+        box.journal = STREAM.Journal(box.token, ms.ISSUE, secrets=[TOKEN], env=box.env)
+        return box
+
+    def run_foreground(self, box, doc, issue, clock, executor):
+        """The whole stream run of box, as the working command runs it;
+        returns the text of its stdout."""
+        out = io.StringIO()
+        with ms.stepped(clock), mock.patch.object(Started, "result", doc), \
+                mock.patch.object(STREAM, "WorkingStart", Started), \
+                mock.patch.object(STREAM, "Executor", lambda: executor), \
+                mock.patch.object(STREAM, "DETACHED_CALLS"), \
+                mock.patch.object(STREAM, "_stopping", False), \
+                mock.patch("sys.stdout", out):
+            code = STREAM.run_foreground(box.token, issue, box.env, {})
+        self.assertEqual(code, 0)
+        return out.getvalue()
+
+    def test_the_line_limit_of_omp_leaves_the_reason_and_the_times(self):
+        method = STREAM.resolve_record(STREAM.load_registry(), "omp").agent["methods"][0]
+        self.assertEqual((method["kind"], method["limits"]["line"]), ("stream", {"max": 400, "unit": "utf16"}))
+        issue = "z" * 55 + "-1234.123"
+        self.assertEqual(len(issue), 64)
+        for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
+            for journal in ("takes the line", "refuses it"):
+                with self.subTest(status=status, journal=journal):
+                    box = self.token_box("skein-mon-%s-0123456789abcdef" % issue)
+                    clock = WallTime()
+                    executor = ms.FakeExecutor([server_page([7], 7), status], on_request=clock.answered_at(2))
+                    doc = {"method": "stream", "preflightId": 4, "record": "omp", "limits": method["limits"]}
+                    write = refuse_journal if journal == "refuses it" else STREAM.Journal._write
+                    with mock.patch.object(STREAM, "LOADER_MODE", "client"), \
+                            mock.patch.object(STREAM.Journal, "_write", write), \
+                            mock.patch("sys.stderr", io.StringIO()):
+                        out = self.run_foreground(box, doc, issue, clock, executor)
+                    last = out.splitlines()[-1]
+                    self.assertEqual(json.loads(last), {"event": "closed", "reason": reason,
+                                                        "stoppedAt": STOPPED_AT,
+                                                        "missedSince": "2026-01-01T00:00:07Z"})
+                    self.assertLessEqual(len(last.encode("utf-16-le")) // 2, 400)
+
+    def run_journal(self, box, clock, executor):
+        """A journal-only monitor to its end, as the detached child runs it."""
+        lock = STREAM.take_runner_lock(box.token, box.env)
+        sink = STREAM.JournalSink(box.journal, "journal", "journal", box.env)
+        try:
+            with ms.stepped(clock), mock.patch("sys.stdout", io.StringIO()):
+                try:
+                    STREAM.work(executor, "http://poll.test", TOKEN, ms.ISSUE, "", box.token, sink=sink)
+                except STREAM.Stop as stop:
+                    self.assertEqual(STREAM.finish_client(stop, ms.ISSUE, box.token, sink=sink, preflight=4), 0)
+        finally:
+            lock.release()
+
+    def tail_lines(self, box):
+        directory = os.path.join(STREAM.ledger_dir(box.env), STREAM.TAILS_DIR_NAME)
+        lines = []
+        for name in sorted(os.listdir(directory)) if os.path.isdir(directory) else []:
+            with open(os.path.join(directory, name)) as fh:
+                lines.extend(json.loads(text) for text in json.load(fh)["lines"])
+        return lines
+
+    def lock_busy(self, box):
+        try:
+            STREAM.current_platform().acquire_runner_lock(box.token, 0, box.env).release()
+        except STREAM.LockBusy:
+            return True
+        return False
+
+    def test_a_refused_journal_leaves_the_whole_line_in_the_tail_or_on_stderr(self):
+        for method in ("stream", "journal"):
+            for refusals in (0, 1, 2):
+                with self.subTest(method=method, tail_refusals=refusals):
+                    self.check_refused_journal(method, refusals)
+
+    def check_refused_journal(self, method, refusals):
+        box = self.token_box("skein-mon-record")
+        clock = WallTime()
+        executor = ms.FakeExecutor([server_page([7], 7), 401], on_request=clock.answered_at(2))
+        if method == "journal":
+            # The journal is the only carrier of the events there: it fails
+            # once they are out.
+            executor.answers[0] = server_page([], 7)
+        offered, seen, err = [], {}, io.StringIO()
+        defer = STREAM.defer_lines
+
+        def defer_lines(journal, lines, *args, **kwargs):
+            offered.extend(json.loads(text) for text in lines)
+            if len(offered) <= refusals:
+                raise STREAM.LedgerUnavailable("write_failed")
+            return defer(journal, lines, *args, **kwargs)
+
+        def before_the_files_go():
+            seen.update(token=os.path.exists(box.token), tail=self.tail_lines(box), busy=self.lock_busy(box),
+                        stderr=[json.loads(t) for t in err.getvalue().splitlines() if t.startswith("{")])
+        with mock.patch.object(STREAM.Journal, "_write", refuse_journal), \
+                mock.patch.object(STREAM, "defer_lines", defer_lines), \
+                mock.patch.dict(STREAM.FINALIZE_POINTS, descriptors_closed=before_the_files_go), \
+                mock.patch("sys.stderr", err):
+            if method == "stream":
+                self.run_foreground(box, {"method": "stream", "preflightId": 4, "limits": None}, ms.ISSUE, clock,
+                                    executor)
+            else:
+                self.run_journal(box, clock, executor)
+        self.assertEqual((seen["token"], seen["busy"]), (True, True))
+        self.assertEqual(len(seen["tail"]), 1 if refusals < 2 else 0)
+        self.assertEqual(len(seen["stderr"]), 1 if refusals else 0)
+        for line in seen["tail"] + seen["stderr"]:
+            self.assertEqual((line["event"], line["reason"], line["status"]), ("closed", "token_expired", 401))
+            self.assertEqual((line["stoppedAt"], line["missedSince"]), (STOPPED_AT, "2026-01-01T00:00:07Z"))
+            self.assertIn("The monitor for issue %s has ended" % ms.ISSUE, line["action"])
+            self.assertIn("skein_get_monitor_script(", line["action"])
+        # One repeat at most, every copy with the same id.
+        self.assertEqual(len(offered), 2 if refusals else 1)
+        self.assertEqual(len(set(l["lineId"] for l in offered + seen["tail"] + seen["stderr"])), 1)
+        # The fate of the files and of the lock is the usual one.
+        self.assertFalse(os.path.exists(box.token_dir))
+        self.assertFalse(self.lock_busy(box))
+
+
+class StreamLostAccessTest(unittest.TestCase):
+    """sk-1265, matrix rows 118 and 119."""
+
+    def run_to_stop(self, box, executor, output, clock):
+        """The loop until its stop; an hour passes on the machine before the
+        stop line is printed."""
+        doc = {"method": "stream", "preflightId": ms.PREFLIGHT_ID}
+        with ms.stepped(clock), mock.patch("sys.stderr", io.StringIO()):
+            with self.assertRaises(STREAM.Stop) as caught:
+                STREAM.run_stream_loop(executor, "http://poll.test", TOKEN, ms.ISSUE, "", box.token, doc, output)
+            clock.wall += 3600
+            STREAM.finish(caught.exception, ms.ISSUE, box.token, write=output.stop_line)
+
+    def test_every_way_to_lose_access_names_the_answer_and_the_last_closed_page(self):
+        save = STREAM.save_cursor
+
+        def refuse_page_2(token_file, cursor):
+            if cursor["id"] == 2:
+                raise OSError(28, "No space left on device")
+            save(token_file, cursor)
+        one_per_5_sec = {"batch": {"max": 1, "unit": "lines"}, "rate": {"burst": 1, "intervalSec": 5}}
+        cases = (("main poll", None, save, [server_page([1], 1)], ["c-1"]),
+                 # The batch of page 3 waits for its turn past the boundary.
+                 ("before a batch", one_per_5_sec, save, [server_page([1], 1), server_page([2, 3], 3)], ["c-1"]),
+                 # Page 2 is printed, its cursor cannot be saved.
+                 ("holding an unsaved cursor", None, refuse_page_2, [server_page([1], 1), server_page([2], 2)],
+                  ["c-1", "c-2"]))
+        for name, limits, saver, pages, printed in cases:
+            for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
+                with self.subTest(place=name, status=status):
+                    box = ms.Box(self)
+                    clock = WallTime()
+                    polls = len(pages) + 1
+                    executor = ms.FakeExecutor(list(pages) + [status], strict=True,
+                                               on_request=clock.answered_at(polls))
+                    out = ms.Out()
+                    with mock.patch.object(STREAM, "save_cursor", saver):
+                        self.run_to_stop(box, executor, box.output(limits, "stream", out=out), clock)
+                    self.assertEqual(len(executor.urls), polls)
+                    self.assertEqual([l["notification"]["commentId"] for l in out.lines()
+                                      if l["event"] == "notification"], printed)
+                    last = out.lines()[-1]
+                    self.assertEqual((last["event"], last["reason"], last["status"]), ("closed", reason, status))
+                    self.assertEqual(last["stoppedAt"], STOPPED_AT)
+                    self.assertEqual(last["missedSince"], "2026-01-01T00:00:01Z")
+
+    def test_a_rejected_cursor_says_what_may_repeat_and_what_to_check(self):
+        for method in ("stream", "exit-on-event"):
+            for rest in (False, True):
+                for ts, check in (("2026-01-01T00:00:01Z", "from 2026-01-01T00:00:01Z"),
+                                  ("2026-01-01T00:00:01", "the whole issue " + ms.ISSUE)):
+                    with self.subTest(method=method, rest=rest, ts=ts):
+                        box = ms.Box(self)
+                        cursor = {"ts": ts, "id": 1}
+                        if rest:
+                            STREAM.save_remainder(box.token, cursor, [ms.event(5)], ms.page([], 6)["cursor"], False)
+                        else:
+                            STREAM.save_cursor(box.token, cursor)
+                        out = ms.Out()
+                        box.cycle(ms.FakeExecutor([400, ms.page([2], 8)]), box.output(None, method, out=out), method)
+                        (line,) = [l for l in out.lines() if l.get("cause") == "cursor_reset"]
+                        self.assertRegex(line["action"], r"token was minted: events since then may come again")
+                        self.assertRegex(line["action"], r"earlier version.*some may not come.*" + check)
 
 
 if __name__ == "__main__":

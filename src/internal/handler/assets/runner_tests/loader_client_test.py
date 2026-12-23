@@ -27,6 +27,7 @@ Standard library of Python 3.6 only.
 import base64
 import glob
 import hashlib
+import io
 import json
 import os
 import re
@@ -45,6 +46,7 @@ import unittest.mock
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 
+import fake_channel  # noqa: E402
 import harness  # noqa: E402
 
 ISSUE = "zz-69"
@@ -370,8 +372,11 @@ class LostAccessTest(unittest.TestCase):
                 self.assertEqual(lines[0]["reason"], reason)
                 if code == 401:
                     self.assertEqual(lines[0]["status"], 401)
+                    # The owner knows the boundary, this start does not.
+                    self.assertRegex(lines[0]["stoppedAt"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+                    self.assertNotIn("missedSince", lines[0])
                 self.assertEqual(box.snapshot(), before)
-                self.assertEqual(box.deliveries(), [])
+                self.assertEqual(box.journal(), [])
 
     @harness.subprocess_runner
     def test_of_two_failed_restarts_the_one_with_the_lock_ends_it(self):
@@ -948,6 +953,135 @@ class LiveOwnerTraceTest(unittest.TestCase):
                 with self.assertRaises(ns["Stop"]) as after:
                     ns["loader_client_read_token"](box.token)
                 self.assertEqual(after.exception.reason, "token_file_missing")
+
+
+class LoaderTime(object):
+    """The time module of a loader run in this process: the machine clock as
+    the test sets it, moved on by each sleep; everything else is real."""
+
+    # The clock when the answer came; the times of the server are another
+    # year.
+    ANSWERED = 1800000000.0
+    STOPPED_AT = "2027-01-15T08:00:00Z"
+
+    def __init__(self):
+        self.wall = self.ANSWERED - 86400
+        self.slept = 0.0
+
+    def time(self):
+        return self.wall
+
+    def monotonic(self):
+        return self.slept
+
+    def sleep(self, sec):
+        self.slept += sec
+        self.wall += sec
+
+    def __getattr__(self, name):
+        return getattr(time, name)
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX client loader")
+class LostAccessRecordTest(unittest.TestCase):
+    """sk-1265, matrix rows 27 and 29: the whole client branch in this
+    process, its runner download answered 401."""
+
+    def start(self, box, prepare):
+        """One start of the client branch. prepare(ns, clock) changes it and
+        returns what to do when the 401 comes. Returns the exit code, the
+        stdout lines, the stderr JSON lines and the clock."""
+        ns = loader_namespace()
+        clock = ns["time"] = LoaderTime()
+        on_answer = prepare(ns, clock)
+
+        def refuse(h):
+            clock.wall = clock.ANSWERED
+            if on_answer is not None:
+                on_answer()
+            h.send_body(401, b"")
+        env = box.env(server(self, refuse).url())
+        env["PATH"] = box.root + os.pathsep + env.get("PATH", os.defpath)
+        out, err = io.StringIO(), io.StringIO()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            self.addCleanup(signal.signal, sig, signal.getsignal(sig))
+        with unittest.mock.patch.dict(os.environ, env, clear=True), \
+                unittest.mock.patch("sys.stdout", out), unittest.mock.patch("sys.stderr", err):
+            with self.assertRaises(SystemExit) as ended:
+                ns["loader_client_main"]()
+        return (ended.exception.code, [json.loads(l) for l in out.getvalue().splitlines()],
+                [json.loads(l) for l in err.getvalue().splitlines() if l.startswith("{")], clock)
+
+    @staticmethod
+    def refuse_the_journal(ns):
+        def refuse(journal, record):
+            raise ns["JournalUnavailable"]("write_failed", journal.path)
+        ns["Journal"]._write = refuse
+
+    def tail(self, box):
+        lines = []
+        for path in glob.glob(os.path.join(box.state_home, "skein-monitor", "**", "*.json"), recursive=True):
+            with open(path) as fh:
+                doc = json.load(fh)
+            if isinstance(doc, dict) and "lines" in doc:
+                lines.extend(json.loads(text) for text in doc["lines"])
+        return lines
+
+    def test_every_copy_of_the_line_names_the_answer_and_the_saved_cursor(self):
+        for held_by in ("journal", "tail", "stderr"):
+            with self.subTest(held_by=held_by):
+                box = Box(self)
+                channels = [fake_channel.FakeProgram(box.root, name) for name in ("zavod", "codex")]
+                with open(os.path.join(box.dir, "preflight.json"), "w") as fh:
+                    json.dump({"version": harness.load_runner().PREFLIGHT_VERSION, "preflightId": 4,
+                               "method": "detached", "channel": "zavod", "fallbacks": ["codex-queue"]}, fh)
+                os.chmod(os.path.join(box.dir, "preflight.json"), 0o600)
+
+                def prepare(ns, clock):
+                    finalize = ns["finalize_stored"]
+
+                    def later(*args, **kwargs):
+                        # An hour passes on the machine before the record.
+                        clock.wall += 3600
+                        return finalize(*args, **kwargs)
+                    ns["finalize_stored"] = later
+                    if held_by != "journal":
+                        self.refuse_the_journal(ns)
+                    if held_by == "stderr":
+                        def no_tail(*args, **kwargs):
+                            raise ns["LedgerUnavailable"]("write_failed")
+                        ns["defer_lines"] = no_tail
+                code, lines, err, clock = self.start(box, prepare)
+                self.assertEqual((code, len(lines)), (0, 1))
+                self.assertGreaterEqual(clock.wall, clock.ANSWERED + 3600)
+                copies = {"journal": box.journal(), "tail": self.tail(box), "stderr": err}
+                held = dict((place, [l for l in found if l.get("event") == "closed"])
+                            for place, found in copies.items())
+                self.assertEqual(dict((place, len(found)) for place, found in held.items()),
+                                 dict((place, int(place == held_by)) for place in copies))
+                for line in lines + held[held_by]:
+                    self.assertEqual((line["reason"], line["status"]), ("token_expired", 401))
+                    self.assertEqual(line["stoppedAt"], clock.STOPPED_AT)
+                    self.assertEqual(line["missedSince"], CURSOR["ts"])
+                    self.assertEqual(line["action"], lines[0]["action"])
+                self.assertIsNone(box.files())
+                self.assertEqual([p.calls() for p in channels], [[], []])
+
+    def test_a_held_ledger_lock_delays_the_end_at_most_ten_seconds(self):
+        box = Box(self)
+        env = {"XDG_STATE_HOME": box.state_home, "HOME": box.root}
+
+        def prepare(ns, clock):
+            self.refuse_the_journal(ns)
+            foreign = harness.ForeignLock(self, ns["PosixPlatform"], os.path.join(
+                ns["_ledger_root"](env), ns["LEDGER_LOCK_NAME"]))
+            return foreign.take
+        code, lines, err, clock = self.start(box, prepare)
+        self.assertEqual((code, [l["reason"] for l in lines]), (0, ["token_expired"]))
+        self.assertGreater(clock.slept, 0)
+        self.assertLessEqual(clock.slept, 10 + 1e-6)
+        self.assertEqual([l["reason"] for l in err], ["token_expired"])
+        self.assertIsNone(box.files())
 
 
 if __name__ == "__main__":

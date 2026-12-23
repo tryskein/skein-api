@@ -48,13 +48,19 @@ def journal_dir(env=None):
     return os.path.join(user_dir(env), JOURNAL_DIR_NAME)
 
 
-def journal_path(token_file, env=None):
-    """The journal file of the monitor of token_file: the token directory's
-    name (made safe for a file name) and a hash of its absolute path."""
+def journal_file_name(token_file):
+    """The name of the journal file of the monitor of token_file: the token
+    directory's name (made safe for a file name) and a hash of its absolute
+    path."""
     token_dir = os.path.dirname(os.path.abspath(token_file))
     key = hashlib.sha256(token_dir.encode("utf-8", "surrogateescape")).hexdigest()[:16]
     name = re.sub(r"[^A-Za-z0-9._-]", "_", os.path.basename(token_dir))[:80] or "monitor"
-    return os.path.join(journal_dir(env), "%s-%s.jsonl" % (name, key))
+    return "%s-%s.jsonl" % (name, key)
+
+
+def journal_path(token_file, env=None):
+    """The journal file of the monitor of token_file."""
+    return os.path.join(journal_dir(env), journal_file_name(token_file))
 
 
 def ensure_journal_dir(directory):
@@ -155,8 +161,10 @@ class Journal(object):
         self._write(line)
 
     def summary_cursor_reset(self, cursor):
-        """The server rejected the cursor: events between it and the new live
-        start have no line of their own."""
+        """The server rejected the cursor: the monitor reads again from the
+        moment its token was minted. With a server of an earlier version,
+        which reads from now, events after the cursor may have no line of
+        their own."""
         self._write({"event": "summary", "summary": "cursor_reset", "cursor": cursor})
 
     def summary_read_limited(self, pages):

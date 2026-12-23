@@ -33,6 +33,7 @@
 # A new result, a takeover included, is a new preflight.json without the
 # mark, so its first start is full again.
 
+import functools
 import json
 import os
 import signal
@@ -684,6 +685,11 @@ def _run_foreground(held, token_file, issue, env, settings, doc):
     write = output.stop_line if output is not None else limited_write(held.doc or doc)
     if held.lock is None:
         return finish(outcome, issue, token_file, write=write)
+    if outcome.loss is not None:
+        # The record of a stop by lost access comes before the files go;
+        # after them its line is only printed.
+        recorded = record_stop_line(stop_line(outcome, issue, token_file), journal, env, outcome.loss)
+        write = functools.partial(output.stop_line, recorded=recorded)
     # P-12 under the one-runner lock, released last.
     return finish_client(outcome, issue, token_file, write=write,
                          preflight=(held.doc or {}).get("preflightId"))

@@ -24,12 +24,16 @@
 # A stop that touches files (an expired token, runner_mismatch, a token file
 # to delete) takes the one-runner lock first. A live runner of the token holds
 # it: the loader prints its reason and touches nothing - the owner ends the
-# monitor on its own poll. Otherwise, holding the lock: the events the state
-# keeps get their lines (an expired token only), then the files their fate, then
-# the lock is released as the last step; a competing start sees the final
-# fate.
+# monitor on its own poll. Otherwise, holding the lock: the saved cursor is
+# read and the events the state keeps get their lines (an expired token
+# only), then the stop line goes to the journal (else to the deferred tail; of
+# an expired token else to stderr), then the files get their fate, then the
+# lock is released as the last step; a competing start sees the final fate.
+# The line of an expired token has the time of the 401 by the clock of this
+# machine and, under the lock, the time of the saved cursor.
 
 import hashlib
+import json
 import traceback
 import os
 import signal
@@ -208,6 +212,7 @@ def _loader_client_fetch(base, token, want):
 def loader_client_end(stop, token_file, issue, env, token=None):
     """The end of a loader start: files are touched only under the
     one-runner lock, the stop line is printed last. Returns the exit code."""
+    write = limited_write(load_preflight(token_file)) if stop.loss is not None else None
     if stop.delete_token and token_file:
         try:
             lock = current_platform().acquire_runner_lock(token_file, 0, env)
@@ -218,12 +223,32 @@ def loader_client_end(stop, token_file, issue, env, token=None):
         if lock is not None:
             try:
                 if stop.reason in LOADER_ACCESS_STOPS:
-                    finalize_stored(token_file, issue, stop.reason, env, secrets=[token] if token else [])
-                loader_client_journal_stop(stop, token_file, issue, env, token)
+                    # The boundary, before the files go.
+                    stop.loss.cursor = load_cursor(token_file)
+                    finalize_stored(token_file, issue, stop.reason, env, secrets=[token] if token else [],
+                                    loss=stop.loss)
+                    recorded = loader_client_record_loss(stop, token_file, issue, env, token)
+                    write = limited_write(load_preflight(token_file), recorded)
+                else:
+                    loader_client_journal_stop(stop, token_file, issue, env, token)
                 apply_file_fate(token_file, True)
             finally:
                 lock.release()
-    return loader_client_line(stop, issue, token_file)
+    return loader_client_line(stop, issue, token_file, write)
+
+
+def loader_client_record_loss(stop, token_file, issue, env, token=None):
+    """The stop line of an expired token in the journal, the deferred tail or
+    stderr (finalize.py#record_stop_line); True when the journal holds it."""
+    secrets = [token] if token else []
+    line = stop_line(stop, issue, token_file, secrets)
+    try:
+        journal = Journal(token_file, issue, secrets=secrets, env=env)
+    except (JournalUnavailable, OSError, PlatformRefusal):
+        # No place for a journal, nor for its tail.
+        log_stderr(json.dumps(line, separators=(",", ":")))
+        return False
+    return record_stop_line(line, journal, env, stop.loss)
 
 
 def loader_client_journal_stop(stop, token_file, issue, env, token=None):
@@ -252,8 +277,9 @@ def loader_client_journal_stop(stop, token_file, issue, env, token=None):
             pass
 
 
-def loader_client_line(stop, issue, token_file):
-    """Print the one stop line; returns its exit code."""
+def loader_client_line(stop, issue, token_file, write=None):
+    """Print the one stop line (through write, when given); returns its exit
+    code."""
     if stop.reason in LOADER_STOPS:
         event, code = LOADER_STOPS[stop.reason]
         emit({"event": event, "reason": stop.reason, "action": loader_client_action(stop.reason, issue)})
@@ -262,7 +288,8 @@ def loader_client_line(stop, issue, token_file):
     # working command resumes names its preflight result.
     last = load_preflight(token_file) if token_file else None
     return finish(Stop(stop.reason, status=stop.status, detail=stop.detail,
-                       preflight=last["preflightId"] if last else None), issue, token_file)
+                       preflight=last["preflightId"] if last else None, loss=stop.loss), issue, token_file,
+                  write=write)
 
 
 def loader_client_action(reason, issue):

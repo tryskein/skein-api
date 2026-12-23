@@ -137,11 +137,11 @@ def note_read_limited(journal, root):
             pass
 
 
-def close_stored(journal, method, items, reason, env):
+def close_stored(journal, method, items, reason, env, loss=None):
     """A stop by lost access with events the state keeps, items of (event,
     outcome): each line goes without the preview, in the journal or, when
     the journal takes no write, in the deferred tail with a stop summary
-    (US-12)."""
+    (US-12). loss (stops.py#AccessLoss) bounds the wait for ledger.lock."""
     deferred = []
     for n, status in items:
         if not isinstance(n, dict) or n.get("id") is None:
@@ -162,6 +162,6 @@ def close_stored(journal, method, items, reason, env):
             lines.append(journal.render({"event": "summary", "summary": "stopped_journal_unavailable",
                                          "reason": reason, "events": len(deferred)},
                                         line_id=uuid.uuid4().hex))
-            defer_lines(journal.path, lines, env)
+            defer_lines(journal.path, lines, env, wait=loss)
         except (LedgerUnavailable, JournalUnavailable):
             pass

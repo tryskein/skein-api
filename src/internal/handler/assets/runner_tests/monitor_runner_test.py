@@ -18,6 +18,7 @@ fake server and asserts the stdout/lifecycle contract.
 """
 
 import atexit
+import calendar
 import contextlib
 import hashlib
 import io
@@ -278,7 +279,7 @@ class MonitorRunnerTest(unittest.TestCase):
 
         The bootstrap bakes the session; the runner must attach it as the
         exclude_session query-param on every poll (including the first
-        live-start poll), or the server-side echo suppression never engages.
+        one), or the server-side echo suppression never engages.
         """
         h = RunnerHarness("empty", exclude_session="mcp-session-self")
         try:
@@ -1644,7 +1645,7 @@ class DegradedRecoveredTest(unittest.TestCase):
 class RejectedCursorTest(unittest.TestCase):
     """Row 41 (US-1 "Rejected cursor", SC-001)."""
 
-    def test_400_on_cursor_restarts_live_with_one_degraded(self):
+    def test_400_on_cursor_restarts_without_one_with_one_degraded(self):
         def respond(h, qs):
             n = len(h.server.requests)
             if n == 1:
@@ -1673,6 +1674,111 @@ class RejectedCursorTest(unittest.TestCase):
         self.assertEqual(len(events(lines, "degraded")), 1, lines)
         self.assertEqual([n["notification"]["commentId"] for n in events(lines, "notification")], ["c-42"])
 
+    def run_polls(self, respond, polls, seed=None, prepare=None):
+        """A run on the fake clock until the server saw `polls` requests;
+        seed(mod, token path) writes the state first, prepare(mod) changes
+        the runner. Returns (lines, stderr, requests, fake time)."""
+        srv = ScriptedServer(respond)
+        self.addCleanup(srv.stop)
+
+        def on_sleep(ft):
+            if len(srv.requests) >= polls:
+                raise StopRun()
+        mod = load_runner(poll_sec=1, ceiling_sec=10, limit_sec=15, stall_sec=600)
+        if prepare is not None:
+            prepare(mod)
+        streams = {}
+        ft = FakeTime(on_sleep=on_sleep)
+        with runner_env(srv.url()) as token_path:
+            if seed is not None:
+                seed(mod, token_path)
+            rc, lines = run_in_process(mod, ft, streams=streams)
+        self.assertIsNone(rc, lines)
+        return lines, streams["err"].getvalue(), srv.requests, ft
+
+    def test_a_kept_rest_survives_the_reset_and_does_not_move_the_reading(self):
+        # sk-1265, matrix row 22: the rest of a page (events 5 and 6, its
+        # cursor 6) is delivered once; the reading starts without a cursor, so
+        # event 3, earlier than the rest's cursor, comes too.
+        def respond(h, qs):
+            since = (qs.get("since_id") or [None])[0]
+            if since == "1":
+                h.send_json(400, {"error": "invalid_cursor"})
+            elif since is None:
+                h.send_json(200, page_of([3, 5, 6, 7], 7))
+            else:
+                h.send_json(200, page_of([], int(since)))
+
+        lines, _, requests, _ = self.run_polls(respond, 4, seed=lambda mod, tok: mod.save_remainder(
+            tok, SEED_CURSOR, [comment(5), comment(6)], page_of([], 6)["cursor"], False))
+        self.assertEqual([l["cause"] for l in events(lines, "degraded")], ["cursor_reset"])
+        self.assertEqual([qs.get("since_id") for qs in requests[:4]], [["1"], None, None, ["7"]])
+        self.assertEqual(sorted(n["notification"]["commentId"] for n in events(lines, "notification")),
+                         ["c-3", "c-5", "c-6", "c-7"])
+
+    def assert_says_what_may_repeat_and_what_to_check(self, text, check):
+        """The meaning both texts about a lost cursor share: a repeat since
+        the mint, the case of a server of an earlier version, what to check."""
+        self.assertRegex(text, r"token was minted: events since then may come again")
+        self.assertRegex(text, r"earlier version.*some may not come.*%s" % check)
+
+    def test_the_texts_about_a_lost_cursor_name_its_time_or_the_whole_issue(self):
+        # sk-1265, matrix row 23.
+        for ts, check in (("2026-01-01T00:00:07Z", "from 2026-01-01T00:00:07Z"),
+                          ("2026-01-01T00:00:07", "the whole issue " + ROOT)):
+            with self.subTest(text="cursor_reset", ts=ts):
+                def respond(h, qs, ts=ts):
+                    if len(h.server.requests) == 1:
+                        h.send_json(200, {"notifications": [], "cursor": {"ts": ts, "id": 7}})
+                    elif "since_id" in qs:
+                        h.send_json(400, {"error": "invalid_cursor"})
+                    else:
+                        h.send_json(200, page_of([], 8))
+                lines, _, _, _ = self.run_polls(respond, 3)
+                (line,) = events(lines, "degraded")
+                self.assertEqual(line["cause"], "cursor_reset")
+                self.assert_says_what_may_repeat_and_what_to_check(line["action"], check)
+            with self.subTest(text="cursor not saved", ts=ts):
+                def moving(h, qs, ts=ts):
+                    n = len(h.server.requests)
+                    h.send_json(200, page_of([], 9) if n > 1 else {"notifications": [], "cursor": {"ts": ts, "id": 7}})
+
+                def refuse_the_second(mod):
+                    real = mod.save_cursor
+
+                    def save(token_file, cursor):
+                        if cursor["id"] == 9:
+                            raise OSError(28, "No space left on device")
+                        real(token_file, cursor)
+                    mod.save_cursor = save
+                _, err, _, _ = self.run_polls(moving, 3, prepare=refuse_the_second)
+                # The time is that of the last cursor the state holds.
+                self.assert_says_what_may_repeat_and_what_to_check(err, check)
+
+
+class FullPagePaceTest(unittest.TestCase):
+    """sk-1265, matrix row 24."""
+
+    def test_full_pages_of_seen_events_keep_the_base_pause(self):
+        page = list(range(1, 51))
+
+        def respond(h, qs):
+            n = len(h.server.requests)
+            h.send_json(200, page_of(page if n <= 5 else [], min(50 + n, 56)))
+
+        srv = ScriptedServer(respond)
+        self.addCleanup(srv.stop)
+
+        def on_sleep(ft):
+            if len(srv.requests) >= 7:
+                raise StopRun()
+        mod = load_runner(poll_sec=1, ceiling_sec=10, limit_sec=15, stall_sec=600)
+        ft = FakeTime(on_sleep=on_sleep)
+        with runner_env(srv.url()):
+            _, lines = run_in_process(mod, ft)
+        self.assertEqual(len(events(lines, "notification")), len(page))
+        # One new page, four full pages of the same events, then two empty.
+        self.assertEqual(ft.sleeps, [1.0] * 5 + [2.0, 3.0])
 
 
 # ---------------------------------------------------------------------------
@@ -1894,6 +2000,73 @@ class StopLineTest(StopLineAssertions, unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 
+class LostAccessTimesTest(StopLineAssertions, unittest.TestCase):
+    """sk-1265, matrix rows 19 and 20: the times of a stop by lost access of
+    a monitor without client."""
+
+    # The clock of the agent machine when the answer came; the times of the
+    # server are another year.
+    ANSWERED = 1800000000.0
+    STOPPED_AT = "2027-01-15T08:00:00Z"
+
+    def run_until_refused(self, status, page=None):
+        """A run that gets page (when given), then status; the machine clock
+        is at ANSWERED when the refusal comes and an hour later when the line
+        is printed. Returns the exit code, the lines and whether the token
+        stayed."""
+        answers = [] if page is None else [page]
+
+        def respond(h, qs):
+            if answers:
+                h.send_json(200, answers.pop(0))
+            else:
+                h.send_raw(status, SIGN if status == 403 else b"{}")
+        srv = ScriptedServer(respond)
+        self.addCleanup(srv.stop)
+        mod = load_runner(poll_sec=1, ceiling_sec=10, limit_sec=15, stall_sec=600)
+        ft = FakeTime(budget=3600)
+        poll, remove = mod.poll_once, mod.remove_token_file
+
+        def answered(*args, **kwargs):
+            answer = poll(*args, **kwargs)
+            if answer[0] == status:
+                ft.budget, ft.now = None, self.ANSWERED
+            return answer
+
+        def removed(*args, **kwargs):
+            ft.now += 3600
+            return remove(*args, **kwargs)
+        mod.poll_once, mod.remove_token_file = answered, removed
+        with runner_env(srv.url()) as token_path:
+            rc, lines = run_in_process(mod, ft)
+            kept = os.path.exists(token_path)
+        self.assertEqual(ft.now, self.ANSWERED + 3600, "the clock was not moved before the print")
+        return rc, lines, kept
+
+    def test_the_line_has_the_time_of_the_answer_and_the_cursor_of_the_closed_page(self):
+        page = dict(page_of([7], 7), token={"serverTime": "2026-01-01T00:30:00Z",
+                                            "expiresAt": "2026-01-01T06:00:00Z",
+                                            "absoluteDeadline": "2026-01-01T12:00:00Z"})
+        for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
+            with self.subTest(status=status):
+                rc, lines, kept = self.run_until_refused(status, page)
+                self.assert_single_stop_line(lines, reason, "closed", status)
+                self.assertEqual((rc, kept), (0, False))
+                self.assertEqual(lines[-1]["stoppedAt"], self.STOPPED_AT)
+                self.assertEqual(lines[-1]["missedSince"], "2026-01-01T00:00:07Z")
+
+    def test_an_unknown_boundary_is_not_named_and_the_whole_issue_is_checked(self):
+        for case, page in (("refused on the first poll", None),
+                           ("a cursor time without a zone",
+                            {"notifications": [], "cursor": {"ts": "2026-01-01T00:00:07", "id": 7}})):
+            with self.subTest(case=case):
+                _, lines, _ = self.run_until_refused(401, page)
+                self.assert_single_stop_line(lines, "token_expired", "closed", 401)
+                self.assertEqual(lines[-1]["stoppedAt"], self.STOPPED_AT)
+                self.assertNotIn("missedSince", lines[-1])
+                self.assertIn("check the whole issue " + ROOT, lines[-1]["action"])
+
+
 def closed_port_url():
     s = socket.socket()
     s.bind(("127.0.0.1", 0))
@@ -2111,6 +2284,34 @@ class LoaderStopTest(StopLineAssertions, unittest.TestCase):
         self.assert_single_stop_line(lines, "token_expired", "closed", 401)
         self.assertEqual(rc, 0)
         self.assertFalse(os.path.exists(tok))
+
+    def test_token_expired_names_its_time_and_the_boundary_of_the_state(self):
+        # sk-1265, matrix row 21.
+        srv = LoaderServer(lambda h: h.send_body(401, b'{"error":"unauthenticated"}'))
+        self.addCleanup(srv.stop)
+        for ts, boundary in (("2026-01-01T00:00:00Z", "2026-01-01T00:00:00Z"),
+                             ("2026-01-01T03:30:00.25+03:30", "2026-01-01T00:00:00Z"),
+                             ("2026-01-01T00:00:00", None), ("2026-02-30T00:00:00Z", None), (None, None)):
+            with self.subTest(cursor=ts):
+                token = loader_token_dir()
+                state = dict(LOADER_STATE, cursor=dict(LOADER_STATE["cursor"], ts=ts))
+                with open(os.path.join(os.path.dirname(token), "state.json"), "w") as fh:
+                    json.dump(state, fh)
+                before = int(time.time())
+                rc, lines, err, _ = run_loader(srv.url(), token_file=token)
+                after = time.time()
+                self.assert_single_stop_line(lines, "token_expired", "closed", 401)
+                self.assertEqual(rc, 0, err)
+                self.assertIsNone(dir_snapshot(token), "the token directory stayed")
+                line = lines[-1]
+                stopped = calendar.timegm(time.strptime(line["stoppedAt"], "%Y-%m-%dT%H:%M:%SZ"))
+                self.assertTrue(before <= stopped <= after, line)
+                self.assertEqual(line.get("missedSince"), boundary)
+                self.assertEqual("missedSince" in line, boundary is not None)
+                check = "from " + boundary if boundary else "the whole issue " + ROOT
+                self.assertIn(check, line["action"])
+                self.assertEqual(line["action"].count("skein_get_monitor_script("), 1)
+                self.assertIn("only if no new monitor runs yet", line["action"])
 
     def test_server_unreachable(self):
         marker_dir = make_tmpdir(prefix="skein-loader-mark-")
@@ -2639,9 +2840,9 @@ class TransientEdge403Test(unittest.TestCase):
                 self.assertNotIn(EDGE_MARKER, json.dumps(lines))
                 self.assertEqual([n["notification"]["commentId"] for n in events(lines, "notification")], delivered)
 
-    def test_live_start_after_a_403_then_the_sign_in_the_same_series(self):
+    def test_a_start_without_a_cursor_after_a_403_then_the_sign_in_the_same_series(self):
         # Row 19: no saved cursor; the first answer is an edge 403, the
-        # next a live page; later an edge 403 again, then Skein's 403.
+        # next a page; later an edge 403 again, then Skein's 403.
         def respond(h, qs):
             n = len(h.server.requests)
             if n in (1, 3):
@@ -2661,8 +2862,7 @@ class TransientEdge403Test(unittest.TestCase):
             srv.stop()
         self.assertEqual(rc, 0, "the sign after an edge 403 did not stop the runner: %r" % lines)
         self.assertEqual(len(srv.requests), 4)
-        # The edge 403 kept the live start: the page after it starts live,
-        # the polls after it go from its cursor.
+        # The edge 403 moved no cursor: the poll after it has none, the polls after it go from its cursor.
         self.assertNotIn("since_id", srv.requests[0])
         self.assertNotIn("since_id", srv.requests[1])
         self.assertEqual(srv.requests[2].get("since_id"), ["5"])

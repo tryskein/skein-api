@@ -1023,6 +1023,7 @@ class TwoStepUnstageTest(unittest.TestCase):
         self.executor = mock.Mock(env={})
         self.guard = mock.Mock()
         self.guard.remaining.return_value = 30
+        self.guard.cleanup_timeout.side_effect = lambda own: own
         self.guard.final.side_effect = self.runner.RefusedBeforeSend("pane unavailable")
         stage = {"argv": ["stage", "{delivery}"], "timeoutSec": 3}
         insert = {"executor": {"argv": ["insert", "{delivery}"]}}
@@ -1058,6 +1059,30 @@ class TwoStepUnstageTest(unittest.TestCase):
                 self.assertNotEqual(name, "{delivery}")
                 self.assertEqual((stage[0]["argv"][0], stage[1], stage[2]), ("stage", "text", 3))
                 self.assertEqual((unstage[0]["argv"], unstage[1], unstage[2]), (["unstage", name], "", 7))
+
+    def test_the_cleanup_of_a_stop_by_lost_access_keeps_to_the_time_left(self):
+        # sk-1265, matrix row 34: 600 s from the answer to the stop.
+        r = self.runner
+        for spent, timeouts in ((0, [7]), (597, [3]), (600, []), (900, [])):
+            with self.subTest(spent=spent):
+                clock = Clock()
+                pipeline = mock.Mock(clock=clock, journal=None)
+                pipeline.access_loss.return_value = None
+                guard = r.Guard(pipeline, {"id": "mux"}, mock.Mock(), 30)
+
+                def refused_after_the_stage():
+                    pipeline.access_loss.return_value = r.AccessLoss("token_expired", 401, clock=clock)
+                    clock.t += spent
+                    raise r.DeliveryCancelled("token_expired")
+                self.executor.call.reset_mock()
+                self.executor.call.side_effect = [r.CallResult(0, b"", b"", False)] * 2
+                with mock.patch.object(guard, "prepare"), \
+                        mock.patch.object(guard, "final", side_effect=refused_after_the_stage):
+                    with self.assertRaises(r.DeliveryCancelled):
+                        self.driver.send("text", guard)
+                calls = [args for args, _ in self.executor.call.call_args_list]
+                self.assertEqual([c[0]["argv"][0] for c in calls], ["stage"] + ["unstage"] * len(timeouts))
+                self.assertEqual([c[2] for c in calls[1:]], timeouts)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
@@ -1454,8 +1479,8 @@ class LedgerRefusalTest(unittest.TestCase):
 @unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
 class CursorResetTest(unittest.TestCase):
     """Row #57: 400 invalid_cursor in a detached monitor — degraded
-    cursor_reset, a summary line in the journal, the monitor goes on from
-    the new start."""
+    cursor_reset, a summary line in the journal, the monitor goes on
+    without a cursor."""
 
     def test_cursor_reset_in_a_detached_monitor(self):
         world = World(self, two_channels())
@@ -2223,6 +2248,166 @@ class TransientEdge403DeliveryTest(unittest.TestCase):
         self.assertEqual(len(err.getvalue().splitlines()), 3)
         self.assertNotIn(EDGE_MARKER, err.getvalue())
         self.assertNotIn(EDGE_MARKER, json.dumps(mon.lines()))
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
+class LostAccessWaitTest(unittest.TestCase):
+    """sk-1265, matrix rows 31, 32 and 33: another process holds ledger.lock
+    from the answer that ended the access; every wait of the stop together
+    takes at most ten seconds, and the held lock is no refusal of the
+    ledger."""
+
+    LIMIT = 10
+
+    def setUp(self):
+        self.world = World(self, two_channels())
+        r = self.world.runner
+        self.foreign = harness.ForeignLock(self, r.PosixPlatform, os.path.join(
+            r._ledger_root(self.world.env), r.LEDGER_LOCK_NAME))
+        self.answered = None
+        self.on_answer = None
+        cancel = r.PollCancel(self, "http://x", TOKEN, "", self.world.clock, interval=1)
+        self.mon = self.world.monitor(cancel=cancel)
+
+    def request(self, url, token):
+        """The poll of the access boundary: 401, the lock taken with it."""
+        self.assertIsNone(self.answered, "a poll after the access was lost")
+        self.answered = self.world.clock.now()
+        self.foreign.take()
+        if self.on_answer is not None:
+            self.on_answer()
+        return {"status": 401, "body": "{}", "retryAfter": None}
+
+    def page_until_stopped(self):
+        with self.assertRaises(self.world.runner.Stop) as caught:
+            self.mon.page([note(1)])
+        self.assertEqual(caught.exception.reason, "token_expired")
+        return caught.exception
+
+    def assert_waited_within_the_limit(self):
+        waited = self.world.clock.now() - self.answered
+        self.assertGreater(waited, 0)
+        self.assertLessEqual(waited, self.LIMIT + 1e-6)
+
+    def assert_delivery_stayed_on(self):
+        self.assertFalse(self.mon.sink.ledger_off)
+        self.assertEqual(self.mon.degraded("state_unavailable"), [])
+
+    def second_monitor(self):
+        """Another monitor of the addressee gets the event once the lock is
+        free; returns its outcomes."""
+        self.foreign.release()
+        self.world.clock.t += 60
+        second = self.world.monitor("tok-b")
+        second.page([note(1)])
+        return [d[:2] for d in second.deliveries()]
+
+    def lose_access_during_the_idle_wait(self):
+        def idle(sink, channel, timeout):
+            self.world.clock.t += 1.5
+        return mock.patch.object(self.world.runner.DeliverySink, "wait_idle", idle)
+
+    def two_steps(self):
+        """Channel A as insert and Enter; the insert takes longer than a poll
+        interval, so the boundary before Enter polls."""
+        insert, enter = fake_channel.two_step(self.world.bin)
+        step = {"executor": {"type": "argv", "argv": ["insert"], "feed": "stdin", "timeoutSec": 2},
+                "outcomes": [{"match": {"exitCode": 0}, "outcome": "input-written"}]}
+        commit = {"executor": {"type": "argv", "argv": ["enter"], "feed": "stdin", "timeoutSec": 2},
+                  "outcomes": [{"match": {"exitCode": 0}, "outcome": "turn-started"}]}
+        self.mon.sink.drivers["A"] = self.world.runner.TwoStepDriver(self.world.reg.channel("A"), self.mon.spy, step,
+                                                                     commit)
+
+        def after(program):
+            if program == "insert":
+                self.world.clock.t += 1.5
+        self.mon.spy.after = after
+        return insert, enter
+
+    def test_before_the_text_the_reservation_is_withdrawn_within_the_limit(self):
+        with self.lose_access_during_the_idle_wait():
+            self.page_until_stopped()
+        self.assert_waited_within_the_limit()
+        self.assertEqual(self.mon.spy.calls, [])
+        self.assertEqual(self.mon.deliveries(), [(1, "access-lost", None, False)])
+        self.assert_delivery_stayed_on()
+        # The reservation is marked withdrawn: the event is free.
+        self.assertEqual(self.second_monitor(), [(1, "queued")])
+
+    def test_after_the_text_the_outcome_is_unknown_within_the_limit(self):
+        insert, enter = self.two_steps()
+        self.page_until_stopped()
+        self.assert_waited_within_the_limit()
+        self.assertEqual((len(insert.calls()), enter.calls()), (1, []))
+        self.assertEqual(self.mon.deliveries(), [(1, "unknown", "A", False)])
+        self.assertEqual(self.world.runner.load_page_outcomes(self.mon.token, CURSOR), ({"1": "unknown"}, {"1"}))
+        self.assert_delivery_stayed_on()
+        # The text may have reached the agent: nobody sends it again.
+        self.assertEqual(self.second_monitor(), [(1, "unknown")])
+        self.assertEqual(self.world.prog("chan-a").calls(), [])
+
+    def test_with_the_journal_down_too_every_wait_shares_one_limit(self):
+        r = self.world.runner
+        for place in ("before the text", "after it"):
+            with self.subTest(place=place):
+                self.foreign.release()
+                self.setUp()
+                r = self.world.runner
+
+                def refuse(journal, record):
+                    raise r.JournalUnavailable("write_failed", journal.path)
+                self.on_answer = lambda: setattr(r.Journal, "_write", refuse)
+                idle = self.lose_access_during_the_idle_wait() if place == "before the text" \
+                    else mock.patch.object(r.DeliverySink, "wait_idle", lambda *args: None)
+                if place != "before the text":
+                    self.two_steps()
+                printed, err = [], io.StringIO()
+                lock = r.take_runner_lock(self.mon.token, self.world.env)
+                self.addCleanup(lock.release)
+                with idle, mock.patch("sys.stderr", err):
+                    stop = self.page_until_stopped()
+                    r.finish_client(stop, ISSUE, self.mon.token, sink=self.mon.sink, write=printed.append,
+                                    preflight=1)
+                self.assert_waited_within_the_limit()
+                self.assertEqual([l["reason"] for l in printed], ["token_expired"])
+                self.assertIn('"reason":"token_expired"', err.getvalue())
+                self.assertFalse(os.path.exists(self.mon.token))
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX pipeline")
+class LostAccessMidPageTest(unittest.TestCase):
+    """sk-1265, matrix row 35."""
+
+    def test_the_boundary_is_the_page_closed_before_the_open_one(self):
+        runner = harness.load_runner()
+        pair = [note(2, preview="alpha " * 30), note(3, preview="bravo " * 30)]
+        # Room for one event of the open page in a text, not for two.
+        limit = max(len(runner.plain_text(pair[0])[0]), len(runner.plain_batch(pair, minimal=True)[0]))
+        world = World(self, [chan("A", "chan-a", limit=limit)])
+        r = world.runner
+        closed = {"notifications": [note(1)], "cursor": {"ts": "2026-01-01T00:00:01Z", "id": 1}}
+        opened = {"notifications": pair, "cursor": {"ts": "2026-01-01T00:00:03Z", "id": 3}}
+
+        class Polls(object):
+            def request(self, url, token):
+                if any('"c2"' in text for _, _, text in mon.spy.calls):
+                    return {"status": 401, "body": "{}", "retryAfter": None}
+                answer = opened if "since_id=1" in url else closed
+                return {"status": 200, "body": json.dumps(answer), "retryAfter": None}
+        polls = Polls()
+        mon = world.monitor(fallbacks=(), cancel=r.PollCancel(polls, "http://x", TOKEN, "", world.clock, interval=1))
+        started = world.clock.now()
+
+        def bounded():
+            if world.clock.now() - started > 600:
+                raise Crash("the page waits without end: %r" % mon.deliveries())
+        world.clock.on_sleep = bounded
+        with mock.patch.object(r, "sleep_or_hand_over", lambda sec, sink: None), \
+                self.assertRaises(r.Stop) as caught:
+            r.work(polls, "http://x", TOKEN, ISSUE, "", mon.token, sink=mon.sink)
+        self.assertEqual(caught.exception.reason, "token_expired")
+        self.assertEqual(r.stop_line(caught.exception, ISSUE)["missedSince"], "2026-01-01T00:00:01Z")
+        self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "queued"), (2, "queued"), (3, "access-lost")])
 
 
 if __name__ == "__main__":

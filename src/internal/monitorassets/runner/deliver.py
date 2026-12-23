@@ -109,6 +109,9 @@ class SystemClock(object):
     def now(self):
         return time.time()
 
+    def monotonic(self):
+        return time.monotonic()
+
     def sleep(self, sec):
         if sec > 0:
             time.sleep(sec)
@@ -228,6 +231,12 @@ class Guard(object):
         """The time the call of the channel gets: its own timeout, within
         what is left of the attempt."""
         return min(self.remaining(), _call_seconds(self.channel, self.remaining()))
+
+    def cleanup_timeout(self, own):
+        """The time a call that only cleans up may take, its own timeout
+        being own: once access is lost, no more than is left to the stop."""
+        loss = self.pipeline.access_loss()
+        return own if loss is None else min(own, loss.left())
 
     def reserve(self):
         """The time kept for the call: its own timeouts and the slack of the
@@ -447,7 +456,7 @@ class TwoStepDriver(object):
             # Every way out after a stage whose text the insert did not take
             # removes it: a refusal, another addressee, one's own echo, a lost
             # attempt, a cancelled delivery, a stale poll or a stop alike.
-            if self.unstage and state["ran"] and not state["taken"] and not self._unstage(name) \
+            if self.unstage and state["ran"] and not state["taken"] and not self._unstage(name, guard) \
                     and state["staged"]:
                 # Only a stage that carried the text can have left it: a
                 # failed unstage after a failed stage proves nothing.
@@ -521,13 +530,20 @@ class TwoStepDriver(object):
             except JournalUnavailable:
                 pass
 
-    def _unstage(self, name):
+    def _unstage(self, name, guard):
         """Remove what the stage left. True when the call says it did (exit
         0 in its time); its answer changes no outcome, only the sign the
-        journal keeps."""
+        journal keeps. Not called when the time of a stop by lost access is
+        spent."""
         spec = with_delivery_name(self.unstage, name)
+        timeout = spec.get("timeoutSec") or PROBE_TIMEOUT_SEC
+        bound = getattr(guard, "cleanup_timeout", None)
+        if bound is not None:
+            timeout = bound(timeout)
+        if timeout <= 0:
+            return False
         try:
-            result = self.executor.call(spec, "", spec.get("timeoutSec") or PROBE_TIMEOUT_SEC)
+            result = self.executor.call(spec, "", timeout)
         except (ExecutorRefusal, OSError):
             return False
         return not result.timed_out and result.exit_code == 0 and not getattr(result, "tree_failure", None)
@@ -619,11 +635,20 @@ class DeliverySink(object):
                             action="The ledger of deliveries cannot be used; events of issue %s "
                                    "go only to the journal." % self.issue)
 
+    def access_loss(self):
+        """The AccessLoss of the stop answer the cancel signal got, or
+        None."""
+        return getattr(self.cancel, "loss", None)
+
     def _ledger_step(self, step, *args):
         """A step of the ledger whose refusal turns external delivery off;
-        returns its value, or None when it was refused."""
+        returns its value, or None when it was refused. Once access is lost
+        its wait for ledger.lock is bounded, and a lock held for all of it
+        is no refusal of the ledger: delivery stays on."""
         try:
-            return step(*args)
+            return step(*args, wait=self.access_loss())
+        except LedgerBusy:
+            return None
         except LedgerUnavailable:
             self._ledger_down()
             return None
@@ -881,8 +906,10 @@ class DeliverySink(object):
             byid = dict((str(n["id"]), n) for n in notifications if isinstance(n, dict) and n.get("id") is not None)
             known = [(byid[eid], status) for eid, status in sorted(outcomes.items())
                      if eid not in journaled and eid in byid]
-            close_waiting(self, cursor, outcomes, journaled, waiting, OUTCOME_ACCESS_LOST, exc.reason, known=known)
-            raise access_stop(exc.reason)
+            loss = self.access_loss()
+            close_waiting(self, cursor, outcomes, journaled, waiting, OUTCOME_ACCESS_LOST, exc.reason, known=known,
+                          loss=loss)
+            raise access_stop(exc.reason, loss)
         self._open = None
         if self.gone:
             outcomes, journaled = state["outcomes"], state["journaled"]
@@ -985,7 +1012,7 @@ class DeliverySink(object):
                 held = owner[0] if owner else None
                 if held is not None and not held.settled and not held.handed:
                     try:
-                        held.abandon()
+                        held.abandon(wait=self.access_loss())
                     except LedgerUnavailable:
                         pass
                 raise
@@ -1256,12 +1283,13 @@ class DeliverySink(object):
         journaled.add(str(n["id"]))
         save_page_outcomes(self.token_file, cursor, outcomes, journaled, self._redacted)
 
-    def end_open_page(self, reason):
+    def end_open_page(self, reason, loss=None):
         """A stop by lost access (401, 403) while a page is undone because
         the journal refused: its waiting events get "access lost", and the
         outcomes the journal does not hold yet get their lines - all without
         the preview - in the journal or, when it takes no write, in the
-        deferred tail with the stop summary."""
+        deferred tail with the stop summary. loss is the AccessLoss of the
+        stop."""
         if self._open is None:
             return
         cursor, notifications = self._open
@@ -1272,7 +1300,8 @@ class DeliverySink(object):
         known = [(n, outcomes[str(n["id"])]) for n in events
                  if str(n["id"]) in outcomes and str(n["id"]) not in journaled]
         waiting = [n for n in events if str(n["id"]) not in outcomes]
-        close_waiting(self, cursor, outcomes, journaled, waiting, OUTCOME_ACCESS_LOST, reason, known=known)
+        close_waiting(self, cursor, outcomes, journaled, waiting, OUTCOME_ACCESS_LOST, reason, known=known,
+                      loss=loss)
 
 
 def _line_limit(channel):

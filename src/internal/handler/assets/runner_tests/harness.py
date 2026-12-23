@@ -214,6 +214,49 @@ def load_runner(namespace=None, **substitutions):
     return mod
 
 
+class BlockingWait(BaseException):
+    """The runner waits without a limit for a lock the test holds
+    (ForeignLock): the test fails here instead of hanging."""
+
+
+class ForeignLock(object):
+    """A lock file another process of the user holds from take() to
+    release(). platform is the platform layer of the runner under test: while
+    the lock is held, its blocking wait for this very file calls on_blocking,
+    which raises BlockingWait unless the test names another."""
+
+    def __init__(self, test, platform, path, on_blocking=None):
+        self.platform = platform
+        self.path = path
+        self.on_blocking = on_blocking or self._refuse
+        self.fd = None
+        self._real = platform.lock_fd
+        test.addCleanup(self.release)
+
+    @staticmethod
+    def _refuse():
+        raise BlockingWait("a blocking wait for a lock held by another process")
+
+    def take(self):
+        import fcntl
+        if self.fd is not None:
+            return
+        self.fd = os.open(self.path, os.O_RDWR | os.O_CREAT, 0o600)
+        fcntl.flock(self.fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        self.platform.lock_fd = staticmethod(self._lock_fd)
+
+    def _lock_fd(self, fd, blocking=True):
+        if blocking and self.fd is not None and os.path.sameopenfile(fd, self.fd):
+            self.on_blocking()
+        return self._real(fd, blocking)
+
+    def release(self):
+        fd, self.fd = self.fd, None
+        if fd is not None:
+            self.platform.lock_fd = staticmethod(self._real)
+            os.close(fd)
+
+
 class ThreadingHTTPServer(socketserver.ThreadingMixIn, HTTPServer):
     """http.server.ThreadingHTTPServer of Python 3.7, for Python 3.6."""
 

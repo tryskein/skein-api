@@ -20,6 +20,8 @@ class _SkeinLoaderStop(Exception):
     def __init__(self, reason, status=None, delete_token=False):
         Exception.__init__(self, reason)
         self.reason, self.status, self.delete_token = reason, status, delete_token
+        import time
+        self.at = time.time()
 
 
 _SKEIN_LOADER_STOPS = {
@@ -34,11 +36,22 @@ _SKEIN_LOADER_STOPS = {
 }
 
 
-def _skein_loader_action(reason, issue):
+def _skein_loader_action(reason, issue, missed_since=None):
     mint = 'skein_get_monitor_script(id="%s")' % issue
     if reason == "token_expired":
+        # The same meaning as runner/expiry.py#lost_access_action.
+        if missed_since is None:
+            check, clocks = "the whole issue %s yourself, the boundary is unknown" % issue, ""
+        else:
+            check = "issue %s yourself from %s inclusive to now" % (issue, missed_since)
+            clocks = ", missedSince is server time"
         return ("The monitor for issue %s has ended: its token expired or was revoked. If you stopped "
-                "it yourself, do nothing; otherwise mint a new monitor with %s." % (issue, mint))
+                "this monitor yourself and need not follow the issue any more, do nothing. Otherwise, "
+                "only if no new monitor runs yet, mint one with %s, repeating subtree and eventTypes if "
+                "the earlier mint set them and adding nothing else, and start it, and whether or not one "
+                "already runs, check %s. Any token_expiring of this monitor is void, read before or "
+                "after this. stoppedAt is the clock of the agent machine%s."
+                % (issue, mint, check, clocks))
     if reason == "token_file_missing":
         return ("The monitor for issue %s cannot start: its token file is missing, empty or unreadable. "
                 "Mint a new monitor with %s." % (issue, mint))
@@ -91,17 +104,49 @@ def _skein_loader_rm(path, opened=None):
         pass
 
 
+def _skein_loader_boundary(path):
+    # The time of the saved poll cursor in UTC; None when our private state
+    # holds no RFC 3339 moment with a zone.
+    import datetime, json, os, re
+    d = os.path.dirname(os.path.abspath(path))
+    try:
+        fd = os.open(os.path.join(d, "state.json"), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as fh:
+            if hasattr(os, "getuid"):
+                f, p = os.fstat(fd), os.lstat(d)
+                if {f.st_uid, p.st_uid} != {os.getuid()} or f.st_mode & 0o077 or p.st_mode & 0o022:
+                    return None
+            doc = json.loads(fh.read().decode("utf-8"))
+        if doc["version"] != 1 or type(doc["cursor"]["id"]) is not int:
+            return None
+        m = re.match(r"([0-9]{4}-[0-9]{2}-[0-9]{2})[Tt]([0-9]{2}:[0-9]{2}:[0-9]{2})(?:\.[0-9]+)?"
+                     r"(?:[Zz]|([+-])([01][0-9]|2[0-3]):([0-5][0-9]))\Z", doc["cursor"]["ts"])
+        at = datetime.datetime.strptime(m.group(1) + m.group(2), "%Y-%m-%d%H:%M:%S")
+        if m.group(3):
+            zone = datetime.timedelta(hours=int(m.group(4)), minutes=int(m.group(5)))
+            at = at - zone if m.group(3) == "+" else at + zone
+        return at.isoformat() + "Z"
+    except (OSError, ValueError, OverflowError, KeyError, TypeError, AttributeError):
+        return None
+
+
 def _skein_loader_finish(stop):
     _skein_loader_stopping[0] = True
-    import json, os, sys
+    import json, os, sys, time
     path = os.environ.get("SKEIN_TOKEN_FILE", "")
+    # The boundary, before the state goes with the token.
+    since = _skein_loader_boundary(path) if stop.reason == "token_expired" else None
     if stop.delete_token and path:
         _skein_loader_rm(path)
     event, code = _SKEIN_LOADER_STOPS[stop.reason]
     line = {"event": event, "reason": stop.reason,
-            "action": _skein_loader_action(stop.reason, os.environ.get("SKEIN_ISSUE", ""))}
+            "action": _skein_loader_action(stop.reason, os.environ.get("SKEIN_ISSUE", ""), since)}
     if stop.status is not None:
         line["status"] = stop.status
+    if stop.reason == "token_expired":
+        line["stoppedAt"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(stop.at))
+        if since is not None:
+            line["missedSince"] = since
     sys.stdout.write(json.dumps(line, separators=(",", ":")) + "\n")
     sys.stdout.flush()
     sys.exit(code)

@@ -7,7 +7,9 @@
 #
 #   - Every line keeps to the line limit, service lines included (monitor_
 #     started, degraded, recovered, a stop): too long, it is shortened by
-#     text.lifecycle_line ("see journal", then event and reason only). An
+#     text.lifecycle_line ("see journal", then event and reason only). The
+#     stop line of a lost access takes the forms of expiry.py instead, the
+#     last of them with its times and always printed. An
 #     event whose minimal form does not fit is replaced by a stand-in line
 #     with its notification id that says to read the journal; when even that
 #     does not fit, the event is only in the journal. Both are the outcome
@@ -131,10 +133,12 @@ class BatchWithheld(Exception):
 class StreamAccessLost(Exception):
     """A poll after the pace pause lost the access: reason is the decision of
     poll_once (token_expired, visibility_lost), status the HTTP status kept
-    for diagnostics. done: the events that got an outcome before it."""
+    for diagnostics, loss the AccessLoss of that answer. done: the events
+    that got an outcome before it."""
 
-    def __init__(self, reason, status):
+    def __init__(self, reason, status, loss=None):
         Exception.__init__(self, reason)
+        self.loss = loss
         self.reason = reason
         self.status = status
         self.done = []
@@ -275,8 +279,9 @@ class StreamOutput(object):
 
     def _print_service(self, obj, stop=False):
         text = self.line(obj)
-        if text is None:
-            return False
+        return text is not None and self._print_text(text, stop)
+
+    def _print_text(self, text, stop):
         if self.cycle and not stop and not self.fits([text] + self.room):
             # The rest of the cycle's output is the room of its stop line:
             # this line is in the journal only.
@@ -356,14 +361,16 @@ class StreamOutput(object):
         return True
 
     def _journal_lifecycle(self, obj):
+        """The line in the journal; True when the journal holds it."""
         fields = dict(obj)
         event = fields.pop("event", "")
         try:
             self.journal.lifecycle(event, **fields)
         except JournalUnavailable as exc:
             self._journal_down(exc)
-            return
+            return False
         self._journal_up()
+        return True
 
     def _journal_down(self, exc):
         if self._journal_failed_at is not None:
@@ -391,9 +398,20 @@ class StreamOutput(object):
         """Whether the journal is failing (an event may be waiting for it)."""
         return self._journal_failed_at is not None
 
-    def stop_line(self, line):
-        """finish() writes the stop line through here."""
-        self.lifecycle(line, stop=True)
+    def stop_line(self, line, recorded=None):
+        """finish() writes the stop line through here. recorded: whether the
+        journal holds the line of a lost access, tried already
+        (finalize.py#record_stop_line); None: not tried yet."""
+        message = getattr(line, "message", None)
+        if message is None:
+            self.lifecycle(line, stop=True)
+            return
+        if recorded is None:
+            recorded = self._journal_lifecycle(line)
+        message.secrets = message.secrets + self.secrets
+        _, text = choose_line(message, self.limits.line_max, self.limits.line_unit,
+                              fits=lambda t: self.fits([t]), record=WrittenRecord(recorded))
+        self._print_text(text, True)
 
 
 def print_events(output, events, exit_on_event, stop_lines, statuses=None):
@@ -486,7 +504,7 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
             fresh[0] = output.pacer.clock()
             return True
         if lost is not None:
-            raise StreamAccessLost(lost, status)
+            raise StreamAccessLost(lost, status, AccessLoss(lost, status, cursor))
         # Any other answer (a 403 without the sign included): the batch is
         # not written and its events wait for the next round.
         return False
@@ -494,9 +512,9 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
 
     def hold(save, *args):
         _save_or_hold(save, token_file, args, output, executor, base, token, cursor, exclude_session, issue,
-                      lambda reason: close_on_access_lost(save, args, reason))
+                      lambda loss: close_on_access_lost(save, args, loss))
 
-    def close_on_access_lost(save, args, reason):
+    def close_on_access_lost(save, args, loss):
         # Lost access while the state cannot be written: every event without
         # an outcome - the unprinted ones being saved and the rest of a page
         # the state already keeps - gets "access lost" without the preview
@@ -513,7 +531,7 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
             ids.add(key)
             items.append((n, OUTCOME_ACCESS_LOST))
         if items:
-            close_stored(output.journal, doc.get("method"), items, reason, env)
+            close_stored(output.journal, doc.get("method"), items, loss.reason, env, loss)
 
     # (events, cursor after the page, rootClosed) of a page received but not
     # yet given an outcome in full; an exit-on-event cycle resumes it from
@@ -533,6 +551,9 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
             tails.maybe()
         status, payload, retry_after, lost = poll_once(executor, base, token, cursor, exclude_session,
                                                        POLL_PAGE_LIMIT)
+        # The time of the stop runs from this answer; the boundary is the
+        # last closed page.
+        loss = None if lost is None else AccessLoss(lost, status, cursor)
         if status == 200 and poll_page_ok(payload):
             if series_degraded:
                 output.lifecycle({"event": "recovered", "issue": issue,
@@ -563,8 +584,8 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
                 printed_ids = set(id(n) for n in exc.done)
                 close_stored(output.journal, doc.get("method"),
                              [(n, OUTCOME_ACCESS_LOST) for n in events if id(n) not in printed_ids],
-                             exc.reason, env)
-                raise Stop(exc.reason, status=exc.status, delete_token=True)
+                             exc.reason, env, exc.loss)
+                raise Stop(exc.reason, status=exc.status, delete_token=True, loss=exc.loss)
             root.tally(statuses)
             done = [n for n in own if output.record(n, OUTCOME_OWN_ECHO, channel=None)] + printed
             for n in done:
@@ -586,8 +607,11 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
                 if exit_on_event and others:
                     raise Stop("delivered", detail=doc["preflightId"])
                 cursor = nxt
-                backoff = float(POLL_INTERVAL_SEC) if events else min(backoff + POLL_INTERVAL_SEC,
-                                                                      float(BACKOFF_CEILING_SEC))
+                # A full page of events already seen: more may follow it, the
+                # pause does not grow.
+                full = len(payload.get("notifications") or []) >= POLL_PAGE_LIMIT
+                backoff = float(POLL_INTERVAL_SEC) if events or full else min(backoff + POLL_INTERVAL_SEC,
+                                                                              float(BACKOFF_CEILING_SEC))
                 time.sleep(max(jitter(backoff), float(POLL_INTERVAL_SEC)))
                 continue
             # Events of the page without an outcome yet: they are kept, the
@@ -607,24 +631,22 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
                 # Lost access wins over the kept rest of a page: its events
                 # are not printed, their outcome is "access lost" (US-12).
                 close_stored(output.journal, doc.get("method"),
-                             [(n, OUTCOME_ACCESS_LOST) for n in remainder[0]], lost, env)
-            raise Stop(lost, status=status, delete_token=True)
+                             [(n, OUTCOME_ACCESS_LOST) for n in remainder[0]], lost, env, loss)
+            raise Stop(lost, status=status, delete_token=True, loss=loss)
         # Any other answer, a 403 without the sign included, is a transient
         # failure below: retried without a line of its own.
         if status == 400 and cursor is not None:
+            rejected_cursor = cursor
             cursor = None
             if remainder is not None:
-                # Received events keep their delivery; the page after them
-                # starts from now.
+                # Received events keep their delivery; after them the reading
+                # goes from the mint of the token.
                 remainder = (remainder[0], None, remainder[2])
                 hold(save_remainder, None, remainder[0], None, remainder[2])
             else:
                 hold(save_cursor, None)
             output.lifecycle({"event": "degraded", "cause": "cursor_reset", "issue": issue,
-                              "action": "The server rejected this monitor's poll cursor, so the monitor "
-                                        "restarted from now: notifications since its last successful poll "
-                                        "may have been missed — check issue %s with skein_show. "
-                                        "Do not restart anything; the monitor keeps running." % issue})
+                              "action": cursor_reset_action(issue, rejected_cursor)})
             time.sleep(jitter(float(POLL_INTERVAL_SEC)))
             continue
         now = time.monotonic()
@@ -647,9 +669,12 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
 
 def cycle_stop_lines(issue, preflight):
     """The stop lines that may end an exit-on-event cycle right after its
-    batch."""
-    return [cycle_stop_line(reason, issue, preflight)
-            for reason in ("delivered", "root_closed", "stopped", "internal_error")]
+    batch; those of a lost access in the minimal form, the one that is always
+    printed (its times are of one length)."""
+    lines = [cycle_stop_line(reason, issue, preflight)
+             for reason in ("delivered", "root_closed", "stopped", "internal_error")]
+    return lines + [LostAccessMessage(reason, issue, 0, {"ts": shown_clock(0)}).line(FORM_MINIMAL)
+                    for reason in LOST_ACCESS_REASONS]
 
 
 def cycle_stop_line(reason, issue, preflight):
@@ -660,16 +685,21 @@ def cycle_stop_line(reason, issue, preflight):
             "action": stop_action(reason, issue, detail, preflight)}
 
 
-def limited_write(doc):
+def limited_write(doc, recorded=False):
     """The writer of a stop line that keeps to the line limit of a stream or
     exit-on-event result doc (its start failed before its output existed);
-    None for another method or no result: the line is printed as it is."""
+    None for another method or no result: the line is printed as it is.
+    recorded: whether the journal holds the line."""
     if not isinstance(doc, dict) or doc.get("method") not in (METHOD_STREAM, METHOD_EXIT_ON_EVENT):
         return None
     limits = StreamLimits(doc.get("limits"))
 
     def write(line):
-        text = lifecycle_line(line, limits.line_max, limits.line_unit)
+        message = getattr(line, "message", None)
+        if message is not None:
+            _, text = choose_line(message, limits.line_max, limits.line_unit, record=WrittenRecord(recorded))
+        else:
+            text = lifecycle_line(line, limits.line_max, limits.line_unit)
         if text is not None:
             write_stdout([text])
     return write
@@ -688,7 +718,8 @@ def _save_or_hold(save, token_file, args, output, executor, base, token, cursor,
     delivered) and tries again every poll interval; recovered
     once it is written. These polls publish no poll_failing line of their
     own: only the two working cycles do. Before a stop by lost access,
-    on_access_lost(reason) gives the events without an outcome theirs."""
+    on_access_lost(loss) gives the events without an outcome theirs; loss is
+    the AccessLoss of the answer, its boundary the last closed page."""
     failed_at = None
     while True:
         try:
@@ -706,9 +737,10 @@ def _save_or_hold(save, token_file, args, output, executor, base, token, cursor,
             time.sleep(jitter(float(POLL_INTERVAL_SEC)))
             status, _, _, lost = poll_once(executor, base, token, cursor, exclude_session)
             if lost is not None:
+                loss = AccessLoss(lost, status, cursor)
                 if on_access_lost is not None:
-                    on_access_lost(lost)
-                raise Stop(lost, status=status, delete_token=True)
+                    on_access_lost(loss)
+                raise Stop(lost, status=status, delete_token=True, loss=loss)
             # Any other answer (a 403 without the sign included): the hold
             # goes on.
             continue

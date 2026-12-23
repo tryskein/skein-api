@@ -236,7 +236,8 @@ for line in sys.stdin:
 def build_url(base, cursor, exclude_session="", limit=None):
     poll_url = base.rstrip("/") + "/agent/v1/notifications/poll"
     params = {}
-    # First poll: cursor is None → send no since_* params → server live-anchors.
+    # No cursor → no since_* params: the server reads from the mint of the token
+    # (a server of an earlier version, from now).
     if cursor is not None:
         ts = cursor.get("ts")
         cid = cursor.get("id")
@@ -244,7 +245,7 @@ def build_url(base, cursor, exclude_session="", limit=None):
             params["since_ts"] = ts
             params["since_id"] = cid
     # sk-164 FR-2: pass the agent's session for server best-effort echo
-    # suppression. Sent on EVERY poll (incl. the first live-start) when
+    # suppression. Sent on EVERY poll (incl. the first one) when
     # non-empty; empty → omitted so an unset SKEIN_EXCLUDE_SESSION leaves the
     # request byte-identical to the pre-rebind runner. Narrow-only server-side.
     if exclude_session:
@@ -633,11 +634,13 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
         sink.started()
 
     # A restart with the same token file resumes from the saved cursor; a
-    # new token (no state) starts live.
+    # new token (no state) starts without one, from its mint.
     cursor = load_cursor(token_file)
     # The cursor the state file holds: a failed save is retried on every
     # later page until the file matches the cursor in memory again.
     saved = [cursor]
+    # The cursor of the last save that went through, for the stderr line.
+    last_saved = [cursor]
     state_failed = [False]
     # The rest of a page an exit-on-event cycle of an earlier result kept
     # (a new preflight may choose another method): it is taken first, from
@@ -648,16 +651,17 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
         # The cursor is saved only after its page was printed. A state that
         # cannot be written costs the resume after a restart, not the run:
         # say so once and go on.
-        if value == saved[0]:
-            return
+        if value != saved[0]:
+            store(value, save_cursor, value)
+
+    def store(value, save, *args):
         try:
-            save_cursor(token_file, value)
-            saved[0] = value
+            save(token_file, *args)
+            saved[0] = last_saved[0] = value
             state_failed[0] = False
         except (OSError, PlatformRefusal) as exc:
             if not state_failed[0]:
-                log_stderr("monitor runner: cannot save the poll cursor (%s); until it is saved, "
-                           "a restart resumes from an older cursor or from now" % exc)
+                log_stderr(cursor_unsaved_text(issue, last_saved[0], exc))
             state_failed[0] = True
 
     seen = set()
@@ -678,6 +682,9 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
             sink.maybe_tails()
         status, payload, retry_after, lost = poll_once(executor, base, token, cursor, exclude_session,
                                                        POLL_PAGE_LIMIT if root is not None else None)
+        # The time of the stop runs from this answer; the boundary is the
+        # last closed page.
+        loss = None if lost is None else AccessLoss(lost, status, cursor, getattr(sink, "clock", None))
 
         if status == 200 and poll_page_ok(payload):
             if root is not None and rest is None:
@@ -751,8 +758,9 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
                 rest = None
                 saved[0] = _REST_KEPT
             persist(cursor)
-            if new_count > 0:
-                # Active dialog → reset to the base cadence.
+            if new_count > 0 or len(payload.get("notifications") or []) >= POLL_PAGE_LIMIT:
+                # Active dialog, or a full page of events already seen (more
+                # may follow it) → the base cadence.
                 backoff = float(POLL_INTERVAL_SEC)
             else:
                 # Quiet but healthy → grow the sleep toward the ceiling.
@@ -770,26 +778,29 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
                 # The kept rest of a page loses its delivery with the access:
                 # "access lost" without the preview (US-12).
                 close_stored(sink.journal, (load_preflight(token_file) or {}).get("method"),
-                             [(n, OUTCOME_ACCESS_LOST) for n in rest[0]], lost, getattr(sink, "env", None))
+                             [(n, OUTCOME_ACCESS_LOST) for n in rest[0]], lost, getattr(sink, "env", None), loss)
             if hasattr(sink, "end_open_page"):
                 # A page the journal left undone gets its outcomes by the lost
                 # access before the stop.
-                sink.end_open_page(lost)
-            raise Stop(lost, status=status, delete_token=True)
+                sink.end_open_page(lost, loss)
+            raise Stop(lost, status=status, delete_token=True, loss=loss)
 
         if status == 400 and cursor is not None:
             # The server rejected the cursor we sent. Repeating it cannot
-            # help: drop to a live-start poll and say once that the
-            # notifications between the last accepted cursor and now may
-            # be lost. Not part of a failure run — the next poll is fresh.
+            # help: poll without one, which reads from the mint of the token,
+            # and say so once. Not part of a failure run — the next poll is
+            # fresh.
             rejected_cursor = cursor
             cursor = None
-            persist(None)
+            if rest is not None:
+                # Received events keep their delivery; the cursor of their
+                # page does not move the reading from the mint forward.
+                rest = (rest[0], None, rest[2])
+                store(None, save_remainder, None, rest[0], None, rest[2])
+            else:
+                persist(None)
             line = {"event": "degraded", "cause": "cursor_reset", "issue": issue,
-                    "action": "The server rejected this monitor's poll cursor, so the monitor "
-                              "restarted from now: notifications since its last successful poll "
-                              "may have been missed — check issue %s with skein_show. "
-                              "Do not restart anything; the monitor keeps running." % issue}
+                    "action": cursor_reset_action(issue, rejected_cursor)}
             if hasattr(sink, "cursor_reset"):
                 sink.cursor_reset(line, rejected_cursor)
             else:

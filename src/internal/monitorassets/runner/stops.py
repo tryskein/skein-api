@@ -11,6 +11,17 @@ import random
 import signal
 import stat
 import sys
+import time
+
+# A stop by lost access (FR-010) ends within this from the answer that said
+# so: no call of a channel begins after it.
+LOST_ACCESS_SEC = 10 * 60
+# The waits for a ledger.lock another monitor holds, all of them together,
+# from that answer to the stop line; and the step of a wait.
+LOST_ACCESS_LOCK_SEC = 10
+LOCK_WAIT_STEP_SEC = 0.1
+# What a sum of steps may leave of the time in floating point: no wait.
+_NO_WAIT_SEC = 1e-6
 
 # The User-Agent of every request the runner and the client branch of the
 # loader send: the protocol version of the monitor, the same for every client
@@ -159,7 +170,11 @@ def remove_token_file(path, opened=None):
 # --- stop protocol (sk-579 US-3) ---------------------------------------------
 # Every controlled stop prints exactly ONE last stdout line
 # {"event", "reason", "action"[, "status"]}; "action" is a finished instruction
-# to the agent with the root issue id filled in. The table below is the single
+# to the agent with the root issue id filled in. The lines of token_expired
+# and visibility_lost also carry "stoppedAt" (the clock of this machine at the
+# answer) and, when it is known, "missedSince" (the boundary of what the
+# monitor has not processed), and on a tight limit take a shorter form
+# (expiry.py). The table below is the single
 # place a reason's event, exit code and token-file fate are decided (the
 # columns of the US-3 table). Diagnostics, tracebacks included, go to stderr.
 #
@@ -273,13 +288,9 @@ def stop_action(reason, issue, detail=None, preflight=None):
         # detail: the number of the preflight result whose working command
         # restarts the monitor; the command itself is not repeated (INV-17).
         return ("Handle the events above, then run the working command of preflight %s again." % detail)
-    if reason == "token_expired":
-        return ("The monitor for issue %s has ended: its token expired or was revoked. If you "
-                "stopped it yourself, do nothing; otherwise mint a new monitor with %s." % (issue, mint))
-    if reason == "visibility_lost":
-        return ("The monitor for issue %s has ended because you no longer have access to its project. "
-                "Do not mint it again until you regain access to that project; then mint a new "
-                "monitor with %s." % (issue, mint))
+    if reason in LOST_ACCESS_REASONS:
+        # Without the times of a stop: stop_line has them.
+        return lost_access_action(reason, issue, None)
     if reason == "token_file_missing":
         return ("The monitor for issue %s cannot run: its token file is missing, empty or unreadable. "
                 "Mint a new monitor with %s." % (issue, mint))
@@ -310,11 +321,46 @@ def stop_action(reason, issue, detail=None, preflight=None):
             "happens again, mint a new monitor with %s." % (issue, mint))
 
 
+class AccessLoss(object):
+    """The answer by which a monitor learned that its access is gone, made
+    where the answer came: its reason and status, the time of this machine
+    (at), the cursor of the last closed page (cursor, None when unknown) and
+    the time the stop may take from it. clock has now() and sleep(), and
+    monotonic() when its now() may be set back."""
+
+    def __init__(self, reason, status=None, cursor=None, clock=None):
+        self.clock = clock or SystemClock()
+        self.at = self.clock.now()
+        self.reason = reason
+        self.status = status
+        self.cursor = cursor
+        self._monotonic = getattr(self.clock, "monotonic", self.clock.now)
+        self._end = self._monotonic() + LOST_ACCESS_SEC
+        self._lock_left = LOST_ACCESS_LOCK_SEC
+
+    def left(self):
+        """Seconds left to the stop."""
+        return max(self._end - self._monotonic(), 0)
+
+    def wait_for_lock(self):
+        """One step of a wait for ledger.lock; False when no wait is left:
+        every wait of the stop spends the same LOST_ACCESS_LOCK_SEC."""
+        step = min(LOCK_WAIT_STEP_SEC, self._lock_left, self.left())
+        if step <= _NO_WAIT_SEC:
+            return False
+        start = self._monotonic()
+        self.clock.sleep(step)
+        self._lock_left -= max(self._monotonic() - start, step)
+        return True
+
+
 class Stop(Exception):
     """A controlled stop: reason (a STOPS key), optional HTTP status, and
-    whether the token file is to be deleted."""
+    whether the token file is to be deleted. loss is the AccessLoss of a
+    stop by lost access; without one the access was lost now, the boundary
+    unknown."""
 
-    def __init__(self, reason, status=None, delete_token=False, detail=None, preflight=None):
+    def __init__(self, reason, status=None, delete_token=False, detail=None, preflight=None, loss=None):
         global _stopping
         # Deciding a stop starts the final phase: from here on a signal no
         # longer raises, so it cannot replace this stop or print a second line.
@@ -327,6 +373,9 @@ class Stop(Exception):
         self.detail = detail
         # The number of the preflight result a client-mode action names.
         self.preflight = preflight
+        if loss is None and reason in LOST_ACCESS_REASONS:
+            loss = AccessLoss(reason, status)
+        self.loss = loss
 
 
 class StopSignal(BaseException):
@@ -346,16 +395,31 @@ def _on_signal(signum, frame):
         raise StopSignal()
 
 
+class LostAccessLine(dict):
+    """The whole stop line of a stop by lost access; message is the
+    LostAccessMessage a writer with a line limit takes a shorter form of."""
+
+    def __init__(self, message):
+        dict.__init__(self, message.line())
+        self.message = message
+
+
+def stop_line(outcome, issue, token_file=None, secrets=()):
+    """The stop line of outcome, whole."""
+    if outcome.loss is not None:
+        return LostAccessLine(lost_access_message(outcome, issue, token_file, secrets=secrets))
+    line = {"event": STOPS[outcome.reason][0], "reason": outcome.reason,
+            "action": stop_action(outcome.reason, issue, outcome.detail, outcome.preflight)}
+    if outcome.status is not None:
+        line["status"] = outcome.status
+    return line
+
+
 def finish(outcome, issue, token_file, write=None):
     """Apply the token-file fate of the stop, print its line (through write,
     when given: a stream monitor keeps it within its limits), return its
     code."""
-    event, code = STOPS[outcome.reason]
     if outcome.delete_token and token_file:
         remove_token_file(token_file)
-    line = {"event": event, "reason": outcome.reason,
-            "action": stop_action(outcome.reason, issue, outcome.detail, outcome.preflight)}
-    if outcome.status is not None:
-        line["status"] = outcome.status
-    (write or emit)(line)
-    return code
+    (write or emit)(stop_line(outcome, issue, token_file))
+    return STOPS[outcome.reason][1]

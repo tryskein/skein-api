@@ -4,7 +4,7 @@ fate of the state file next to the token (runner and the inline loader
 monitor_loader.py) and the loader mode of the inline loader.
 
   - A restart with the same token file resumes from the saved cursor; a new
-    token starts live; a rejected cursor is reset as before; a tail comes no
+    token starts without one; a rejected cursor is reset as before; a tail comes no
     faster than one page per poll interval.
   - Every path that deletes the token file deletes state.json with it and
     leaves no skein-mon-* directory; the paths that keep the token keep the
@@ -69,7 +69,8 @@ class _Handler(BaseHTTPRequestHandler):
                     # Skein's 403: the visibility-lost sign.
                     body = json.loads(harness.SKEIN_403_BODY)
             elif "since_id" not in qs:
-                # Live-start: no backlog, the cursor anchored at the newest event.
+                # A server of an earlier version: no backlog, the cursor
+                # anchored at the newest event.
                 body = {"notifications": [], "cursor": srv.cursor_at(srv.newest())}
             else:
                 since = int(qs["since_id"][0])
@@ -96,8 +97,8 @@ class _Handler(BaseHTTPRequestHandler):
 
 class EventServer(harness.ThreadingHTTPServer):
     """A Skein server for the monitor: serves the runner body and answers
-    polls from its event list by the cursor, like the real poll door: no
-    cursor → live-start at the newest event; a cursor → the next events
+    polls from its event list by the cursor, like the poll door of an earlier
+    version: no cursor → from the newest event; a cursor → the next events
     after it, PAGE_SIZE at most."""
 
     daemon_threads = True
@@ -121,7 +122,7 @@ class EventServer(harness.ThreadingHTTPServer):
 
     def wait_polls(self, count, timeout=20):
         """Wait until the server has answered count polls: a monitor's first
-        poll is live-start and anchors past every event pushed before it."""
+        poll has no cursor and anchors past every event pushed before it."""
         deadline = time.monotonic() + timeout
         while len(self.polls) < count:
             if time.monotonic() > deadline:
@@ -309,7 +310,7 @@ class CursorTest(unittest.TestCase):
         tok.wait_saved(one)
         self.assertEqual(first.stop(), 0)
         self.assertEqual(first.stop_line()["reason"], "stopped")
-        # The first poll of the new token was live-start.
+        # The first poll of the new token had no cursor.
         self.assertNotIn("since_id", self.srv.polls[0])
         self.assertNotIn("since_ts", self.srv.polls[0])
 
@@ -323,7 +324,7 @@ class CursorTest(unittest.TestCase):
         # Nothing repeated, nothing lost.
         self.assertEqual(second.comment_ids(), ["c-%d" % missed])
 
-    def test_rejected_cursor_degrades_and_restarts_live(self):
+    def test_rejected_cursor_degrades_and_restarts_without_one(self):
         tok = TokenDir(self, cursor_id=5)
         self.srv.poll_status = lambda qs: 400 if "since_id" in qs else 200
         mon = Monitor(self, self.srv.url(), tok.token)
@@ -457,7 +458,7 @@ class CursorSaveRetryTest(unittest.TestCase):
             return real_save(token_file, value)
 
         first.save_cursor = flaky_save
-        # Live-start anchors at event 0 and its save fails; the next polls
+        # The first poll anchors at event 0 and its save fails; the next polls
         # answer the same cursor.
         _run_in_process(self, first, srv, tok, stop_after_sleeps=3)
         self.assertGreaterEqual(len(calls), 2, calls)

@@ -609,7 +609,8 @@ class StateUnavailableTest(unittest.TestCase):
                 self.assertEqual((stopped.exception.status, stopped.exception.reason), (status, reason))
                 self.assertTrue(stopped.exception.delete_token)
                 self.assertEqual(poll.call_count, 1)
-                report_lost.assert_called_once_with(reason)
+                ((loss,),) = [call[0] for call in report_lost.call_args_list]
+                self.assertEqual((loss.reason, loss.status), (reason, status))
 
 
 class TransientEdge403Test(unittest.TestCase):

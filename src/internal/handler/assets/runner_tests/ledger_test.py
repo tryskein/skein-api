@@ -15,6 +15,7 @@ Standard library of Python 3.6 only.
 """
 
 import errno
+import functools
 import hashlib
 import json
 import os
@@ -1791,6 +1792,96 @@ class TailTest(Base):
         self.addCleanup(held.release)
         self.assertEqual(self.journal_ids(), ["line-0", "line-1", "line-summary"])
         self.assertEqual(self.tails(), [])
+
+
+class StopClock(object):
+    """The clock of a stop by lost access: every sleep moves it on, then
+    calls on_sleep with the time slept so far."""
+
+    def __init__(self, on_sleep=None):
+        self.slept = 0.0
+        self.on_sleep = on_sleep
+
+    def now(self):
+        return 1000.0 + self.slept
+
+    def sleep(self, sec):
+        self.slept += sec
+        if self.on_sleep is not None:
+            self.on_sleep(self.slept)
+
+
+@unittest.skipUnless(os.name == "posix", "the POSIX ledger")
+class BoundedWaitTest(Base):
+    """sk-1265, matrix row 30: the steps of a stop by lost access wait for a
+    ledger.lock held by another process at most ten seconds."""
+
+    LIMIT = 10
+
+    def steps(self):
+        """The ledger and (name, a maker of step(wait=...), the outcome the
+        ledger has for event e after it, None for none)."""
+        led = self.ledger("mon-a", ident([addr("orca", "t-1")]))
+        journal = RUNNER.Journal(os.path.join(self.root, "skein-mon-a", "token"), "sk-1", env=self.env)
+
+        def attempt():
+            made = led.begin([ev("e")], "c1").attempt
+            made.note_call()
+            self.addCleanup(made.release)
+            return made
+        line = journal.render({"event": "closed", "reason": "token_expired"}, line_id="line-1")
+        return led, (
+            ("record", lambda: lambda **kw: led.record(["e"], RUNNER.OUTCOME_ACCESS_LOST, **kw),
+             RUNNER.OUTCOME_ACCESS_LOST),
+            ("defer_lines", lambda: lambda **kw: RUNNER.defer_lines(journal.path, [line], self.env, **kw), None),
+            ("abandon", lambda: attempt().abandon, None),
+            ("finish", lambda: functools.partial(attempt().finish, QUEUED), QUEUED))
+
+    def each_step(self):
+        """Every step on a ledger of its own, made before the lock is taken."""
+        for i in range(4):
+            Base.setUp(self)
+            led, steps = self.steps()
+            name, make, outcome = steps[i]
+            step = make()
+            path = os.path.join(RUNNER._ledger_root(self.env), RUNNER.LEDGER_LOCK_NAME)
+            yield name, step, path, lambda led=led: led.outcome_of("e")[0], outcome
+
+    def test_a_lock_held_for_the_whole_limit_refuses_the_step(self):
+        for name, step, path, _, _ in self.each_step():
+            with self.subTest(step=name):
+                foreign = harness.ForeignLock(self, RUNNER.PosixPlatform, path)
+                clock = StopClock()
+                foreign.take()
+                with self.assertRaises(RUNNER.LedgerBusy):
+                    step(wait=RUNNER.AccessLoss("token_expired", 401, clock=clock))
+                foreign.release()
+                self.assertGreater(clock.slept, 0)
+                self.assertLessEqual(clock.slept, self.LIMIT + 1e-6)
+
+    def test_a_lock_freed_within_the_limit_is_taken(self):
+        for name, step, path, outcome_now, outcome in self.each_step():
+            with self.subTest(step=name):
+                foreign = harness.ForeignLock(self, RUNNER.PosixPlatform, path)
+                clock = StopClock(lambda slept, lock=foreign: slept >= 3 and lock.release())
+                foreign.take()
+                step(wait=RUNNER.AccessLoss("token_expired", 401, clock=clock))
+                self.assertTrue(3 <= clock.slept < self.LIMIT, clock.slept)
+                self.assertEqual(outcome_now(), outcome)
+
+    def test_without_a_limit_the_step_waits_as_before(self):
+        for name, step, path, outcome_now, outcome in self.each_step():
+            with self.subTest(step=name):
+                waited = []
+
+                def freed():
+                    waited.append(name)
+                    foreign.release()
+                foreign = harness.ForeignLock(self, RUNNER.PosixPlatform, path, on_blocking=freed)
+                foreign.take()
+                step()
+                self.assertEqual(waited, [name])
+                self.assertEqual(outcome_now(), outcome)
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX ledger")

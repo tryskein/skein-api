@@ -238,6 +238,24 @@ def _check_words(issue, boundary):
     return "check issue %s yourself from %s inclusive to now" % (issue, boundary)
 
 
+def cursor_reset_action(issue, cursor):
+    """The action of degraded cursor_reset: the server rejected cursor. True
+    for any server that answers the next poll, which carries no cursor."""
+    return ("The server rejected this monitor's poll cursor, so the monitor reads again from the moment its "
+            "token was minted: events since then may come again. A server of an earlier version reads from "
+            "now instead, so some may not come: %s. Do not restart anything; the monitor keeps running."
+            % _check_words(issue, cursor_boundary(cursor)))
+
+
+def cursor_unsaved_text(issue, cursor, cause):
+    """The stderr line of a cursor that cannot be saved; cursor is the last
+    one the state holds."""
+    return ("monitor runner: cannot save the poll cursor (%s); until it is saved, a restart resumes from an "
+            "older cursor or from the moment the token was minted: events since then may come again. If the "
+            "server is of an earlier version, some may not come after a restart: %s."
+            % (cause, _check_words(issue, cursor_boundary(cursor))))
+
+
 def expiring_action(issue, ends_at, check_since, form=FORM_FULL, preflight=None, env=None, secrets=()):
     """The action of the warning. preflight: the number of the preflight
     result whose working command runs the next cycle of an exit-on-event
@@ -413,6 +431,14 @@ class LostAccessMessage(ExpiryMessage):
                                             "%s rule of the Skein guide" % self.reason))
 
 
+def lost_access_message(outcome, issue, token_file=None, env=None, secrets=()):
+    """The LostAccessMessage of outcome, a Stop by lost access. A monitor
+    with client names its journal file."""
+    loss = outcome.loss
+    journal = journal_file_name(token_file) if LOADER_MODE == "client" and token_file else None
+    return LostAccessMessage(outcome.reason, issue, loss.at, loss.cursor, outcome.status, journal, env, secrets)
+
+
 # --- the choice of a form ----------------------------------------------------
 
 def choose_line(message, limit=None, unit=UNIT_CHARS, fits=None, record=None):
@@ -450,6 +476,17 @@ def choose_text(message, limit=None, unit=UNIT_CHARS, batch=False, record=None):
 
 def _referable(message, record):
     return bool(message.journal) and record is not None and record.keep()
+
+
+class WrittenRecord(object):
+    """A record written as the last step before the choice: held says
+    whether the journal took it."""
+
+    def __init__(self, held):
+        self.held = held
+
+    def keep(self):
+        return self.held
 
 
 class FullRecord(object):
