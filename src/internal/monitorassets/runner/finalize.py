@@ -168,6 +168,7 @@ class StopRecord(FullRecord):
         self.env = env
         self.in_journal = False
         self.in_tail = False
+        self.on_stderr = False
 
     def keep(self):
         """Whether the journal holds the line. One it took and has rotated
@@ -186,18 +187,20 @@ class StopRecord(FullRecord):
         self.in_tail = _tail_takes(self.journal, [text], self.env, wait)
         if not self.in_tail:
             _stderr_takes(text)
+            self.on_stderr = True
 
     def end(self, outcome, wait):
         """After the message: a line neither the journal nor the tail took is
         tried once more, then outcome, the line of what became of the message
         (None: none was sent), goes the same way. The lines the journal
-        refuses go to the tail together; of those the tail refuses, only
-        outcome is new to stderr."""
-        lines = []
+        refuses go to the tail together, and those the tail refuses to
+        stderr, the stop line only when it is not there yet."""
+        lines, stopped = [], None
         if not self.in_journal and not self.in_tail:
             self.in_journal = _journal_takes(self.journal, self.line, self.line_id)
             if not self.in_journal:
-                lines.append(_rendered(self.journal, self.line, self.line_id))
+                stopped = _rendered(self.journal, self.line, self.line_id)
+                lines.append(stopped)
         text = None
         if outcome is not None:
             line_id = uuid.uuid4().hex
@@ -205,6 +208,8 @@ class StopRecord(FullRecord):
                 text = _rendered(self.journal, outcome, line_id)
                 lines.append(text)
         if not _tail_takes(self.journal, lines, self.env, wait):
+            if not self.on_stderr:
+                _stderr_takes(stopped)
             _stderr_takes(text)
 
 

@@ -693,8 +693,9 @@ class JournalDownTest(StopBase):
                         self.check(refused, tail, answer)
 
     def test_a_line_that_left_the_journal_is_written_again_for_its_reference(self):
-        for takes in (True, False):
-            with self.subTest(takes=takes):
+        for kept_by in ("journal", "tail", "stderr"):
+            takes = kept_by == "journal"
+            with self.subTest(kept_by=kept_by):
                 world = self.new_world()
                 r = world.runner
                 mon = self.losing(world)
@@ -715,13 +716,22 @@ class JournalDownTest(StopBase):
                             "write_failed", mon.journal.path))
                         patch.start()
                         self.addCleanup(patch.stop)
+                    if kept_by == "stderr":
+                        patch = mock.patch.object(r, "defer_lines", side_effect=r.LedgerUnavailable("write_failed"))
+                        patch.start()
+                        self.addCleanup(patch.stop)
                     attempt.finish("refused-before-send")
                     attempt.release()
                 self.at(world, now + 20, evict)
-                self.finish(mon, stop)
+                err = io.StringIO()
+                with mock.patch("sys.stderr", err):
+                    self.finish(mon, stop)
                 (before,) = evicted
                 (text,) = self.texts(mon)
-                kept = mon.lines() if takes else sorted(self.tails(world), key=lambda line: line["event"])
+                on_stderr = [json.loads(line) for line in err.getvalue().splitlines() if line.startswith("{")]
+                kept = {"journal": mon.lines(), "tail": self.tails(world), "stderr": on_stderr}
+                self.assertEqual([name for name in sorted(kept) if kept[name]], [kept_by])
+                kept = sorted(kept[kept_by], key=lambda line: line["event"])
                 self.assertEqual([line["event"] for line in kept], ["closed", "notice_outcome"])
                 self.assertEqual((kept[0]["lineId"], kept[0]["action"]), (before["lineId"], before["action"]))
                 self.assertEqual((kept[1]["status"], kept[1]["channel"]), ("queued", "A" if takes else "B"))
