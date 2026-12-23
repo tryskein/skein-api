@@ -725,7 +725,8 @@ class StreamLostAccessTest(unittest.TestCase):
             clock.wall += 3600
             STREAM.finish(caught.exception, ms.ISSUE, box.token, write=output.stop_line)
 
-    def test_every_way_to_lose_access_names_the_answer_and_the_last_closed_page(self):
+    def ways(self):
+        """(place, limits, save_cursor, pages before the refusal, printed)."""
         save = STREAM.save_cursor
 
         def refuse_page_2(token_file, cursor):
@@ -733,13 +734,38 @@ class StreamLostAccessTest(unittest.TestCase):
                 raise OSError(28, "No space left on device")
             save(token_file, cursor)
         one_per_5_sec = {"batch": {"max": 1, "unit": "lines"}, "rate": {"burst": 1, "intervalSec": 5}}
-        cases = (("main poll", None, save, [server_page([1], 1)], ["c-1"]),
-                 # The batch of page 3 waits for its turn past the boundary.
-                 ("before a batch", one_per_5_sec, save, [server_page([1], 1), server_page([2, 3], 3)], ["c-1"]),
-                 # Page 2 is printed, its cursor cannot be saved.
-                 ("holding an unsaved cursor", None, refuse_page_2, [server_page([1], 1), server_page([2], 2)],
-                  ["c-1", "c-2"]))
-        for name, limits, saver, pages, printed in cases:
+        return (("main poll", None, save, [server_page([1], 1)], ["c-1"]),
+                # The batch of page 3 waits for its turn past the boundary.
+                ("before a batch", one_per_5_sec, save, [server_page([1], 1), server_page([2, 3], 3)], ["c-1"]),
+                # Page 2 is printed, its cursor cannot be saved.
+                ("holding an unsaved cursor", None, refuse_page_2, [server_page([1], 1), server_page([2], 2)],
+                 ["c-1", "c-2"]))
+
+    def test_a_signal_right_after_the_answer_keeps_the_reason(self):
+        loss_of = STREAM.AccessLoss
+
+        def signalled(*args, **kwargs):
+            loss = loss_of(*args, **kwargs)
+            STREAM._on_signal(signal.SIGTERM, None)
+            return loss
+        for name, limits, saver, pages, _ in self.ways():
+            with self.subTest(place=name):
+                box = ms.Box(self)
+                clock = WallTime()
+                executor = ms.FakeExecutor(list(pages) + [401], strict=True,
+                                           on_request=clock.answered_at(len(pages) + 1))
+                out = ms.Out()
+                with mock.patch.object(STREAM, "save_cursor", saver), \
+                        mock.patch.object(STREAM, "AccessLoss", signalled), \
+                        mock.patch.object(STREAM, "_stopping", False), \
+                        mock.patch.object(STREAM, "_signalled", False):
+                    self.run_to_stop(box, executor, box.output(limits, "stream", out=out), clock)
+                last = out.lines()[-1]
+                self.assertEqual((last["event"], last["reason"]), ("closed", "token_expired"))
+                self.assertFalse(os.path.exists(box.token))
+
+    def test_every_way_to_lose_access_names_the_answer_and_the_last_closed_page(self):
+        for name, limits, saver, pages, printed in self.ways():
             for status, reason in ((401, "token_expired"), (403, "visibility_lost")):
                 with self.subTest(place=name, status=status):
                     box = ms.Box(self)

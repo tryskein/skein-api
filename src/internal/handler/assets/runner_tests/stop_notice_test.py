@@ -555,6 +555,44 @@ class SignalTest(StopBase):
                 self.assertLessEqual(world.clock.now(), signalled[0] + 2)
                 self.assert_ended(mon)
 
+    def test_a_signal_before_the_stop_is_raised_keeps_the_reason(self):
+        for case in ("at work", "while an event waits for ledger.lock"):
+            with self.subTest(case=case):
+                world = self.new_world()
+                r = world.runner
+                mon = self.losing(world, status=401 if case == "at work" else None)
+                if case == "at work":
+                    loss_of = r.AccessLoss
+
+                    def signalled(*args, **kwargs):
+                        loss = loss_of(*args, **kwargs)
+                        r._on_signal(signal.SIGTERM, None)
+                        return loss
+                    r.AccessLoss = signalled
+                else:
+                    world.prog("chan-a").respond([REFUSE])
+                    mon.server.pages, mon.server.paged = [[note(1)]], True
+                    foreign = harness.ForeignLock(self, r.PosixPlatform, os.path.join(
+                        r._ledger_root(world.env), r.LEDGER_LOCK_NAME))
+
+                    def lost():
+                        foreign.take()
+                        # During the wait for the lock: the outcome of the
+                        # event is written before the stop.
+                        self.at(world, world.clock.now() + 3, lambda: r._on_signal(signal.SIGTERM, None))
+                    mon.server.on_loss = lost
+                    self.at(world, world.clock.now() + 2, lambda: setattr(mon.server, "stop", 401))
+                stop = self.run_loop(mon)
+                self.assertEqual(stop.reason, "token_expired")
+                self.finish(mon, stop)
+                self.assertEqual(self.stops(mon), [])
+                self.assertEqual([d[:2] for d in mon.deliveries()],
+                                 [] if case == "at work" else [(1, "access-lost")])
+                self.assertEqual(self.outcomes(mon), [("refused-before-send", "A")])
+                self.assertEqual(self.lines_of(mon, "paused"), [])
+                self.assertLess(world.clock.now(), mon.server.lost_at + 5)
+                self.assert_ended(mon)
+
 
 class NotSentTest(StopBase):
     def test_another_or_no_addressee_and_delivery_off_end_it_at_once(self):

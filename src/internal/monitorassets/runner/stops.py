@@ -338,9 +338,13 @@ class AccessLoss(object):
     where the answer came: its reason and status, the time of this machine
     (at), the cursor of the last closed page (cursor, None when unknown) and
     the time the stop may take from it. clock has now() and sleep(), and
-    monotonic() when its now() may be set back."""
+    monotonic() when its now() may be set back. It begins the final phase:
+    from here on a signal ends the waits and does not replace the reason,
+    whatever is written before the Stop is raised."""
 
     def __init__(self, reason, status=None, cursor=None, clock=None):
+        global _stopping
+        _stopping = True
         self.clock = clock or SystemClock()
         self.at = self.clock.now()
         self.reason = reason
@@ -414,8 +418,9 @@ class StopSignal(BaseException):
     handler swallows it on the way out."""
 
 
-# Set once the runner has started its final stop: a late signal must not
-# start a second stop line. The handler sets it too, so it raises at most once.
+# Set once the runner has started its final stop (a Stop, or the AccessLoss
+# that leads to one): a late signal must not start a second stop line. The
+# handler sets it too, so it raises at most once.
 _stopping = False
 # A signal came after that. It changes neither the reason nor the line of the
 # stop: its waits end and it begins no new call of a channel; a call under way
