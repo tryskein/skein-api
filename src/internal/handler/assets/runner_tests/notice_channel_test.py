@@ -303,6 +303,51 @@ class WaitingTest(Base):
                 self.assertEqual(self.outcomes(mon), [("queued", "A")])
                 self.assertTrue(self.memory(mon).done)
 
+    def test_no_warning_goes_past_the_deadline_of_the_token(self):
+        # FR-002, FR-011: up to the deadline, which runs on through failed
+        # polls and by a clock that is not set back.
+        for set_back in (False, True):
+            with self.subTest(set_back=set_back):
+                world = self.new_world()
+                skew = [0]
+                world.clock.monotonic = lambda: world.clock.t - skew[0]
+                mon = self.start(world, 20)
+                t0 = world.clock.now()
+                attempt = self.ledger_of(world, "tok-b").begin([{"id": "90", "session": None}], "A").attempt
+
+                def on_sleep():
+                    self.bounded()
+                    passed = world.clock.monotonic() - t0
+                    if set_back and passed >= 10 and not skew[0]:
+                        world.clock.t -= 3600
+                        skew[0] = -3600
+                    if passed >= 30 and not attempt.settled:
+                        attempt.finish("refused-before-send")
+                        attempt.release()
+                world.clock.on_sleep = on_sleep
+                # The server has not refused the token yet.
+                self.turn(mon, [note(1)])
+                self.assertEqual(self.kinds(mon), [("chan-a", "event")])
+                self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "queued")])
+                self.assertLess(world.clock.monotonic(), t0 + 60)
+                self.assertFalse(self.memory(mon).done)
+
+    def test_a_call_of_the_warning_is_over_by_the_deadline(self):
+        channel = chan("A", "chan-a")
+        channel["executor"]["timeoutSec"] = 60
+        world = self.new_world([channel])
+        mon = self.start(world, 15, fallbacks=())
+        timeouts = []
+        call = mon.spy.call
+
+        def timed(spec, text, timeout):
+            timeouts.append(timeout)
+            return call(spec, text, timeout)
+        mon.spy.call = timed
+        self.turn(mon)
+        self.assertEqual(self.kinds(mon), [("chan-a", "warning")])
+        self.assertLess(timeouts[0], 15)
+
     def test_a_stop_signal_before_the_first_transfer_leaves_no_trace(self):
         # Row 114.
         world = self.new_world()

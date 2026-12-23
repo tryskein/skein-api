@@ -7,9 +7,10 @@
 # every output (stdout, journal, channel) takes its form from.
 #
 # The remaining time is counted by the server's clock only: both ends come
-# from one poll answer. A message carries the issue id, the kind or reason,
-# the times, the mint parameters and the name of the journal file; nothing
-# of an event ever enters it.
+# from one poll answer. How long the warning may still be sent is measured
+# from that answer by the monotonic clock. A message carries the issue id,
+# the kind or reason, the times, the mint parameters and the name of the
+# journal file; nothing of an event ever enters it.
 
 import datetime
 import json
@@ -191,29 +192,46 @@ class ExpiryWatch(object):
     """The observer of one run: every successful poll answer goes through
     note(), the polls nested in a wait included. The threshold is decided by
     such an answer alone, by its serverTime; between answers, and through any
-    series of failed polls, nothing is computed by the clock of this machine.
+    series of failed polls, the clock of this machine only runs down what the
+    last answer left to the deadline (left): a warning is not sent past it.
 
     announced     this run delivered the warning;
     unrecorded    ... but the state does not hold the mark yet: this run does
                   not repeat the warning, a later one may."""
 
-    def __init__(self, token_file, clock=None):
-        # clock: the wall time as a callable, seconds since the epoch.
+    def __init__(self, token_file, clock=None, monotonic=None):
+        # clock: the wall time as a callable, seconds since the epoch;
+        # monotonic: a time that is never set back, clock when that is given
+        # alone.
         self.memory = ExpiryMemory(token_file, clock or SystemClock().now)
+        self.monotonic = monotonic or clock or SystemClock().monotonic
         self.ends_at = None
+        # The deadline of the token by monotonic, None until an answer told
+        # it.
+        self._end = None
         self.closed = False
         self.announced = False
         self.unrecorded = False
         self._postponed = False
         self._record = None
 
-    def note(self, answer):
-        """A successful poll answered."""
+    def note(self, answer, asked=None):
+        """A successful poll answered. asked: when it was sent (monotonic),
+        so that a slow answer does not prolong the time left; now without
+        it."""
         if answer.get("rootClosed") is True:
             self.closed = True
+        found = token_deadline(answer)
+        if found is not None:
+            self._end = (self.monotonic() if asked is None else asked) + found[1]
         ends_at = expiring_deadline(answer)
         if ends_at is not None:
             self.ends_at = ends_at
+
+    def left(self):
+        """Seconds left to the deadline of the token as the last answer that
+        named it told; 0 before one."""
+        return 0 if self._end is None else max(self._end - self.monotonic(), 0)
 
     def expected(self, root_closed=False):
         """Whether this token may still get a warning. root_closed: the
@@ -222,8 +240,8 @@ class ExpiryWatch(object):
 
     def due(self, root_closed=False):
         """Whether an attempt to warn starts now."""
-        return (self.ends_at is not None and self.expected(root_closed) and not self._postponed
-                and self.memory.attempt_allowed())
+        return (self.ends_at is not None and self.left() > 0 and self.expected(root_closed)
+                and not self._postponed and self.memory.attempt_allowed())
 
     @property
     def record(self):

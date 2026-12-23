@@ -52,7 +52,11 @@
 #   accepted            marked at once: this token gets no other warning;
 #   no call was made    (a busy addressee, the rate window, a stale poll, a
 #                       lost hold, ledger.lock held by another monitor) not
-#                       an end: it waits, as long as it takes, and polls;
+#                       an end: it waits, up to the deadline of the token, and
+#                       polls;
+#   the deadline came   no call begins at or past it, and one under way is
+#                       over by then; whether access is lost is still what
+#                       the server answers;
 #   refused, no form    the next channel; after the last one the next attempt
 #   fits                comes after EXPIRING_RETRY_SEC;
 #   unknown             the channel and the addressee are remembered, and one
@@ -454,6 +458,15 @@ class _NoticeGuard(Guard):
             raise RefusedBeforeSend("the time of the message ran out")
         return left
 
+    def keep_the_call(self):
+        # A call the time of the message would cut short still goes: it is
+        # interrupted then. Not one with a stage: no time would be left to
+        # take the staged text back.
+        if self.cut and not self.channel.get("stage"):
+            self.remaining()
+        else:
+            Guard.keep_the_call(self)
+
     def _time_to_come(self):
         if self.cut:
             left = min(self.deadline - self.pipeline.clock.now(), self.notice.left(self.channel))
@@ -496,15 +509,6 @@ class _StopGuard(_NoticeGuard):
 
     def _commit_boundary(self, ask):
         return not stop_signalled()
-
-    def keep_the_call(self):
-        # A call the end of the stop would cut short still goes: it is
-        # interrupted then. Not one with a stage: no time would be left to
-        # take the staged text back.
-        if self.cut and not self.channel.get("stage"):
-            self.remaining()
-        else:
-            Guard.keep_the_call(self)
 
     def cleanup_timeout(self, own):
         return min(own, self.notice.loss.left())
@@ -552,7 +556,7 @@ class _Warning(object):
 
     def left(self, channel):
         """Seconds left to a call of the channel."""
-        return float("inf")
+        return self.sink.watch.left() - _end_seconds(channel)
 
     def end(self, channel):
         """The time by which a call of the channel must be over."""
@@ -560,14 +564,23 @@ class _Warning(object):
 
     def ended(self):
         """Whether no channel is to be called any more."""
-        return self.sink.watch.closed
+        return self.sink.watch.closed or self.sink.watch.left() <= 0
 
     def over(self, channel):
         """Whether this channel is not to be called any more."""
-        return self.ended()
+        return self.ended() or self.left(channel) <= 0
 
     def wait(self, channel, until):
-        self.sink._wait(until)
+        """Sleep until the time until, polling; no longer than the channel may
+        still be called, which a clock set back does not prolong."""
+        clock = self.sink.clock
+        while not self.over(channel) and clock.now() < until:
+            reason = self.sink.cancel.check()
+            if reason is not None:
+                raise DeliveryCancelled(reason)
+            if self.over(channel):
+                return
+            clock.sleep(min(WAIT_STEP_SEC, max(until - clock.now(), 0), self.left(channel)))
 
     def end_wait(self):
         """The bound of the wait for ledger.lock at the end of an attempt. A
@@ -1165,15 +1178,14 @@ class DeliverySink(object):
 
     def _wait(self, until):
         """Sleep until the time until, checking the cancel signal. Returns
-        earlier when a poll gave the caller something else to do: an event
-        yields to a warning that is due, a warning to the close of the
-        root."""
+        earlier when a poll says that a warning is due, to which an event
+        yields."""
         while True:
             reason = self.cancel.check()
             if reason is not None:
                 raise DeliveryCancelled(reason)
             left = until - self.clock.now()
-            if left <= 0 or self.warning_due() or (self._warning and self.watch.closed):
+            if left <= 0 or self.warning_due():
                 return
             self.clock.sleep(min(WAIT_STEP_SEC, left))
 

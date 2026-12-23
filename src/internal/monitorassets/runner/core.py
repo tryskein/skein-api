@@ -639,7 +639,8 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
         sink = StdoutSink(issue, monitor_secrets(token, os.environ, load_registry()), exclude_session)
     if watch is None:
         clock = getattr(sink, "clock", None)
-        watch = ExpiryWatch(token_file, clock.now if clock is not None else None)
+        watch = ExpiryWatch(token_file) if clock is None else ExpiryWatch(
+            token_file, clock.now, getattr(clock, "monotonic", None))
     if root is not None and root.active:
         # The close of the root is known from the state.
         watch.closed = True
@@ -698,6 +699,7 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
             # A journal-only monitor appends the user's deferred tails
             # periodically too (a detached one does it with its pages).
             sink.maybe_tails()
+        asked = watch.monotonic()
         status, payload, retry_after, lost = poll_once(executor, base, token, cursor, exclude_session,
                                                        POLL_PAGE_LIMIT if root is not None else None)
         # The time of the stop runs from this answer; the boundary is the
@@ -705,7 +707,7 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
         loss = None if lost is None else AccessLoss(lost, status, cursor, getattr(sink, "clock", None))
 
         if status == 200 and poll_page_ok(payload):
-            watch.note(payload)
+            watch.note(payload, asked)
             if root is not None and rest is None:
                 root.received(cursor, payload.get("notifications") or [], payload.get("rootClosed") is True)
             if hasattr(sink, "note_poll_ok"):

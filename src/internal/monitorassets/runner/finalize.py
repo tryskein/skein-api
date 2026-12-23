@@ -105,6 +105,7 @@ class PollCancel(object):
         now = self.clock.now()
         if (self.stop is None and now - self.last_ok >= self.interval
                 and (self.next_poll is None or now >= self.next_poll)):
+            asked = self.watch.monotonic() if self.watch is not None else None
             status, payload, retry_after, lost = poll_once(self.executor, self.base, self.token, self.cursor,
                                                            self.exclude_session)
             if status == 200 and poll_page_ok(payload):
@@ -112,7 +113,7 @@ class PollCancel(object):
                 # delivered holds them, the cursor does not move.
                 self.note_ok()
                 if self.watch is not None:
-                    self.watch.note(payload)
+                    self.watch.note(payload, asked)
             elif lost is not None:
                 self.loss = AccessLoss(lost, status, self.cursor, self.clock)
                 self.stop = (lost, status)
