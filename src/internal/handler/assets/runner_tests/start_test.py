@@ -40,9 +40,11 @@ REGISTRY = {
              "limits": {"line": {"max": 300, "unit": "chars"}}}]},
         {"id": "exiter", "process": {"executables": ["exiter"]}, "methods": [
             {"kind": "exit-on-event", "conditions": {}, "instruction": "INSTR-exit"}]},
-        {"id": "three-lines", "process": {"executables": ["three-lines"]}, "methods": [
+        # A cycle with room for monitor_started beside what it keeps room for:
+        # the warning about the end of the token, an event and the last line.
+        {"id": "four-lines", "process": {"executables": ["four-lines"]}, "methods": [
             {"kind": "exit-on-event", "conditions": {}, "instruction": "INSTR-exit",
-             "limits": {"batch": {"max": 3, "unit": "lines"}}}]},
+             "limits": {"batch": {"max": 4, "unit": "lines"}}}]},
         {"id": "one-line", "process": {"executables": ["one-line"]}, "methods": [
             {"kind": "exit-on-event", "conditions": {}, "instruction": "INSTR-exit",
              "limits": {"batch": {"max": 1, "unit": "lines"}}}]},
@@ -921,10 +923,10 @@ class ForegroundStartTest(unittest.TestCase):
         self.assertEqual(lines[-1]["reason"], "delivered")
 
     def test_exit_on_event_delivers_only_other_sessions_and_names_its_result(self):
-        page = event_page(3)
+        page = event_page(4)
         own = event_page(1)["notifications"][0]
-        other = event_page(2)["notifications"][0]
-        page["notifications"][0:0] = [dict(own, actorSessionId="own-session"), other]
+        others = [event_page(nid)["notifications"][0] for nid in (2, 3)]
+        page["notifications"][0:0] = [dict(own, actorSessionId="own-session")] + others
         served = iter((page, harness.EMPTY))
 
         def respond(handler, qs):
@@ -935,26 +937,26 @@ class ForegroundStartTest(unittest.TestCase):
                 handler.send_json(200, next_page)
 
         box = Box(self, respond)
-        extra = {"SKEIN_CLIENT": "three-lines", "SKEIN_EXCLUDE_SESSION": "own-session", "SKEIN_ISSUE": "sk-738"}
+        extra = {"SKEIN_CLIENT": "four-lines", "SKEIN_EXCLUDE_SESSION": "own-session", "SKEIN_ISSUE": "sk-738"}
         box.preflight(**extra)
         pre = box.preflight(**extra)
         code, lines = box.start(pre["preflightId"], **extra)
         self.assertEqual((code, [line["event"] for line in lines]),
-                         (0, ["monitor_started", "notification", "paused"]))
+                         (0, ["monitor_started", "notification", "notification", "paused"]))
         self.assertEqual(lines[0]["issue"], "sk-738")
-        self.assertEqual(lines[1]["notification"]["commentId"], "c-2")
+        self.assertEqual([line["notification"]["commentId"] for line in lines[1:3]], ["c-2", "c-3"])
         self.assertEqual(lines[-1]["reason"], "delivered")
         self.assertRegex(lines[-1]["action"], r"\b%d\b" % pre["preflightId"])
         self.assertNotIn("SKEIN_MONITOR_PREFLIGHT=", lines[-1]["action"])
         deliveries = [line for line in box.journal_lines() if line["event"] == "delivery"]
         self.assertEqual({line["notificationId"]: line["status"] for line in deliveries},
-                         {1: "own-echo", 2: "printed"})
+                         {1: "own-echo", 2: "printed", 3: "printed"})
         self.assertTrue(all(line["method"] == "exit-on-event" and line["issue"] == "sk-738"
                             for line in deliveries))
         code, lines = box.start(pre["preflightId"], **extra)
         self.assertEqual((code, [line["event"] for line in lines]),
                          (0, ["monitor_started", "notification", "paused"]))
-        self.assertEqual(lines[1]["notification"]["commentId"], "c-3")
+        self.assertEqual(lines[1]["notification"]["commentId"], "c-4")
         self.assertEqual(lines[-1]["reason"], "delivered")
 
     def test_exit_on_event_uses_the_exclusion_file_before_sending(self):
@@ -962,7 +964,7 @@ class ForegroundStartTest(unittest.TestCase):
         own = dict(event_page(1)["notifications"][0], actorSessionId="current-session")
         page["notifications"].insert(0, own)
         box = Box(self, lambda handler, _: handler.send_json(200, page))
-        extra = {"SKEIN_CLIENT": "three-lines", "SKEIN_EXCLUDE_SESSION": "mint-session"}
+        extra = {"SKEIN_CLIENT": "four-lines", "SKEIN_EXCLUDE_SESSION": "mint-session"}
         pre = box.preflight(**extra)
         with open(RUNNER.exclude_file_path(box.token), "w") as fh:
             fh.write("current-session")

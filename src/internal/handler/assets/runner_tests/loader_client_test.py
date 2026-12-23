@@ -734,7 +734,7 @@ class NamedPathTest(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root, True)
         self.state_home = os.path.join(self.root, "state")
         os.mkdir(self.state_home, 0o700)
-        registry = base64.b64encode(json.dumps(fixture_registry({"batch": {"max": 3, "unit": "lines"}}))
+        registry = base64.b64encode(json.dumps(fixture_registry({"batch": {"max": 4, "unit": "lines"}}))
                                     .encode()).decode()
         self.runner = harness.render_runner(registry=registry).encode("utf-8")
         self.pages = Pages([])
