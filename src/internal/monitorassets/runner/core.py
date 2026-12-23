@@ -640,6 +640,13 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
     if watch is None:
         clock = getattr(sink, "clock", None)
         watch = ExpiryWatch(token_file, clock.now if clock is not None else None)
+    if root is not None and root.active:
+        # The close of the root is known from the state.
+        watch.closed = True
+    if hasattr(sink, "watch"):
+        # A sink that waits and polls between its sends (deliver.py) sends
+        # the warning itself, before whatever it would send next.
+        sink.watch = watch
     if hasattr(sink, "started"):
         sink.started()
 

@@ -189,7 +189,9 @@ type agentPollResponse struct {
 // @Description    poll interval (or its Retry-After) later and does not renew
 // @Description    the freshness of the last successful poll, so a send is
 // @Description    allowed only while that one is at most two poll intervals
-// @Description    old.
+// @Description    old; an answer that calls for the `token_expiring` warning
+// @Description    stops the sending of an event not handed over yet, the
+// @Description    warning goes first, and the same freshness holds for it.
 // @Description  These nested polls have no `poll_failing` or `recovered` line
 // @Description  of their own.
 // @Description

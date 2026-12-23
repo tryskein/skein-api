@@ -518,6 +518,7 @@ class SharedDeadlineTest(unittest.TestCase):
             self.exclusion = None
             # Set by the booking: the addressee the next check sees.
             self.changed = False
+            self.warning_due = lambda: False
 
         def check_addressee(self, channel, timeout):
             self.checks.append(timeout)

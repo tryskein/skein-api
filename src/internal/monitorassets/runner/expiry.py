@@ -225,6 +225,11 @@ class ExpiryWatch(object):
         return (self.ends_at is not None and self.expected(root_closed) and not self._postponed
                 and self.memory.attempt_allowed())
 
+    @property
+    def record(self):
+        """The FullRecord of the message, once recorded() was asked."""
+        return self._record
+
     def recorded(self, journal, message):
         """Put the full message into the journal unless a kept file of it
         holds the record this run made; whether the journal holds it."""
@@ -235,6 +240,10 @@ class ExpiryWatch(object):
     def delivered(self):
         """The warning reached the delivery point of the method."""
         self.announced = True
+        self.conclude()
+
+    def conclude(self):
+        """The attempts to warn are over, whatever the last one gave."""
         try:
             self.memory.mark_done()
         except (OSError, PlatformRefusal) as exc:
@@ -248,6 +257,31 @@ class ExpiryWatch(object):
         written."""
         try:
             self.memory.end_attempt()
+        except (OSError, PlatformRefusal):
+            pass
+
+    def unsure_of(self, addressee):
+        """The first delivery with an unknown outcome (ExpiryMemory.unknown)
+        when it went to this addressee (ledger.py#Ledger.addressee), else
+        None: nothing is remembered for another one."""
+        unknown = self.memory.unknown
+        if unknown is None or not any(key in addressee for key in unknown["addressee"]):
+            return None
+        return unknown
+
+    def unsure(self, channel, addressee):
+        """The first delivery ended with an unknown outcome: its one repeat
+        comes after EXPIRING_RETRY_SEC. A state that takes no write leaves
+        this to the memory of the process, here and in begin_retry."""
+        try:
+            self.memory.note_unknown(channel, addressee)
+        except (OSError, PlatformRefusal):
+            pass
+
+    def begin_retry(self):
+        """The repeat begins; written before its text is handed over."""
+        try:
+            self.memory.begin_retry()
         except (OSError, PlatformRefusal):
             pass
 

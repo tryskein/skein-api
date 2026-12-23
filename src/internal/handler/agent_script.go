@@ -228,7 +228,25 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  later run repeat it. When no form fits, or the journal of the
 // @Description  `journal` method refuses it, nothing is printed, events go on,
 // @Description  and the next attempt comes no sooner than 5 minutes after,
-// @Description  across restarts and cycles too. Once `rootClosed` is known
+// @Description  across restarts and cycles too. A detached monitor writes the
+// @Description  full line to the journal and sends the warning as one text by
+// @Description  the channels of its events, in their order, with their calls
+// @Description  per channel, addressee check and poll freshness; the outcome
+// @Description  goes to the journal as `{event: "notice_outcome", notice:
+// @Description  "token_expiring", issue, status, channel, channelAnswer}`. A
+// @Description  threshold seen before an event is handed over withdraws that
+// @Description  attempt, uncounted, and the warning goes first. A busy
+// @Description  addressee, the rate window and a stale poll are waited for as
+// @Description  long as the token lives. A channel no form fits is not called.
+// @Description  When every channel refused, the next attempt comes 5 minutes
+// @Description  later. An unknown outcome is remembered with its channel and
+// @Description  addressee, across restarts, and repeated once by that channel
+// @Description  after 5 minutes; that repeat is the last one whatever it
+// @Description  gives. With external delivery off only the journal has the
+// @Description  warning, and the token may still get it from a later run. The
+// @Description  warning is no event of the shared ledger: it holds the rate
+// @Description  window of the addressee until its attempt ends, for monitors
+// @Description  of an earlier version too. Once `rootClosed` is known
 // @Description  there is no warning. Failed polls never cause one. Every request
 // @Description  of the runner and of the loader carries
 // @Description  `User-Agent: skein-monitor/1`.

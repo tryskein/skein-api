@@ -45,6 +45,16 @@
 # 10 000 records younger than that: a full ledger, or one that cannot be
 # written, is LedgerUnavailable — no external delivery (state_unavailable).
 #
+# A message that is no event (the warning about the end of the token) has no
+# record here, but it takes the same turn (WindowHold): while its attempt
+# lives, the window of the addressee stands at the latest end of the attempt.
+# The window names no attempt key, so every version of this code waits for it
+# and takes it for a confirmed one. The part "holds" of the entry tells this
+# version more: whether the owner lives (then the others look again in short
+# steps) or is dead (then an ordinary window from now replaces the hold). An
+# older version drops that part with any write of its own; the attempt then
+# knows its hold by the value in the window and puts the part back.
+#
 # Deferred tails (P-12, OST-2-6): journal lines a stopping monitor could not
 # write go to ledger/tails/, one file per journal, each line with its own
 # lineId. Any monitor of the user appends them, under ledger.lock, to the
@@ -427,17 +437,139 @@ class Attempt(object):
             lock.release()
 
 
-def _attempt_in_flight(entry, window, attempts):
+class WindowHold(Attempt):
+    """An attempt that carries no event and only holds the window of the
+    addressee, until the time until; prev is the window it took. need, when
+    set, tells how many seconds of the hold the rest of the attempt takes.
+    The number of calls is the owner's to keep: here it counts those of this
+    attempt."""
+
+    def __init__(self, ledger, key, lock, channel, attempts, until, prev):
+        Attempt.__init__(self, ledger, key, lock, [], channel, 0, None, None)
+        self.attempts = attempts
+        self.until = until
+        self.prev = prev
+        self.need = None
+
+    def _held(self, entry):
+        """Whether the window is this hold's, long enough for the rest of
+        the attempt, and no other attempt of the addressee lives."""
+        window = entry.get("window") or {}
+        if window.get("attempt") or window.get("until") != self.until:
+            return False
+        if self.until - self.ledger.clock() < (self.need() if self.need is not None else 0):
+            return False
+        return not _attempt_in_flight(entry, window, self.attempts, but=self.key)
+
+    def _keep(self, entry):
+        held = self._held(entry)
+        if held:
+            # An older version may have dropped the part.
+            entry["holds"].setdefault(self.key, {"monitor": self.ledger.monitor, "until": self.until,
+                                                 "prev": self.prev})
+        return held
+
+    def note_call(self):
+        """Count a call before it is made; AttemptLost, counting nothing,
+        when the window is no longer held."""
+        now = self.ledger.clock()
+        self.confirm()
+        self.calls += 1
+        self.last_call = now
+        if self.first_call is None:
+            self.first_call = now
+
+    def confirm(self):
+        if not self.ledger._change(self._keep):
+            raise AttemptLost()
+
+    def still_ours(self):
+        """The same without a wait and without a write; a ledger another
+        monitor holds right now is no proof of the hold: AttemptLost."""
+        try:
+            held = self.ledger._peek(self._held)
+        except LockBusy:
+            held = False
+        if not held:
+            raise AttemptLost()
+
+    def finish(self, outcome, wait=None):
+        """End the hold: an ordinary window from now when the text may have
+        reached the addressee, else the window that was there before. The
+        series of one session is not changed."""
+        reached = outcome in ADDRESSEE_OUTCOMES and outcome != OUTCOME_ADDRESSEE_GONE
+        now = self.ledger.clock()
+
+        def change(entry):
+            hold = entry["holds"].pop(self.key, None) or {}
+            prev = max(self.prev, hold.get("prev") or 0)
+            _end_hold(entry, self.until, max(prev, now + _window_len(entry, now)) if reached else prev)
+        try:
+            self.ledger._change(change, wait)
+        except LedgerUnavailable:
+            if not reached:
+                self._mark_withdrawn()
+            raise
+        self.settled = True
+        return False
+
+    def abandon(self, wait=None):
+        self.finish(OUTCOME_REFUSED, wait)
+
+
+def _end_hold(entry, held_until, until):
+    """Put until in place of the hold of held_until, wherever it stands; a
+    later window of another attempt is not shortened."""
+    window = entry.get("window") or {}
+    if window.get("attempt"):
+        prev = window.get("prev") or 0
+        window["prev"] = until if prev == held_until else max(prev, until)
+    elif window.get("until") == held_until or until > (window.get("until") or 0):
+        entry["window"] = {"until": until}
+    for other in entry["holds"].values():
+        other["prev"] = max(other.get("prev") or 0, until)
+
+
+def _settle_holds(entry, attempts, now):
+    """End the holds whose owner is dead: an ordinary window from now takes
+    the place of each, or the window before it when the owner withdrew it.
+    Returns whether a hold with a living owner is left."""
+    live = False
+    for key, hold in sorted(entry["holds"].items()):
+        path = os.path.join(attempts, key)
+        try:
+            other = _FileLock(path, blocking=False, create=False)
+        except LockBusy:
+            live = True
+            continue
+        except (FileNotFoundError, LedgerUnavailable):
+            other = None
+        try:
+            del entry["holds"][key]
+            until = hold.get("prev") or 0
+            if other is None or not _withdrawn(other):
+                until = max(until, now + _window_len(entry, now))
+            _end_hold(entry, hold.get("until"), until)
+        finally:
+            if other is not None:
+                _remove_quietly(path)
+                other.release()
+    return live
+
+
+def _attempt_in_flight(entry, window, attempts, but=None):
     """Whether an attempt of the addressee is in flight: the one the window
-    names, or any one a record of its events is delivering for (merged
-    entries keep one window but every reservation)."""
-    keys = set()
+    names, one that holds the window without an event, or any one a record
+    of its events is delivering for (merged entries keep one window but
+    every reservation). but: a key that does not count."""
+    keys = set(entry.get("holds") or {})
     if window.get("attempt"):
         keys.add(window["attempt"])
     for rec in entry["events"].values():
         key = (rec.get("delivering") or {}).get("attempt")
         if key:
             keys.add(key)
+    keys.discard(but)
     return any(_attempt_live(attempts, key) for key in keys)
 
 
@@ -600,7 +732,7 @@ class Ledger(object):
                 matched.append(entry)
             else:
                 rest.append(entry)
-        entry = _merge(matched) if matched else {"processes": [], "addresses": [], "events": {}, "window": {}}
+        entry = _merge(matched)
         if process is not None and process not in entry["processes"]:
             entry["processes"].append(process)
         for k in keys:
@@ -677,6 +809,11 @@ class Ledger(object):
                 # attempt of their own.
                 prior = spent_of.get(str(carry[0]["id"])) if carry else None
                 carry = [ev for ev in carry if _history(spent_of.get(str(ev["id"]))) == _history(prior)]
+                # Before the window: that of a living hold says only when the
+                # hold ends at the latest.
+                if _settle_holds(entry, attempts, now):
+                    decision.pending.extend(str(ev["id"]) for ev in carry)
+                    carry = []
                 window = entry.get("window") or {}
                 if carry and now < (window.get("until") or 0):
                     decision.wait_until = window["until"]
@@ -733,6 +870,64 @@ class Ledger(object):
                 _remove_quietly(lock.path)
                 lock.release()
         return decision
+
+    def hold(self, seconds, channel, owner=None):
+        """Hold the window of the addressee for an attempt without an event
+        that ends within seconds. Returns a Decision: attempt is the
+        WindowHold; without one wait_until is when the window frees, or None
+        while another attempt of the addressee is in flight. owner is as in
+        begin."""
+        attempts = os.path.join(self._root(), ATTEMPTS_DIR_NAME)
+        _private_dir(attempts)
+        key, lock = _new_attempt_lock(attempts)
+        decision = Decision()
+        attempt = None
+        handed = False
+        try:
+            with self._locked():
+                doc = self._load()
+                entry = self._resolve(doc)
+                now = self.clock()
+                live = _settle_holds(entry, attempts, now)
+                window = entry.get("window") or {}
+                until = window.get("until") or 0
+                if not live and now < until:
+                    decision.wait_until = until
+                elif not live and not _attempt_in_flight(entry, window, attempts):
+                    # The value is the sign of this hold: no two are equal.
+                    end = now + seconds + int.from_bytes(os.urandom(2), "big") / 65536000.0
+                    attempt = WindowHold(self, key, lock, channel, attempts, end, until)
+                    entry["holds"][key] = {"monitor": self.monitor, "until": end, "prev": until}
+                    entry["window"] = {"until": end}
+                _prune_doc(doc, now, keep=entry)
+                self._save(doc)
+                if attempt is not None:
+                    decision.attempt = attempt
+                    if owner is not None:
+                        owner.append(attempt)
+                    handed = True
+        except BaseException:
+            if attempt is not None and not self._handed_over(attempt, owner, handed):
+                try:
+                    attempt.abandon()
+                except LedgerUnavailable:
+                    pass
+            raise
+        finally:
+            if not self._handed_over(attempt, owner, handed):
+                if attempt is not None:
+                    attempt.release()
+                else:
+                    _remove_quietly(lock.path)
+                    lock.release()
+        return decision
+
+    def addressee(self):
+        """The keys of the addressee as they can be kept: its addresses and
+        its process. Two addressees that share a key are one."""
+        keys = _address_keys(self.identity, self.monitor)
+        process = _process_of(self.identity)
+        return keys + ([["process"] + process] if process is not None else [])
 
     @staticmethod
     def _handed_over(attempt, owner, handed):
@@ -821,8 +1016,10 @@ class Ledger(object):
 
 def _merge(entries):
     """One entry of several that turned out to be one addressee."""
-    out = {"processes": [], "addresses": [], "events": {}, "window": {}, "series": {}}
+    out = {"processes": [], "addresses": [], "events": {}, "window": {}, "series": {}, "holds": {}}
     confirmed_until = 0
+    # The same with the window before a hold in place of the hold's own.
+    before_holds = 0
     for e in entries:
         for p in e.get("processes", []):
             if p not in out["processes"]:
@@ -843,11 +1040,17 @@ def _merge(entries):
             out["window"] = dict(window)
         previous = (window.get("prev") or 0) if window.get("attempt") else until
         confirmed_until = max(confirmed_until, previous)
+        holds = e.get("holds") or {}
+        out["holds"].update((key, dict(hold)) for key, hold in holds.items())
+        before_holds = max([before_holds] + ([hold.get("prev") or 0 for hold in holds.values()
+                                              if hold.get("until") == previous] or [previous]))
         series = e.get("series") or {}
         if series and _series_rank(series) > _series_rank(out["series"]):
             out["series"] = dict(series)
     if out["window"].get("attempt"):
         out["window"]["prev"] = confirmed_until
+    for hold in out["holds"].values():
+        hold["prev"] = max(hold.get("prev") or 0, before_holds)
     return out
 
 
@@ -887,13 +1090,14 @@ def _prune(entry, now):
 
 def _prune_doc(doc, now, keep=None):
     """The whole ledger within its bounds: old records of every addressee
-    go, and an addressee left with no record, no live window and no series
-    still running is dropped (keep, the one just changed, stays)."""
+    go, and an addressee left with no record, no live window, no hold and no
+    series still running is dropped (keep, the one just changed, stays)."""
     entries = []
     for entry in doc["addressees"]:
         _prune(entry, now)
         series_times = (entry.get("series") or {}).get("times") or []
         alive = (entry["events"] or (entry.get("window") or {}).get("until", 0) > now
+                 or any((hold.get("until") or 0) > now for hold in (entry.get("holds") or {}).values())
                  or (series_times and now - series_times[-1] <= SERIES_SPAN_SEC))
         if alive or entry is keep:
             entries.append(entry)
@@ -936,7 +1140,7 @@ def defer_lines(journal, lines, env=None, wait=None):
 # (every entry is written with them); the others may be missing in an
 # entry written before they existed.
 _ENTRY_PARTS = (("events", dict, True), ("processes", list, False), ("addresses", list, False),
-                ("window", dict, False), ("series", dict, False))
+                ("window", dict, False), ("series", dict, False), ("holds", dict, False))
 # The parts of the record of an event that are objects when present.
 _RECORD_PARTS = ("delivering", "addressee", "monitors")
 
@@ -958,6 +1162,8 @@ def _doc_usable(doc):
                 continue
             if not isinstance(entry[name], kind):
                 return False
+        if not all(isinstance(hold, dict) for hold in (entry.get("holds") or {}).values()):
+            return False
         for rec in entry["events"].values():
             if not isinstance(rec, dict):
                 return False
@@ -1122,8 +1328,8 @@ def _sweep_attempts(attempts):
 
 
 def _named_by_record(root, key):
-    """Whether a "delivering" record of any server's ledger names the
-    attempt key (then the monitor that finds it recovers it)."""
+    """Whether a "delivering" record or a hold of any server's ledger names
+    the attempt key (then the monitor that finds it recovers it)."""
     try:
         names = os.listdir(root)
     except OSError:
@@ -1139,6 +1345,8 @@ def _named_by_record(root, key):
             # A document that cannot be walked may name the key: keep it.
             return True
         for entry in doc.get("addressees") or []:
+            if key in (entry.get("holds") or {}):
+                return True
             for rec in (entry.get("events") or {}).values():
                 if (rec.get("delivering") or {}).get("attempt") == key:
                     return True

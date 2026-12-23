@@ -35,6 +35,8 @@ RUNNER_MODULE = "internal.monitorassets.runner.core"
 # The module of each part as mutmut names it from its path: this prefix and
 # the part's file name without .py.
 PART_MODULE_PREFIX = "internal.monitorassets.runner."
+# An earlier version of the ledger part (load_released_runner).
+RELEASED_LEDGER = os.path.join(HERE, "released_ledger.py")
 # The registry the server embeds into the body.
 REGISTRY_JSON = os.path.join(HERE, "..", "..", "..", "monitorregistry", "registry.json")
 # Shared interpreter hooks for runner subprocesses (virtual clock, pinned
@@ -165,13 +167,14 @@ def render_runner(**substitutions):
 
 
 def render_parts(poll_sec=1, ceiling_sec=10, limit_sec=15, stall_sec=180,
-                 idle_sec=DEFAULT_TOKEN_IDLE_SEC, registry=None):
+                 idle_sec=DEFAULT_TOKEN_IDLE_SEC, registry=None, in_place_of=None):
     """[(part file name, its text with every placeholder substituted)] in
-    manifest order; joined, they are the served body."""
+    manifest order; joined, they are the served body. in_place_of: {part
+    file name: path of the file to take instead}."""
     registry = registry if registry is not None else registry_b64()
     out = []
     for name in part_names():
-        with open(os.path.join(RUNNER_DIR, name), "r") as fh:
+        with open((in_place_of or {}).get(name) or os.path.join(RUNNER_DIR, name), "r") as fh:
             text = fh.read()
         if text and not text.endswith("\n"):
             text += "\n"
@@ -212,6 +215,12 @@ def load_runner(namespace=None, **substitutions):
         exec(compile(text, os.path.join(RUNNER_DIR, name), "exec"), g)
     g["__name__"] = RUNNER_MODULE
     return mod
+
+
+def load_released_runner(**substitutions):
+    """load_runner with the ledger of an earlier release (RELEASED_LEDGER):
+    only its Ledger is that of the release, the other parts are today's."""
+    return load_runner(in_place_of={"ledger.py": RELEASED_LEDGER}, **substitutions)
 
 
 class BlockingWait(BaseException):
