@@ -10,6 +10,7 @@ Standard library of Python 3.6 only — no f-strings, no ThreadingHTTPServer
 """
 
 import base64
+import datetime
 import json
 import os
 import socket
@@ -418,6 +419,176 @@ class PushServer(ThreadingHTTPServer):
     def stop(self):
         self.shutdown()
         self.server_close()
+
+
+class MonitorServer(LoaderServer):
+    """The agent API of Skein for the monitors it mints: the served loader,
+    the runner body, and a poll that answers by the monitor's own scope,
+    event types, mint and deadline.
+
+    The clock is the server's own: every mint and event comes one second
+    after the previous one, advance() moves it further. A poll without a
+    cursor reads from the mint; legacy=True answers as a server of an earlier
+    version, without `token` and reading from the moment of such a poll.
+    unnamed_time gives cursors whose time names no moment. visible is whether
+    the owner of the monitors sees the project."""
+
+    DEFAULT_EVENT_TYPES = ("comment.created", "issue.closed")
+    LIFETIME_SEC = 12 * 3600
+    RENEWAL_SEC = 6 * 3600
+    UNNAMED_TIME = "not-a-time"
+
+    def __init__(self, body, legacy=False):
+        # Held by a test to make several changes one for every poll.
+        self.lock = threading.RLock()
+        self.body = body
+        self.legacy = legacy
+        self.unnamed_time = False
+        self.visible = True
+        self._now = datetime.datetime(2026, 1, 2, tzinfo=datetime.timezone.utc)
+        self._events = []
+        self._monitors = {}
+        super().__init__(self._script, self._poll)
+
+    def _stamp(self, ahead_sec=0):
+        return (self._now + datetime.timedelta(seconds=ahead_sec)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    def advance(self, seconds):
+        with self.lock:
+            self._now += datetime.timedelta(seconds=seconds)
+
+    def mint(self, issue, subtree=False, event_types=None):
+        """The token of a new monitor of issue."""
+        with self.lock:
+            self.advance(1)
+            token = "skm_%043d" % (len(self._monitors) + 1)
+            self._monitors[token] = {
+                "issue": issue, "subtree": subtree, "types": tuple(event_types or self.DEFAULT_EVENT_TYPES),
+                "minted": self._stamp(), "deadline": self._stamp(self.LIFETIME_SEC), "revoked": False,
+                "failure": None, "reject": None, "since": None, "position": None, "answers": []}
+            return token
+
+    def emit(self, issue, kind="comment.created", at=None, preview="hello"):
+        """An event of issue; at: the time it carries instead of the next
+        second. Returns it as the poll gives it, with its time in "ts"."""
+        with self.lock:
+            if at is None:
+                self.advance(1)
+            nid = len(self._events) + 1
+            event = {"id": nid, "ts": at or self._stamp(), "type": kind, "entity": {"type": "issue", "id": issue},
+                     "actor": {"username": "bob"}, "actorSessionId": "s-%d" % nid}
+            if kind == "comment.created":
+                event.update({"commentId": "c%d" % nid, "bodyPreview": preview, "truncated": False})
+            self._events.append(event)
+            return event
+
+    def withdraw(self, events):
+        """These events are in no monitor's scope any more."""
+        with self.lock:
+            gone = set(e["id"] for e in events)
+            for event in self._events:
+                if event["id"] in gone:
+                    event["entity"] = {"type": "issue", "id": "out-of-scope"}
+
+    def revoke(self, *tokens):
+        with self.lock:
+            for token in tokens:
+                self._monitors[token]["revoked"] = True
+
+    def fail(self, token, status):
+        """Answer the polls of token with this status until it is revoked."""
+        with self.lock:
+            self._monitors[token]["failure"] = status
+
+    def reject_cursor(self, token, then=lambda: None):
+        """Answer the next poll of token that carries a cursor with 400;
+        then() runs before any other poll is answered."""
+        with self.lock:
+            self._monitors[token]["reject"] = then
+
+    def answers(self, token):
+        """The statuses of the polls of token, in order."""
+        with self.lock:
+            return list(self._monitors[token]["answers"])
+
+    def minted(self, token):
+        return self._monitors[token]["minted"]
+
+    def since(self, token):
+        """(time, id) of the cursor the last poll of token carried, or
+        None."""
+        with self.lock:
+            return self._monitors[token]["since"]
+
+    def position(self, token):
+        """(time, id) the last successful poll of token ended at."""
+        with self.lock:
+            return self._monitors[token]["position"]
+
+    def _monitor(self, h):
+        """The monitor of a request, or None when its token is dead."""
+        monitor = self._monitors.get(h.headers.get("X-Skein-Api-Key"))
+        if monitor is None or monitor["revoked"] or self._stamp() >= monitor["deadline"]:
+            return None
+        return monitor
+
+    def _script(self, h):
+        with self.lock:
+            alive, body = self._monitor(h) is not None, self.body
+        h.send_body(200 if alive else 401, body if alive else b"{}")
+
+    def _poll(self, h):
+        qs = parse_qs(urlparse(h.path).query)
+        with self.lock:
+            monitor = self._monitors.get(h.headers.get("X-Skein-Api-Key"))
+            status, body = self._answer(self._monitor(h), qs)
+            if monitor is not None:
+                monitor["answers"].append(status)
+        h.send_body(status, body.encode("utf-8"))
+
+    def _answer(self, monitor, qs):
+        if monitor is None:
+            return 401, "{}"
+        if monitor["failure"] is not None:
+            return monitor["failure"], "{}"
+        if not self.visible:
+            return 403, SKEIN_403_BODY
+        monitor["since"] = self._cursor(monitor, qs)
+        if monitor["since"] is not None and monitor["reject"] is not None:
+            then, monitor["reject"] = monitor["reject"], None
+            then()
+            return 400, "{}"
+        start = monitor["since"]
+        if not self.legacy:
+            start = max(start or ("", 0), (monitor["minted"], 0))
+        elif start is None:
+            start = (self._stamp(), len(self._events))
+        found = sorted((e for e in self._events if (e["ts"], e["id"]) > start and self._in_scope(monitor, e)),
+                       key=lambda e: (e["ts"], e["id"]))
+        page = found[:int(qs.get("limit", ["50"])[0])]
+        end = (page[-1]["ts"], page[-1]["id"]) if page else start
+        monitor["position"] = end
+        answer = {"notifications": [dict((k, v) for k, v in e.items() if k != "ts") for e in page],
+                  "cursor": {"ts": self.UNNAMED_TIME if self.unnamed_time else end[0], "id": end[1]},
+                  "rootClosed": False}
+        if not self.legacy:
+            answer["token"] = {"absoluteDeadline": monitor["deadline"], "serverTime": self._stamp(),
+                               "expiresAt": min(monitor["deadline"], self._stamp(self.RENEWAL_SEC))}
+        return 200, json.dumps(answer)
+
+    def _cursor(self, monitor, qs):
+        if "since_ts" not in qs or "since_id" not in qs:
+            return None
+        ts, nid = qs["since_ts"][0], int(qs["since_id"][0])
+        if ts == self.UNNAMED_TIME:
+            ts = self._events[nid - 1]["ts"] if nid else monitor["minted"]
+        return ts, nid
+
+    @staticmethod
+    def _in_scope(monitor, event):
+        issue = event["entity"]["id"]
+        return event["type"] in monitor["types"] and (
+            issue == monitor["issue"] or (monitor["subtree"] and issue.startswith(monitor["issue"] + ".")))
 
 
 class StreamedRun(object):
