@@ -19,6 +19,7 @@ import re
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -127,14 +128,25 @@ class TimeTest(unittest.TestCase):
                             ("2026-01-02T03:04:05.999999999Z", "2026-01-02T03:04:05Z"),
                             ("2026-01-02T03:04:05.9+02:30", "2026-01-02T00:34:05Z"),
                             ("2026-01-01T23:30:00-01:00", "2026-01-02T00:30:00Z"),
+                            ("2026-01-02T23:04:05+23:59", "2026-01-01T23:05:05Z"),
                             ("2026-01-02t03:04:05z", "2026-01-02T03:04:05Z")):
             with self.subTest(value):
                 self.assertEqual(RUNNER.shown_instant(value), want)
 
+    @unittest.skipUnless(hasattr(time, "tzset"), "a time zone of the process")
+    def test_the_time_of_a_stop_is_in_utc_whatever_the_zone_of_the_machine(self):
+        self.addCleanup(time.tzset)
+        zone = mock.patch.dict(os.environ, {"TZ": "ZZZ-05:30"})
+        zone.start()
+        self.addCleanup(zone.stop)
+        time.tzset()
+        self.assertEqual(time.localtime(STOPPED).tm_hour, 17)
+        self.assertEqual(stopped("token_expired").line()["stoppedAt"], STOPPED_AT)
+
     def test_a_time_that_is_no_moment_is_not_named_and_the_whole_issue_is_checked(self):
         for value in ("2026-01-02T03:04:05", "2026-01-02 03:04:05Z", "2026-02-30T03:04:05Z", "2026-01-02T25:04:05Z",
-                      "2026-01-02T03:04:05+99:00", "2026-01-02T03:04:05Z\n", "0001-01-01T00:00:00+01:00", "t", "",
-                      None, 5, {}):
+                      "2026-01-02T03:04:05+99:00", "2026-01-02T03:04:05+24:00", "2026-01-02T03:04:05+23:60",
+                      "2026-01-02T03:04:05Z\n", "0001-01-01T00:00:00+01:00", "t", "", None, 5, {}):
             for name, message in messages("j.jsonl", cursor={"ts": value, "id": 1}):
                 with self.subTest(value=value, message=name):
                     line = message.line()
@@ -263,6 +275,9 @@ class ChoiceTest(unittest.TestCase):
                     if form is None:
                         break
                     self.assertLessEqual(len(text), limit)
+                    # The label of a batch argument has no brackets.
+                    self.assertTrue(text.startswith("Skein monitor data: " if batch else "[Skein monitor data]. "),
+                                    text)
                     times = ("endsAt=" + ENDS_AT, "checkSince=" + BOUNDARY) if name == "token_expiring" else (
                         "stoppedAt=" + STOPPED_AT, "missedSince=" + BOUNDARY)
                     for part in (name, "issue=" + ISSUE, "monitor=" + home.name) + times:
@@ -294,6 +309,8 @@ class ChoiceTest(unittest.TestCase):
         lines = home.records()
         self.assertEqual([l["event"] for l in lines], ["token_expiring"])
         self.assertIn(RUNNER.mint_call(ISSUE, ENV), lines[0]["action"])
+        # The whole warning: only its full form names the end in the action.
+        self.assertIn(ENDS_AT, lines[0]["action"])
 
     def test_a_rotated_record_still_counts_and_an_evicted_one_is_written_again(self):
         home = Home(self)
@@ -361,9 +378,29 @@ class ActionTest(unittest.TestCase):
                         self.assertIn("from " + boundary if boundary else "whole issue", mint)
                         self.assertRegex(action, r"need not follow the issue any more, do nothing")
                         self.assertRegex(self.sentence(action, "token_expiring"), r"void, read before or after")
+                        self.assertEqual("until that access is back" in action, reason == "visibility_lost")
                         if reason == "visibility_lost":
                             wait = action.index("until that access is back")
                             self.assertLess(wait, action.index(TOOL))
+
+    def test_the_whole_stop_says_what_ended_the_monitor(self):
+        expired, no_access = r"token (has )?expired", r"no longer have access"
+        for reason, cause, other in (("token_expired", expired, no_access), ("visibility_lost", no_access, expired)):
+            with self.subTest(reason=reason):
+                action = stopped(reason, "j.jsonl").line()["action"]
+                self.assertRegex(action, cause)
+                self.assertNotRegex(action, other)
+
+    def test_no_form_shows_a_value_it_has_not(self):
+        for cursor in (CURSOR, None):
+            for name, message in messages("j.jsonl", cursor=cursor) + [
+                    ("of exit-on-event", expiring("j.jsonl", cursor=cursor, preflight=12))]:
+                for form in self.FORMS + ("reference",):
+                    with self.subTest(message=name, form=form, cursor=cursor):
+                        for text in (json.dumps(message.line(form)), message.text(form, form == "batch")):
+                            # "None left" are words of a reference.
+                            self.assertNotRegex(text, r"None(?! left)")
+                            self.assertNotIn("null", text)
 
     def test_a_stop_names_whose_clock_each_time_is(self):
         for reason in REASONS:
@@ -386,6 +423,9 @@ class ActionTest(unittest.TestCase):
                     self.assertIn("one new monitor", dead_end)
                     self.assertIn(check, dead_end)
                     self.assertRegex(action, r"endsAt.*server time")
+                    self.assertEqual("checkSince" in action, cursor is not None)
+                    if form == "full":
+                        self.assertIn(ENDS_AT, action)
 
     def test_the_warning_of_exit_on_event_puts_the_new_monitor_first(self):
         for form in self.FORMS:
@@ -418,6 +458,8 @@ class ReferenceTest(unittest.TestCase):
                     for body in (line["action"], text):
                         self.assertIn(home.name, body)
                         self.assertRegex(body, r"last %s record" % name)
+                        # Down to the oldest file the journal keeps.
+                        self.assertRegex(body, r" \.1 to \.%d\b" % (RUNNER.JOURNAL_KEEP_FILES - 1))
                         self.assertIn("Skein guide", body)
                     self.assertIn(issue, json.dumps(line))
                     self.assertIn("issue=%s " % issue, text)
