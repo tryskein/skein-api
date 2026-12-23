@@ -445,9 +445,18 @@ class _NoticeGuard(Guard):
         # time of the message when that cuts them short.
         hold.need = lambda: self._time_to_come() + _hold_margin(channel)
 
+    def remaining(self):
+        """... and no more than is left to the message, whose time a step of
+        the machine's clock does not move."""
+        left = min(Guard.remaining(self), self.notice.left(self.channel))
+        if left <= 0:
+            raise RefusedBeforeSend("the time of the message ran out")
+        return left
+
     def _time_to_come(self):
         if self.cut:
-            return min(self.reserve(), max(self.deadline - self.pipeline.clock.now(), 0))
+            left = min(self.deadline - self.pipeline.clock.now(), self.notice.left(self.channel))
+            return min(self.reserve(), max(left, 0))
         return self.reserve()
 
     def check_echo(self, save=True):
@@ -540,9 +549,13 @@ class _Warning(object):
         new one for every attempt."""
         return _BriefWait(self.sink.clock)
 
+    def left(self, channel):
+        """Seconds left to a call of the channel."""
+        return float("inf")
+
     def end(self, channel):
         """The time by which a call of the channel must be over."""
-        return float("inf")
+        return self.sink.clock.now() + self.left(channel)
 
     def over(self, channel):
         return self.sink.watch.closed
@@ -598,11 +611,14 @@ class _StopNotice(object):
         self.lock_wait = loss.lock_wait()
         self.outcome = None
 
+    def left(self, channel):
+        return self.loss.left() - _end_seconds(channel)
+
     def end(self, channel):
-        return self.sink.clock.now() + self.loss.left() - _end_seconds(channel)
+        return self.sink.clock.now() + self.left(channel)
 
     def over(self, channel):
-        return stop_signalled() or self.end(channel) <= self.sink.clock.now()
+        return stop_signalled() or self.left(channel) <= 0
 
     def wait(self, channel, until):
         until = min(until, self.end(channel))

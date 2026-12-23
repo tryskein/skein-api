@@ -461,6 +461,38 @@ class ChannelsTest(StopBase):
         self.assertEqual(self.outcomes(mon), [("unknown", "A")])
         self.assert_ended(mon)
 
+    def test_a_clock_set_back_inside_a_call_does_not_prolong_the_stop(self):
+        # FR-010: ten minutes of real time, whatever the clock of the machine
+        # shows. The text is written 30 s before their end.
+        for passed, entered in ((10, 1), (40, 0)):
+            with self.subTest(passed=passed):
+                world = self.new_world()
+                skew = [0]
+                world.clock.monotonic = lambda: world.clock.t - skew[0]
+                mon = self.losing(world, fallbacks=())
+                insert, enter = self.two_steps(mon)
+                mon.sink.drivers["A"].commit["executor"]["timeoutSec"] = 60
+                stop = self.run_loop(mon)
+                world.clock.t += LIMIT - 30
+                timeouts = {}
+                call = mon.spy.call
+
+                def timed(spec, text, timeout):
+                    timeouts[spec["argv"][0]] = timeout
+                    return call(spec, text, timeout)
+
+                def after(program):
+                    if program == "insert":
+                        world.clock.t += passed - 3600
+                        skew[0] -= 3600
+                mon.spy.call, mon.spy.after = timed, after
+                self.finish(mon, stop)
+                self.assertEqual((len(insert.calls()), len(enter.calls())), (1, entered))
+                self.assertEqual(self.outcomes(mon), [("turn-started" if entered else "unknown", "A")])
+                if entered:
+                    self.assertLessEqual(timeouts["enter"], 30 - passed)
+                self.assert_ended(mon)
+
     def test_a_stop_picks_no_channel_of_its_own(self):
         # Row 79.
         for case, blind, fallbacks in (("a forced channel", False, ()), ("a blind one after it", True, ("B",))):
