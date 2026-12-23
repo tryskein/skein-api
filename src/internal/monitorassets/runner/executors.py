@@ -591,6 +591,8 @@ class _DetachedCall(object):
         self.deadline = None
         self.told = False
         self.watched = False
+        # A kill of it could not end its tree.
+        self.failed = False
 
 
 class DetachedCalls(object):
@@ -605,7 +607,9 @@ class DetachedCalls(object):
     while the first tree may live, and a watcher kills it again. Every step
     runs under the lock a new call of the channel is admitted under. Once
     the monitor stops (closing), no call is left to run on its own: a call
-    still running at the end of its window is killed and is unknown. clock
+    still running at the end of its window is killed and is unknown. A stop
+    by lost access lets its message run on first and sets the time every
+    program must be gone by (end_by), those an event left included. clock
     gives the monotonic time the deadlines are kept by."""
 
     def __init__(self, clock=time.monotonic):
@@ -615,6 +619,8 @@ class DetachedCalls(object):
         self._calls = {}
         # Set when the monitor stops: no call is left running from then on.
         self.closing = False
+        # The latest deadline of a program left to run, or None (end_by).
+        self._last_deadline = None
         # on_failure(key, failure) hears of a kill that could not end a tree
         # where no outcome of the call carries it (a deadline, the stop, an
         # error during the call); told once per call. None hears nothing.
@@ -645,9 +651,30 @@ class DetachedCalls(object):
             if self.closing:
                 return False
             call = self._calls[key]
-            call.deadline = deadline
+            call.deadline = deadline if self._last_deadline is None else min(deadline, self._last_deadline)
             self._watch_call(key, call)
         return True
+
+    def end_by(self, end):
+        """Every program left to run, now or later, is gone with its tree by
+        the time end: its kill begins early enough to be over then."""
+        with self._lock:
+            self._last_deadline = end - DETACHED_END_SEC
+            for call in self._calls.values():
+                if call.deadline is not None:
+                    call.deadline = min(call.deadline, self._last_deadline)
+
+    def wait_left(self):
+        """Wait for the programs left to run, each until it ends or to its
+        deadline. One whose tree a kill could not end is not waited for."""
+        while True:
+            self.reap()
+            with self._lock:
+                left = [call.deadline - self.clock() for call in self._calls.values()
+                        if call.deadline is not None and not call.failed]
+            if not left:
+                return
+            time.sleep(min(_WAIT_STEP_SEC, max(max(left), 0)))
 
     def release(self, key, report):
         """The call of key ends with its caller (an exit within its window,
@@ -717,13 +744,15 @@ class DetachedCalls(object):
 
     def _end(self, key, call, report):
         # Under the lock: the record goes only once the tree is killed and
-        # the program reaped.
-        failure = _end_tree(call.proc, call.tree)
+        # the program reaped. The last try of a closing monitor on a tree
+        # that a kill could not end waits for nothing.
+        failure = _end_tree(call.proc, call.tree, 0 if call.failed and self.closing else _READER_GRACE_SEC)
         if failure is None and call.proc.returncode is not None:
             del self._calls[key]
             return None
         if failure is None:
             failure = "the program of the call was not reaped after its kill"
+        call.failed = True
         # Kept, and killed again by a watcher from now on.
         if call.deadline is None or call.deadline > self.clock():
             call.deadline = self.clock()
@@ -742,18 +771,21 @@ class DetachedCalls(object):
 # How often a watcher of a detached call looks at its program and its
 # deadline: a program is killed at most this long after its deadline.
 _DETACHED_WATCH_STEP_SEC = 1.0
+# What the end of a program left to run takes from its deadline: the look of
+# its watcher, the kill of its tree and the reaping of the program.
+DETACHED_END_SEC = _DETACHED_WATCH_STEP_SEC + 2 * _READER_GRACE_SEC
 
 
-def _end_tree(proc, tree):
+def _end_tree(proc, tree, grace_sec=_READER_GRACE_SEC):
     """Kill what is left of a call's tree (its descendants too; the program
-    alone when its tree was never made) and reap its program; why this kill
-    could not end the tree, or None."""
+    alone when its tree was never made) and reap its program within
+    grace_sec; why this kill could not end the tree, or None."""
     if tree is None:
         _kill_quietly(proc)
         failure = None
     else:
         failure = tree.kill()
-    _reap(proc)
+    _reap(proc, grace_sec)
     return failure
 
 
@@ -771,7 +803,8 @@ def run_detached(argv, env, stdin_data, wait_sec, secrets=(), key=None, calls=No
     refused before send. An exit in that time gives its CallResult and the
     tree goes. A program still running is left to the detached calls: it
     is killed with its tree at wait_sec plus DETACHED_GRACE_SEC from its
-    start at the latest, and at the end of the monitor; it gives a
+    start at the latest, sooner when the calls have an end of their own
+    (DetachedCalls.end_by), and at the end of the monitor; it gives a
     CallResult with still_running. A kill that could not end the tree is
     in the result (tree_failure) or, after an error or a stop signal, told
     to the listener of the calls. Raises ExecutorRefusal as run_program
@@ -861,10 +894,10 @@ def _wait_unreaped(proc, timeout_sec):
     return True
 
 
-def _reap(proc):
+def _reap(proc, grace_sec=_READER_GRACE_SEC):
     """Reap the program within one grace; its exit code, or None."""
     try:
-        return proc.wait(timeout=_READER_GRACE_SEC)
+        return proc.wait(timeout=grace_sec)
     except subprocess.TimeoutExpired:
         return None
 

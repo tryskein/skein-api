@@ -578,16 +578,29 @@ def _run_detached_child(held, issue, token_file):
         outcome = Stop("internal_error")
     finally:
         executor.stop()
-        # The stop has begun: no detached call is left running from now on
-        # (a receipt that needs one is kept to its window).
-        DETACHED_CALLS.closing = True
+        loss = outcome.loss if outcome is not None else None
+        if loss is None:
+            # The stop has begun: no detached call is left running from now
+            # on (a receipt that needs one is kept to its window).
+            DETACHED_CALLS.closing = True
+        else:
+            # The program that takes the message about lost access may carry
+            # the turn of the agent itself: it runs on to its own deadline,
+            # as those of the events before it, within the time of the stop.
+            DETACHED_CALLS.end_by(DETACHED_CALLS.clock() + loss.left())
     held.failed(outcome, journal)
     # Before the receipt this is the receipt; after it, stdout is null.
     if held.lock is None:
         return finish(outcome, issue, token_file)
     # P-12 under the one-runner lock, released last.
-    return finish_client(outcome, issue, token_file, sink=sink,
+    code = finish_client(outcome, issue, token_file, sink=sink,
                          preflight=(held.doc or {}).get("preflightId"))
+    if loss is not None:
+        # Every line is written and the files have their fate: only the
+        # programs left to run are waited for, then the caller ends the rest.
+        DETACHED_CALLS.closing = True
+        DETACHED_CALLS.wait_left()
+    return code
 
 
 def run_client():

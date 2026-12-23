@@ -442,13 +442,15 @@ class WindowHold(Attempt):
     addressee, until the time until; prev is the window it took. need, when
     set, tells how many seconds of the hold the rest of the attempt takes.
     The number of calls is the owner's to keep: here it counts those of this
-    attempt."""
+    attempt. wait bounds every wait for ledger.lock before the hand-over
+    (_FileLock)."""
 
-    def __init__(self, ledger, key, lock, channel, attempts, until, prev):
+    def __init__(self, ledger, key, lock, channel, attempts, until, prev, wait=None):
         Attempt.__init__(self, ledger, key, lock, [], channel, 0, None, None)
         self.attempts = attempts
         self.until = until
         self.prev = prev
+        self.wait = wait
         self.need = None
 
     def _held(self, entry):
@@ -480,7 +482,7 @@ class WindowHold(Attempt):
             self.first_call = now
 
     def confirm(self):
-        if not self.ledger._change(self._keep):
+        if not self.ledger._change(self._keep, self.wait):
             raise AttemptLost()
 
     def still_ours(self):
@@ -871,12 +873,13 @@ class Ledger(object):
                 lock.release()
         return decision
 
-    def hold(self, seconds, channel, owner=None):
+    def hold(self, seconds, channel, owner=None, wait=None):
         """Hold the window of the addressee for an attempt without an event
         that ends within seconds. Returns a Decision: attempt is the
         WindowHold; without one wait_until is when the window frees, or None
         while another attempt of the addressee is in flight. owner is as in
-        begin."""
+        begin; wait bounds the wait for ledger.lock, here and in the steps of
+        the attempt before its hand-over (LedgerBusy)."""
         attempts = os.path.join(self._root(), ATTEMPTS_DIR_NAME)
         _private_dir(attempts)
         key, lock = _new_attempt_lock(attempts)
@@ -884,7 +887,7 @@ class Ledger(object):
         attempt = None
         handed = False
         try:
-            with self._locked():
+            with self._locked(wait):
                 doc = self._load()
                 entry = self._resolve(doc)
                 now = self.clock()
@@ -896,7 +899,7 @@ class Ledger(object):
                 elif not live and not _attempt_in_flight(entry, window, attempts):
                     # The value is the sign of this hold: no two are equal.
                     end = now + seconds + int.from_bytes(os.urandom(2), "big") / 65536000.0
-                    attempt = WindowHold(self, key, lock, channel, attempts, end, until)
+                    attempt = WindowHold(self, key, lock, channel, attempts, end, until, wait)
                     entry["holds"][key] = {"monitor": self.monitor, "until": end, "prev": until}
                     entry["window"] = {"until": end}
                 _prune_doc(doc, now, keep=entry)
@@ -909,7 +912,7 @@ class Ledger(object):
         except BaseException:
             if attempt is not None and not self._handed_over(attempt, owner, handed):
                 try:
-                    attempt.abandon()
+                    attempt.abandon(wait)
                 except LedgerUnavailable:
                     pass
             raise

@@ -17,7 +17,8 @@ import time
 # so: no call of a channel begins after it.
 LOST_ACCESS_SEC = 10 * 60
 # The waits for a ledger.lock another monitor holds, all of them together,
-# from that answer to the stop line; and the step of a wait.
+# from that answer to the stop line, and again as much for the outcome of the
+# message about the stop; and the step of a wait.
 LOST_ACCESS_LOCK_SEC = 10
 LOCK_WAIT_STEP_SEC = 0.1
 # What a sum of steps may leave of the time in floating point: no wait.
@@ -345,23 +346,42 @@ class AccessLoss(object):
         self.reason = reason
         self.status = status
         self.cursor = cursor
-        self._monotonic = getattr(self.clock, "monotonic", self.clock.now)
-        self._end = self._monotonic() + LOST_ACCESS_SEC
-        self._lock_left = LOST_ACCESS_LOCK_SEC
+        self.monotonic = getattr(self.clock, "monotonic", self.clock.now)
+        self._end = self.monotonic() + LOST_ACCESS_SEC
+        self._locks = self.lock_wait(LOST_ACCESS_LOCK_SEC)
 
     def left(self):
         """Seconds left to the stop."""
-        return max(self._end - self._monotonic(), 0)
+        return max(self._end - self.monotonic(), 0)
 
     def wait_for_lock(self):
         """One step of a wait for ledger.lock; False when no wait is left:
-        every wait of the stop spends the same LOST_ACCESS_LOCK_SEC."""
-        step = min(LOCK_WAIT_STEP_SEC, self._lock_left, self.left())
-        if step <= _NO_WAIT_SEC:
+        every wait up to the stop line spends the same
+        LOST_ACCESS_LOCK_SEC."""
+        return self._locks.wait_for_lock()
+
+    def lock_wait(self, seconds=None):
+        """A LockWait of its own: at most seconds, or all the time left to
+        the stop."""
+        return LockWait(self, seconds)
+
+
+class LockWait(object):
+    """The waits for ledger.lock that share seconds (None: no limit of
+    their own) within the time left to the stop of loss. A stop signal ends
+    them."""
+
+    def __init__(self, loss, seconds=None):
+        self.loss = loss
+        self.seconds = float("inf") if seconds is None else seconds
+
+    def wait_for_lock(self):
+        step = min(LOCK_WAIT_STEP_SEC, self.seconds, self.loss.left())
+        if step <= _NO_WAIT_SEC or stop_signalled():
             return False
-        start = self._monotonic()
-        self.clock.sleep(step)
-        self._lock_left -= max(self._monotonic() - start, step)
+        start = self.loss.monotonic()
+        self.loss.clock.sleep(step)
+        self.seconds -= max(self.loss.monotonic() - start, step)
         return True
 
 
@@ -397,13 +417,24 @@ class StopSignal(BaseException):
 # Set once the runner has started its final stop: a late signal must not
 # start a second stop line. The handler sets it too, so it raises at most once.
 _stopping = False
+# A signal came after that. It changes neither the reason nor the line of the
+# stop: its waits end and it begins no new call of a channel; a call under way
+# runs to its own timeout.
+_signalled = False
 
 
 def _on_signal(signum, frame):
-    global _stopping
-    if not _stopping:
-        _stopping = True
-        raise StopSignal()
+    global _stopping, _signalled
+    if _stopping:
+        _signalled = True
+        return
+    _stopping = True
+    raise StopSignal()
+
+
+def stop_signalled():
+    """Whether a stop signal came while the runner was already stopping."""
+    return _signalled
 
 
 class ViewedLine(dict):

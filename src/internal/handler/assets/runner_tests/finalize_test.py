@@ -90,7 +90,7 @@ class AccessBoundaryTest(unittest.TestCase):
         for name, answer, status, reason in TERMINAL:
             with self.subTest(answer=name):
                 world = World(self, [chan("A", "chan-a"), chan("B", "chan-b")])
-                world.prog("chan-a").respond([REFUSE])
+                world.prog("chan-a").respond([REFUSE, QUEUED])
                 server = server_answering(self, [answer])
                 mon = world.monitor(cancel=poll_cancel(self, world, server))
                 with self.assertRaises(world.runner.Stop) as ctx:
@@ -107,19 +107,28 @@ class AccessBoundaryTest(unittest.TestCase):
                                  {"1": "access-lost", "2": "access-lost"})
                 self.assertEqual([row["reason"] for row in mon.lines() if row.get("event") == "delivery"],
                                  [reason, reason])
-                # The end under the lock: the stop line with the status, the
-                # token and its state gone; no further call of a channel.
+                # The end under the lock: the stop line with the status, one
+                # message about the stop by the first channel (sk-1265, matrix
+                # row 92), the token and its state gone; nothing is asked of
+                # the server.
+                polls = len(server.requests)
                 lock = world.runner.take_runner_lock(mon.token, world.env)
                 stop_lines = []
                 world.runner.finish_client(ctx.exception, ISSUE, mon.token, sink=mon.sink, write=stop_lines.append)
                 lock.release()
                 self.assertEqual([(l["event"], l["reason"], l["status"]) for l in stop_lines],
                                  [("closed", reason, status)])
-                self.assertEqual(mon.lines()[-1]["reason"], reason)
+                stopped, said = mon.lines()[-2:]
+                self.assertEqual((stopped["event"], stopped["reason"]), ("closed", reason))
+                self.assertEqual((said["event"], said["notice"], said["status"], said["channel"]),
+                                 ("notice_outcome", reason, "queued", "A"))
                 self.assertFalse(os.path.exists(mon.token))
                 self.assertFalse(os.path.exists(world.runner.state_file_path(mon.token)))
-                self.assertEqual(len(world.prog("chan-a").calls()), 1)
+                _, message = world.prog("chan-a").calls()
+                self.assertIn("reason=" + reason, message["stdin"])
+                self.assertEqual([d[1] for d in mon.deliveries()], ["access-lost", "access-lost"])
                 self.assertEqual(world.prog("chan-b").calls(), [])
+                self.assertEqual(len(server.requests), polls)
 
     def test_the_age_of_the_last_successful_poll(self):
         world = World(self, [chan("A", "chan-a")])
@@ -378,10 +387,15 @@ class EndUnderLockTest(unittest.TestCase):
 
     def test_stop_lines_keep_the_access_status(self):
         self.end(self.r.access_stop("visibility_lost"), sink=self.mon.sink)
-        for line in (self.mon.lines()[-1], self.lines[-1]):
+        stopped, said = self.mon.lines()[-2:]
+        for line in (stopped, self.lines[-1]):
             self.assertEqual(line["reason"], "visibility_lost")
             self.assertEqual(line["status"], 403)
-        self.assertEqual(self.world.prog("chan-a").calls(), [])
+        # sk-1265, matrix row 92.
+        self.assertEqual((said["event"], said["status"]), ("notice_outcome", "queued"))
+        (message,) = self.world.prog("chan-a").calls()
+        self.assertIn("reason=visibility_lost", message["stdin"])
+        self.assertEqual(self.world.prog("chan-b").calls(), [])
 
     def test_a_close_keeps_the_summary_in_the_receipt_and_journal(self):
         summary = {"undelivered": 43, "unknown": 61, "inputWithoutReceipt": 17, "doesNotFit": 52}
@@ -511,7 +525,9 @@ class EndUnderLockTest(unittest.TestCase):
         self.end(ctx.exception, sink=self.mon.sink)
         self.assertFalse(os.path.exists(os.path.join(self.token_dir, "state.json")))
         self.r.ledger_tails_at_start(world.env)   # the start of another monitor
-        tail_lines = [l for l in self.mon.lines() if l.get("lineId")]
+        # The stop line and the outcome of its message carry a lineId too.
+        tail_lines = [l for l in self.mon.lines() if l["event"] in ("delivery", "summary")]
+        self.assertTrue(all(l.get("lineId") for l in tail_lines))
         self.assertEqual([(l["event"], l.get("status")) for l in tail_lines],
                          [("delivery", "access-lost"), ("summary", None)])
         self.assertNotIn("bodyPreview", tail_lines[0])
@@ -731,7 +747,7 @@ class JournalOutageThenStopTest(unittest.TestCase):
 @unittest.skipUnless(os.name == "posix", "the POSIX runner")
 class VisibilityLostTest(unittest.TestCase):
     """Row #62: the first poll answers 403 with a valid token:
-    visibility_lost, the end of P-12, nothing sent."""
+    visibility_lost, the end of P-12, only the message about it sent."""
 
     def test_the_first_poll_answers_403(self):
         world = World(self, [chan("A", "chan-a")])
@@ -746,10 +762,15 @@ class VisibilityLostTest(unittest.TestCase):
         world.runner.finish_client(ctx.exception, ISSUE, mon.token, sink=mon.sink, write=lines.append)
         lock.release()
         self.assertEqual((ctx.exception.reason, ctx.exception.status), ("visibility_lost", 403))
-        self.assertEqual(world.prog("chan-a").calls(), [])
+        # sk-1265, matrix row 92: the message about the stop, nothing else.
+        (message,) = world.prog("chan-a").calls()
+        self.assertIn("reason=visibility_lost", message["stdin"])
+        self.assertEqual(len(server.requests), 1)
         self.assertFalse(os.path.exists(mon.token))
         self.assertEqual(lines[0]["reason"], "visibility_lost")
-        self.assertEqual(mon.lines()[-1]["reason"], "visibility_lost")
+        stopped, said = mon.lines()[-2:]
+        self.assertEqual(stopped["reason"], "visibility_lost")
+        self.assertEqual((said["event"], said["status"]), ("notice_outcome", "queued"))
 
 
 @unittest.skipUnless(os.name == "posix", "the POSIX runner")
@@ -1010,6 +1031,60 @@ class StartWithoutTheLockTest(unittest.TestCase):
                 self.assertEqual(r.load_remainder(world.token, cursor)[0], rest)
 
 
+# The table of the record of Hermes resume: a call still running is unknown.
+STILL_RUNNING_TABLE = TABLE + [{"match": {"stillRunning": True}, "outcome": "unknown"}]
+
+
+def child_stop(test, end, events=(), tree_kill=None, grace=None, prepare=None):
+    """Run the detached child of a fresh world whose one channel holds its
+    caller for a turn: its poll delivers the notes events, then raises
+    end(runner). tree_kill(kill) stands in for the kill of a tree, kill()
+    being the real one, and gives its failure; grace is what a program left
+    to run gets past its window; prepare(runner, monitor, calls) runs before
+    the child. Returns the world, the monitor and its detached calls."""
+    rec = chan("A", "chan-a", table=STILL_RUNNING_TABLE)
+    rec["executor"].update({"timeoutSec": 1, "detach": True})
+    world = World(test, [rec])
+    # The program and a descendant of it (review round 3 of wave 14,
+    # row 11): the stop ends the whole tree, not only its leader.
+    world.prog("chan-a").respond([{"hang": True, "child": True}])
+    r = world.runner
+    mon = world.monitor(fallbacks=())
+    if tree_kill is not None:
+        kill_group = r.PosixPlatform.kill_group
+
+        def failing(proc, job):
+            return tree_kill(lambda: kill_group(proc.pid))
+        patch = mock.patch.object(r.PosixPlatform, "tree_kill", staticmethod(failing))
+        patch.start()
+        test.addCleanup(patch.stop)
+    doc = {"method": "detached", "channel": "A", "fallbacks": [], "identity": ADDRESS, "preflightId": 1,
+           "announced": True}
+    calls = r.DetachedCalls()
+
+    def work(*args, **kw):
+        if events:
+            kw["sink"].page(CURSOR, list(events))
+        raise end(r)
+    if prepare is not None:
+        prepare(r, mon, calls)
+    environ = {"SKEIN_ISSUE": ISSUE, "SKEIN_TOKEN_FILE": mon.token, "SKEIN_PUBLIC_URL": "http://127.0.0.1:9",
+               "PATH": os.environ.get("PATH", os.defpath)}
+    with mock.patch.dict(os.environ, environ, clear=True), \
+            mock.patch.object(r, "DETACHED_CALLS", calls), \
+            mock.patch.object(r, "DETACHED_GRACE_SEC", r.DETACHED_GRACE_SEC if grace is None else grace), \
+            mock.patch.object(r, "agent_env", lambda environ, registry: dict(world.env)), \
+            mock.patch.object(r, "read_settings", lambda env, registry: {}), \
+            mock.patch.object(r, "check_result", lambda token_file, env, settings: dict(doc)), \
+            mock.patch.object(r, "delivery_sink", lambda *args: mon.sink), \
+            mock.patch.object(r, "_send_receipt", lambda line: None), \
+            mock.patch.object(r, "work", work), \
+            mock.patch.object(r, "emit", lambda line: None), \
+            mock.patch.object(r, "log_stderr", lambda text: None):
+        r.run_detached_child()
+    return world, mon, calls
+
+
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX detached child, /proc")
 class StopReceiptByDetachedCallTest(unittest.TestCase):
     """Review round 2 of wave 14, K6 (US-12, the stop table: no program of
@@ -1020,75 +1095,27 @@ class StopReceiptByDetachedCallTest(unittest.TestCase):
     has begun, so such a call is not left to run: once the detached child
     returns, no program of the receipt is left."""
 
-    # The table of the record of Hermes resume: a call still running is
-    # unknown.
-    ROWS = TABLE + [{"match": {"stillRunning": True}, "outcome": "unknown"}]
-
     def test_a_failed_kill_at_the_stop_is_a_line_of_the_journal(self):
         # Review round 2 of wave 14, row 3: the event was given as unknown
         # at the end of its window; the kill of its tree at the stop that
         # could not end it is a line of its own, without a status (a
         # delivery line is one change of a status, and this is none).
         failure = "TerminateJobObject error 5"
-        world, _ = self.child_stop(lambda r: r.access_stop("token_expired"), events=[note(1)],
-                                   tree_kill=failure)
-        mon = self.mon
+        # sk-1265, matrix row 93: the program is given its own limit first.
+        _, mon, _ = child_stop(self, lambda r: r.access_stop("token_expired"), events=[note(1)],
+                               tree_kill=lambda kill: kill() or failure, grace=1)
         kills = [l for l in mon.lines() if l.get("event") == "detached_tree_kill_failed"]
         self.assertEqual([(l.get("program"), l.get("treeKill")) for l in kills], [("chan-a", failure)])
         self.assertNotIn("status", kills[0])
         deliveries = [l for l in mon.lines() if l.get("event") == "delivery"]
         self.assertEqual([l["status"] for l in deliveries][-1:], ["unknown"])
 
-    def child_stop(self, end, events=(), tree_kill=None):
-        """Run the detached child of a fresh world: its poll delivers the
-        notes events, then raises end(runner); returns the world and its
-        detached calls."""
-        rec = chan("A", "chan-a", table=self.ROWS)
-        rec["executor"].update({"timeoutSec": 1, "detach": True})
-        world = World(self, [rec])
-        # The program and a descendant of it (review round 3 of wave 14,
-        # row 11): the stop ends the whole tree, not only its leader.
-        world.prog("chan-a").respond([{"hang": True, "child": True}])
-        r = world.runner
-        mon = self.mon = world.monitor(fallbacks=())
-        if tree_kill is not None:
-            kill_group = r.PosixPlatform.kill_group
-
-            def failing(proc, job):
-                kill_group(proc.pid)
-                return tree_kill
-            patch = mock.patch.object(r.PosixPlatform, "tree_kill", staticmethod(failing))
-            patch.start()
-            self.addCleanup(patch.stop)
-        doc = {"method": "detached", "channel": "A", "fallbacks": [], "identity": ADDRESS, "preflightId": 1,
-               "announced": True}
-        calls = r.DetachedCalls()
-
-        def work(*args, **kw):
-            if events:
-                kw["sink"].page(CURSOR, list(events))
-            raise end(r)
-        environ = {"SKEIN_ISSUE": ISSUE, "SKEIN_TOKEN_FILE": mon.token, "SKEIN_PUBLIC_URL": "http://127.0.0.1:9",
-                   "PATH": os.environ.get("PATH", os.defpath)}
-        with mock.patch.dict(os.environ, environ, clear=True), \
-                mock.patch.object(r, "DETACHED_CALLS", calls), \
-                mock.patch.object(r, "agent_env", lambda environ, registry: dict(world.env)), \
-                mock.patch.object(r, "read_settings", lambda env, registry: {}), \
-                mock.patch.object(r, "check_result", lambda token_file, env, settings: dict(doc)), \
-                mock.patch.object(r, "delivery_sink", lambda *args: mon.sink), \
-                mock.patch.object(r, "_send_receipt", lambda line: None), \
-                mock.patch.object(r, "work", work), \
-                mock.patch.object(r, "emit", lambda line: None), \
-                mock.patch.object(r, "log_stderr", lambda text: None):
-            r.run_detached_child()
-        return world, calls
-
     def test_no_program_of_the_receipt_outlives_the_monitor(self):
         for reason, end in (("root_closed", lambda r: r.Stop("root_closed")),
                             ("stopped", lambda r: r.StopSignal()),
                             ("internal_error", lambda r: RuntimeError("a defect of the runner"))):
             with self.subTest(reason=reason):
-                world, calls = self.child_stop(end)
+                world, _, calls = child_stop(self, end)
                 receipt, = world.prog("chan-a").calls()
                 self.assertIn("reason=" + reason, receipt["stdin"])
                 self.assertEqual(calls.running(), [])
@@ -1097,10 +1124,17 @@ class StopReceiptByDetachedCallTest(unittest.TestCase):
 
     def test_no_program_of_an_event_outlives_the_monitor(self):
         # Review round 2 of wave 14, row 4: the call of an event left to run
-        # past its window is ended by the stop itself, not by the test.
-        world, calls = self.child_stop(lambda r: r.access_stop("token_expired"), events=[note(1)])
-        event, = world.prog("chan-a").calls()
+        # past its window is ended by the stop itself, not by the test. After
+        # a loss of access it runs on to its own limit first, and the message
+        # about the stop may be a call of its own (sk-1265, matrix row 93).
+        world, _, calls = child_stop(self, lambda r: r.access_stop("token_expired"), events=[note(1)], grace=1)
+        programs = world.prog("chan-a").calls()
+        event = programs[0]
         self.assertIn("hello there", event["stdin"])
+        self.assertEqual([p for p in programs if "hello there" in p["stdin"]], [event])
+        for later in programs[1:]:
+            self.assertFalse(alive(later["pid"]), "the program of the message outlived the monitor")
+            self.assertTrue(gone(later["child"]))
         self.assertEqual(calls.running(), [])
         self.assertFalse(alive(event["pid"]), "the program of an event outlived the monitor")
         self.assertTrue(gone(event["child"]), "a descendant of an event outlived the monitor")

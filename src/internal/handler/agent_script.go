@@ -408,7 +408,19 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  that line is recorded before the files go: in the journal, else
 // @Description  in the deferred tail, else on stderr with one more try of both
 // @Description  under the same `lineId`; from the answer to that record the
-// @Description  monitor waits for a ledger lock held by another one 10 s at most;
+// @Description  monitor waits for a ledger lock held by another one 10 s at most.
+// @Description  A detached monitor then sends one message about these two
+// @Description  reasons, whatever became of that record, by the channels of its
+// @Description  events, with their order, calls per channel, addressee check
+// @Description  and rate window, but without a poll; 10 minutes after the
+// @Description  answer no call begins and one under way is interrupted. An
+// @Description  accepted and an unknown outcome both end it. Then the journal
+// @Description  gets `{event: "notice_outcome", notice: <reason>, issue, status,
+// @Description  channel, channelAnswer}` (`addressee-busy`: another delivery had
+// @Description  the addressee all that time), in the same places as the stop
+// @Description  line when it refuses; there is none when external delivery is
+// @Description  off. The files go after it. A signal meanwhile changes neither
+// @Description  the reason nor the line, it ends the waits;
 // @Description  `root_closed` (the poll reported `rootClosed`, after that
 // @Description  page's notifications; deleted, 0; in `client` mode the flag
 // @Description  is sticky and the runner reads on while the pages are full,
@@ -472,11 +484,13 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  journal takes no write). A client-mode runner ends under its
 // @Description  one-runner lock: waiting events get their outcomes, a stop
 // @Description  that keeps access (`root_closed`, `stopped`,
-// @Description  `internal_error`) is reported once by the same channel, the
+// @Description  `internal_error`) is reported once by the same channel (a stop
+// @Description  by lost access as said above, `addressee_gone` by none), the
 // @Description  files sharing the token's fate (state, exclusion file,
 // @Description  starter, preflight result, state lock, message files) and
 // @Description  then the empty token directory are removed with a deleted
-// @Description  token, and the lock is released last. One runner per token file: in
+// @Description  token, and the lock is released last, after the channel
+// @Description  programs left to run have ended. One runner per token file: in
 // @Description  `legacy` mode the runner takes an exclusive non-blocking
 // @Description  flock on the token file it opened and reads the token once
 // @Description  from that descriptor; on a platform without OS file locks it

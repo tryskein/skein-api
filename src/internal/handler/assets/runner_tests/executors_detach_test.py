@@ -209,6 +209,41 @@ class DetachedCallTest(unittest.TestCase):
             self.assertTrue(wait_until(lambda: calls.running() == []), "the watcher did not end the call")
         self.assertTrue(gone(program) and gone(child), "the tree of the hung call outlived its deadline")
 
+    def test_the_end_of_the_calls_bounds_a_program_left_to_run(self):
+        # sk-1265, matrix row 94: the earlier of the call's own limit and the
+        # end of all calls less what the kill of a tree takes; the end set
+        # before the call or while its program runs.
+        own = 0.2 + DETACHED_GRACE_SPEC_SEC
+        for case, end, before, limit in (("a near end", 20, True, None), ("a near end, a running program", 20, False,
+                                                                       None), ("a far end", 600, True, own)):
+            with self.subTest(case=case):
+                if os.path.exists(self.mark + ".pids"):
+                    os.remove(self.mark + ".pids")
+                now = [1000.0]
+                looks = [0]
+
+                def clock():
+                    looks[0] += 1
+                    return now[0]
+                calls = self.calls(clock)
+                with mock.patch.object(RUNNER, "_DETACHED_WATCH_STEP_SEC", 0.02):
+                    if before:
+                        calls.end_by(1000.0 + end)
+                    self.assertTrue(self.detached("tree", calls).still_running)
+                    if not before:
+                        calls.end_by(1000.0 + end)
+                    program, child = self.pids()
+                    if limit is None:
+                        limit = end - RUNNER.DETACHED_END_SEC
+                        self.assertLess(limit, end)
+                    now[0] = 1000.0 + limit - 0.001
+                    seen = looks[0]
+                    self.assertTrue(wait_until(lambda: looks[0] >= seen + 2), "the watcher does not look")
+                    self.assertTrue(alive(program) and alive(child))
+                    now[0] = 1000.0 + limit
+                    self.assertTrue(wait_until(lambda: calls.running() == []), "the watcher did not end the call")
+                self.assertTrue(gone(program) and gone(child), "the tree outlived the end of the calls")
+
     def test_one_call_of_a_channel_runs_at_a_time(self):
         calls = self.calls(lambda: 0.0)
         self.assertTrue(self.detached("slow", calls).still_running)
@@ -234,10 +269,10 @@ class DetachedCallTest(unittest.TestCase):
         killing, killed = threading.Event(), threading.Event()
         order = []
 
-        def slow_end_tree(proc, tree):
+        def slow_end_tree(*args):
             killing.set()
             killed.wait(30)
-            failure = end_tree(proc, tree)
+            failure = end_tree(*args)
             order.append("old tree killed")
             return failure
 

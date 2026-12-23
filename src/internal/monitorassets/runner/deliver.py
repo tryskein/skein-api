@@ -63,10 +63,19 @@
 #   addressee changed   only the journal from now on; the monitor that takes
 #                       this one over warns the new addressee;
 #   delivery is off     the journal holds the full message, no mark.
+#
+# The message about a stop by lost access goes the same way once more, after
+# the stop line (finalize.py), with these differences: nothing is polled and
+# no freshness is asked for; one time bounds all of it - waits, repeats,
+# channels, each call - LOST_ACCESS_SEC from the answer that lost the access
+# (stops.py#AccessLoss); accepted and unknown both end it, and so do another
+# addressee and one that is gone. An addressee still busy at the end of that
+# time gives "addressee-busy". Its one outcome is a record of the end.
 
 import os
 import sys
 import time
+import traceback
 
 # INV-8: the pauses before the 2nd, 3rd and 4th call of a channel that
 # refused before send.
@@ -78,6 +87,9 @@ TAILS_EVERY_SEC = 60
 WAIT_STEP_SEC = 1.0
 # The answer sign of a call that was not made.
 _NOT_SENT = "notSent"
+# The outcome of a message about a stop whose turn at the addressee did not
+# come in its time.
+OUTCOME_BUSY = "addressee-busy"
 
 
 class DeliveryCancelled(Exception):
@@ -112,9 +124,10 @@ class WarningDue(Exception):
     first."""
 
 
-class WarningWithdrawn(Exception):
-    """The root turned out to be closed before the warning was handed over:
-    it is not sent any more."""
+class NoticeWithdrawn(Exception):
+    """A message about the token is not sent any more: the root turned out
+    to be closed before the warning was handed over, or a stop signal came
+    before that of a stop by lost access."""
 
 
 class RefusedBeforeSend(Exception):
@@ -415,20 +428,21 @@ class Guard(object):
         return bool(self.pipeline.cancel.may_send())
 
 
-class _WarningGuard(Guard):
-    """The guard of the warning about the end of the token: the checks of an
-    event's attempt over the hold of the window, without an echo. retry: this
-    is the one repeat after an unknown outcome."""
+class _NoticeGuard(Guard):
+    """The guard of a message about the token: the checks of an event's
+    attempt over the hold of the window, without an echo, no later than the
+    message may be sent at all (_Warning, _StopNotice)."""
 
-    def __init__(self, pipeline, channel, hold, timeout, retry):
+    def __init__(self, pipeline, channel, hold, timeout, notice):
         Guard.__init__(self, pipeline, channel, hold, timeout)
-        self.retry = retry
+        self.notice = notice
+        end = notice.end(channel)
+        # The time of the message, not that of the attempt, ends the call.
+        self.cut = end < self.deadline
+        self.deadline = min(self.deadline, end)
         # The hold must outlast the calls still to come.
-        hold.need = lambda: self.reserve() + _hold_margin(channel)
-
-    def heed_poll(self):
-        if self.pipeline.watch.closed:
-            raise WarningWithdrawn()
+        hold.need = lambda: (min(self.reserve(), max(self.deadline - pipeline.clock.now(), 0))
+                             + _hold_margin(channel))
 
     def check_echo(self, save=True):
         pass
@@ -438,8 +452,165 @@ class _WarningGuard(Guard):
         # for.
         self.keep_the_call()
         Guard.prepare(self)
-        if self.retry:
+
+
+class _WarningGuard(_NoticeGuard):
+    """... of the warning about the end of the token."""
+
+    def heed_poll(self):
+        if self.pipeline.watch.closed:
+            raise NoticeWithdrawn()
+
+    def prepare(self):
+        _NoticeGuard.prepare(self)
+        if self.notice.retry:
             self.pipeline.watch.begin_retry()
+
+
+class _StopGuard(_NoticeGuard):
+    """... of the message about a stop by lost access: the server is asked
+    nothing, and a stop signal withholds every step not begun yet."""
+
+    def boundary(self):
+        self.local_boundary()
+
+    def local_boundary(self):
+        if stop_signalled():
+            raise NoticeWithdrawn()
+
+    def _commit_boundary(self, ask):
+        return not stop_signalled()
+
+    def keep_the_call(self):
+        # A call the end of the stop would cut short still goes: it is
+        # interrupted then. Not one with a stage: no time would be left to
+        # take the staged text back.
+        if self.cut and not self.channel.get("stage"):
+            self.remaining()
+        else:
+            Guard.keep_the_call(self)
+
+    def cleanup_timeout(self, own):
+        return min(own, self.notice.loss.left())
+
+
+class _Warning(object):
+    """The warning about the end of the token as the delivery of a message
+    sees it (DeliverySink._notice_by). retry: this is the one repeat after
+    an unknown outcome."""
+
+    guard = _WarningGuard
+    # The bound of the waits for ledger.lock before the hand-over: none.
+    lock_wait = None
+
+    def __init__(self, sink, message, retry):
+        self.sink = sink
+        self.message = message
+        self.retry = retry
+
+    @property
+    def record(self):
+        return self.sink.watch.record
+
+    def end(self, channel):
+        """The time by which a call of the channel must be over."""
+        return float("inf")
+
+    def over(self, channel):
+        return self.sink.watch.closed
+
+    def wait(self, channel, until):
+        self.sink._wait(until)
+
+    def end_wait(self):
+        """The bound of the wait for ledger.lock at the end of an attempt."""
+        return self.sink.access_loss()
+
+    def note(self, outcome, channel_id, changed=False):
+        """The memory of the outcome, before anything else is written: a
+        process that dies after it does not send the warning again."""
+        watch = self.sink.watch
+        if outcome in DELIVERED_OUTCOMES:
+            watch.delivered()
+        elif self.retry:
+            # A repeat that met another addressee marks nothing: the begun
+            # repeat is over for the old one, the new one is still to be
+            # warned.
+            if not changed:
+                watch.conclude()
+        elif outcome == OUTCOME_UNKNOWN:
+            watch.unsure(channel_id, self.sink.ledger.addressee())
+
+    def said(self, status, channel_id, sign):
+        """What the channel gave, beside the full message in the journal."""
+        self.sink.lifecycle(_notice_outcome(EXPIRING_EVENT, self.sink.issue, status, channel_id, sign))
+
+    def addressee_changed(self):
+        self.sink._addressee_changed()
+
+    def unsent(self, channel_id, waiting, sign):
+        """The time to send ended between two calls."""
+
+
+class _StopNotice(object):
+    """The message about a stop by lost access, as _Warning. outcome is the
+    line of what became of it: the last thing said."""
+
+    guard = _StopGuard
+    retry = False
+
+    def __init__(self, sink, message, record, loss):
+        self.sink = sink
+        self.message = message
+        self.record = record
+        self.loss = loss
+        self.lock_wait = loss.lock_wait()
+        self.outcome = None
+
+    def end(self, channel):
+        return self.sink.clock.now() + self.loss.left() - _end_seconds(channel)
+
+    def over(self, channel):
+        return stop_signalled() or self.end(channel) <= self.sink.clock.now()
+
+    def wait(self, channel, until):
+        until = min(until, self.end(channel))
+        while not self.over(channel) and self.sink.clock.now() < until:
+            self.sink.clock.sleep(min(WAIT_STEP_SEC, until - self.sink.clock.now()))
+
+    def end_wait(self):
+        return self.loss.lock_wait(LOST_ACCESS_LOCK_SEC)
+
+    def note(self, outcome, channel_id, changed=False):
+        pass
+
+    def said(self, status, channel_id, sign):
+        self.outcome = _notice_outcome(self.message.reason, self.sink.issue, status, channel_id, sign)
+
+    def addressee_changed(self):
+        pass
+
+    def unsent(self, channel_id, waiting, sign):
+        if waiting and not stop_signalled():
+            self.said(OUTCOME_BUSY, channel_id, None)
+        elif waiting or sign is not None or self.outcome is None:
+            self.said(OUTCOME_REFUSED, channel_id, sign or {
+                _NOT_SENT: "a stop signal came" if stop_signalled() else "the time of the stop ran out"})
+
+
+def _notice_outcome(notice, issue, status, channel_id, sign):
+    return {"event": "notice_outcome", "notice": notice, "issue": issue, "status": status,
+            "channel": channel_id, "channelAnswer": sign}
+
+
+def _end_seconds(channel):
+    """What a call of the channel takes past its deadline: the end of its
+    program, that of one left to run, and the unstage of its text."""
+    unstage = channel.get("unstage")
+    seconds = DETACHED_END_SEC if (channel.get("executor") or {}).get("detach") else _CALL_SLACK_SEC
+    if unstage:
+        seconds += (unstage.get("timeoutSec") or PROBE_TIMEOUT_SEC) + _CALL_SLACK_SEC
+    return seconds
 
 
 class _ReceiptGuard(Guard):
@@ -727,13 +898,14 @@ class DeliverySink(object):
         None."""
         return getattr(self.cancel, "loss", None)
 
-    def _ledger_step(self, step, *args):
+    def _ledger_step(self, step, *args, wait=None):
         """A step of the ledger whose refusal turns external delivery off;
         returns its value, or None when it was refused. Once access is lost
-        its wait for ledger.lock is bounded, and a lock held for all of it
-        is no refusal of the ledger: delivery stays on."""
+        its wait for ledger.lock is bounded (wait, when given, in its own
+        way), and a lock held for all of it is no refusal of the ledger:
+        delivery stays on."""
         try:
-            return step(*args, wait=self.access_loss())
+            return step(*args, wait=self.access_loss() if wait is None else wait)
         except LedgerBusy:
             return None
         except LedgerUnavailable:
@@ -1288,7 +1460,7 @@ class DeliverySink(object):
                                    "again, then the working command it prints, to take the monitor "
                                    "over." % self.issue)
 
-    # --- the warning about the end of the token ---------------------------------
+    # --- the messages about the token --------------------------------------------
 
     def _off(self):
         return self.journal_only or self.ledger_off
@@ -1326,14 +1498,36 @@ class DeliverySink(object):
         try:
             watch.recorded(self.journal, message)
             for channel_id in channels:
-                if self._warn_by(channel_id, message, unsure is not None):
+                if self._notice_by(channel_id, _Warning(self, message, unsure is not None)):
                     return
             watch.refused()
         finally:
             self._warning = False
 
-    def _warning_text(self, channel, message, below):
-        """The text of the warning in the first form this channel takes, or
+    def stop_notice(self, outcome, record):
+        """The one message about a stop by lost access (outcome, a Stop; the
+        header of this part). record tells whether the journal holds its
+        full line. Returns the line of what became of it, or None when
+        external delivery is off. It never raises: the end goes on whatever
+        a channel does."""
+        if self._off():
+            return None
+        message = lost_access_message(outcome, self.issue, self.token_file, env=self.env,
+                                      secrets=list(getattr(self.executor, "secrets", None) or []))
+        notice = _StopNotice(self, message, record, outcome.loss)
+        channel_id = None
+        try:
+            for channel_id in self.channels:
+                if self._notice_by(channel_id, notice):
+                    break
+        except Exception:
+            log_stderr("monitor runner: the message about the stop failed\n" + traceback.format_exc())
+            if notice.outcome is None:
+                notice.said(OUTCOME_REFUSED, channel_id, {_NOT_SENT: "an unexpected error"})
+        return notice.outcome
+
+    def _notice_text(self, channel, notice, below):
+        """The text of the message in the first form this channel takes, or
         None; below: a size the channel refused as too long, or None."""
         limit, unit = _line_limit(channel)
         if below is not None:
@@ -1344,54 +1538,62 @@ class DeliverySink(object):
         notes = "" if batch else "".join(" " + clean(n) for n in channel.get("textNotes") or [])
         if limit is not None:
             limit -= measure(notes, unit)
-        _, text = choose_text(message, limit, unit, batch, self.watch.record)
+        _, text = choose_text(notice.message, limit, unit, batch, notice.record)
         return None if text is None else text + notes
 
-    def _warn_by(self, channel_id, message, retry):
-        """The warning by one channel within the budget of INV-8; retry: one
-        call, the repeat after an unknown outcome. True when the attempt to
-        warn has ended here, False when the next channel is to take it."""
+    def _notice_by(self, channel_id, notice):
+        """The message by one channel within the budget of INV-8; the repeat
+        of a warning is one call. True when the sending has ended here, False
+        when the next channel is to take the message."""
         channel = self.registry.channel(channel_id) or {}
         driver = self.drivers.get(channel_id) or channel_driver(channel, self.executor)
         unit = _line_limit(channel)[1]
         calls, first, last, sign, below = 0, None, None, None, None
-        while not self.watch.closed:
-            text = self._warning_text(channel, message, below)
+        # Whether the last thing in the way was another's turn, not a refusal.
+        waiting = False
+        while not notice.over(channel):
+            text = self._notice_text(channel, notice, below)
             if text is None:
-                self._warning_outcome(OUTCOME_REFUSED if calls else OUTCOME_UNFIT, channel_id, sign)
+                notice.said(OUTCOME_REFUSED if calls else OUTCOME_UNFIT, channel_id, sign)
                 return False
             now = self.clock.now()
             deadline = (now if first is None else first) + self.idle_window
             if calls:
                 due = last + RETRY_DELAYS_SEC[calls - 1] if calls < MAX_CALLS else deadline
                 if due >= deadline or now >= deadline:
-                    self._warning_outcome(OUTCOME_REFUSED, channel_id, sign)
+                    notice.said(OUTCOME_REFUSED, channel_id, sign)
                     return False
                 if due > now:
-                    self._wait(due)
+                    notice.wait(channel, due)
                     continue
             timeout = min(_attempt_seconds(channel, PROBE_TIMEOUT_SEC), deadline - now)
+            until = refusal = None
             owner = []
             try:
                 try:
-                    decision = self.ledger.hold(timeout + _hold_margin(channel), channel_id, owner=owner)
+                    decision = self.ledger.hold(timeout + _hold_margin(channel), channel_id, owner=owner,
+                                                wait=notice.lock_wait)
                     until = decision.wait_until
-                    refusal = None
                     if decision.attempt is not None:
-                        refusal = self._send_warning(channel_id, channel, driver, decision.attempt, text, timeout,
-                                                     retry)
+                        refusal = self._send_notice(channel_id, channel, driver, decision.attempt, text, timeout,
+                                                    notice)
                         if refusal is True:
                             return True
+                except LedgerBusy:
+                    # Another held ledger.lock for as long as this message
+                    # may wait for it: no call was made.
+                    if owner:
+                        self._ledger_step(owner[0].abandon, wait=notice.end_wait())
                 except LedgerUnavailable:
                     # Only a step before the hand-over raises it.
                     if owner:
-                        self._ledger_step(owner[0].abandon)
+                        self._ledger_step(owner[0].abandon, wait=notice.end_wait())
                     self._ledger_down()
                     return True
             except BaseException:
                 if owner and not owner[0].settled and not owner[0].handed:
                     try:
-                        owner[0].abandon(wait=self.access_loss())
+                        owner[0].abandon(wait=notice.end_wait())
                     except LedgerUnavailable:
                         pass
                 raise
@@ -1400,10 +1602,11 @@ class DeliverySink(object):
                     owner[0].release()
             if self._off():
                 return True
-            if refusal is None:
+            waiting = refusal is None
+            if waiting:
                 # No call was made: the window, another attempt or the poll
                 # is waited for.
-                self._wait(self.clock.now() + WAIT_STEP_SEC if until is None else until)
+                notice.wait(channel, self.clock.now() + WAIT_STEP_SEC if until is None else until)
                 continue
             sign = refusal
             if any(row.get("shorten") and row.get("match") == sign for row in channel.get("outcomes") or []):
@@ -1411,80 +1614,54 @@ class DeliverySink(object):
             calls += 1
             last = owner[0].last_call if owner[0].last_call is not None else self.clock.now()
             first = last if first is None else first
+        notice.unsent(channel_id, waiting, sign)
         return True
 
-    def _send_warning(self, channel_id, channel, driver, hold, text, timeout, retry):
-        """One call of the channel with the warning. Returns True when the
-        attempt to warn has ended, None when no call was made and it waits,
-        else the answer sign of a refusal before send."""
-        guard = _WarningGuard(self, channel, hold, timeout, retry)
+    def _send_notice(self, channel_id, channel, driver, hold, text, timeout, notice):
+        """One call of the channel with the message. Returns True when the
+        sending has ended, None when no call was made and it waits, else the
+        answer sign of a refusal before send."""
+        guard = notice.guard(self, channel, hold, timeout, notice)
         try:
             outcome, sign = driver.send(text, guard)
-        except (PollStale, AttemptLost):
-            self._ledger_step(hold.abandon)
+        except (PollStale, AttemptLost, NoticeWithdrawn):
+            self._ledger_step(hold.abandon, wait=notice.end_wait())
             return None
-        except WarningWithdrawn:
-            self._ledger_step(hold.abandon)
-            return True
         except RefusedBeforeSend as exc:
             outcome, sign = OUTCOME_REFUSED, {_NOT_SENT: exc.reason}
         except AddresseeChanged:
-            self._ledger_step(hold.abandon)
-            self._warning_outcome("addressee-changed", channel_id, {_NOT_SENT: "addressee changed"})
-            self._addressee_changed()
+            self._ledger_step(hold.abandon, wait=notice.end_wait())
+            notice.said("addressee-changed", channel_id, {_NOT_SENT: "addressee changed"})
+            notice.addressee_changed()
             return True
         except (StopSignal, Exception) as exc:
             if not guard.handed or isinstance(exc, LedgerUnavailable):
                 raise
             # A stop while the channel may have the text.
-            self._warning_unsure(channel_id, retry)
-            self._ledger_step(hold.finish, OUTCOME_UNKNOWN)
-            self._warning_outcome(OUTCOME_UNKNOWN, channel_id, {"interrupted": True})
+            notice.note(OUTCOME_UNKNOWN, channel_id)
+            self._ledger_step(hold.finish, OUTCOME_UNKNOWN, wait=notice.end_wait())
+            notice.said(OUTCOME_UNKNOWN, channel_id, {"interrupted": True})
             raise
-        if outcome == OUTCOME_REFUSED:
-            if retry:
-                self.watch.conclude()
-            self._ledger_step(hold.finish, outcome)
-            if not retry:
-                return sign or {}
-            self._warning_outcome(outcome, channel_id, sign)
-            return True
         if outcome == OUTCOME_ADDRESSEE_GONE:
             # The stop follows when the page loop returns (page()).
             self.gone = True
-            self._ledger_step(hold.finish, outcome)
-            self._warning_outcome(outcome, channel_id, sign)
+            self._ledger_step(hold.finish, outcome, wait=notice.end_wait())
+            notice.said(outcome, channel_id, sign)
             return True
-        changed = guard.changed or outcome == "addressee-changed" or not self._same_process(channel)
+        changed = outcome != OUTCOME_REFUSED and (guard.changed or outcome == "addressee-changed"
+                                                  or not self._same_process(channel))
         if changed:
             outcome = OUTCOME_UNKNOWN
-        # The memory of the warning first: a process that dies after it does
-        # not send the warning again.
-        if outcome in DELIVERED_OUTCOMES:
-            self.watch.delivered()
-        elif not (retry and changed):
-            # A repeat that met another addressee marks nothing: the begun
-            # repeat is over for the old one, the new one is still to be
-            # warned.
-            self._warning_unsure(channel_id, retry)
-        self._ledger_step(hold.finish, outcome)
-        self._warning_outcome(outcome, channel_id, sign)
+        notice.note(outcome, channel_id, changed)
+        self._ledger_step(hold.finish, outcome, wait=notice.end_wait())
+        if outcome == OUTCOME_REFUSED and not notice.retry:
+            return sign or {}
+        notice.said(outcome, channel_id, sign)
         if changed:
-            self._addressee_changed()
+            notice.addressee_changed()
         if guard.cancel_reason is not None:
             raise DeliveryCancelled(guard.cancel_reason)
         return True
-
-    def _warning_unsure(self, channel_id, retry):
-        if retry:
-            self.watch.conclude()
-        else:
-            self.watch.unsure(channel_id, self.ledger.addressee())
-
-    def _warning_outcome(self, status, channel_id, sign):
-        """What the channel gave, beside the full message in the journal."""
-        self.lifecycle({"event": "notice_outcome", "notice": EXPIRING_EVENT, "issue": self.issue,
-                        "status": status, "channel": channel_id, "channelAnswer": sign})
 
     def receipt(self, text, short=None):
         """The receipt of a stop that keeps access (US-12): one text by the

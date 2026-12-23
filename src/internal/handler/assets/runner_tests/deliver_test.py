@@ -2285,8 +2285,8 @@ class LostAccessWaitTest(unittest.TestCase):
         self.assertEqual(caught.exception.reason, "token_expired")
         return caught.exception
 
-    def assert_waited_within_the_limit(self):
-        waited = self.world.clock.now() - self.answered
+    def assert_waited_within_the_limit(self, until=None):
+        waited = (self.world.clock.now() if until is None else until) - self.answered
         self.assertGreater(waited, 0)
         self.assertLessEqual(waited, self.LIMIT + 1e-6)
 
@@ -2348,6 +2348,8 @@ class LostAccessWaitTest(unittest.TestCase):
         self.assertEqual(self.world.prog("chan-a").calls(), [])
 
     def test_with_the_journal_down_too_every_wait_shares_one_limit(self):
+        # Up to the stop line, here on stderr: the message about the stop has
+        # its own time after it (stop_notice_test.py).
         r = self.world.runner
         for place in ("before the text", "after it"):
             with self.subTest(place=place):
@@ -2362,14 +2364,22 @@ class LostAccessWaitTest(unittest.TestCase):
                     else mock.patch.object(r.DeliverySink, "wait_idle", lambda *args: None)
                 if place != "before the text":
                     self.two_steps()
-                printed, err = [], io.StringIO()
+                printed, err, recorded = [], io.StringIO(), []
+                clock, write = self.world.clock, err.write
+
+                def timed(text):
+                    if '"event":"closed"' in text:
+                        recorded.append(clock.now())
+                    return write(text)
+                err.write = timed
                 lock = r.take_runner_lock(self.mon.token, self.world.env)
                 self.addCleanup(lock.release)
                 with idle, mock.patch("sys.stderr", err):
                     stop = self.page_until_stopped()
                     r.finish_client(stop, ISSUE, self.mon.token, sink=self.mon.sink, write=printed.append,
                                     preflight=1)
-                self.assert_waited_within_the_limit()
+                self.assertEqual(len(recorded), 1)
+                self.assert_waited_within_the_limit(recorded[0])
                 self.assertEqual([l["reason"] for l in printed], ["token_expired"])
                 self.assertIn('"reason":"token_expired"', err.getvalue())
                 self.assertFalse(os.path.exists(self.mon.token))

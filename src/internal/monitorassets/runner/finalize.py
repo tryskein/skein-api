@@ -21,11 +21,18 @@
 #   2. a stop that keeps access (root_closed, stopped, internal_error) is
 #      reported to the agent by the same channel, one receipt within the
 #      budget of INV-8, after the addressee check; a failure of the receipt
-#      leaves only the journal line;
-#   3. the stop line goes to the journal; the line of a stop by lost access
-#      that the journal refuses goes to the deferred tail, then to stderr
-#      (record_stop_line). From the answer that lost the access to that line
-#      the waits for ledger.lock are bounded (stops.py#AccessLoss);
+#      leaves only the journal line. Then the stop line goes to the journal;
+#   3. a stop by lost access (token_expired, visibility_lost) has the other
+#      order. Its stop line goes first: to the journal, else to the deferred
+#      tail, else to stderr, every copy with one lineId (StopRecord). From
+#      the answer that lost the access to that line the waits for ledger.lock
+#      are bounded (stops.py#AccessLoss). Then one message goes to the agent
+#      by the channels of its events (deliver.py#DeliverySink.stop_notice),
+#      whatever became of the line, all of it within LOST_ACCESS_SEC from
+#      that answer; its hold of the addressee ends in the ledger. Then the
+#      outcome of the message goes the way of the stop line, and a stop line
+#      that neither the journal nor the tail took is tried once more before
+#      it. addressee_gone is told to no channel;
 #   4. the files of the token directory get their fate (the stop table):
 #      with the token go the state, the exclusion file, the starter, the
 #      preflight result, the state lock and message files, then the
@@ -138,44 +145,104 @@ def access_stop(reason, loss=None):
 
 
 def record_stop_line(line, journal, env, loss):
+    """The stop line of a stop by lost access that sends no message: the
+    journal, else the deferred tail, else stderr and one more try of both.
+    Returns True when the journal holds the line."""
+    record = StopRecord(line, journal, env)
+    record.write(loss)
+    record.end(None, loss)
+    return record.in_journal
+
+
+class StopRecord(FullRecord):
     """The stop line of a stop by lost access where it outlives the files of
-    the token: the journal, else the deferred tail, else stderr and one more
-    try of both; every copy but one the journal took at once carries the same
-    lineId. Returns True when the journal holds the line."""
-    if _journal_takes(journal, line):
-        return True
-    line_id = uuid.uuid4().hex
-    if _tail_takes(journal, line, line_id, env, loss):
-        return False
-    try:
-        log_stderr(journal.render(line, line_id=line_id))
-    except (JournalUnavailable, OSError, ValueError):
-        # A secret survived in the line, or stderr is closed.
-        pass
-    if _journal_takes(journal, dict(line, lineId=line_id)):
-        return True
-    _tail_takes(journal, line, line_id, env, loss)
-    return False
+    the token. Every copy of it carries the same lineId: the append of a tail
+    does not double a line the journal kept after all, and a reference finds
+    the record by it."""
+
+    def __init__(self, line, journal, env):
+        self.journal = journal
+        self.line = dict(line)
+        self.line_id = uuid.uuid4().hex
+        self.env = env
+        self.in_journal = False
+        self.in_tail = False
+
+    def keep(self):
+        """Whether the journal holds the line; it is not written here (write,
+        end)."""
+        return self.in_journal and self.held()
+
+    def write(self, wait):
+        """The line to the journal, else to the tail, else to stderr. wait
+        bounds the wait for ledger.lock."""
+        self.in_journal = _journal_takes(self.journal, self.line, self.line_id)
+        if self.in_journal:
+            return
+        text = _rendered(self.journal, self.line, self.line_id)
+        self.in_tail = _tail_takes(self.journal, [text], self.env, wait)
+        if not self.in_tail:
+            _stderr_takes(text)
+
+    def end(self, outcome, wait):
+        """After the message: a line neither the journal nor the tail took is
+        tried once more, then outcome, the line of what became of the message
+        (None: none was sent), goes the same way. The lines the journal
+        refuses go to the tail together; of those the tail refuses, only
+        outcome is new to stderr."""
+        lines = []
+        if not self.in_journal and not self.in_tail:
+            self.in_journal = _journal_takes(self.journal, self.line, self.line_id)
+            if not self.in_journal:
+                lines.append(_rendered(self.journal, self.line, self.line_id))
+        text = None
+        if outcome is not None:
+            line_id = uuid.uuid4().hex
+            if not _journal_takes(self.journal, outcome, line_id):
+                text = _rendered(self.journal, outcome, line_id)
+                lines.append(text)
+        if not _tail_takes(self.journal, lines, self.env, wait):
+            _stderr_takes(text)
 
 
-def _journal_takes(journal, line):
-    fields = dict(line)
+def _journal_takes(journal, line, line_id):
+    fields = dict(line, lineId=line_id)
     event = fields.pop("event")
     try:
         journal.lifecycle(event, **fields)
-    except JournalUnavailable:
+    except (JournalUnavailable, PlatformRefusal, OSError):
         return False
     return True
 
 
-def _tail_takes(journal, line, line_id, env, loss):
-    if env is None:
+def _rendered(journal, line, line_id):
+    """The text of a journal line outside the journal; None when a secret
+    survives in it: then it goes nowhere."""
+    try:
+        return journal.render(line, line_id=line_id)
+    except JournalUnavailable:
+        return None
+
+
+def _tail_takes(journal, texts, env, wait):
+    texts = [text for text in texts if text is not None]
+    if env is None or not texts:
         return False
     try:
-        defer_lines(journal.path, [journal.render(line, line_id=line_id)], env, wait=loss)
-    except (LedgerUnavailable, JournalUnavailable):
+        defer_lines(journal.path, texts, env, wait=wait)
+    except (LedgerUnavailable, PlatformRefusal, OSError):
         return False
     return True
+
+
+def _stderr_takes(text):
+    if text is None:
+        return
+    try:
+        log_stderr(text)
+    except (OSError, ValueError):
+        # stderr is closed.
+        pass
 
 
 def close_waiting(sink, cursor, outcomes, journaled, waiting, outcome, reason, known=(), loss=None):
@@ -317,23 +384,28 @@ def receipt_short_text(outcome, issue, preflight=None):
 
 def finish_client(outcome, issue, token_file, sink=None, write=None, preflight=None):
     """Steps 2-4 of P-12 for a runner that holds the one-runner lock: the
-    receipt, the stop line in the journal, the fate of the files, the stop
-    line on stdout (through write when given; its action names the working
-    command of preflight `preflight`). Returns the exit code; the caller
-    releases the lock after it."""
+    receipt and the stop line in the journal, or for a stop by lost access
+    the stop line, the message and its outcome; the fate of the files; the
+    stop line on stdout (through write when given; its action names the
+    working command of preflight `preflight`). Returns the exit code; the
+    caller releases the lock after it."""
     outcome = Stop(outcome.reason, status=outcome.status, delete_token=outcome.delete_token,
                    detail=outcome.detail, preflight=preflight, loss=outcome.loss)
     line = stop_line(outcome, issue, token_file)
     if outcome.reason == "root_closed" and isinstance(outcome.detail, dict):
         # The summary of the close (rootclosed.py) in the journal line.
         line["summary"] = dict(outcome.detail)
-    if sink is not None:
+    if sink is not None and outcome.loss is not None:
+        loss = outcome.loss
+        record = StopRecord(line, sink.journal, sink.env)
+        record.write(loss)
+        said = sink.stop_notice(outcome, record) if hasattr(sink, "stop_notice") else None
+        # A message has its own time for ledger.lock.
+        record.end(said, loss if said is None else loss.lock_wait(LOST_ACCESS_LOCK_SEC))
+    elif sink is not None:
         if outcome.reason in RECEIPT_STOPS and hasattr(sink, "receipt"):
             sink.receipt(receipt_text(outcome, issue, preflight), receipt_short_text(outcome, issue, preflight))
-        if outcome.loss is not None:
-            record_stop_line(line, sink.journal, sink.env, outcome.loss)
-        else:
-            sink.lifecycle(line)
+        sink.lifecycle(line)
     apply_file_fate(token_file, outcome.delete_token)
     # The files have their fate.
     outcome.delete_token = False
