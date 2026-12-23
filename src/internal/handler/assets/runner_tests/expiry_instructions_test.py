@@ -25,7 +25,7 @@ import preflight_matrix_test as pm  # noqa: E402
 
 STREAM, EXIT = "stream", "exit-on-event"
 NAMED = ("token_expiring", "runner_mismatch", "token_file_missing", "token_file_insecure", "token_expired",
-         "visibility_lost")
+         "visibility_lost", "root_closed")
 QWEN = ["node", "/usr/bin/qwen"]
 GEMINI_SETTINGS = {"experimental": {"modelSteering": True},
                    "tools": {"shell": {"backgroundCompletionBehavior": "inject"}}}
