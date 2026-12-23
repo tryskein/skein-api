@@ -369,21 +369,23 @@ def _batch_value(value, secrets):
 
 
 def _check_words(issue, boundary):
-    """The check of the issue the agent makes itself."""
+    """The check of the issue the agent makes itself; issue None: the line
+    names it in a field of its own."""
     if boundary is None:
-        return "check the whole issue %s yourself, the boundary is unknown" % issue
-    return "check issue %s yourself from %s inclusive to now" % (issue, boundary)
+        return "check the whole issue%s yourself, the boundary is unknown" % ("" if issue is None else " " + issue)
+    return "check %s yourself from %s inclusive to now" % (
+        "the issue" if issue is None else "issue " + issue, boundary)
 
 
 def cursor_reset_action(issue, cursor, short=False):
     """The action of degraded cursor_reset: the server rejected cursor. True
     for any server that answers the next poll, which carries no cursor.
-    short: the same for a tight line."""
-    check = _check_words(issue, cursor_boundary(cursor))
+    short: the same for a tight line, whose field names the issue."""
+    check = _check_words(None if short else issue, cursor_boundary(cursor))
     if short:
-        return ("Poll cursor rejected: the monitor reads again from when its token was minted, events since then "
-                "may come again. A server of an earlier version reads from now, some may not come: %s. Do not "
-                "restart the monitor." % check)
+        return ("Cursor rejected: the monitor reads again from when its token was minted, events since may come "
+                "again. A server of an earlier version reads from now, some may not come: %s. Do not restart the "
+                "monitor." % check)
     return ("The server rejected this monitor's poll cursor, so the monitor reads again from the moment its "
             "token was minted: events since then may come again. A server of an earlier version reads from "
             "now instead, so some may not come: %s. Do not restart anything; the monitor keeps running." % check)

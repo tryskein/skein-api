@@ -673,9 +673,10 @@ class LimitsOfTheRegistryTest(ModesTest):
 
     def test_a_rejected_cursor_is_explained_within_the_tightest_line(self):
         # US-2: what may repeat, what may be missing and what to check.
-        issue = "sk-1265.2.2"
-        for boundary, check in ((ts(1), "from " + ts(1)), ("2026-01-01T00:00:01", "whole issue " + issue)):
-            with self.subTest(boundary=boundary):
+        for issue, boundary, check in ((issue, boundary, check) for issue in ("sk-1265.2.2", LONG_ISSUE)
+                                       for boundary, check in ((ts(1), "check the issue yourself from " + ts(1)),
+                                                               ("2026-01-01T00:00:01", "check the whole issue"))):
+            with self.subTest(issue=issue, boundary=boundary):
                 first = page([], 1, 51)
                 first["cursor"]["ts"] = boundary
                 mon = Monitor(self, issue=issue, env={"SKEIN_CLIENT": "omp"})
