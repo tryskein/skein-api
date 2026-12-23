@@ -170,9 +170,11 @@ class StopRecord(FullRecord):
         self.in_tail = False
 
     def keep(self):
-        """Whether the journal holds the line; it is not written here (write,
-        end)."""
-        return self.in_journal and self.held()
+        """Whether the journal holds the line. One it took and has rotated
+        out since is written again; one it refused is left to end."""
+        if self.in_journal and not self.held():
+            self.in_journal = _journal_takes(self.journal, self.line, self.line_id)
+        return self.in_journal
 
     def write(self, wait):
         """The line to the journal, else to the tail, else to stderr. wait

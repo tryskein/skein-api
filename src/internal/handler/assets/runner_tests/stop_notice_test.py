@@ -692,6 +692,43 @@ class JournalDownTest(StopBase):
                     with self.subTest(refused=refused, tail=tail, answer=answer):
                         self.check(refused, tail, answer)
 
+    def test_a_line_that_left_the_journal_is_written_again_for_its_reference(self):
+        for takes in (True, False):
+            with self.subTest(takes=takes):
+                world = self.new_world()
+                r = world.runner
+                mon = self.losing(world)
+                stop = self.run_loop(mon)
+                # Only the reference to the journal fits in the first channel.
+                reference = r.lost_access_message(stop, ISSUE, mon.token, env=world.env).text(r.FORM_REFERENCE)
+                mon.sink.registry.channel("A")["limits"] = {"line": {"max": len(reference), "unit": "chars"}}
+                now = world.clock.now()
+                attempt = self.busy_addressee(world)
+                evicted = []
+
+                def evict():
+                    evicted.extend(self.lines_of(mon, "closed"))
+                    with open(mon.journal.path, "w"):
+                        pass
+                    if not takes:
+                        patch = mock.patch.object(r.Journal, "_write", side_effect=r.JournalUnavailable(
+                            "write_failed", mon.journal.path))
+                        patch.start()
+                        self.addCleanup(patch.stop)
+                    attempt.finish("refused-before-send")
+                    attempt.release()
+                self.at(world, now + 20, evict)
+                self.finish(mon, stop)
+                (before,) = evicted
+                (text,) = self.texts(mon)
+                kept = mon.lines() if takes else sorted(self.tails(world), key=lambda line: line["event"])
+                self.assertEqual([line["event"] for line in kept], ["closed", "notice_outcome"])
+                self.assertEqual((kept[0]["lineId"], kept[0]["action"]), (before["lineId"], before["action"]))
+                self.assertEqual((kept[1]["status"], kept[1]["channel"]), ("queued", "A" if takes else "B"))
+                # A reference only to a record the journal has.
+                self.assertEqual("skein_get_monitor_script(" in text, not takes)
+                self.assert_ended(mon)
+
     def check(self, refused, tail, answer):
         world = self.new_world()
         r = world.runner
