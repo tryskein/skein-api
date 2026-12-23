@@ -50,11 +50,13 @@ def kind(text):
 
 
 class Server(object):
-    """The poll of one token with left seconds to its deadline."""
+    """The poll of one token with left seconds to its deadline. Its clock is
+    its own: a step of the wall clock of the agent's machine does not move
+    it."""
 
     def __init__(self, clock, left):
         self.clock = clock
-        self.deadline = clock.now() + left
+        self.deadline = self.time() + left
         self.polls = []
         # The time of the first answer at or past the threshold.
         self.first_due = None
@@ -62,8 +64,11 @@ class Server(object):
         self.stop = None
         self.failing = False
 
+    def time(self):
+        return getattr(self.clock, "monotonic", self.clock.now)()
+
     def left(self, t=None):
-        return self.deadline - (self.clock.now() if t is None else t)
+        return self.deadline - (self.time() if t is None else t)
 
     def request(self, url, token):
         self.polls.append(self.clock.now())
@@ -74,7 +79,7 @@ class Server(object):
         if self.first_due is None and self.left() <= THRESHOLD:
             self.first_due = self.clock.now()
         answer = {"notifications": [], "cursor": CURSOR, "rootClosed": self.closed,
-                  "token": {"serverTime": instant(self.clock.now()), "absoluteDeadline": instant(self.deadline),
+                  "token": {"serverTime": instant(self.time()), "absoluteDeadline": instant(self.deadline),
                             "expiresAt": instant(self.deadline)}}
         return {"status": 200, "body": json.dumps(answer), "retryAfter": None}
 
@@ -101,7 +106,9 @@ class Base(unittest.TestCase):
         # A new process holds no part of the state in memory.
         r._STATE_PARTS.pop(r.state_file_path(mon.token), None)
         mon.server = server
-        mon.watch = cancel.watch = mon.sink.watch = r.ExpiryWatch(mon.token, world.clock.now)
+        # The clocks as the working loop gives them to its watch.
+        mon.watch = cancel.watch = mon.sink.watch = r.ExpiryWatch(
+            mon.token, world.clock.now, getattr(world.clock, "monotonic", None))
         return mon
 
     def restart(self, mon, **kwargs):
