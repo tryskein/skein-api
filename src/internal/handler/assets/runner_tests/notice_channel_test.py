@@ -332,11 +332,23 @@ class WaitingTest(Base):
                         attempt.finish("refused-before-send")
                         attempt.release()
                 world.clock.on_sleep = on_sleep
+                # The event takes its turn when the warning is given up.
+                turns = []
+                begin = mon.sink.ledger.begin
+
+                def turn_of_the_event(*args, **kwargs):
+                    turns.append(world.clock.monotonic())
+                    return begin(*args, **kwargs)
                 # The server has not refused the token yet.
-                self.turn(mon, [note(1)])
+                with mock.patch.object(mon.sink.ledger, "begin", turn_of_the_event):
+                    self.turn(mon, [note(1)])
                 self.assertEqual(self.kinds(mon), [("chan-a", "event")])
                 self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "queued")])
-                self.assertLess(world.clock.monotonic(), t0 + 60)
+                self.assertLessEqual(turns[0], t0 + 20)
+                if not set_back:
+                    # The window of another monitor, which the event then
+                    # waits for, is in the ledger by the wall clock.
+                    self.assertLess(world.clock.monotonic(), t0 + 60)
                 self.assertFalse(self.memory(mon).done)
 
     def test_a_call_of_the_warning_is_over_by_the_deadline(self):
