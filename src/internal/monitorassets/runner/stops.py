@@ -443,9 +443,10 @@ def stop_signalled():
 
 
 class ViewedLine(dict):
-    """A stop line with a second, short view: the same event, reason and
-    instruction, the mint call in it only named. short is that view, None
-    when the line has no such call. A writer with little room takes it."""
+    """A line with a second, short view: the same event, reason or cause and
+    instruction in fewer words (in a stop line the mint call is only named).
+    short is that view, None when the line has none. A writer with little
+    room takes it."""
 
     def __init__(self, line, short=None):
         dict.__init__(self, line)

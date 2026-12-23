@@ -375,13 +375,18 @@ def _check_words(issue, boundary):
     return "check issue %s yourself from %s inclusive to now" % (issue, boundary)
 
 
-def cursor_reset_action(issue, cursor):
+def cursor_reset_action(issue, cursor, short=False):
     """The action of degraded cursor_reset: the server rejected cursor. True
-    for any server that answers the next poll, which carries no cursor."""
+    for any server that answers the next poll, which carries no cursor.
+    short: the same for a tight line."""
+    check = _check_words(issue, cursor_boundary(cursor))
+    if short:
+        return ("Poll cursor rejected: the monitor reads again from when its token was minted, events since then "
+                "may come again. A server of an earlier version reads from now, some may not come: %s. Do not "
+                "restart the monitor." % check)
     return ("The server rejected this monitor's poll cursor, so the monitor reads again from the moment its "
             "token was minted: events since then may come again. A server of an earlier version reads from "
-            "now instead, so some may not come: %s. Do not restart anything; the monitor keeps running."
-            % _check_words(issue, cursor_boundary(cursor)))
+            "now instead, so some may not come: %s. Do not restart anything; the monitor keeps running." % check)
 
 
 def cursor_unsaved_text(issue, cursor, cause):

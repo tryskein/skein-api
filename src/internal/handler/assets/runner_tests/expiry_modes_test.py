@@ -624,6 +624,22 @@ class LimitsOfTheRegistryTest(ModesTest):
                 self.assertEqual(run.kinds(), [WARNING, "delivered" if method["kind"] == EXIT else "stopped"])
                 self.assert_within(run, method.get("limits"))
 
+    def test_a_rejected_cursor_is_explained_within_the_tightest_line(self):
+        # US-2: what may repeat, what may be missing and what to check.
+        issue = "sk-1265.2.2"
+        for boundary, check in ((ts(1), "from " + ts(1)), ("2026-01-01T00:00:01", "whole issue " + issue)):
+            with self.subTest(boundary=boundary):
+                first = page([], 1, 51)
+                first["cursor"]["ts"] = boundary
+                mon = Monitor(self, issue=issue, env={"SKEIN_CLIENT": "omp"})
+                run = mon.run(STREAM, [first, 400, page([], 2, 51)], limits=limits_of("omp"))
+                (line,) = [l for l in run.lines if l.get("cause") == "cursor_reset"]
+                self.assertEqual((line["event"], line["issue"]), ("degraded", issue))
+                self.assertRegex(line["action"], r"token was minted.*may come again.*earlier version.*may not come")
+                self.assertIn(check, line["action"])
+                self.assertIn("Do not restart", line["action"])
+                self.assert_within(run, limits_of("omp"))
+
     def test_a_long_start_line_of_dsh_leaves_the_warning_and_an_event(self):
         # Matrix row 47.
         started = {"warnings": ["w" * 300, "v" * 300],

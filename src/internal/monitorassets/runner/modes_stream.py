@@ -368,12 +368,21 @@ class StreamOutput(object):
         elif self.cycle:
             # Shortened to what the cycle has left beside the rooms it keeps.
             rooms = self._service_rooms(_redact(obj, self.secrets))
-            text = self.line(obj, lambda t: all(self.fits([t] + room) for room in rooms))
+            text = self._view(obj, lambda t: all(self.fits([t] + room) for room in rooms))
             if text is None:
                 self.reserved = False
         else:
-            text = self.line(obj)
+            text = self._view(obj)
         return text is not None and self._print_text(text, stop)
+
+    def _view(self, obj, fits=None):
+        """line() of obj, or of its short view when the full one would lose
+        its fields."""
+        text = self.line(obj, fits)
+        short = getattr(obj, "short", None)
+        if short is None or text == _dumps(_redact(obj, self.secrets)):
+            return text
+        return self.line(short, fits)
 
     def _last_line(self, obj):
         """The text of a stop line: in an exit-on-event cycle the short view
@@ -823,8 +832,9 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
                 hold(save_remainder, None, remainder[0], None, remainder[2])
             else:
                 hold(save_cursor, None)
-            output.lifecycle({"event": "degraded", "cause": "cursor_reset", "issue": issue,
-                              "action": cursor_reset_action(issue, rejected_cursor)})
+            reset, short = ({"event": "degraded", "cause": "cursor_reset", "issue": issue,
+                             "action": cursor_reset_action(issue, rejected_cursor, view)} for view in (False, True))
+            output.lifecycle(ViewedLine(reset, short))
             time.sleep(jitter(float(POLL_INTERVAL_SEC)))
             continue
         now = time.monotonic()
