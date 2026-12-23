@@ -80,30 +80,33 @@ func TestQuota_ChargesAndReservations(t *testing.T) {
 	}
 
 	t.Run("a rendering with a live token stays; without one it goes and gives its bytes back", func(t *testing.T) {
-		var removed int
-		e.inTx(func(tx pgx.Tx) error {
-			var err error
-			removed, err = SweepRenderings(ctx, tx, time.Now())
-			return err
-		})
-		if removed != 0 {
-			t.Errorf("the sweep with a live token removed %d renderings, want none", removed)
+		// The sweep runs over the whole database, where renderings of other
+		// tests may have expired meanwhile: the test follows its own
+		// rendering, not the count the sweep returns.
+		sweep := func() {
+			e.inTx(func(tx pgx.Tx) error {
+				_, err := SweepRenderings(ctx, tx, time.Now())
+				return err
+			})
+		}
+		kept := func() int {
+			var n int
+			if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM import_renderings WHERE id = $1`, tok.RenderingID).Scan(&n); err != nil {
+				t.Fatal(err)
+			}
+			return n
+		}
+		sweep()
+		if n := kept(); n != 1 {
+			t.Errorf("the sweep with a live token left %d of the rendering, want it kept", n)
 		}
 		if used := spaceUsage(t, e, space); used != octets+rendering {
 			t.Errorf("a sweep with a live token: the space has %d, want %d", used, octets+rendering)
 		}
 		e.exec(`UPDATE import_result_tokens SET expires_at = now() - interval '1 second' WHERE rendering_id = $1`, tok.RenderingID)
-		e.inTx(func(tx pgx.Tx) error {
-			var err error
-			removed, err = SweepRenderings(ctx, tx, time.Now())
-			return err
-		})
-		var left int
-		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM import_renderings WHERE id = $1`, tok.RenderingID).Scan(&left); err != nil {
-			t.Fatal(err)
-		}
-		if removed != 1 || left != 0 {
-			t.Errorf("removed %d renderings, %d left of the idle one, want one removed and none left", removed, left)
+		sweep()
+		if n := kept(); n != 0 {
+			t.Errorf("the sweep left %d of the idle rendering, want it removed", n)
 		}
 		if used := spaceUsage(t, e, space); used != octets {
 			t.Errorf("after the removal the space has %d, want the snapshot's %d", used, octets)
