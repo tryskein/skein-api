@@ -529,6 +529,7 @@ class RejectedCursorTest(ScenarioTest):
         self.assertFalse(monitor.thread.is_alive())
         rest = [e for e in page if key(e) not in monitor.delivered()]
         self.assertTrue(0 < len(rest) < len(page), len(rest))
+        waiting = set(("comment.created", e["entity"]["id"]) for e in rest)
         # From here only the state of the monitor holds the rest.
         scene.server.withdraw(rest)
         early = scene.event(at=scene.server.minted(monitor.token))
@@ -540,7 +541,7 @@ class RejectedCursorTest(ScenarioTest):
         self.assertIn(400, scene.server.answers(monitor.token))
         kept = set((r["type"], r["issueId"]) for r in monitor.records()
                    if r["event"] == "delivery" and r["status"] == "journal")
-        self.assertLessEqual(set(("comment.created", e["entity"]["id"]) for e in rest), kept)
+        self.assertLessEqual(waiting, kept)
 
 
 @unittest.skipUnless(sys.platform.startswith("linux"), "the POSIX runner and /proc")
