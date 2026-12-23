@@ -51,7 +51,8 @@
 # (ledger.py#WindowHold). How an attempt to warn ends:
 #   accepted            marked at once: this token gets no other warning;
 #   no call was made    (a busy addressee, the rate window, a stale poll, a
-#                       lost hold) not an end: it waits, as long as it takes;
+#                       lost hold, ledger.lock held by another monitor) not
+#                       an end: it waits, as long as it takes, and polls;
 #   refused, no form    the next channel; after the last one the next attempt
 #   fits                comes after EXPIRING_RETRY_SEC;
 #   unknown             the channel and the addressee are remembered, and one
@@ -499,14 +500,30 @@ class _StopGuard(_NoticeGuard):
         return min(own, self.notice.loss.left())
 
 
+class _BriefWait(object):
+    """The waits for ledger.lock of one attempt to warn, all of them within
+    WAIT_STEP_SEC: a lock held longer is waited for between attempts, where
+    the monitor polls."""
+
+    def __init__(self, clock):
+        self.clock = clock
+        self.left = WAIT_STEP_SEC
+
+    def wait_for_lock(self):
+        step = min(LOCK_WAIT_STEP_SEC, self.left)
+        if step <= _NO_WAIT_SEC:
+            return False
+        self.clock.sleep(step)
+        self.left -= step
+        return True
+
+
 class _Warning(object):
     """The warning about the end of the token as the delivery of a message
     sees it (DeliverySink._notice_by). retry: this is the one repeat after
     an unknown outcome."""
 
     guard = _WarningGuard
-    # The bound of the waits for ledger.lock before the hand-over: none.
-    lock_wait = None
 
     def __init__(self, sink, message, retry):
         self.sink = sink
@@ -516,6 +533,12 @@ class _Warning(object):
     @property
     def record(self):
         return self.sink.watch.record
+
+    @property
+    def lock_wait(self):
+        """The bound of the waits for ledger.lock before the hand-over, a
+        new one for every attempt."""
+        return _BriefWait(self.sink.clock)
 
     def end(self, channel):
         """The time by which a call of the channel must be over."""
@@ -528,8 +551,11 @@ class _Warning(object):
         self.sink._wait(until)
 
     def end_wait(self):
-        """The bound of the wait for ledger.lock at the end of an attempt."""
-        return self.sink.access_loss()
+        """The bound of the wait for ledger.lock at the end of an attempt. A
+        hold not ended in it is one of a dead owner to whoever looks next
+        (ledger.py#_settle_holds)."""
+        loss = self.sink.access_loss()
+        return _BriefWait(self.sink.clock) if loss is None else loss
 
     def note(self, outcome, channel_id, changed=False):
         """The memory of the outcome, before anything else is written: a

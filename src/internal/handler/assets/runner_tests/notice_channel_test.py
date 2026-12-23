@@ -743,6 +743,56 @@ class SharedLedgerTest(Base):
                 self.assertGreater(mon.spy.calls[0][1], t0)
                 self.assertEqual(self.outcomes(mon), [("refused-before-send", "A"), ("queued", "B")])
 
+    def foreign_lock(self, world):
+        r = world.runner
+        return harness.ForeignLock(self, r.PosixPlatform, os.path.join(r._ledger_root(world.env),
+                                                                       r.LEDGER_LOCK_NAME))
+
+    def test_a_held_ledger_lock_is_a_wait_that_polls_and_costs_no_call(self):
+        # INV-6: the wait of a warning does not stop the polls.
+        for case in ("from the start", "after the idle wait"):
+            with self.subTest(case=case):
+                world = self.new_world()
+                world.prog("chan-a").respond([REFUSE])
+                mon = self.start(world, THRESHOLD + 1)
+                # The first page also appends the deferred tails.
+                self.turn(mon)
+                world.clock.t += 1
+                foreign = self.foreign_lock(world)
+                t0 = world.clock.now()
+                self.at(world, t0 + 60, foreign.release)
+                if case == "from the start":
+                    foreign.take()
+                else:
+                    waits = []
+
+                    def wait_idle(channel, timeout):
+                        waits.append(timeout)
+                        if len(waits) == 1:
+                            foreign.take()
+                    mon.sink.wait_idle = wait_idle
+                self.turn(mon)
+                self.assertGreaterEqual(len([t for t in mon.server.polls if t < t0 + 60]), 20)
+                self.assertGreaterEqual(mon.spy.calls[0][1], t0 + 60)
+                self.assertEqual(self.kinds(mon), [("chan-a", "warning")] * 4 + [("chan-b", "warning")])
+                self.assertFalse(mon.sink.ledger_off)
+
+    def test_a_ledger_lock_held_at_the_end_of_the_call_does_not_stop_the_monitor(self):
+        world = self.new_world()
+        mon = self.start(world)
+        foreign = self.foreign_lock(world)
+        mon.spy.after = lambda program: foreign.take()
+        t0 = world.clock.now()
+        self.turn(mon)
+        self.assertLess(world.clock.now(), t0 + 3)
+        self.assertEqual(self.outcomes(mon), [("queued", "A")])
+        self.assertTrue(self.memory(mon).done)
+        self.assertFalse(mon.sink.ledger_off)
+        foreign.release()
+        # Its hold does not lock the addressee: an ordinary window.
+        now = world.clock.now()
+        self.assertEqual(self.refused_entry(self.ledger_of(world, "tok-b")).wait_until, now + 10)
+
     def test_two_monitors_of_one_addressee_take_turns(self):
         # Row 72.
         for case, left, notes in (("both warn", 45 * 60, []), ("the second sends an event", 3 * THRESHOLD, [note(1)])):

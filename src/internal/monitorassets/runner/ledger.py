@@ -154,8 +154,9 @@ def _ledger_root(env):
 class _FileLock(object):
     """An exclusive flock of a file in a private directory, held while
     open. blocking=False raises LockBusy when another process holds it. wait
-    (an AccessLoss) bounds the wait: the lock is tried without blocking
-    after each of its steps, and LedgerBusy is raised when none is left."""
+    (an AccessLoss, or another object with wait_for_lock) bounds the wait:
+    the lock is tried without blocking after each of its steps, and
+    LedgerBusy is raised when none is left."""
 
     def __init__(self, path, blocking=True, create=True, wait=None):
         if not current_platform().has_file_locks():
