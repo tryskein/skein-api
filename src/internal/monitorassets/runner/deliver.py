@@ -616,7 +616,10 @@ class _Warning(object):
         self.sink._addressee_changed()
 
     def unsent(self, channel_id, waiting, sign):
-        """The time to send ended between two calls."""
+        """The time to send ended between two calls: the refusal known by
+        then is what the channel gave."""
+        if sign is not None:
+            self.said(OUTCOME_REFUSED, channel_id, sign)
 
 
 class _StopNotice(object):

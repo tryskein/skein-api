@@ -464,6 +464,23 @@ class RefusedTest(Base):
                 self.assertEqual(self.kinds(mon), [("chan-a", "warning")] * 4 + [("chan-b", "warning")] * calls)
                 self.assertEqual(self.memory(mon).done, bool(calls))
 
+    def test_a_refusal_before_the_deadline_leaves_its_outcome(self):
+        # 20 s left: the calls at 0 and 5 s are refused, the third would come
+        # at 35 s.
+        for fallbacks in ((), ("B",)):
+            with self.subTest(fallbacks=fallbacks):
+                world = self.new_world()
+                world.prog("chan-a").respond([REFUSE])
+                mon = self.start(world, 20, fallbacks=fallbacks)
+                t0 = world.clock.now()
+                self.turn(mon)
+                self.assertEqual(self.warnings(mon), [("chan-a", t0), ("chan-a", t0 + 5)])
+                (line,) = [line for line in mon.lines() if line["event"] == "notice_outcome"]
+                self.assertEqual((line["notice"], line["status"], line["channel"]),
+                                 ("token_expiring", "refused-before-send", "A"))
+                self.assertTrue(line["channelAnswer"])
+                self.assertFalse(self.memory(mon).done)
+
     def test_a_channel_no_form_fits_is_not_called(self):
         # Row 111.
         world = self.new_world([chan("A", "chan-a", limit=50), chan("B", "chan-b")])
