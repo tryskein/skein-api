@@ -178,15 +178,17 @@ class OrderTest(StopBase):
                     world = self.new_world()
                     skew = [0]
                     world.clock.monotonic = lambda: world.clock.t - skew[0]
+                    # Far from the end by the clock of the server too.
+                    ahead = 2 * 3600
                     if case == "at work":
-                        mon = self.losing(world, [[note(1)]], status)
+                        mon = self.losing(world, [[note(1)]], status, left=FAR + ahead)
                         delivered = [(1, "queued")]
                     else:
                         world.prog("chan-a").respond([REFUSE, QUEUED])
-                        mon = self.losing(world, [[note(1)]], None)
+                        mon = self.losing(world, [[note(1)]], None, left=FAR + ahead)
                         self.at(world, world.clock.now() + 2, lambda: setattr(mon.server, "stop", status))
                         delivered = [(1, "access-lost")]
-                    mon.server.ahead = 2 * 3600
+                    mon.server.ahead = ahead
                     stop = self.run_loop(mon)
                     lost_at = mon.server.lost_at
                     # The clock of the machine is set forward meanwhile.
@@ -359,7 +361,8 @@ class WaitingTest(StopBase):
                 sent = self.stops(mon)[0][1]
                 self.assertGreaterEqual(sent, freed + after)
                 self.assertLess(sent, freed + after + 2)
-                self.assertEqual(self.outcomes(mon), [("turn-started", "A")])
+                # The warning cut before Enter has an outcome of its own.
+                self.assertEqual(self.outcomes(mon), [("unknown", "A")] * handed + [("turn-started", "A")])
                 self.assert_ended(mon)
 
     def test_a_hold_and_a_window_of_another_are_waited_for(self):

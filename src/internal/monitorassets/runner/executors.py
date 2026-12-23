@@ -778,14 +778,16 @@ DETACHED_END_SEC = _DETACHED_WATCH_STEP_SEC + 2 * _READER_GRACE_SEC
 
 def _end_tree(proc, tree, grace_sec=_READER_GRACE_SEC):
     """Kill what is left of a call's tree (its descendants too; the program
-    alone when its tree was never made) and reap its program within
-    grace_sec; why this kill could not end the tree, or None."""
+    alone when its tree was never made) and reap its program; why this kill
+    could not end the tree, or None. grace_sec is how long a program such a
+    kill left is waited for; one whose tree is killed ends at once and has
+    the whole grace."""
     if tree is None:
         _kill_quietly(proc)
         failure = None
     else:
         failure = tree.kill()
-    _reap(proc, grace_sec)
+    _reap(proc, _READER_GRACE_SEC if failure is None else grace_sec)
     return failure
 
 
