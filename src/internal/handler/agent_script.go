@@ -247,7 +247,14 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  warning is no event of the shared ledger: it holds the rate
 // @Description  window of the addressee until its attempt ends, for monitors
 // @Description  of an earlier version too. Once `rootClosed` is known
-// @Description  there is no warning. Failed polls never cause one. Every request
+// @Description  there is no warning. Failed polls never cause one. What the
+// @Description  warning means beside a stop: `token_expired` and
+// @Description  `visibility_lost` outrank `token_expiring` in whichever order
+// @Description  the agent reads them; `token_expiring` outranks
+// @Description  `runner_mismatch`, `token_file_missing` and
+// @Description  `token_file_insecure`, whose own action is not followed then;
+// @Description  the close of the root (`root_closed`) voids it for every
+// @Description  monitor of the issue, unless the issue is reopened. Every request
 // @Description  of the runner and of the loader carries
 // @Description  `User-Agent: skein-monitor/1`.
 // @Description  The poll cursor is saved next to the token file (state.json)
