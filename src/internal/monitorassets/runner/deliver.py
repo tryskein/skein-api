@@ -55,8 +55,10 @@
 #                       an end: it waits, up to the deadline of the token, and
 #                       polls;
 #   the deadline came   no call begins at or past it, and one under way is
-#                       over by then; whether access is lost is still what
-#                       the server answers;
+#                       over by then, but for a program the call leaves to
+#                       run (detach): it may outlive the deadline by up to
+#                       DETACHED_GRACE_SEC; whether access is lost is still
+#                       what the server answers;
 #   refused, no form    the next channel; after the last one the next attempt
 #   fits                comes after EXPIRING_RETRY_SEC;
 #   unknown             the channel and the addressee are remembered, and one
@@ -681,7 +683,11 @@ def _notice_outcome(notice, issue, status, channel_id, sign):
 
 def _end_seconds(channel):
     """What a call of the channel takes past its deadline: the end of its
-    program, that of one left to run, and the unstage of its text."""
+    program, that of one left to run, and the unstage of its text. A program
+    left to run is ended in this time only for the message about a stop,
+    which sets the end of all of them (executors.py#end_by); one that
+    carries the warning keeps its own limit, up to DETACHED_GRACE_SEC past
+    the call."""
     unstage = channel.get("unstage")
     seconds = DETACHED_END_SEC if (channel.get("executor") or {}).get("detach") else _CALL_SLACK_SEC
     if unstage:
