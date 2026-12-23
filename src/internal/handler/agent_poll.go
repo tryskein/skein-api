@@ -178,9 +178,9 @@ type agentPollResponse struct {
 // @Description    poll was such a 403), and after the first successful poll
 // @Description    of that series one `recovered` line; the polling loop also
 // @Description    writes the status of each failure to stderr. In
-// @Description    exit-on-event a service line that does not fit the output
-// @Description    budget of the cycle, whose rest is kept for its stop line,
-// @Description    goes to the journal only;
+// @Description    exit-on-event a service line is shortened to the rest of the
+// @Description    cycle's output budget beside the room kept in it, and goes
+// @Description    to the journal only when it does not fit even so;
 // @Description  - the access check before a `stream` batch does not write the
 // @Description    batch: its events wait for the next round;
 // @Description  - the hold on a state that cannot be written goes on: it tries
@@ -211,6 +211,11 @@ type agentPollResponse struct {
 // @Description  poll, as renewed by this one and never later than
 // @Description  `absoluteDeadline`; `serverTime` is the server's clock at this
 // @Description  poll, to measure the time left without the client's clock.
+// @Description  The runner warns the agent (`token_expiring`) by any successful
+// @Description  poll that leaves at most 50 minutes to `absoluteDeadline`: the
+// @Description  polls of its working cycles, the access check before a batch,
+// @Description  which then holds the batch back, and the hold on a state that
+// @Description  cannot be written. The warning goes before the next event.
 // @Description  Only a 200 carries it: no refusal tells anything about the
 // @Description  lifetime of a token. Additive — older runners ignore it.
 // @Description

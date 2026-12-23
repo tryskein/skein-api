@@ -442,12 +442,23 @@ class JournalSink(object):
             self.tails.maybe()
 
     def lifecycle(self, line):
+        self.record(line)
+
+    def record(self, line):
+        """The line in the journal; False when the journal refuses it."""
         fields = dict(line)
         event = fields.pop("event")
         try:
             self.journal.lifecycle(event, **fields)
         except JournalUnavailable:
-            pass
+            return False
+        return True
+
+    def expiring(self, issue, ends_at, cursor):
+        """The warning about the end of the token; True when the journal
+        took it, which is its delivery here."""
+        return self.record(ExpiringMessage(issue, ends_at, cursor, os.path.basename(self.journal.path),
+                                           env=self.env).line())
 
     def notification(self, n):
         # Raises JournalUnavailable: the page is not done, the cursor stays.
@@ -457,15 +468,16 @@ class JournalSink(object):
         self.journal.delivery(n, JOURNAL_ONLY_STATUS, method=self.method, channel=self.channel)
 
 
-def delivery_sink(journal, token_file, doc, env, base, issue, token, executor, exclusion):
+def delivery_sink(journal, token_file, doc, env, base, issue, token, executor, exclusion, watch=None):
     """The DeliverySink of a detached monitor: the ledger of the server,
     the addressee of the preflight, this monitor keyed by its journal, the
-    poll of the access boundary on the runner's request executor, and the
-    exclusion of one's own echo that every poll reads again."""
+    poll of the access boundary on the runner's request executor, the
+    exclusion of one's own echo that every poll reads again, and the observer
+    of the end of the token (expiry.py) that takes the answers of that poll."""
     monitor = os.path.splitext(os.path.basename(journal.path))[0]
     ledger = Ledger(base, monitor, identity_from_doc(doc.get("identity")), env=env)
     clock = SystemClock()
-    cancel = PollCancel(executor, base, token, exclusion, clock)
+    cancel = PollCancel(executor, base, token, exclusion, clock, watch=watch)
     registry = load_registry()
     return DeliverySink(journal, token_file, doc, registry, env, ledger,
                         ChannelExecutor(token_file, env, [token], doc.get("programs") or {}, registry,
@@ -532,9 +544,11 @@ def _run_detached_child(held, issue, token_file):
             except JournalUnavailable as exc:
                 raise state_dir_config_error(exc, "the journal cannot be written")
             exclusion = Exclusion(token_file, env.get("SKEIN_EXCLUDE_SESSION", ""))
+            # One for the process: a takeover that did not come goes on with it.
+            watch = ExpiryWatch(token_file)
             if held.doc.get("method") == METHOD_DETACHED:
                 sink = delivery_sink(journal, token_file, held.doc, env, base, issue, held.token, executor,
-                                     exclusion)
+                                     exclusion, watch)
             else:
                 sink = JournalSink(journal, held.doc.get("method"), held.doc.get("channel"), env,
                                    exclusion=exclusion)
@@ -543,7 +557,7 @@ def _run_detached_child(held, issue, token_file):
             while True:
                 try:
                     work(executor, base, held.token, issue, exclusion, token_file, sink=sink,
-                         root=RootClosed(token_file))
+                         root=RootClosed(token_file), watch=watch)
                 except TakenOver:
                     # A successor waits for the lock: every outcome, the
                     # cursor and the journal lines are written. Release the
@@ -657,8 +671,10 @@ def _run_foreground(held, token_file, issue, env, settings, doc):
             DETACHED_CALLS.on_failure = detached_failure_line(journal)
             output = StreamOutput(limits, journal, held.doc.get("method"), issue=issue, secrets=secrets)
             # exit-on-event: monitor_started is part of the cycle's output,
-            # which keeps room for its stop line from the start.
-            output.keep_room(cycle_stop_lines(issue, held.doc["preflightId"]))
+            # which keeps room for its stop line and for the warning about
+            # the end of the token from the start.
+            keep_cycle_room(output, issue, held.doc["preflightId"],
+                            ExpiryWatch(token_file).expected(load_root_closed(token_file) is not None))
             if output.lifecycle(held.line) and held.full:
                 mark_announced(token_file, held.doc["preflightId"])
             held.started(journal)

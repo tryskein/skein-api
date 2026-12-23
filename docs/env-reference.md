@@ -982,6 +982,11 @@ refused click stores nothing: nothing is cut to fit.
 - **Careful:** the value is truncated to whole seconds when templated and
   floored at `1s`: anything below one second runs as `1s`, and a fractional
   part is dropped (`2.5s` runs as `2s`).
+- **Also depends on it:** the warning about the end of the monitor's token. The
+  runner learns the time left only from a successful poll and warns once at most
+  50 minutes are left. The warning comes at least 30 minutes before the end only
+  while successful polls are at most 10 minutes apart; an interval above that
+  gives no such guarantee.
 
 #### `SKEIN_MONITOR_TOKEN_IDLE_TTL`
 

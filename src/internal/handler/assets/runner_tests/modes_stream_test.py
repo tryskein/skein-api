@@ -1351,18 +1351,25 @@ class CycleOutputTest(unittest.TestCase):
         self.assertEqual(output.pacer.closed_at, closed)
 
     def test_the_stop_uses_the_room_kept_for_it_in_a_cycle(self):
-        box = Box(self)
-        out = Out()
-        output = box.output({"batch": {"max": 260, "unit": "chars"}}, "exit-on-event", out=out)
+        # sk-1265, matrix row 52: a service line is shortened to the rest of
+        # the cycle; one that does not fit even so is in the journal only.
         stop = {"event": "paused", "reason": "delivered", "action": "s" * 100}
         service = {"event": "degraded", "cause": "poll_failing", "action": "d" * 100}
-        output.keep_room([stop])
+        shortened = dict(service, action="see journal")
+        for limit, printed in ((260, [shortened]), (190, [])):
+            with self.subTest(limit=limit):
+                box = Box(self)
+                out = Out()
+                output = box.output({"batch": {"max": limit, "unit": "chars"}}, "exit-on-event", out=out)
+                output.keep_room([stop])
 
-        self.assertFalse(output.lifecycle(service))
-        output.stop_line(stop)
+                self.assertEqual(output.lifecycle(service), bool(printed))
+                output.stop_line(stop)
 
-        self.assertEqual(out.lines(), [stop])
-        self.assertEqual([line["event"] for line in box.journal_lines()], ["degraded", "paused"])
+                self.assertEqual(out.lines(), printed + [stop])
+                self.assertLessEqual(len("".join(t for _, t in out.writes)), limit)
+                self.assertEqual([line["event"] for line in box.journal_lines()], ["degraded", "paused"])
+                self.assertEqual(box.journal_lines()[0]["action"], service["action"])
 
     def test_service_lines_apply_the_stdout_redaction_and_byte_limit(self):
         box = Box(self)

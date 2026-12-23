@@ -69,7 +69,7 @@ class PollCancel(object):
     5xx, a 429) is repeated no sooner than a poll interval later, or than
     its Retry-After."""
 
-    def __init__(self, executor, base, token, exclude_session, clock, interval=None):
+    def __init__(self, executor, base, token, exclude_session, clock, interval=None, watch=None):
         self.executor = executor
         self.base = base
         self.token = token
@@ -86,6 +86,8 @@ class PollCancel(object):
         self.loss = None
         # The earliest time of the next poll after a failed one.
         self.next_poll = None
+        # The observer of the end of the token (expiry.py#ExpiryWatch).
+        self.watch = watch
 
     def note_ok(self):
         """A successful poll of the working loop."""
@@ -102,6 +104,8 @@ class PollCancel(object):
                 # The events of this answer are not queued: the page being
                 # delivered holds them, the cursor does not move.
                 self.note_ok()
+                if self.watch is not None:
+                    self.watch.note(payload)
             elif lost is not None:
                 self.loss = AccessLoss(lost, status, self.cursor, self.clock)
                 self.stop = (lost, status)

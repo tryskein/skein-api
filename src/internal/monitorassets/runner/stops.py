@@ -250,17 +250,22 @@ def mint_params(issue, env=None):
     return params
 
 
+# The mint of a new monitor where its call has no room.
+MINT_NAMED = "skein_get_monitor_script and the same parameters as at the mint"
+
+
 def mint_call(issue, env=None):
     """The call that mints a new monitor for issue (mint_params)."""
     return "skein_get_monitor_script(%s)" % ", ".join(
         "%s=%s" % (name, json.dumps(value)) for name, value in mint_params(issue, env))
 
 
-def stop_action(reason, issue, detail=None, preflight=None):
+def stop_action(reason, issue, detail=None, preflight=None, short=False):
     """The action of a stop line. preflight is the number of the result
     whose working command resumes a client-mode monitor: the action names
-    it, never repeats the command (INV-17)."""
-    mint = mint_call(issue)
+    it, never repeats the command (INV-17). short: the call that mints a new
+    monitor is named, not written out; nothing else changes."""
+    mint = MINT_NAMED if short else mint_call(issue)
     if LOADER_MODE == "client" and os.environ.get("SKEIN_MONITOR_MODE") == "preflight" and \
             reason in ("stopped", "internal_error"):
         # The preflight stopped before its line: it is what runs again (no
@@ -284,6 +289,12 @@ def stop_action(reason, issue, detail=None, preflight=None):
     if reason == "config_invalid":
         return ("The monitor for issue %s did not start: %s. Fix that, then run the preflight again and its "
                 "working command; do not mint a new monitor: its token is kept." % (issue, detail or "a setting is invalid"))
+    if reason == "delivered" and isinstance(detail, dict):
+        # The cycle printed token_expiring: {"preflight", "events"}, events
+        # telling whether it printed events too.
+        return ("%s a new monitor as the token_expiring line above says and start it, unless one already "
+                "runs; only then run the working command of preflight %s again." % (
+                    "Handle the events above, then mint" if detail["events"] else "Mint", detail["preflight"]))
     if reason == "delivered":
         # detail: the number of the preflight result whose working command
         # restarts the monitor; the command itself is not repeated (INV-17).
@@ -395,6 +406,29 @@ def _on_signal(signum, frame):
         raise StopSignal()
 
 
+class ViewedLine(dict):
+    """A stop line with a second, short view: the same event, reason and
+    instruction, the mint call in it only named. short is that view, None
+    when the line has no such call. A writer with little room takes it."""
+
+    def __init__(self, line, short=None):
+        dict.__init__(self, line)
+        self.short = short
+
+
+def viewed_line(reason, issue, detail=None, preflight=None, status=None):
+    """The ViewedLine of a stop that keeps no times (not by lost access)."""
+    def view(short):
+        line = {"event": STOPS[reason][0], "reason": reason,
+                "action": stop_action(reason, issue, detail, preflight, short)}
+        if status is not None:
+            line["status"] = status
+        return line
+
+    full, short = view(False), view(True)
+    return ViewedLine(full, short if short != full else None)
+
+
 class LostAccessLine(dict):
     """The whole stop line of a stop by lost access; message is the
     LostAccessMessage a writer with a line limit takes a shorter form of."""
@@ -408,11 +442,7 @@ def stop_line(outcome, issue, token_file=None, secrets=()):
     """The stop line of outcome, whole."""
     if outcome.loss is not None:
         return LostAccessLine(lost_access_message(outcome, issue, token_file, secrets=secrets))
-    line = {"event": STOPS[outcome.reason][0], "reason": outcome.reason,
-            "action": stop_action(outcome.reason, issue, outcome.detail, outcome.preflight)}
-    if outcome.status is not None:
-        line["status"] = outcome.status
-    return line
+    return viewed_line(outcome.reason, issue, outcome.detail, outcome.preflight, outcome.status)
 
 
 def finish(outcome, issue, token_file, write=None):

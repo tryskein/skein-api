@@ -42,8 +42,23 @@
 #     A runner killed between the output and the cursor repeats those events
 #     in the next cycle: a repeat, not a loss (US-3). root_closed comes
 #     instead of delivered only when the whole last page is out (INV-11).
+#   - The warning about the end of the token (expiry.py) is due by any
+#     successful poll, those of the access boundary and of a hold included,
+#     and goes before the next event; its full text is in the journal first.
+#     An exit-on-event cycle that printed it ends with it (delivered, the
+#     cursor and the rest as they were) once the state holds its mark; until
+#     then the cycle goes on, and its last line gives the same order: the new
+#     monitor, then the old working command.
+#   - The room of an exit-on-event cycle. Events leave the last line. Until
+#     the token has had its warning, service lines leave more: the last line,
+#     the reference form of the warning and the shortest event line. Where
+#     these do not fit with the full last line, its short view counts beside
+#     them (stops.py#ViewedLine), and the full one alone still fits. After
+#     the warning the lines leave the view it was printed with; the last
+#     line is printed in full whenever the rest of the cycle takes it.
 
 import json
+import os
 import sys
 import time
 
@@ -235,15 +250,70 @@ class StreamOutput(object):
         # room kept all along for the stop line that ends the cycle.
         self.cycle = method == METHOD_EXIT_ON_EVENT
         self.cycle_texts = []
+        # Whether the cycle printed events.
+        self.cycle_events = False
+        self.stop_lines = []
+        # The room of the last line, [text]: the one in force, and its views.
         self.room = []
+        self._full_room = []
+        self._short_room = []
+        # What a service line leaves besides it: the reference form of a
+        # warning still to come and the shortest event line.
+        self._warning_room = []
+        self._event_room = []
+        self.warned = False
         # When the journal stopped taking lines (the pacer's clock), or None.
         self._journal_failed_at = None
 
-    def keep_room(self, stop_lines):
+    def keep_room(self, stop_lines, warning=None, event_text=None):
         """exit-on-event: keep room in the cycle for the longest of the stop
-        lines that may end it."""
-        longest = self.longest_line(stop_lines) if self.cycle else None
-        self.room = [longest] if longest is not None else []
+        lines that may end it. warning, the reference form of the warning
+        about the end of the token (a line object, None when none is to
+        come), and event_text, the shortest event line: what service lines
+        leave room for too."""
+        if not self.cycle:
+            return
+        self.stop_lines = list(stop_lines)
+        self._full_room = self._longest_room(self.stop_lines)
+        self._short_room = self._longest_room([_short_view(line) for line in self.stop_lines])
+        self.room = self._full_room
+        self._warning_room, self._event_room = [], []
+        if event_text is not None and self._line_fits(event_text):
+            self._event_room = [event_text]
+        if warning is not None:
+            text = _dumps(_redact(warning, self.secrets))
+            if self._line_fits(text):
+                self._warning_room = [text]
+
+    def _longest_room(self, lines):
+        longest = self.longest_line(lines)
+        return [longest] if longest is not None else []
+
+    def _line_fits(self, text):
+        return self.limits.line_max is None or measure(text, self.limits.line_unit) <= self.limits.line_max
+
+    def last_lines(self):
+        """exit-on-event: the stop lines that may end the cycle, in the view
+        the room is kept for."""
+        if self.room is self._full_room:
+            return self.stop_lines
+        return [_short_view(line) for line in self.stop_lines]
+
+    def _service_rooms(self, obj):
+        """The rooms a service line obj of a cycle leaves, each a list of
+        lines that must fit after it."""
+        event_room = [] if self.cycle_events else self._event_room
+        if self.warned:
+            return [self.room + event_room]
+        if not self._warning_room:
+            return [self.room]
+        rest = self._warning_room + event_room
+        if self.fits([short_lifecycle_line(obj, self.limits.line_unit)] + self._full_room + rest):
+            return [self._full_room + rest]
+        if self.limits.fits(self._short_room + rest):
+            return [self._full_room, self._short_room + rest]
+        # A limit no warning can get through beside an event: nothing to keep.
+        return [self._full_room]
 
     def fits(self, texts):
         """Whether texts fit as the next lines: one batch, or in
@@ -263,13 +333,14 @@ class StreamOutput(object):
         if events and self.access_check is not None and not self.access_check():
             raise BatchWithheld()
         self._write(texts)
+        self.cycle_events = self.cycle_events or (self.cycle and events)
         self.reserved = reserve
         self.last_batch = list(texts)
 
-    def line(self, obj):
-        """A service line within the line limit, or None when not even its
-        event and reason fit."""
-        return lifecycle_line(_redact(obj, self.secrets), self.limits.line_max, self.limits.line_unit)
+    def line(self, obj, fits=None):
+        """A service line within the line limit (and fits), or None when not
+        even its event and reason fit."""
+        return lifecycle_line(_redact(obj, self.secrets), self.limits.line_max, self.limits.line_unit, fits)
 
     def lifecycle(self, obj, stop=False):
         """A service line: to the journal, and to stdout as a batch of its
@@ -278,8 +349,50 @@ class StreamOutput(object):
         return self._print_service(obj, stop)
 
     def _print_service(self, obj, stop=False):
-        text = self.line(obj)
+        if stop:
+            text = self._last_line(obj)
+        elif self.cycle:
+            # Shortened to what the cycle has left beside the rooms it keeps.
+            rooms = self._service_rooms(_redact(obj, self.secrets))
+            text = self.line(obj, lambda t: all(self.fits([t] + room) for room in rooms))
+            if text is None:
+                self.reserved = False
+        else:
+            text = self.line(obj)
         return text is not None and self._print_text(text, stop)
+
+    def _last_line(self, obj):
+        """The text of a stop line: in an exit-on-event cycle the short view
+        when the full one does not fit in the rest of the cycle."""
+        text = self.line(obj)
+        short = getattr(obj, "short", None)
+        if self.cycle and short is not None and text is not None and not self.fits([text]):
+            return self.line(short)
+        return text
+
+    def warning(self, message, record):
+        """Print the warning about the end of the token, an ExpiringMessage,
+        in the first form that fits; record: whether the journal holds its
+        full text (WrittenRecord). In a cycle it leaves the last line and, as
+        long as the cycle printed none, an event line: a cycle whose mark is
+        not saved goes on to its events. The full view of the last line is
+        kept when the reference form fits beside it. False: no form fits."""
+        room = event_room = []
+        if self.cycle:
+            event_room = [] if self.cycle_events else self._event_room
+            reference = _dumps(message.line(FORM_REFERENCE))
+            room = self._full_room
+            if not self.fits([reference] + room + event_room):
+                room = self._short_room
+        form, text = choose_line(message, self.limits.line_max, self.limits.line_unit,
+                                 fits=lambda t: self.fits([t] + room + event_room), record=record)
+        if form is None:
+            return False
+        self.batch([text], reserve=self.cycle, events=False)
+        self.warned = True
+        if self.cycle:
+            self.room = room
+        return True
 
     def _print_text(self, text, stop):
         if self.cycle and not stop and not self.fits([text] + self.room):
@@ -414,6 +527,10 @@ class StreamOutput(object):
         self._print_text(text, True)
 
 
+def _short_view(line):
+    return getattr(line, "short", None) or line
+
+
 def print_events(output, events, exit_on_event, stop_lines, statuses=None):
     """Print the events (each with its text from output.event_text) in
     batches. exit_on_event prints one batch, with room for the longest of
@@ -483,14 +600,46 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
     exclude_session = exclusion
     tails = TailTimer(env) if env is not None else None
     exit_on_event = doc.get("method") == METHOD_EXIT_ON_EVENT
-    # The stop lines that may follow the batch of an exit-on-event cycle at
-    # once: the batch keeps room for the longest.
-    slot_lines = cycle_stop_lines(issue, doc["preflightId"])
-    output.keep_room(slot_lines)
     cursor = load_cursor(token_file)
     # The close of the root: the sticky flag, the page budget and the
     # summary, kept with the cursor (rootclosed.py).
     root = RootClosed(token_file)
+    # The end of the token: every successful poll below goes through it.
+    watch = ExpiryWatch(token_file)
+    # The stop lines that may follow the batch of an exit-on-event cycle at
+    # once: the batch keeps room for the longest.
+    keep_cycle_room(output, issue, doc["preflightId"], watch.expected(root.active))
+
+    def warn():
+        """Print the warning about the end of the token when it is due."""
+        if not watch.due(root.active):
+            return
+        message = ExpiringMessage(issue, watch.ends_at, cursor, os.path.basename(output.journal.path),
+                                  doc["preflightId"] if exit_on_event else None, env, output.secrets)
+        if output.warning(message, WrittenRecord(watch.recorded(output.journal, message))):
+            watch.delivered()
+        elif output.cycle_events:
+            # The events of this cycle took the room: it ends as usual, and
+            # the next one begins with the warning.
+            watch.postpone()
+        else:
+            watch.refused()
+
+    def delivered(events):
+        """The end of an exit-on-event cycle."""
+        number = doc["preflightId"]
+        return Stop("delivered", detail={"preflight": number, "events": events} if watch.announced else number)
+
+    def end_warned_cycle():
+        # The mark is in the state: the cycle ends with the warning, the
+        # events not printed yet are those of the next one.
+        if exit_on_event and watch.announced and not watch.unrecorded:
+            raise delivered(output.cycle_events)
+
+    def nested_answer(payload):
+        """A successful poll of a hold: its events are not delivered."""
+        watch.note(payload)
+        warn()
 
     # When the last successful poll answered (the pacer's clock): a batch is
     # written only while it is at most two poll intervals old (US-12).
@@ -502,7 +651,9 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
         status, payload, _, lost = poll_once(executor, base, token, cursor, exclude_session)
         if status == 200 and poll_page_ok(payload):
             fresh[0] = output.pacer.clock()
-            return True
+            watch.note(payload)
+            # A warning that is due goes before this batch.
+            return not watch.due(root.active)
         if lost is not None:
             raise StreamAccessLost(lost, status, AccessLoss(lost, status, cursor))
         # Any other answer (a 403 without the sign included): the batch is
@@ -512,7 +663,8 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
 
     def hold(save, *args):
         _save_or_hold(save, token_file, args, output, executor, base, token, cursor, exclude_session, issue,
-                      lambda loss: close_on_access_lost(save, args, loss))
+                      lambda loss: close_on_access_lost(save, args, loss), nested_answer)
+        watch.saved()
 
     def close_on_access_lost(save, args, loss):
         # Lost access while the state cannot be written: every event without
@@ -561,6 +713,7 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
             series_started = None
             series_degraded = False
             fresh[0] = output.pacer.clock()
+            watch.note(payload)
             if remainder is not None:
                 # The rest of a page already received: its events, not those
                 # of this poll, which only kept the access boundary (US-12).
@@ -570,6 +723,9 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
                 nxt = payload.get("cursor") if isinstance(payload.get("cursor"), dict) else cursor
                 root_closed = payload.get("rootClosed") is True
                 root.received(cursor, source, root_closed)
+            # Before the events of the page, and without any.
+            warn()
+            end_warned_cycle()
             events = [n for n in source if not isinstance(n, dict) or n.get("id") not in seen]
             # Events of the excluded session are not printed: their outcome
             # is "own echo" once the journal holds it (US-13); one the journal
@@ -578,7 +734,7 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
             others = [n for n in events if not exclusion.own(n)]
             statuses = []
             try:
-                printed = print_events(output, others, exit_on_event, slot_lines, statuses)
+                printed = print_events(output, others, exit_on_event, output.last_lines(), statuses)
             except StreamAccessLost as exc:
                 # Lost access wins over the events not printed yet (US-12).
                 printed_ids = set(id(n) for n in exc.done)
@@ -587,6 +743,10 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
                              exc.reason, env, exc.loss)
                 raise Stop(exc.reason, status=exc.status, delete_token=True, loss=exc.loss)
             root.tally(statuses)
+            # Due by the poll that withheld a batch: before the next one.
+            warn()
+            if not printed:
+                end_warned_cycle()
             done = [n for n in own if output.record(n, OUTCOME_OWN_ECHO, channel=None)] + printed
             for n in done:
                 if isinstance(n, dict) and n.get("id") is not None and n.get("id") not in seen:
@@ -605,8 +765,10 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
                     raise Stop("root_closed", delete_token=True, detail=root.summary())
                 hold(save_cursor, nxt)
                 if exit_on_event and others:
-                    raise Stop("delivered", detail=doc["preflightId"])
+                    raise delivered(True)
                 cursor = nxt
+                # A mark that waited for the state went with the cursor.
+                end_warned_cycle()
                 # A full page of events already seen: more may follow it, the
                 # pause does not grow.
                 full = len(payload.get("notifications") or []) >= POLL_PAGE_LIMIT
@@ -621,7 +783,7 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
             if exit_on_event and printed:
                 # The next cycle takes the rest from the state.
                 hold(save_remainder, cursor, left, nxt, root_closed)
-                raise Stop("delivered", detail=doc["preflightId"])
+                raise delivered(True)
             # Waiting for the journal (stream prints the whole rest of a
             # page): the rest again after a poll interval.
             time.sleep(jitter(float(POLL_INTERVAL_SEC)))
@@ -667,12 +829,27 @@ def run_stream_loop(executor, base, token, issue, exclusion, token_file, doc, ou
         time.sleep(jitter(backoff))
 
 
+def keep_cycle_room(output, issue, preflight, warning_expected):
+    """Give an exit-on-event cycle the rooms of its output (StreamOutput
+    #keep_room). warning_expected: the token may still get its warning."""
+    warning = None
+    if warning_expected:
+        # Its times are of one length, so any will do.
+        moment = shown_clock(0)
+        warning = ExpiringMessage(issue, moment, {"ts": moment},
+                                  os.path.basename(output.journal.path), preflight).line(FORM_REFERENCE)
+    output.keep_room(cycle_stop_lines(issue, preflight), warning, shortest_notification_line(issue))
+
+
 def cycle_stop_lines(issue, preflight):
     """The stop lines that may end an exit-on-event cycle right after its
-    batch; those of a lost access in the minimal form, the one that is always
-    printed (its times are of one length)."""
+    batch, each with its short view when it has one (stops.py#ViewedLine):
+    delivered as it is with and without a warning in the cycle, and those of
+    a lost access in the minimal form, the one that is always printed (its
+    times are of one length)."""
     lines = [cycle_stop_line(reason, issue, preflight)
              for reason in ("delivered", "root_closed", "stopped", "internal_error")]
+    lines.append(viewed_line("delivered", issue, {"preflight": preflight, "events": True}, preflight))
     return lines + [LostAccessMessage(reason, issue, 0, {"ts": shown_clock(0)}).line(FORM_MINIMAL)
                     for reason in LOST_ACCESS_REASONS]
 
@@ -681,8 +858,7 @@ def cycle_stop_line(reason, issue, preflight):
     """The stop line finish() prints for reason in a client-mode cycle of
     preflight result `preflight`."""
     detail = {"delivered": preflight, "root_closed": LONGEST_SUMMARY}.get(reason)
-    return {"event": STOPS[reason][0], "reason": reason,
-            "action": stop_action(reason, issue, detail, preflight)}
+    return viewed_line(reason, issue, detail, preflight)
 
 
 def limited_write(doc, recorded=False):
@@ -706,7 +882,7 @@ def limited_write(doc, recorded=False):
 
 
 def _save_or_hold(save, token_file, args, output, executor, base, token, cursor, exclude_session, issue,
-                  on_access_lost=None):
+                  on_access_lost=None, on_answer=None):
     """Write the monitor state (the cursor, or the ids printed from a
     partial page). The run goes on only once it is written: the cursor in
     memory moves after its state, and exit-on-event prints delivered only
@@ -719,7 +895,8 @@ def _save_or_hold(save, token_file, args, output, executor, base, token, cursor,
     once it is written. These polls publish no poll_failing line of their
     own: only the two working cycles do. Before a stop by lost access,
     on_access_lost(loss) gives the events without an outcome theirs; loss is
-    the AccessLoss of the answer, its boundary the last closed page."""
+    the AccessLoss of the answer, its boundary the last closed page.
+    on_answer(payload) gets the answer of every successful poll."""
     failed_at = None
     while True:
         try:
@@ -735,7 +912,9 @@ def _save_or_hold(save, token_file, args, output, executor, base, token, cursor,
                               "and retries on its own, so do not restart it. If this does not clear, check "
                               "that the directory of the token file can be written." % issue})
             time.sleep(jitter(float(POLL_INTERVAL_SEC)))
-            status, _, _, lost = poll_once(executor, base, token, cursor, exclude_session)
+            status, payload, _, lost = poll_once(executor, base, token, cursor, exclude_session)
+            if on_answer is not None and status == 200 and poll_page_ok(payload):
+                on_answer(payload)
             if lost is not None:
                 loss = AccessLoss(lost, status, cursor)
                 if on_access_lost is not None:

@@ -201,15 +201,35 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  token and the cursor stay. The `lastStatus` of the
 // @Description  `degraded` `poll_failing` line is the status of the poll that
 // @Description  crossed the threshold: 403 only when that poll was such a 403.
-// @Description  In exit-on-event that line goes to the journal only when it
-// @Description  does not fit the output budget the cycle keeps for its stop
-// @Description  line. The polls nested in the working cycles keep their own
+// @Description  In exit-on-event a service line is shortened to what the
+// @Description  output of the cycle has left beside the room it keeps, and
+// @Description  goes to the journal only when it does not fit even so. The
+// @Description  polls nested in the working cycles keep their own
 // @Description  outcomes and have no `poll_failing` or `recovered` line: the
 // @Description  access check before a stream batch holds the batch for the
 // @Description  next round, the hold on an unwritable state saves and polls
 // @Description  again after a poll interval, the wait of a detached delivery
 // @Description  polls again no sooner than a poll interval later and does
-// @Description  not renew the freshness of the last successful poll. Every request
+// @Description  not renew the freshness of the last successful poll.
+// @Description  The end of the token: the first successful poll, a nested one
+// @Description  included, whose `token` says that at most 50 minutes are left
+// @Description  to `absoluteDeadline` by `serverTime` makes the runner warn
+// @Description  the agent before the next event, also when there is none, by
+// @Description  one non-terminal line `{event: "token_expiring", issue,
+// @Description  endsAt, checkSince, action}` without `reason` (`checkSince`:
+// @Description  the cursor of the last page whose events all have an outcome,
+// @Description  absent without one). It is a line of stdout, in the `journal`
+// @Description  method a line of the journal; in `stream` and exit-on-event
+// @Description  the full line goes to the journal first and stdout gets the
+// @Description  first form that fits, the last one refers to that journal
+// @Description  record. It does not move the cursor or change the events. The
+// @Description  state remembers it, so the token gets it once across restarts,
+// @Description  cycles and a new preflight; a state that takes no write lets a
+// @Description  later run repeat it. When no form fits, or the journal of the
+// @Description  `journal` method refuses it, nothing is printed, events go on,
+// @Description  and the next attempt comes no sooner than 5 minutes after,
+// @Description  across restarts and cycles too. Once `rootClosed` is known
+// @Description  there is no warning. Failed polls never cause one. Every request
 // @Description  of the runner and of the loader carries
 // @Description  `User-Agent: skein-monitor/1`.
 // @Description  The poll cursor is saved next to the token file (state.json)
@@ -279,7 +299,13 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  403 keeps the hold): the cursor moves, and exit-on-event prints `delivered`,
 // @Description  only after the state is saved. Their stdout is UTF-8; in
 // @Description  exit-on-event the batch limit holds for the whole output of
-// @Description  the cycle, with room kept for its stop line. Every start
+// @Description  the cycle, with room kept for its stop line; until the token
+// @Description  has had its `token_expiring`, service lines leave room for that
+// @Description  line in its shortest form and for the shortest line of an
+// @Description  event too. A stop line with the call that mints a new monitor
+// @Description  (`root_closed`) names the tool and "the same parameters as at
+// @Description  the mint" instead when the call does not fit in the rest of
+// @Description  the cycle. Every start
 // @Description  takes, in this order: the one-runner lock
 // @Description  (the stable file skein-monitor/locks/<key>.lock of the token
 // @Description  path), the token (opened, checked private, read, its
@@ -390,7 +416,14 @@ func wholeSecondsAtLeastOne(d time.Duration) int {
 // @Description  OS error; `action` names what to fix; kept, 1); `delivered`
 // @Description  (`client` mode, exit-on-event: the batch is out; `paused`,
 // @Description  kept, 0; `action` says to run the working command of the
-// @Description  named preflight again); `addressee_gone` (`client` mode,
+// @Description  named preflight again. A cycle that printed `token_expiring`
+// @Description  ends so too, at once when the state holds its mark, the cursor
+// @Description  and the kept rest unchanged: events of that poll come in the
+// @Description  next cycle; without the mark the cycle goes on to its events.
+// @Description  Its `action` says to mint and start a new monitor first and
+// @Description  only then to run the working command again. When the events
+// @Description  printed before the warning was due leave no room for it, the
+// @Description  next cycle begins with it); `addressee_gone` (`client` mode,
 // @Description  detached: the channel's check says the agent has ended;
 // @Description  `closed`, deleted, 0). In `client` mode `stopped` and
 // @Description  `internal_error` name the working command of the preflight

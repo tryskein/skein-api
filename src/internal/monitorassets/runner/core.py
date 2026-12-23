@@ -12,9 +12,9 @@
 #     Monitor reads line-by-line; a buffered stdout means the agent sees
 #     nothing until the process exits, which destroys the near-real-time goal.
 #   - Notification lines carry a compact projection of the poll payload.
-#   - Lifecycle lines carry {"event": "..."}: monitor_started, degraded and
-#     recovered are non-terminal; a stop prints exactly one last line per
-#     the stop table (STOPS). Only a stop line carries "reason" — degraded
+#   - Lifecycle lines carry {"event": "..."}: monitor_started, degraded,
+#     recovered and token_expiring are non-terminal; a stop prints exactly one
+#     last line per the stop table (STOPS). Only a stop line carries "reason" — degraded
 #     names its cause in "cause" — so a reader can tell a stop by that field.
 #     Nothing is printed for an empty poll — an idle issue produces
 #     NO stdout at all. Claude Code's Monitor tool already surfaces its own
@@ -610,6 +610,11 @@ class StdoutSink(object):
     def lifecycle(self, line):
         emit(_redact(line, self.secrets))
 
+    def expiring(self, issue, ends_at, cursor):
+        """The warning about the end of the token; True: the line is out."""
+        emit(ExpiringMessage(issue, ends_at, cursor, secrets=self.secrets).line())
+        return True
+
     def notification(self, n):
         if not self.exclusion.own(n):
             write_stdout([notification_line(_redact(n, self.secrets))])
@@ -620,16 +625,21 @@ class StdoutSink(object):
 _REST_KEPT = object()
 
 
-def work(executor, base, token, issue, exclude_session, token_file, sink=None, root=None):
+def work(executor, base, token, issue, exclude_session, token_file, sink=None, root=None, watch=None):
     """The polling loop. Never returns: it ends by raising Stop. sink takes
     the lines (stdout by default); a sink with page(cursor, notifications)
     takes each page whole. A sink that raises JournalUnavailable for a
     notification or a page leaves the page undone: the cursor stays and the
     same page is polled again. root is the RootClosed of a client-mode
     monitor, which reads on after rootClosed (rootclosed.py); without it the
-    first page with rootClosed ends the monitor."""
+    first page with rootClosed ends the monitor. watch is the ExpiryWatch of
+    the run; a sink with expiring() takes the warning about the end of the
+    token, before the notifications of the page."""
     if sink is None:
         sink = StdoutSink(issue, monitor_secrets(token, os.environ, load_registry()), exclude_session)
+    if watch is None:
+        clock = getattr(sink, "clock", None)
+        watch = ExpiryWatch(token_file, clock.now if clock is not None else None)
     if hasattr(sink, "started"):
         sink.started()
 
@@ -659,6 +669,7 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
             save(token_file, *args)
             saved[0] = last_saved[0] = value
             state_failed[0] = False
+            watch.saved()
         except (OSError, PlatformRefusal) as exc:
             if not state_failed[0]:
                 log_stderr(cursor_unsaved_text(issue, last_saved[0], exc))
@@ -687,6 +698,7 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
         loss = None if lost is None else AccessLoss(lost, status, cursor, getattr(sink, "clock", None))
 
         if status == 200 and poll_page_ok(payload):
+            watch.note(payload)
             if root is not None and rest is None:
                 root.received(cursor, payload.get("notifications") or [], payload.get("rootClosed") is True)
             if hasattr(sink, "note_poll_ok"):
@@ -696,6 +708,12 @@ def work(executor, base, token, issue, exclude_session, token_file, sink=None, r
                                 "failedForSec": int(time.monotonic() - series_started)})
             series_started = None
             series_degraded = False
+            watch.settle()
+            if hasattr(sink, "expiring") and watch.due(root is not None and root.active):
+                if sink.expiring(issue, watch.ends_at, cursor):
+                    watch.delivered()
+                else:
+                    watch.refused()
             if rest is not None:
                 # This poll only kept the access boundary.
                 notifs = list(rest[0])

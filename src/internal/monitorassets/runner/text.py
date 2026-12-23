@@ -278,30 +278,49 @@ def notification_line(notification, limit=None, unit=UNIT_CHARS, fits=None):
     return short if within(short) else None
 
 
+def shortest_notification_line(issue):
+    """The line of an event of issue in the last form of notification_line,
+    with a comment and the longest type name of the server: the room that
+    lets an event through."""
+    return _dumps({"event": "notification",
+                   "notification": {"type": "issue.delegation_resumed", "commentId": "0" * 36, "bodyPreview": "",
+                                    "truncated": True, "issue": issue},
+                   "deliveryCut": True})
+
+
 def unfit_stub_line(limit=None, unit=UNIT_CHARS):
     """Refer the reader to the journal if an event cannot fit."""
     text = _dumps({"event": "notification_unfit", "action": SEE_JOURNAL})
     return text if limit is None or measure(text, unit) <= limit else None
 
 
-def lifecycle_line(obj, limit=None, unit=UNIT_CHARS):
-    """A lifecycle line (monitor_started, degraded, recovered, a stop)
-    within the limit, always valid JSON. Too long: every field but event,
-    the reason or cause and the preflight id becomes "see journal" (the full
-    text is in the journal); still too long: event and the reason or cause
-    only. Returns the line, or None when not even that fits."""
-    text = _dumps(obj)
-    if limit is None or measure(text, unit) <= limit:
-        return text
+def short_lifecycle_line(obj, unit=UNIT_CHARS):
+    """A lifecycle line with every long field but the mandatory ones as "see
+    journal"."""
     short = dict(obj)
     for key, value in obj.items():
         if key in MANDATORY_LIFECYCLE_FIELDS:
             continue
         if measure(_dumps(value), unit) > measure(_dumps(SEE_JOURNAL), unit):
             short[key] = SEE_JOURNAL
-    text = _dumps(short)
-    if measure(text, unit) <= limit:
+    return _dumps(short)
+
+
+def lifecycle_line(obj, limit=None, unit=UNIT_CHARS, fits=None):
+    """A lifecycle line (monitor_started, degraded, recovered, a stop)
+    within the limit, always valid JSON. Too long: every field but event,
+    the reason or cause and the preflight id becomes "see journal" (the full
+    text is in the journal); still too long: event and the reason or cause
+    only. fits can also constrain the line by the space left for it. Returns
+    the line, or None when not even that fits."""
+    def within(text):
+        return (limit is None or measure(text, unit) <= limit) and (fits is None or fits(text))
+
+    text = _dumps(obj)
+    if within(text):
         return text
-    bare = dict((k, obj[k]) for k in ("event", "reason", "cause") if k in obj)
-    text = _dumps(bare)
-    return text if measure(text, unit) <= limit else None
+    text = short_lifecycle_line(obj, unit)
+    if within(text):
+        return text
+    text = _dumps(dict((k, obj[k]) for k in ("event", "reason", "cause") if k in obj))
+    return text if within(text) else None

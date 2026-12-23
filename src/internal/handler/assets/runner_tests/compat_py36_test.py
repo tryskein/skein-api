@@ -9,12 +9,15 @@ bootstrap starter -> loader -> runner, streams a notification line and
 stops with the protocol's stop line and exit code; a call with `client`
 runs the starter file -> client loader -> preflight -> the working command
 of the preflight line -> a detached start that writes the event to the
-journal. The server is a fake one serving the real loader and body.
+journal; a client whose method is stream gets the warning about the end of
+the token and the stop line of a lost access (sk-1265, matrix row 54). The
+server is a fake one serving the real loader and body.
 
 Run on its own: python3 internal/handler/assets/runner_tests/compat_py36_test.py
 Standard library of Python 3.6 only.
 """
 
+import calendar
 import hashlib
 import json
 import os
@@ -50,6 +53,8 @@ class Server(object):
         self.pages = []
         self.polls = 0
         self.revoked = False
+        # Whether the last queued page is the last answer before the 401.
+        self.revoked_after_pages = False
         self.lock = threading.Lock()
         self.srv = harness.LoaderServer(lambda h: h.send_body(200, self.body), self.poll,
                                         lambda h: h.send_body(200, self.loader))
@@ -62,6 +67,7 @@ class Server(object):
                 h.send_body(401, b"{}")
                 return
             page = self.pages.pop(0) if self.pages else harness.EMPTY
+            self.revoked = self.revoked_after_pages and not self.pages
         h.send_body(200, json.dumps(page).encode("utf-8"))
 
     def url(self):
@@ -205,6 +211,34 @@ class WithClientTest(unittest.TestCase):
 
         self.assertTrue(wait_until(lambda: delivered()), "the event never reached the journal")
         self.assertEqual(delivered()[0]["notificationId"], 9)
+
+    def test_a_stream_client_is_warned_and_told_the_boundary(self):
+        server = Server(self)
+        box = Box(self)
+        env = box.env(server, SKEIN_CLIENT="claude", SKEIN_PLATFORM="posix", SKEIN_MONITOR_MODE="preflight")
+        proc = subprocess.Popen([sys.executable, box.starter], env=env, stdout=subprocess.PIPE,
+                                stderr=subprocess.PIPE, universal_newlines=True)
+        out, err = proc.communicate(timeout=60)
+        self.assertEqual(proc.returncode, 0, err)
+        pre = json.loads(out.strip().splitlines()[-1])
+        self.assertEqual((pre["event"], pre["method"]), ("preflight", "stream"), pre)
+        began = int(time.time())
+        run = subprocess.Popen(["sh", "-c", pre["command"]], env=env, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, universal_newlines=True, start_new_session=True)
+        self.addCleanup(lambda: run.poll() is None and os.killpg(run.pid, signal.SIGKILL))
+        with server.lock:
+            server.pages.append({"notifications": [], "cursor": {"ts": "2026-01-02T11:09:00Z", "id": 9},
+                                 "token": {"absoluteDeadline": "2026-01-02T12:00:00Z",
+                                           "serverTime": "2026-01-02T11:10:00Z",
+                                           "expiresAt": "2026-01-02T12:00:00Z"}})
+            server.revoked_after_pages = True
+        out, err = run.communicate(timeout=60)
+        lines = [json.loads(l) for l in out.splitlines()]
+        self.assertEqual([l["event"] for l in lines], ["monitor_started", "token_expiring", "closed"], err)
+        self.assertEqual((lines[1]["issue"], lines[1]["endsAt"]), (ISSUE, "2026-01-02T12:00:00Z"))
+        self.assertEqual((lines[2]["reason"], lines[2]["missedSince"]), ("token_expired", "2026-01-02T11:09:00Z"))
+        stopped = calendar.timegm(time.strptime(lines[2]["stoppedAt"], "%Y-%m-%dT%H:%M:%SZ"))
+        self.assertTrue(began <= stopped <= time.time(), lines[2])
 
     def revoke(self, server, box):
         """End the detached runner: its token answers 401, it stops and

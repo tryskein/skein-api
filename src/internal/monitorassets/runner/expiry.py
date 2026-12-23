@@ -187,6 +187,91 @@ class ExpiryMemory(object):
         save_expiry_state(self.token_file, value)
 
 
+class ExpiryWatch(object):
+    """The observer of one run: every successful poll answer goes through
+    note(), the polls nested in a wait included. The threshold is decided by
+    such an answer alone, by its serverTime; between answers, and through any
+    series of failed polls, nothing is computed by the clock of this machine.
+
+    announced     this run delivered the warning;
+    unrecorded    ... but the state does not hold the mark yet: this run does
+                  not repeat the warning, a later one may."""
+
+    def __init__(self, token_file, clock=None):
+        # clock: the wall time as a callable, seconds since the epoch.
+        self.memory = ExpiryMemory(token_file, clock or SystemClock().now)
+        self.ends_at = None
+        self.closed = False
+        self.announced = False
+        self.unrecorded = False
+        self._postponed = False
+        self._record = None
+
+    def note(self, answer):
+        """A successful poll answered."""
+        if answer.get("rootClosed") is True:
+            self.closed = True
+        ends_at = expiring_deadline(answer)
+        if ends_at is not None:
+            self.ends_at = ends_at
+
+    def expected(self, root_closed=False):
+        """Whether this token may still get a warning. root_closed: the
+        monitor knows of the close of its root from its state."""
+        return not (self.memory.done or self.closed or root_closed)
+
+    def due(self, root_closed=False):
+        """Whether an attempt to warn starts now."""
+        return (self.ends_at is not None and self.expected(root_closed) and not self._postponed
+                and self.memory.attempt_allowed())
+
+    def recorded(self, journal, message):
+        """Put the full message into the journal unless a kept file of it
+        holds the record this run made; whether the journal holds it."""
+        if self._record is None or not self._record.held():
+            self._record = FullRecord(journal, message)
+        return self._record.keep()
+
+    def delivered(self):
+        """The warning reached the delivery point of the method."""
+        self.announced = True
+        try:
+            self.memory.mark_done()
+        except (OSError, PlatformRefusal) as exc:
+            self.unrecorded = True
+            log_stderr("monitor runner: cannot save that the end of the token was announced (%s); it is "
+                       "saved with the next write of the state" % exc)
+
+    def refused(self):
+        """Nothing took the warning: the next attempt comes after
+        EXPIRING_RETRY_SEC, for this process alone when the state cannot be
+        written."""
+        try:
+            self.memory.end_attempt()
+        except (OSError, PlatformRefusal):
+            pass
+
+    def postpone(self):
+        """The warning is left to the next run, which begins with it: no
+        attempt was made."""
+        self._postponed = True
+
+    def saved(self):
+        """The state was written: a mark that waited went with it
+        (state.py#save_expiry_state)."""
+        self.unrecorded = False
+
+    def settle(self):
+        """Write a mark that waits, if the state takes it now."""
+        if not self.unrecorded:
+            return
+        try:
+            self.memory.mark_done()
+        except (OSError, PlatformRefusal):
+            return
+        self.unrecorded = False
+
+
 def _past_time(value, now):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
