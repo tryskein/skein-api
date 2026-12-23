@@ -161,7 +161,7 @@ class _FileLock(object):
     def __init__(self, path, blocking=True, create=True, wait=None):
         if not current_platform().has_file_locks():
             raise LedgerUnavailable("unsupported")
-        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | (os.O_CREAT if create else 0)
+        flags = os.O_RDWR | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_BINARY", 0) | (os.O_CREAT if create else 0)
         try:
             self.fd = os.open(path, flags, 0o600)
         except FileNotFoundError:
@@ -400,7 +400,9 @@ class Attempt(object):
             return
         try:
             os.ftruncate(lock.fd, 0)
-            os.pwrite(lock.fd, WITHDRAWN_MARK, 0)
+            # Windows has no pwrite and no pread.
+            os.lseek(lock.fd, 0, os.SEEK_SET)
+            os.write(lock.fd, WITHDRAWN_MARK)
             os.fsync(lock.fd)
         except OSError:
             return
@@ -579,7 +581,8 @@ def _attempt_in_flight(entry, window, attempts, but=None):
 def _withdrawn(lock):
     """Whether the attempt lock file holds WITHDRAWN_MARK."""
     try:
-        return os.pread(lock.fd, len(WITHDRAWN_MARK) + 1, 0) == WITHDRAWN_MARK
+        os.lseek(lock.fd, 0, os.SEEK_SET)
+        return os.read(lock.fd, len(WITHDRAWN_MARK) + 1) == WITHDRAWN_MARK
     except OSError:
         return False
 

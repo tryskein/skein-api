@@ -346,6 +346,25 @@ class AttemptFileRaceTest(Base):
         other = self.ledger("mon-other", identity)
         self.assertEqual(other.begin([ev("orphan")], "c2").closed, {"orphan": UNKNOWN})
 
+    def test_a_withdrawal_is_marked_and_read_without_positional_calls(self):
+        # Windows has neither os.pwrite nor os.pread.
+        identity = ident([addr("orca", "t-1")])
+        attempt = self.ledger("mon-a", identity).begin([ev("e")], "c1").attempt
+        self.addCleanup(attempt.release)
+        other = self.ledger("mon-b", identity)
+        with mock.patch.object(os, "pwrite"), mock.patch.object(os, "pread"):
+            del os.pwrite, os.pread
+            with mock.patch.object(attempt.ledger, "_change", side_effect=RUNNER.LedgerUnavailable("write_failed")):
+                with self.assertRaises(RUNNER.LedgerUnavailable):
+                    attempt.abandon()
+            # The lock is still the attempt's.
+            self.assertEqual(other.begin([ev("e")], "c1").pending, ["e"])
+            attempt.release()
+            recovered = other.begin([ev("e")], "c1")
+        if recovered.attempt is not None:
+            self.addCleanup(recovered.attempt.release)
+        self.assertEqual((recovered.recovered, recovered.closed), (["e"], {}))
+
     def test_a_withdrawn_reservation_recovers_the_confirmed_window_after_a_merge(self):
         first_addr, other_addr = addr("orca", "first"), addr("orca", "other")
         first = self.ledger("mon-first", ident([first_addr]))
