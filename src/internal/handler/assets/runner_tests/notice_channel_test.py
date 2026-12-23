@@ -401,6 +401,32 @@ class WaitingTest(Base):
                     self.assertEqual([d[:2] for d in mon.deliveries()], [(1, "access-lost")])
 
 
+    def test_a_close_seen_before_enter_withholds_it(self):
+        # FR-006: no warning about a monitor whose root is closed.
+        for close, entered in ((True, 0), (False, 1)):
+            with self.subTest(close=close):
+                world = self.new_world()
+                mon = self.start(world)
+                insert, enter = self.two_steps(mon)
+
+                def after(program):
+                    if program == "insert":
+                        # The check before Enter polls again.
+                        world.clock.t += 1.5
+                        mon.server.closed = close
+                mon.spy.after = after
+                self.turn(mon)
+                self.assertEqual((len(insert.calls()), len(enter.calls())), (1, entered))
+                (line,) = [line for line in mon.lines() if line["event"] == "notice_outcome"]
+                if close:
+                    self.assertEqual((line["status"], line["channelAnswer"]), ("unknown", {"commit": "withheld"}))
+                else:
+                    self.assertEqual(line["status"], "turn-started")
+                self.assertEqual(world.prog("chan-b").calls(), [])
+                self.idle(mon, INTERVAL + 20)
+                self.assertEqual(len(insert.calls()), 1)
+
+
 class RefusedTest(Base):
     def test_the_budget_of_each_channel_then_an_attempt_after_the_interval(self):
         # Row 57.

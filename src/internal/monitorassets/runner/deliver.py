@@ -490,6 +490,10 @@ class _WarningGuard(_NoticeGuard):
         if self.pipeline.watch.closed:
             raise NoticeWithdrawn()
 
+    def _commit_boundary(self, ask):
+        # The poll of ask may be the one that tells of the close.
+        return Guard._commit_boundary(self, ask) and not self.pipeline.watch.closed
+
     def prepare(self):
         _NoticeGuard.prepare(self)
         if self.notice.retry:
