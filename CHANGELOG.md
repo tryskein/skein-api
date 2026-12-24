@@ -2,6 +2,19 @@
 
 All notable changes to **skein-api** (Go REST + MCP backend).
 
+## [2.8.0] - 2026-12-24
+
+- The task monitor no longer stops silently when its token runs out: every poll reports the token's deadline, and the agent gets a `token_expiring` warning through its usual channel at most 50 minutes before the 12-hour cap, with the command to start a new monitor (sk-1265).
+- When the monitor stops because its token expired or the issue is no longer visible, the agent gets a final message by every delivery method (stream, exit-on-event, detached channels, journal) with the reason, the time and the command to start a new monitor (sk-1265).
+- A monitor poll without a cursor reads from the moment the token was minted instead of from now, so a monitor that lost its position does not miss events since its start (sk-1265).
+- The monitor guide and the delivery instructions of every agent say which stop lines a `token_expiring` warning outranks (sk-1265).
+
+### Upgrade notes
+
+- No migrations and no new environment variables.
+- Monitor commands issued before the upgrade stop with `runner_mismatch`: ask `skein_get_monitor_script` for a new command (sk-1265).
+- A monitor poll without a cursor may now return events from up to 12 hours back, since the token was minted; a cursor older than the mint is still raised to it (sk-1265).
+
 ## [2.7.0] - 2026-12-17
 
 - Public REST API, step 2, closer to the MCP tools: a start-of-work summary (`/me/agenda`), issue counts (`/issues/count`), the history of an issue, a project and the caller (`activity`), watchers, project labels, people, and the caller's themes (list, create, change, preview, guide); `getIssue` takes `include=depsCounts`, `listComments` takes `since` (sk-907.1).
